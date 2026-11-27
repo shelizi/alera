@@ -278,6 +278,251 @@ final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
 
 void main() {
   test(
+    'medium mixed root only revisits the dirty block and retains old snapshots',
+    () {
+      final seed = _fixture(640, 20);
+      final ids = _CountedChildIds(seed[_root]!.childIds);
+      seed[_root] = _node(_root, '', children: ids);
+      final expanded = seed[_root]!.childIds.toSet();
+      int run(bool medium) {
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          mediumMixedRoot: medium,
+        );
+        final firstData = _data(Map.unmodifiable(seed));
+        final before = strategy.flatten(data: firstData, expandedIds: expanded);
+        final stable = before.last;
+        final beforeFields = before.map(_fields).toList();
+        const target = 'dir-1/file-10.dart';
+        final next = Map<String, tree.TreeNode>.of(seed)
+          ..[target] = _node(target, 'dir-1', name: 'changed');
+        final data = _data(Map.unmodifiable(next));
+        ids.reads = 0;
+        strategy.prepareUpdate(data, {target});
+        final after = strategy.flatten(data: data, expandedIds: expanded);
+        final reads = ids.reads;
+        final expected = const _ReferenceFlatten().flatten(
+          data: data,
+          expandedIds: expanded,
+        );
+        _expectRows(after, expected);
+        expect(after.last, same(stable));
+        expect(before.map(_fields).toList(), beforeFields);
+        final indexed = after as tree.IndexedVisibleRows;
+        for (var i = 0; i < after.length; i++) {
+          expect(indexed.indexOfVisibleNode(after[i].id, data), i);
+        }
+        expect(indexed.indexOfVisibleNode(_root, data), -1);
+        return reads;
+      }
+
+      final before = run(false);
+      final after = run(true);
+      expect(before, greaterThanOrEqualTo(640));
+      // One 128-child block plus a few validated position reads.
+      expect(after, lessThanOrEqualTo(136));
+      expect(after, lessThan(before ~/ 4));
+      // ignore: avoid_print
+      print('Medium mixed root child ID reads: $before -> $after');
+    },
+  );
+
+  test('medium mixed root handles structural moves, reordering, filter and size transitions', () {
+    final seed = _fixture(530, 20);
+    final harness = _Harness(seed);
+    addTearDown(harness.dispose);
+    final ids = List<String>.of(seed[_root]!.childIds);
+    harness.expand(ids);
+    final initial = harness.controller.visibleNodes;
+    final initialFields = initial.map(_fields).toList();
+    final stable = initial.last;
+    const from = 'dir-1';
+    const to = 'dir-129';
+    final left = List<String>.of(seed[from]!.childIds);
+    final right = List<String>.of(seed[to]!.childIds);
+    final moved = left.removeAt(3);
+    right.insert(6, moved);
+    harness.store.put(moved, _node(moved, to));
+    harness.store.put(from, _node(from, _root, children: List.of(left)));
+    harness.store.put(to, _node(to, _root, children: List.of(right)));
+    harness.select(moved);
+    harness.publish();
+    expect(harness.controller.visibleNodes.last, same(stable));
+    expect(harness.controller.selection.selectedIds, {moved});
+    expect(harness.controller.indexOfNode(moved), greaterThan(129 * 20));
+    harness.collapse(to);
+    expect(harness.controller.indexOfNode(moved), -1);
+    harness.expand([to]);
+    harness.filter('file-3.dart');
+    harness.filter('');
+    final reordered = List<String>.of(ids)
+      ..insert(0, ids.last)
+      ..removeLast();
+    harness.store.put(_root, _node(_root, '', children: reordered));
+    harness.publish();
+    expect(harness.controller.visibleNodes.first.id, ids.last);
+    final malformed = List<String>.of(reordered)..insert(4, reordered[4]);
+    harness.store.put(_root, _node(_root, '', children: malformed));
+    // The reference traversal can expose duplicate IDs for malformed
+    // input. Verify the fallback rows without asserting unique indexes.
+    harness.data = _data(harness.store.snapshot());
+    harness.strategy.prepareUpdate(
+      harness.data,
+      harness.store.takeChangedKeys(),
+    );
+    harness.controller.rebuild(harness.data);
+    harness.reference.rebuild(harness.data);
+    _expectRows(
+      harness.controller.visibleNodes,
+      harness.reference.visibleNodes,
+    );
+    harness.store.put(_root, _node(_root, '', children: reordered));
+    harness.publish();
+
+    // Drop below the new 512-child threshold, then restore it. Keep
+    // removed subtrees detached to isolate the fanout transition.
+    final smaller = reordered.take(511).toList();
+    harness.store.put(_root, _node(_root, '', children: smaller));
+    harness.publish();
+    expect(harness.controller.indexOfNode(reordered.last), -1);
+    harness.store.put(_root, _node(_root, '', children: reordered));
+    harness.publish();
+    expect(
+      harness.controller.indexOfNode(reordered.last),
+      greaterThanOrEqualTo(0),
+    );
+    expect(initial.map(_fields).toList(), initialFields);
+  });
+
+  test(
+    'benchmark medium mixed root controller publications',
+    () {
+      for (final shape in [(512, 80), (2000, 20)]) {
+        final (folders, files) = shape;
+        final seed = _fixture(folders, files);
+        final rootIds = seed[_root]!.childIds;
+        final updates =
+            <
+              ({
+                String folder,
+                String? removed,
+                String id,
+                tree.TreeNode node,
+                tree.TreeNode? parent,
+              })
+            >[];
+        final working = Map<String, tree.TreeNode>.of(seed);
+        for (var i = 0; i < 120; i++) {
+          final folder = rootIds[(i * 127) % folders];
+          final parent = working[folder]!;
+          final old = parent.childIds[i % files];
+          if (i % 4 == 3) {
+            final inserted = '$folder/renamed-$i.dart';
+            final children = List<String>.of(parent.childIds);
+            children[i % files] = inserted;
+            final nextParent = parent.copyWith(childIds: children);
+            final nextNode = _node(inserted, folder);
+            updates.add((
+              folder: folder,
+              removed: old,
+              id: inserted,
+              node: nextNode,
+              parent: nextParent,
+            ));
+            working.remove(old);
+            working[inserted] = nextNode;
+            working[folder] = nextParent;
+          } else {
+            final nextNode = working[old]!.copyWith(name: 'updated-$i');
+            updates.add((
+              folder: folder,
+              removed: null,
+              id: old,
+              node: nextNode,
+              parent: null,
+            ));
+            working[old] = nextNode;
+          }
+        }
+        final expectedData = _data(Map.unmodifiable(working));
+        final expected = const _ReferenceFlatten().flatten(
+          data: expectedData,
+          expandedIds: rootIds.toSet(),
+        );
+        ({int cold, int warm}) run(bool medium) {
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            mediumMixedRoot: medium,
+          );
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          tree.TreeData snapshot() {
+            final next = _data(store.snapshot());
+            strategy.prepareUpdate(next, store.takeChangedKeys());
+            return next;
+          }
+
+          final cold = Stopwatch()..start();
+          final controller = tree.DirectoryTreeController(
+            data: snapshot(),
+            flattenStrategy: strategy,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          controller.expansions.expandAll(rootIds);
+          cold.stop();
+          var warm = 0;
+          try {
+            for (final update in updates) {
+              final watch = Stopwatch()..start();
+              if (update.removed != null) store.remove(update.removed!);
+              store.put(update.id, update.node);
+              if (update.parent != null) {
+                store.put(update.folder, update.parent!);
+              }
+              controller.rebuild(snapshot());
+              final position = controller.indexOfNode(update.id);
+              final row = controller.visibleNodes[position];
+              watch.stop();
+              warm += watch.elapsedMicroseconds;
+              expect(row.id, update.id);
+              expect(row.name, update.node.name);
+            }
+            _expectRows(controller.visibleNodes, expected);
+            for (var i = 0; i < expected.length; i++) {
+              expect(controller.indexOfNode(expected[i].id), i);
+            }
+            return (cold: cold.elapsedMicroseconds, warm: warm);
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <({int cold, int warm})>[];
+        final after = <({int cold, int warm})>[];
+        for (var i = 0; i < 7; i++) {
+          for (final medium in i.isEven ? [false, true] : [true, false]) {
+            (medium ? after : before).add(run(medium));
+          }
+        }
+        double median(Iterable<int> values) {
+          final sorted = values.toList()..sort();
+          return sorted[3] / 1000;
+        }
+
+        final old = median(before.map((v) => v.warm));
+        final next = median(after.map((v) => v.warm));
+        // ignore: avoid_print
+        print(
+          'Medium mixed root folders=$folders files=${folders * files} updates=120 old_ms=$old new_ms=$next speedup=${old / next} cold_old_ms=${median(before.map((v) => v.cold))} cold_new_ms=${median(after.map((v) => v.cold))}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
     'sparse edits reuse unaffected branches and preserve old visible snapshots',
     () {
       final seed = _fixture(6, 60);

@@ -20,6 +20,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   static const _minNodes = 256;
   static const _maxRootChildren = 2048;
   static const _minSegmentedRows = 2048;
+  static const _minMediumRootChildren = 512;
+  static const _minMediumRootNodes = 8192;
 
   static const _maxNestedDepth = 6;
   static const _maxNestedChildren = 512;
@@ -42,6 +44,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.compactWideFileBlocks = true,
     this.compactWidePositionIndex = true,
     this.singlePathLookup = true,
+    this.mediumMixedRoot = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -91,6 +94,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Route nested row lookups through one validated parent chain.
   final bool singlePathLookup;
+
+  /// Use the bounded block layout for medium, populated mixed roots too.
+  /// Keep small graphs and medium pure-file roots on their existing path.
+  final bool mediumMixedRoot;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -152,7 +159,20 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       return fallback();
     }
 
-    if (root.childIds.length > _maxRootChildren) {
+    final wide = root.childIds.length > _maxRootChildren;
+    final medium =
+        !wide &&
+        mediumMixedRoot &&
+        wideMixedRoot &&
+        segmentedRows &&
+        nestedBranches &&
+        root.childIds.length >= _minMediumRootChildren &&
+        data.nodes.length >= _minMediumRootNodes &&
+        (_previousRows is _WideMixedRootRows ||
+            root.childIds.any(
+              (id) => data.nodes[id]?.type == tree.NodeType.folder,
+            ));
+    if (wide || medium) {
       if ((!wideRootFiles && !wideMixedRoot) ||
           !segmentedRows ||
           !nestedBranches) {
@@ -165,7 +185,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
           oldRoot != null &&
           previous!.rootId == data.rootId &&
           changed != null;
-      final fileRows = wideRootFiles && old is! _WideMixedRootRows
+      final fileRows = wide && wideRootFiles && old is! _WideMixedRootRows
           ? _buildWideRootFiles(
               data,
               root,
@@ -177,7 +197,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       final rows =
           fileRows ??
           (wideMixedRoot &&
-                  (old is _WideMixedRootRows ||
+                  (medium ||
+                      old is _WideMixedRootRows ||
                       root.childIds.any(
                         (id) => data.nodes[id]?.type == tree.NodeType.folder,
                       ))
