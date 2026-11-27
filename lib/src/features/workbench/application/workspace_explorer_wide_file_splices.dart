@@ -257,6 +257,8 @@ final class _SplicedFileRows extends UnmodifiableListView<tree.VisibleNode>
 
   final _FilePieceStorage _storage;
 
+  bool get _hasIndex => _storage.base._hasIndex;
+
   @override
   Iterator<tree.VisibleNode> get iterator => getRange(0, length).iterator;
 

@@ -7,20 +7,37 @@ final class _PendingChildLinks {
   static const _wideChildCount = 256;
   static const _linearLookupLimit = 4;
 
-  final _requested = Map<List<String>, Set<String>>.identity();
+  _PendingChildLinks({this.verifyCached});
 
-  bool require(List<String> children, String id) {
+  final bool? Function(String, List<String>, Set<String>)? verifyCached;
+  final _requested =
+      Map<List<String>, ({String parentId, Set<String> ids})>.identity();
+
+  bool require(tree.TreeNode parent, String id) {
+    final children = parent.childIds;
     if (children.length < _wideChildCount) {
       return children.contains(id);
     }
-    (_requested[children] ??= <String>{}).add(id);
+    (_requested[children] ??= (
+      parentId: parent.id,
+      ids: <String>{},
+    )).ids.add(id);
     return true;
   }
 
   bool verify() {
     for (final entry in _requested.entries) {
       final children = entry.key;
-      final remaining = entry.value;
+      final remaining = entry.value.ids;
+      final cached = verifyCached?.call(
+        entry.value.parentId,
+        children,
+        remaining,
+      );
+      if (cached != null) {
+        if (!cached) return false;
+        continue;
+      }
       if (remaining.length <= _linearLookupLimit) {
         // A few linear contains calls avoid hashing every child ID.
         for (final id in remaining) {
@@ -68,7 +85,7 @@ final class _BranchInvalidation {
         break;
       }
       final parent = data.nodes[node.parentId];
-      if (parent == null || !links.require(parent.childIds, current)) {
+      if (parent == null || !links.require(parent, current)) {
         return false;
       }
       current = node.parentId;

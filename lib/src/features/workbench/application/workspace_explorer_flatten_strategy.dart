@@ -29,6 +29,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.wideFileSplices = true,
     this.multiFileSplices = true,
     this.batchParentValidation = true,
+    this.indexedSameOrder = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -46,6 +47,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   /// Share ancestor validation and wide child-list membership checks
   /// within one publication; disable for comparison with Phase 46.
   final bool batchParentValidation;
+
+  /// Reuse an already initialized direct-file row index for unchanged
+  /// child buffers; disable for comparison with Phase 47.
+  final bool indexedSameOrder;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -122,7 +127,18 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
           batchParentValidation && identical(oldRoot.childIds, root.childIds)
           ? rootChildren
           : oldRoot.childIds.toSet();
-      final links = batchParentValidation ? _PendingChildLinks() : null;
+      final links = batchParentValidation
+          ? _PendingChildLinks(
+              verifyCached: indexedSameOrder
+                  ? (parentId, children, ids) => _verifyCachedFileLinks(
+                      previous,
+                      parentId,
+                      children,
+                      ids,
+                    )
+                  : null,
+            )
+          : null;
       final oldValidator = links == null
           ? null
           : _BranchInvalidation(previous, oldChildren, dirty, links);
@@ -200,6 +216,57 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     _previousOrder = List<String>.of(root.childIds);
     _previousRows = rows;
     return rows;
+  }
+
+  /// Reuse membership evidence from a previously validated direct-file
+  /// branch only when its exact immutable child buffer is still in use.
+  /// Never initialize a cold full-row index just to validate membership.
+  bool? _verifyCachedFileLinks(
+    tree.TreeData previous,
+    String parentId,
+    List<String> children,
+    Set<String> ids,
+  ) {
+    final parent = previous.nodes[parentId];
+    if (parent == null || !identical(parent.childIds, children)) return null;
+
+    final path = <String>[];
+    var current = parentId;
+    while (current != previous.rootId) {
+      if (path.length > _maxNestedDepth) return null;
+      final node = previous.nodes[current];
+      if (node == null || node.id != current) return null;
+      path.add(current);
+      current = node.parentId;
+    }
+    if (path.isEmpty) return null;
+
+    var branch = _branches[path.last];
+    for (var i = path.length - 2; i >= 0 && branch != null; i--) {
+      branch = branch.children?[path[i]];
+    }
+    final rows = branch?.rows;
+    final tree.IndexedVisibleRows indexed;
+    if (rows is _DirectFileRows && rows._hasIndex) {
+      indexed = rows;
+    } else if (rows is _SplicedFileRows && rows._hasIndex) {
+      indexed = rows;
+    } else {
+      return null;
+    }
+    if (indexed.length != children.length + 1 || indexed.first.id != parentId) {
+      return null;
+    }
+    for (final id in ids) {
+      final index = indexed.indexOfVisibleNode(id, previous);
+      if (index <= 0 ||
+          index >= indexed.length ||
+          indexed[index].id != id ||
+          children[index - 1] != id) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // Verify the parent chain against the actual child links before using it
@@ -283,6 +350,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
                 depth,
                 data,
                 dirty,
+                indexedSameOrder: indexedSameOrder,
               ) ??
               (wideFileSplices && multiFileSplices
                   ? _trySpliceWideFiles(
@@ -385,8 +453,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     tree.TreeNode next,
     int depth,
     tree.TreeData data,
-    Set<String> dirty,
-  ) {
+    Set<String> dirty, {
+    required bool indexedSameOrder,
+  }) {
     if (previous.childIds.length != next.childIds.length ||
         old.length != next.childIds.length + 1 ||
         old.first.id != next.id ||
@@ -395,18 +464,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     }
     final edits = <int, tree.VisibleNode>{};
     if (!identical(previous, next)) edits[0] = _row(next, depth);
-    final addedIds = <String>{};
-    for (var i = 0; i < next.childIds.length; i++) {
-      final id = next.childIds[i];
-      final oldId = previous.childIds[i];
-      if (id == oldId && !dirty.contains(id)) continue;
-      if (edits.length >= _maxDirectFileEdits) return null;
-      // Reorderings of retained IDs, duplicates, and non-file entries use
-      // the full validated traversal rather than risking an ambiguous index.
-      if (id != oldId &&
-          (old.indexOfVisibleNode(id, data) >= 0 || !addedIds.add(id))) {
-        return null;
-      }
+    bool patchAt(int index, String id) {
+      if (edits.length >= _maxDirectFileEdits) return false;
       final node = data.nodes[id];
       if (node == null ||
           node.id != id ||
@@ -414,9 +473,41 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
           node.type != tree.NodeType.file ||
           node.childIds.isNotEmpty ||
           id.startsWith(placeholderPrefix)) {
-        return null;
+        return false;
       }
-      edits[i + 1] = _row(node, depth + 1);
+      edits[index] = _row(node, depth + 1);
+      return true;
+    }
+
+    if (indexedSameOrder &&
+        identical(previous.childIds, next.childIds) &&
+        old._hasIndex) {
+      // The validated old snapshot already covers exactly these child IDs.
+      // Visit only dirty IDs and verify the indexed slot before replacing it.
+      for (final id in dirty) {
+        final index = old.indexOfVisibleNode(id, data);
+        if (index <= 0) continue;
+        if (index >= old.length ||
+            old[index].id != id ||
+            next.childIds[index - 1] != id ||
+            !patchAt(index, id)) {
+          return null;
+        }
+      }
+    } else {
+      final addedIds = <String>{};
+      for (var i = 0; i < next.childIds.length; i++) {
+        final id = next.childIds[i];
+        final oldId = previous.childIds[i];
+        if (id == oldId && !dirty.contains(id)) continue;
+        // Reorderings of retained IDs, duplicates, and non-file entries use
+        // the full validated traversal rather than risking an ambiguous index.
+        if (id != oldId &&
+            (old.indexOfVisibleNode(id, data) >= 0 || !addedIds.add(id))) {
+          return null;
+        }
+        if (!patchAt(i + 1, id)) return null;
+      }
     }
     if (edits.isEmpty) return old;
     return old.withEdits(edits, _maxDirectOverlayRows);
@@ -626,9 +717,12 @@ final class _SegmentStorage extends ListBase<tree.VisibleNode> {
 final class _DirectFileBase {
   _DirectFileBase(this.rows);
   final List<tree.VisibleNode> rows;
-  late final Map<String, int> index = {
-    for (var i = 0; i < rows.length; i++) rows[i].id: i,
-  };
+  Map<String, int>? _index;
+
+  bool get hasIndex => _index != null;
+
+  Map<String, int> get index =>
+      _index ??= {for (var i = 0; i < rows.length; i++) rows[i].id: i};
 }
 
 final class _DirectFileRows extends UnmodifiableListView<tree.VisibleNode>
@@ -639,6 +733,8 @@ final class _DirectFileRows extends UnmodifiableListView<tree.VisibleNode>
   _DirectFileRows._(this._storage) : super(_storage);
 
   final _DirectFileStorage _storage;
+
+  bool get _hasIndex => _storage.base.hasIndex;
 
   _DirectFileRows? withEdits(Map<int, tree.VisibleNode> edits, int maxRecords) {
     final merged = <int, tree.VisibleNode>{..._storage.edits, ...edits};
