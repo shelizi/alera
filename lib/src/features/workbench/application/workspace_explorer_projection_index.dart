@@ -4,6 +4,11 @@ import 'package:alera/src/rust/api/workspace_files.dart' as native;
 /// structure and bindings; only direct, uniquely owned directory children
 /// are patched incrementally. Consumers must not mutate the exposed maps.
 final class WorkspaceExplorerProjectionIndex {
+  WorkspaceExplorerProjectionIndex({this.sparseMetadata = true});
+
+  /// Patch same-order canonical directories without rebuilding their maps.
+  final bool sparseMetadata;
+
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
   final entryByNodeId = <String, native.WorkspaceFileEntry>{};
@@ -32,6 +37,7 @@ final class WorkspaceExplorerProjectionIndex {
   }
 
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
+    if (sparseMetadata && _directPaths && _tryApplySameOrder(delta)) return;
     final affectedDirectories = <String>{
       ...delta.removedDirectoryPaths,
       for (final directory in delta.changedDirectories) directory.relativePath,
@@ -95,6 +101,74 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// A previously validated directory with precisely the same ordered
+  /// paths cannot acquire overlapping or duplicate ownership. Reconcile
+  /// all entry metadata before touching any live maps; if any directory
+  /// changes shape, or binding IDs are noncanonical, use the original path.
+  bool _tryApplySameOrder(native.WorkspaceExplorerProjectionDelta delta) {
+    if (delta.changedDirectories.isEmpty ||
+        delta.removedDirectoryPaths.isNotEmpty ||
+        !delta.changedBindings.every(_isDirectBinding)) {
+      return false;
+    }
+    final seen = <String>{};
+    final patches = <_DirectoryMetadataPatch>[];
+    for (final directory in delta.changedDirectories) {
+      final path = directory.relativePath;
+      if (!seen.add(path)) return false;
+      final previous = childrenByDirectory[path];
+      final current = directory.children;
+      if (previous == null || previous.length != current.length) return false;
+      if (identical(previous, current)) continue;
+      List<native.WorkspaceFileEntry>? reconciled;
+      final changed = <native.WorkspaceFileEntry>[];
+      for (var i = 0; i < current.length; i++) {
+        final old = previous[i];
+        final next = current[i];
+        if (old.relativePath != next.relativePath) return false;
+        // The generated value equality includes every native entry field.
+        // Reuse equal rows even when FRB decoded fresh entry objects.
+        if (old == next) continue;
+        reconciled ??= List<native.WorkspaceFileEntry>.of(previous);
+        reconciled[i] = next;
+        changed.add(next);
+      }
+      if (reconciled != null) {
+        patches.add(_DirectoryMetadataPatch(path, reconciled, changed));
+      }
+    }
+
+    // Binding changes are authoritative and applied before entry patches.
+    // Equal entries keep their previous object identity in both indexes.
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      entryByNodeId.remove(id);
+    }
+    for (final binding in delta.changedBindings) {
+      _bindingPaths[binding.nodeId] = binding.relativePath;
+    }
+    for (final patch in patches) {
+      childrenByDirectory[patch.path] = patch.children;
+      for (final entry in patch.changed) {
+        final path = entry.relativePath;
+        entryByPath[path] = entry;
+        final id = _nodeId(path);
+        if (_bindingPaths[id] == path) {
+          entryByNodeId[id] = entry;
+        }
+      }
+    }
+    for (final binding in delta.changedBindings) {
+      final entry = entryByPath[binding.relativePath];
+      if (entry == null) {
+        entryByNodeId.remove(binding.nodeId);
+      } else {
+        entryByNodeId[binding.nodeId] = entry;
+      }
+    }
+    return true;
   }
 
   /// Resolve only requested paths in the canonical index. For arbitrary
@@ -182,4 +256,14 @@ final class WorkspaceExplorerProjectionIndex {
     }
     return true;
   }
+}
+
+/// Owns the reconciled list and only its changed entries. The previous
+/// directory list and its immutable entry objects are never modified.
+final class _DirectoryMetadataPatch {
+  _DirectoryMetadataPatch(this.path, this.children, this.changed);
+
+  final String path;
+  final List<native.WorkspaceFileEntry> children;
+  final List<native.WorkspaceFileEntry> changed;
 }
