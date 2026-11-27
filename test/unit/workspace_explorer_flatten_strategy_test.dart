@@ -4004,151 +4004,338 @@ void main() {
     );
   });
 
-  test(
-    'benchmark wide nested mixed directory incremental publications',
-    () {
-      final seed = _wideRootFixture(40000);
-      final initialIds = List<String>.of(seed[_root]!.childIds);
-      const parent = 'large';
-      for (final id in initialIds) {
-        seed[id] = _node(id, parent);
-      }
-      final folders = <String>[];
-      for (var i = 0; i < 16; i++) {
-        final folder = 'nested-mixed-$i';
-        final leaves = [for (var j = 0; j < 24; j++) '$folder/leaf-$j'];
-        initialIds.insert(i * 2300, folder);
-        folders.add(folder);
-        seed[folder] = _node(folder, parent, children: leaves);
-        for (final id in leaves) {
-          seed[id] = _node(id, folder);
+  for (final nested in [false, true]) {
+    test(
+      'compact wide file blocks preserve rows through promotion and demotion (nested=$nested)',
+      () {
+        final seed = _wideRootFixture(3000);
+        final ids = List<String>.of(seed[_root]!.childIds);
+        final parent = nested ? 'wide' : _root;
+        const folder = 'existing-folder';
+        const target = 'file-260.dart';
+        const leaf = 'new-leaf';
+        const stableId = 'file-261.dart';
+        const distantId = 'file-2900.dart';
+        for (final id in ids) {
+          seed[id] = _node(id, parent);
         }
-      }
-      seed[parent] = _node(parent, 'wrapper', children: List.of(initialIds));
-      seed['wrapper'] = _node('wrapper', _root, children: [parent]);
-      seed[_root] = _node(_root, '', children: ['wrapper']);
-      ({int elapsed, int cold, List<Object> rows}) run(
-        bool optimized,
-        bool structural,
-      ) {
-        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
-          ..replace(seed.entries);
-        final strategy = WorkspaceExplorerFlattenStrategy(
-          wideMixedBranches: optimized,
+        ids.insert(nested ? 1800 : 0, folder);
+        seed[folder] = _node(folder, parent, children: ['existing-leaf']);
+        seed['existing-leaf'] = _node('existing-leaf', folder);
+        if (nested) {
+          seed[_root] = _node(_root, '', children: [parent]);
+          seed[parent] = _node(parent, _root, children: List.of(ids));
+        } else {
+          seed[_root] = _node(_root, '', children: List.of(ids));
+        }
+        // A detached child of a file is not a visible row.
+        seed['detached'] = _node('detached', target);
+        final harness = _Harness(seed);
+        addTearDown(harness.dispose);
+        harness.expand([if (nested) parent, folder]);
+        final controller = harness.controller;
+        final initial = controller.visibleNodes as tree.IndexedVisibleRows;
+        final initialData = harness.data;
+        final targetIndex = controller.indexOfNode(target);
+        final stable = initial[controller.indexOfNode(stableId)];
+        final distant = initial[controller.indexOfNode(distantId)];
+        final initialTarget = initial[targetIndex];
+        expect(initialTarget.type, tree.NodeType.file);
+        expect(controller.indexOfNode('detached'), -1);
+        harness.select(stableId);
+        harness.store.put(target, _node(target, parent, children: [leaf]));
+        harness.store.put(leaf, _node(leaf, target));
+        harness.publish();
+        harness.expand([target]);
+        expect(
+          controller.indexOfNode(leaf),
+          controller.indexOfNode(target) + 1,
         );
-        final initial = _data(store.snapshot());
-        strategy.prepareUpdate(initial, store.takeChangedKeys());
-        final coldWatch = Stopwatch()..start();
-        final controller = tree.DirectoryTreeController(
-          data: initial,
-          flattenStrategy: strategy,
-          immutableVisibleRows: true,
-          lazyLookupIndexes: true,
+        expect(
+          controller.visibleNodes[controller.indexOfNode(leaf)].depth,
+          nested ? 2 : 1,
         );
-        controller.expansions.expandAll([
-          'wrapper',
+        expect(
+          controller.visibleNodes[controller.indexOfNode(stableId)],
+          same(stable),
+        );
+        expect(
+          controller.visibleNodes[controller.indexOfNode(distantId)],
+          same(distant),
+        );
+        expect(initial.indexOfVisibleNode(target, initialData), targetIndex);
+        expect(initial[targetIndex], same(initialTarget));
+        expect(initial.indexOfVisibleNode('detached', initialData), -1);
+        expect(controller.selection.selectedIds, contains(stableId));
+
+        // Metadata and length-changing edits around the promoted block.
+        final removed = ids.removeAt(150);
+        ids.insert(10, 'added-a');
+        ids.insert(2600, 'added-b');
+        harness.store.remove(removed);
+        harness.store.put('added-a', _node('added-a', parent));
+        harness.store.put('added-b', _node('added-b', parent));
+        harness.store.put(
           parent,
-          ...folders.take(8),
-        ]);
-        final stable = controller.visibleNodes.last;
-        final initialIndex = controller.indexOfNode(stable.id);
-        coldWatch.stop();
-        expect(initialIndex, controller.visibleNodes.length - 1);
-        var children = List<String>.of(initialIds);
-        var elapsed = 0;
-        for (var batch = 0; batch < 12; batch++) {
-          final watch = Stopwatch()..start();
-          String? removedA;
-          String? removedB;
-          String? addedA;
-          String? addedB;
-          if (structural) {
-            children = List<String>.of(children);
-            removedA = children.removeAt(10000 + batch * 3);
-            removedB = children.removeAt(34000 + batch * 5);
-            addedA = 'nested-a-$batch';
-            addedB = 'nested-b-$batch';
-            children.insert(100 + batch * 7, addedA);
-            children.insert(22000 + batch * 11, addedB);
-            store.remove(removedA);
-            store.remove(removedB);
-            store.put(addedA, _node(addedA, parent));
-            store.put(addedB, _node(addedB, parent));
-            store.put(parent, seed[parent]!.copyWith(childIds: children));
-          } else {
-            for (var i = 0; i < 24; i++) {
-              final id = 'file-${38000 - batch * 30 - i}.dart';
-              store.put(id, seed[id]!.copyWith(name: 'batch-$batch-$i'));
-            }
-          }
-          final leaf = '${folders[batch % 8]}/leaf-0';
-          store.put(leaf, seed[leaf]!.copyWith(name: 'leaf-$batch'));
-          final data = _data(store.snapshot());
-          strategy.prepareUpdate(data, store.takeChangedKeys());
-          controller.rebuild(data);
-          if (batch.isEven) {
-            controller.expansions.expandAll([folders[8]]);
-          } else {
-            controller.collapse(folders[8]);
-          }
-          final leafIndex = controller.indexOfNode(leaf);
-          final stableIndex = controller.indexOfNode(stable.id);
-          final leafRow = controller.visibleNodes[leafIndex];
-          if (structural) {
-            expect(controller.indexOfNode(removedA!), -1);
-            expect(controller.indexOfNode(removedB!), -1);
-            expect(
-              controller.visibleNodes[controller.indexOfNode(addedA!)].id,
-              addedA,
-            );
-            expect(
-              controller.visibleNodes[controller.indexOfNode(addedB!)].id,
-              addedB,
-            );
-          }
-          watch.stop();
-          elapsed += watch.elapsedMicroseconds;
-          expect(leafRow.name, 'leaf-$batch');
-          expect(stableIndex, controller.visibleNodes.length - 1);
-          if (optimized) expect(controller.visibleNodes.last, same(stable));
-        }
-        final rows = controller.visibleNodes.map(_fields).toList();
-        controller.dispose();
-        return (
-          elapsed: elapsed,
-          cold: coldWatch.elapsedMicroseconds,
-          rows: rows,
+          _node(parent, nested ? _root : '', children: List.of(ids)),
         );
+        harness.store.put(
+          'file-2000.dart',
+          _node('file-2000.dart', parent, name: 'renamed'),
+        );
+        harness.publish();
+        expect(controller.indexOfNode(removed), -1);
+        expect(
+          controller
+              .visibleNodes[controller.indexOfNode('file-2000.dart')]
+              .name,
+          'renamed',
+        );
+        expect(
+          controller.visibleNodes[controller.indexOfNode(stableId)],
+          same(stable),
+        );
+        expect(
+          controller.visibleNodes[controller.indexOfNode(distantId)],
+          same(distant),
+        );
+
+        // Demote a previously mixed block after its last folder becomes a file.
+        harness.store.remove(leaf);
+        harness.store.put(target, _node(target, parent, name: 'file again'));
+        harness.publish();
+        expect(controller.indexOfNode(leaf), -1);
+        expect(controller.indexOfNode('detached'), -1);
+        expect(
+          controller.visibleNodes[controller.indexOfNode(target)].type,
+          tree.NodeType.file,
+        );
+        expect(
+          controller.visibleNodes[controller.indexOfNode(stableId)],
+          same(stable),
+        );
+        expect(
+          controller.visibleNodes[controller.indexOfNode(distantId)],
+          same(distant),
+        );
+        final rows = controller.visibleNodes as tree.IndexedVisibleRows;
+        final at = controller.indexOfNode(target);
+        for (final start in [0, 127, 255, at - 2, rows.length - 4]) {
+          final end = start + 4;
+          expect(
+            rows.getRange(start, end).map(_fields).toList(),
+            rows.sublist(start, end).map(_fields).toList(),
+          );
+        }
+        expect(() => rows[0] = initialTarget, throwsUnsupportedError);
+        expect(() => rows.length = 0, throwsUnsupportedError);
+        expect(initial[targetIndex], same(initialTarget));
+        harness.filter('file again');
+        harness.filter('');
+        harness.check();
+      },
+    );
+  }
+
+  test(
+    'compact wide file blocks avoid duplicate graph reads on cold build',
+    () {
+      final seed = _wideRootFixture(6000);
+      final ids = List<String>.of(seed[_root]!.childIds);
+      ids.insert(0, 'folder');
+      seed['folder'] = _node('folder', _root, children: ['leaf']);
+      seed['leaf'] = _node('leaf', 'folder');
+      seed[_root] = _node(_root, '', children: ids);
+      final expected = const _ReferenceFlatten().flatten(
+        data: _data(seed),
+        expandedIds: {'folder'},
+      );
+
+      int run(bool compact) {
+        final graph = _CountedRootNodes(Map.unmodifiable(seed));
+        final data = _data(graph);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          compactWideFileBlocks: compact,
+        );
+        final rows = strategy.flatten(data: data, expandedIds: {'folder'});
+        final reads = graph.reads;
+        _expectRows(rows, expected);
+        final indexed = rows as tree.IndexedVisibleRows;
+        for (var i = 0; i < rows.length; i++) {
+          expect(indexed.indexOfVisibleNode(rows[i].id, data), i);
+        }
+        return reads;
       }
 
-      for (final structural in [false, true]) {
-        final reference = run(false, structural);
-        final before = <int>[];
-        final after = <int>[];
-        final beforeCold = <int>[];
-        final afterCold = <int>[];
-        for (var sample = 0; sample < 7; sample++) {
-          for (final optimized
-              in sample.isEven ? [false, true] : [true, false]) {
-            final result = run(optimized, structural);
-            expect(result.rows, reference.rows);
-            (optimized ? after : before).add(result.elapsed);
-            (optimized ? afterCold : beforeCold).add(result.cold);
+      final before = run(false);
+      final after = run(true);
+      expect(before, greaterThanOrEqualTo(12000));
+      expect(after, lessThan(6100));
+      expect(after, lessThan(before * 0.55));
+      // ignore: avoid_print
+      print('Compact wide root cold node lookups: $before -> $after');
+    },
+  );
+
+  for (final mode in ['phase54', 'nested', 'root']) {
+    test(
+      mode == 'phase54'
+          ? 'benchmark wide nested mixed directory incremental publications'
+          : 'benchmark compact wide file blocks $mode',
+      () {
+        final seed = _wideRootFixture(40000);
+        final initialIds = List<String>.of(seed[_root]!.childIds);
+        final parent = mode == 'root' ? _root : 'large';
+        for (final id in initialIds) {
+          seed[id] = _node(id, parent);
+        }
+        final folders = <String>[];
+        for (var i = 0; i < 16; i++) {
+          final folder = 'nested-mixed-$i';
+          final leaves = [for (var j = 0; j < 24; j++) '$folder/leaf-$j'];
+          initialIds.insert(i * 2300, folder);
+          folders.add(folder);
+          seed[folder] = _node(folder, parent, children: leaves);
+          for (final id in leaves) {
+            seed[id] = _node(id, folder);
           }
         }
-        before.sort();
-        after.sort();
-        beforeCold.sort();
-        afterCold.sort();
-        final oldMs = before[3] / 1000;
-        final newMs = after[3] / 1000;
-        // ignore: avoid_print
-        print(
-          'Explorer wide nested mixed structural=$structural nodes=${seed.length} old_ms=$oldMs new_ms=$newMs speedup=${oldMs / newMs} cold_old_ms=${beforeCold[3] / 1000} cold_new_ms=${afterCold[3] / 1000}',
-        );
-      }
-    },
-    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
-    timeout: const Timeout(Duration(minutes: 10)),
-  );
+        if (parent == _root) {
+          seed[_root] = _node(_root, '', children: List.of(initialIds));
+        } else {
+          seed[parent] = _node(
+            parent,
+            'wrapper',
+            children: List.of(initialIds),
+          );
+          seed['wrapper'] = _node('wrapper', _root, children: [parent]);
+          seed[_root] = _node(_root, '', children: ['wrapper']);
+        }
+        ({int elapsed, int cold, List<Object> rows}) run(
+          bool optimized,
+          bool structural,
+        ) {
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            wideMixedBranches: mode != 'phase54' || optimized,
+            compactWideFileBlocks: mode != 'phase54' && optimized,
+          );
+          final initial = _data(store.snapshot());
+          strategy.prepareUpdate(initial, store.takeChangedKeys());
+          final coldWatch = Stopwatch()..start();
+          final controller = tree.DirectoryTreeController(
+            data: initial,
+            flattenStrategy: strategy,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          controller.expansions.expandAll([
+            if (parent != _root) ...['wrapper', parent],
+            ...folders.take(8),
+          ]);
+          final stable = controller.visibleNodes.last;
+          final initialIndex = controller.indexOfNode(stable.id);
+          coldWatch.stop();
+          expect(initialIndex, controller.visibleNodes.length - 1);
+          var children = List<String>.of(initialIds);
+          var elapsed = 0;
+          for (var batch = 0; batch < 12; batch++) {
+            final watch = Stopwatch()..start();
+            String? removedA;
+            String? removedB;
+            String? addedA;
+            String? addedB;
+            if (structural) {
+              children = List<String>.of(children);
+              removedA = children.removeAt(10000 + batch * 3);
+              removedB = children.removeAt(34000 + batch * 5);
+              addedA = 'nested-a-$batch';
+              addedB = 'nested-b-$batch';
+              children.insert(100 + batch * 7, addedA);
+              children.insert(22000 + batch * 11, addedB);
+              store.remove(removedA);
+              store.remove(removedB);
+              store.put(addedA, _node(addedA, parent));
+              store.put(addedB, _node(addedB, parent));
+              store.put(parent, seed[parent]!.copyWith(childIds: children));
+            } else {
+              for (var i = 0; i < 24; i++) {
+                final id = 'file-${38000 - batch * 30 - i}.dart';
+                store.put(id, seed[id]!.copyWith(name: 'batch-$batch-$i'));
+              }
+            }
+            final leaf = '${folders[batch % 8]}/leaf-0';
+            store.put(leaf, seed[leaf]!.copyWith(name: 'leaf-$batch'));
+            final data = _data(store.snapshot());
+            strategy.prepareUpdate(data, store.takeChangedKeys());
+            controller.rebuild(data);
+            if (batch.isEven) {
+              controller.expansions.expandAll([folders[8]]);
+            } else {
+              controller.collapse(folders[8]);
+            }
+            final leafIndex = controller.indexOfNode(leaf);
+            final stableIndex = controller.indexOfNode(stable.id);
+            final leafRow = controller.visibleNodes[leafIndex];
+            if (structural) {
+              expect(controller.indexOfNode(removedA!), -1);
+              expect(controller.indexOfNode(removedB!), -1);
+              expect(
+                controller.visibleNodes[controller.indexOfNode(addedA!)].id,
+                addedA,
+              );
+              expect(
+                controller.visibleNodes[controller.indexOfNode(addedB!)].id,
+                addedB,
+              );
+            }
+            watch.stop();
+            elapsed += watch.elapsedMicroseconds;
+            expect(leafRow.name, 'leaf-$batch');
+            expect(stableIndex, controller.visibleNodes.length - 1);
+            if (optimized || mode != 'phase54') {
+              expect(controller.visibleNodes.last, same(stable));
+            }
+          }
+          final rows = controller.visibleNodes.map(_fields).toList();
+          controller.dispose();
+          return (
+            elapsed: elapsed,
+            cold: coldWatch.elapsedMicroseconds,
+            rows: rows,
+          );
+        }
+
+        for (final structural in [false, true]) {
+          final reference = run(false, structural);
+          final before = <int>[];
+          final after = <int>[];
+          final beforeCold = <int>[];
+          final afterCold = <int>[];
+          for (var sample = 0; sample < 7; sample++) {
+            for (final optimized
+                in sample.isEven ? [false, true] : [true, false]) {
+              final result = run(optimized, structural);
+              expect(result.rows, reference.rows);
+              (optimized ? after : before).add(result.elapsed);
+              (optimized ? afterCold : beforeCold).add(result.cold);
+            }
+          }
+          before.sort();
+          after.sort();
+          beforeCold.sort();
+          afterCold.sort();
+          final oldMs = before[3] / 1000;
+          final newMs = after[3] / 1000;
+          // ignore: avoid_print
+          print(
+            'Explorer wide blocks mode=$mode structural=$structural nodes=${seed.length} old_ms=$oldMs new_ms=$newMs speedup=${oldMs / newMs} cold_old_ms=${beforeCold[3] / 1000} cold_new_ms=${afterCold[3] / 1000}',
+          );
+        }
+      },
+      skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+  }
 }

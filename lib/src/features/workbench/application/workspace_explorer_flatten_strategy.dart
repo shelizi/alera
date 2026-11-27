@@ -39,6 +39,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.wideMixedRoot = true,
     this.mixedRootSplices = true,
     this.wideMixedBranches = true,
+    this.compactWideFileBlocks = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -79,6 +80,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Reuse wide block snapshots inside expanded mixed directories.
   final bool wideMixedBranches;
+
+  /// Store pure-file wide blocks without allocating per-child branches.
+  final bool compactWideFileBlocks;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -809,6 +813,24 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         blocks.add(priorBlock);
         continue;
       }
+      if (compactWideFileBlocks) {
+        final block = _buildCompactWideBlock(
+          data,
+          root,
+          expandedIds,
+          range,
+          previous: previous,
+          old: old,
+          priorBlock: priorBlock,
+          dirty: dirty,
+          verifiedLinks: verifiedLinks,
+          childDepth: childDepth,
+          prefixRows: prefixRows,
+        );
+        if (block == null) return null;
+        blocks.add(block);
+        continue;
+      }
       final branches = <String, _VisibleBranch>{};
       var unchanged = priorBlock != null;
       for (var i = range.start; i < range.end; i++) {
@@ -850,6 +872,114 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       return old;
     }
     return _WideMixedRootRows(root.id, layout, blocks, header: header);
+  }
+
+  _WideRootBlock? _buildCompactWideBlock(
+    tree.TreeData data,
+    tree.TreeNode parent,
+    Set<String> expandedIds,
+    _WideRootRange range, {
+    required tree.TreeData? previous,
+    required _WideMixedRootRows? old,
+    required _WideRootBlock? priorBlock,
+    required Set<String> dirty,
+    required _PendingChildLinks? verifiedLinks,
+    required int childDepth,
+    required List<tree.VisibleNode> prefixRows,
+  }) {
+    List<tree.VisibleNode>? files = [];
+    Map<String, _VisibleBranch>? branches;
+    var unchanged = priorBlock != null;
+
+    void addFile(tree.VisibleNode row, _VisibleBranch? prior) {
+      final compact = files;
+      if (compact != null) {
+        compact.add(row);
+      } else {
+        branches![row.id] =
+            prior != null &&
+                prior.rows.length == 1 &&
+                identical(prior.rows.first, row)
+            ? prior
+            : _VisibleBranch([row]);
+      }
+    }
+
+    for (var i = range.start; i < range.end; i++) {
+      final id = parent.childIds[i];
+      if (i + 1 < prefixRows.length) {
+        addFile(prefixRows[i + 1], null);
+        unchanged = false;
+        continue;
+      }
+      final node = data.nodes[id];
+      if (node == null ||
+          node.id != id ||
+          node.parentId != parent.id ||
+          node.type == tree.NodeType.root ||
+          (node.type == tree.NodeType.file && node.childIds.isNotEmpty)) {
+        return null;
+      }
+
+      // A retained range has exactly the same local child slots. A new
+      // range may contain shifted children, resolved through the old layout.
+      final oldIndex = priorBlock == null ? old?.layout.blockFor(id) : null;
+      final oldBlock =
+          priorBlock ?? (oldIndex == null ? null : old!.blocks[oldIndex]);
+      final prior = oldBlock?.branches?[id];
+      if (node.type == tree.NodeType.file) {
+        final tree.VisibleNode? priorRow;
+        if (oldBlock != null && oldBlock.compact) {
+          final offset = priorBlock != null
+              ? i - range.start
+              : old!.layout.offsetOf(id);
+          priorRow = oldBlock.rows[offset];
+        } else {
+          priorRow =
+              prior != null &&
+                  prior.rows.length == 1 &&
+                  prior.rows.first.type == tree.NodeType.file
+              ? prior.rows.first
+              : null;
+        }
+        final row =
+            priorRow != null &&
+                (!dirty.contains(id) || identical(previous?.nodes[id], node))
+            ? priorRow
+            : _row(node, childDepth);
+        addFile(row, prior);
+        unchanged = unchanged && identical(row, priorRow);
+        continue;
+      }
+
+      // Promote only this block when a folder is encountered. Already
+      // constructed leaf rows retain their identity during promotion.
+      if (files != null) {
+        branches = {
+          for (final row in files) row.id: _VisibleBranch([row]),
+        };
+        files = null;
+      }
+      final branch = _buildBranch(
+        data,
+        expandedIds,
+        id,
+        parent.id,
+        childDepth,
+        previous: old == null ? null : previous,
+        old: prior,
+        dirty: dirty,
+        verifiedLinks: verifiedLinks,
+      );
+      if (branch == null) return null;
+      branches![id] = branch;
+      unchanged = unchanged && identical(prior, branch);
+    }
+
+    if (unchanged) return priorBlock;
+    return files != null
+        ? _WideRootBlock.files(files)
+        : _WideRootBlock(branches!, parent.id);
   }
 
   _WideRootFileRows? _buildWideRootFiles(

@@ -36,10 +36,13 @@ final class _WideRootLayout {
     return block;
   }
 
+  /// Only use after blockFor has validated this ID and its current slot.
+  int offsetOf(String id) => (edits[id] ?? base[id])!.offset;
+
   int? positionOf(String id) {
     final block = blockFor(id);
     if (block == null) return null;
-    return ranges[block].start + (edits[id] ?? base[id])!.offset;
+    return ranges[block].start + offsetOf(id);
   }
 
   bool contains(String id) => blockFor(id) != null;

@@ -2,11 +2,20 @@ part of 'workspace_explorer_flatten_strategy.dart';
 
 const _wideRootBlockSize = 128;
 
+/// Leaf-only blocks own one contiguous row buffer. Their direct-child
+/// offsets already live in the validated wide layout, so no branch map,
+/// per-file list, or block-local lookup index is required.
 final class _WideRootBlock {
-  _WideRootBlock(this.branches, String root)
-    : rows = _SegmentedVisibleRows(branches, parentId: root);
-  final Map<String, _VisibleBranch> branches;
-  final _SegmentedVisibleRows rows;
+  _WideRootBlock(Map<String, _VisibleBranch> branches, String root)
+    : branches = branches,
+      rows = _SegmentedVisibleRows(branches, parentId: root);
+
+  _WideRootBlock.files(this.rows) : branches = null;
+
+  final Map<String, _VisibleBranch>? branches;
+  final List<tree.VisibleNode> rows;
+
+  bool get compact => branches == null;
 }
 
 /// Block offsets are independent of the local branch row buffers.
@@ -36,7 +45,7 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
 
   _VisibleBranch? branchFor(String id) {
     final block = layout.blockFor(id);
-    return block == null ? null : blocks[block].branches[id];
+    return block == null ? null : blocks[block].branches?[id];
   }
 
   @override
@@ -57,7 +66,16 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
       if (node.parentId == rootId) {
         final block = layout.blockFor(current);
         if (block == null) return -1;
-        final local = blocks[block].rows.indexOfVisibleNode(nodeId, data);
+        final entry = blocks[block];
+        if (entry.compact) {
+          if (current != nodeId) return -1;
+          final local = layout.offsetOf(current);
+          return _storage.startOf(block) + local;
+        }
+        final local = (entry.rows as _SegmentedVisibleRows).indexOfVisibleNode(
+          nodeId,
+          data,
+        );
         return local < 0 ? -1 : _storage.startOf(block) + local;
       }
       if (node.parentId.isEmpty) return -1;
