@@ -39,11 +39,13 @@ class DirectoryTreeController extends ChangeNotifier {
     this.autoExpandVisibleRoot = true,
     this.lazyLookupIndexes = false,
     this.immutableVisibleRows = false,
+    bool trackExpansionChanges = false,
   })  : _data = data,
         _ownsExpansions = expansions == null,
         _ownsSelection = selection == null,
         expansions = expansions ??
             ExpansionController(
+              trackChanges: trackExpansionChanges,
               initiallyExpanded: _initialExpandedIds(
                 data,
                 includeVisibleRoot: autoExpandVisibleRoot,

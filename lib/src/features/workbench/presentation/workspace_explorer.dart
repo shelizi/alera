@@ -245,6 +245,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       flattenStrategy: _flattenStrategy,
       lazyLookupIndexes: true,
       immutableVisibleRows: true,
+      trackExpansionChanges: true,
     );
     unawaited(_bootstrapExplorer());
   }
@@ -289,6 +290,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
         flattenStrategy: _flattenStrategy,
         lazyLookupIndexes: true,
         immutableVisibleRows: true,
+        trackExpansionChanges: true,
       );
       unawaited(_restartExplorer());
     } else if (oldWidget.workspace.branch != widget.workspace.branch) {

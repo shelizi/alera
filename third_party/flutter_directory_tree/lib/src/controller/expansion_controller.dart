@@ -1,4 +1,6 @@
 // lib/src/controller/expansion_controller.dart
+import 'dart:collection';
+
 import 'package:directory_tree/directory_tree.dart';
 import 'package:flutter/foundation.dart';
 
@@ -12,10 +14,18 @@ class ExpansionController extends ChangeNotifier {
   ///
   /// * [initiallyExpanded]: A set of IDs that should be expanded by default.
   /// * [state]: A full [ExpansionSet] object (advanced usage).
-  ExpansionController({Set<String>? initiallyExpanded, ExpansionSet? state})
-      : _state = state ?? ExpansionSet(initiallyExpanded: initiallyExpanded);
+  /// [trackChanges] exposes a bounded revision journal for consumers
+  /// that incrementally flatten the tree. Externally owned states retain
+  /// the original behavior, since they can change outside this controller.
+  ExpansionController({
+    Set<String>? initiallyExpanded,
+    ExpansionSet? state,
+    bool trackChanges = false,
+  })  : _state = state ?? ExpansionSet(initiallyExpanded: initiallyExpanded),
+        _journal = trackChanges && state == null ? _ExpansionJournal() : null;
 
   final ExpansionSet _state;
+  final _ExpansionJournal? _journal;
   bool _batching = false;
   bool _dirty = false;
 
@@ -46,12 +56,16 @@ class ExpansionController extends ChangeNotifier {
   ///
   /// Notifies listeners if the state actually changes.
   void setExpanded(String id, bool expanded) {
-    _markChanged(_state.setExpanded(id, expanded));
+    final changed = _state.setExpanded(id, expanded);
+    if (changed) _journal?.record(id);
+    _markChanged(changed);
   }
 
   /// Inverts the expansion state of the node (open -> closed, or closed -> open).
   void toggle(String id) {
-    _markChanged(_state.toggle(id));
+    final changed = _state.toggle(id);
+    if (changed) _journal?.record(id);
+    _markChanged(changed);
   }
 
   /// Expands all nodes in the provided [ids] list.
@@ -59,23 +73,51 @@ class ExpansionController extends ChangeNotifier {
   /// Operations are batched to emit a single change notification.
   void expandAll(Iterable<String> ids) {
     performBatch(() {
-      _markChanged(_state.expandAll(ids));
+      if (_journal == null) {
+        _markChanged(_state.expandAll(ids));
+      } else {
+        for (final id in ids) {
+          setExpanded(id, true);
+        }
+      }
     });
   }
 
   /// Closes all currently expanded folders.
   void collapseAll() {
     performBatch(() {
+      final journal = _journal;
+      if (journal != null) {
+        final ids = _state.expandedIds;
+        if (ids.length > _ExpansionJournal.capacity) {
+          journal.invalidate();
+        } else {
+          for (final id in ids) {
+            journal.record(id);
+          }
+        }
+      }
       _markChanged(_state.collapseAll());
     });
   }
 
   /// Returns a live view of the set of currently expanded node IDs.
-  Set<String> get expandedIds => _state.expandedIds;
+  Set<String> get expandedIds {
+    final ids = _state.expandedIds;
+    final journal = _journal;
+    return journal == null ? ids : ExpansionChangeView._(ids, journal);
+  }
 
   /// Keep only ids that still exist in the new tree.
   void retainWhere(bool Function(String id) test) {
-    _markChanged(_state.retainWhere(test));
+    final journal = _journal;
+    _markChanged(_state.retainWhere(journal == null
+        ? test
+        : (id) {
+            final retain = test(id);
+            if (!retain) journal.record(id);
+            return retain;
+          }));
   }
 
   /// Returns a snapshot of the current expansion state.
@@ -90,5 +132,60 @@ class ExpansionController extends ChangeNotifier {
     } else {
       notifyListeners();
     }
+  }
+}
+
+/// Read-only live membership plus a captured revision of its controller.
+/// Old views are revision tokens, not immutable membership snapshots.
+/// Consumers must use [changesSince] or rebuild from current membership.
+final class ExpansionChangeView extends UnmodifiableSetView<String> {
+  ExpansionChangeView._(super.ids, this._journal)
+      : revision = _journal.revision;
+
+  final _ExpansionJournal _journal;
+
+  /// Revision captured when this view was returned.
+  final int revision;
+
+  /// IDs touched since [previous], possibly including reverted toggles.
+  /// Null means a different source, expired history or a stale current view.
+  Set<String>? changesSince(ExpansionChangeView previous) {
+    if (!identical(_journal, previous._journal) ||
+        revision != _journal.revision) {
+      return null;
+    }
+    return _journal.changesSince(previous.revision);
+  }
+}
+
+/// One fixed-size ring, no chain of prior sets or full-set copies.
+/// A bulk reset/overflow is explicitly distinguishable from an empty delta.
+final class _ExpansionJournal {
+  static const capacity = 512;
+  final _ids = List<String?>.filled(capacity, null);
+  int revision = 0;
+  int _floor = 0;
+
+  void record(String id) {
+    _ids[revision % capacity] = id;
+    revision++;
+  }
+
+  void invalidate() {
+    revision++;
+    _floor = revision;
+    _ids.fillRange(0, capacity, null);
+  }
+
+  Set<String>? changesSince(int oldRevision) {
+    if (oldRevision < _floor ||
+        oldRevision > revision ||
+        revision - oldRevision > capacity) {
+      return null;
+    }
+    if (oldRevision == revision) return const {};
+    return {
+      for (var i = oldRevision; i < revision; i++) _ids[i % capacity]!,
+    };
   }
 }

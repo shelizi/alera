@@ -110,7 +110,33 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
   tree.TreeData? _previousData;
+  // A tracked view is a revision token, not a frozen membership set.
+  // Ordinary callers continue to use an independent set snapshot.
   Set<String> _previousExpanded = const {};
+
+  Set<String> _rememberExpanded(Set<String> ids) =>
+      ids is tree.ExpansionChangeView ? ids : Set<String>.of(ids);
+
+  Iterable<String>? _expandedChanges(Set<String> ids) {
+    final old = _previousExpanded;
+    if (old is tree.ExpansionChangeView) {
+      return ids is tree.ExpansionChangeView ? ids.changesSince(old) : null;
+    }
+    return _compareExpanded(old, ids);
+  }
+
+  static Iterable<String> _compareExpanded(
+    Set<String> old,
+    Set<String> next,
+  ) sync* {
+    for (final id in old) {
+      if (!next.contains(id)) yield id;
+    }
+    for (final id in next) {
+      if (!old.contains(id)) yield id;
+    }
+  }
+
   Map<String, _VisibleBranch> _branches = const {};
   List<String> _previousOrder = const [];
   List<tree.VisibleNode>? _previousRows;
@@ -129,13 +155,17 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     String? filterQuery,
   }) {
     final previous = _previousData;
-    final changed = identical(data, previous)
+    var changed = identical(data, previous)
         ? const <String>{}
         : identical(data, _pendingData)
         ? _pendingChanges
         : null;
     _pendingData = null;
     _pendingChanges = null;
+    final expansionChanges = _expandedChanges(expandedIds);
+    // A live tracked set cannot reconstruct an expired prior membership.
+    // Disable all reuse and build from the authoritative current graph.
+    if (expansionChanges == null) changed = null;
 
     List<tree.VisibleNode> fallback() {
       _previousData = null;
@@ -214,6 +244,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
                   data,
                   root,
                   expandedIds,
+                  expansionChanges: expansionChanges ?? const [],
                   previous: previous,
                   changed: changed,
                 )
@@ -221,7 +252,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       if (rows == null) return fallback();
       _previousData = data;
       _previousExpanded = rows is _WideMixedRootRows
-          ? Set<String>.of(expandedIds)
+          ? _rememberExpanded(expandedIds)
           : const {};
       _branches = const {};
       _previousOrder = const [];
@@ -289,11 +320,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       for (final id in changed) {
         if (!mark(id)) return fallback();
       }
-      for (final id in _previousExpanded) {
-        if (!expandedIds.contains(id) && !mark(id)) return fallback();
-      }
-      for (final id in expandedIds) {
-        if (!_previousExpanded.contains(id) && !mark(id)) return fallback();
+      for (final id in expansionChanges!) {
+        if (!mark(id)) return fallback();
       }
       // Ancestor walks can share provisional results, but no cached row
       // may be reused until every requested wide child edge is verified.
@@ -347,7 +375,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
             for (final branch in nextBranches.values) ...branch.rows,
           ]);
     _previousData = data;
-    _previousExpanded = Set<String>.of(expandedIds);
+    _previousExpanded = _rememberExpanded(expandedIds);
     _branches = nextBranches;
     _previousOrder = List<String>.of(root.childIds);
     _previousRows = rows;
@@ -763,6 +791,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     tree.TreeData data,
     tree.TreeNode root,
     Set<String> expandedIds, {
+    required Iterable<String> expansionChanges,
     required tree.TreeData? previous,
     required Set<String>? changed,
   }) {
@@ -808,11 +837,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       for (final id in changed!) {
         if (!mark(id)) return null;
       }
-      for (final id in _previousExpanded) {
-        if (!expandedIds.contains(id) && !mark(id)) return null;
-      }
-      for (final id in expandedIds) {
-        if (!_previousExpanded.contains(id) && !mark(id)) return null;
+      for (final id in expansionChanges) {
+        if (!mark(id)) return null;
       }
       if (!links.verify()) return null;
     }

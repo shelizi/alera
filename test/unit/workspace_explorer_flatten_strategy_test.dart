@@ -277,6 +277,236 @@ final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
 }
 
 void main() {
+  for (final folders in [320, 2000, 6000]) {
+    test(
+      'tracked expansion history safely invalidates cached rows (folders=$folders)',
+      () {
+        final seed = _fixture(folders, 20);
+        final ids = seed[_root]!.childIds;
+        final strategy = WorkspaceExplorerFlattenStrategy();
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        tree.TreeData snapshot() {
+          final data = _data(store.snapshot());
+          strategy.prepareUpdate(data, store.takeChangedKeys());
+          return data;
+        }
+
+        final controller = tree.DirectoryTreeController(
+          data: snapshot(),
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+          trackExpansionChanges: true,
+        );
+        addTearDown(controller.dispose);
+        controller.expansions.expandAll(ids);
+        final initial = controller.visibleNodes;
+        final initialFields = initial.map(_fields).toList();
+        final last = initial.last;
+        void check() {
+          final expected = const _ReferenceFlatten().flatten(
+            data: controller.data,
+            expandedIds: controller.expansions.expandedIds,
+            filterQuery: controller.filterQuery.isEmpty
+                ? null
+                : controller.filterQuery,
+          );
+          _expectRows(controller.visibleNodes, expected);
+          for (var i = 0; i < expected.length; i++) {
+            expect(controller.indexOfNode(expected[i].id), i);
+          }
+        }
+
+        final first = ids[0];
+        final second = ids[1];
+        controller.collapse(first);
+        check();
+        expect(controller.visibleNodes.last, same(last));
+        controller.expansions.performBatch(() {
+          controller.expand(first);
+          controller.collapse(second);
+          controller.expansions.toggle(first);
+          controller.expansions.toggle(first);
+        });
+        check();
+        expect(controller.visibleNodes.last, same(last));
+        final leaf = seed[first]!.childIds.first;
+        store.put(leaf, seed[leaf]!.copyWith(name: 'metadata edit'));
+        controller.rebuild(snapshot());
+        check();
+        expect(controller.visibleNodes.last, same(last));
+
+        // Removing an expanded folder is observed by retainWhere during
+        // the controller's suppressed publication and not lost.
+        final removedFolder = ids[2];
+        final removed = seed[removedFolder]!.childIds;
+        for (final id in removed) {
+          store.remove(id);
+        }
+        store.remove(removedFolder);
+        store.put(
+          _root,
+          seed[_root]!.copyWith(
+            childIds: ids.where((id) => id != removedFolder).toList(),
+          ),
+        );
+        controller.rebuild(snapshot());
+        expect(controller.expansions.isExpanded(removedFolder), isFalse);
+        check();
+        // A large reset or journal wrap must rebuild from current membership.
+        controller.expansions.collapseAll();
+        check();
+        controller.expansions.expandAll(ids.where((id) => id != removedFolder));
+        check();
+        controller.filterQuery = 'metadata edit';
+        check();
+        controller.expansions.toggle(first);
+        controller.filterQuery = '';
+        check();
+        expect(initial.map(_fields).toList(), initialFields);
+
+        // A caller supplying a plain set or a different tracked controller
+        // cannot reuse the prior controller's live revision token.
+        final plain = {first, ids.last};
+        strategy.prepareUpdate(controller.data, const {});
+        final rows = strategy.flatten(
+          data: controller.data,
+          expandedIds: plain,
+        );
+        _expectRows(
+          rows,
+          const _ReferenceFlatten().flatten(
+            data: controller.data,
+            expandedIds: plain,
+          ),
+        );
+        final foreign = tree.ExpansionController(
+          trackChanges: true,
+          initiallyExpanded: {second, ids.last},
+        );
+        addTearDown(foreign.dispose);
+        final foreignRows = strategy.flatten(
+          data: controller.data,
+          expandedIds: foreign.expandedIds,
+        );
+        _expectRows(
+          foreignRows,
+          const _ReferenceFlatten().flatten(
+            data: controller.data,
+            expandedIds: foreign.expandedIds,
+          ),
+        );
+        final restored = strategy.flatten(
+          data: controller.data,
+          expandedIds: controller.expansions.expandedIds,
+        );
+        _expectRows(restored, controller.visibleNodes);
+      },
+    );
+  }
+
+  test(
+    'benchmark journaled expansion invalidation',
+    () {
+      for (final shape in [(2000, 20), (10000, 4)]) {
+        final (folders, files) = shape;
+        final seed = _fixture(folders, files);
+        final ids = seed[_root]!.childIds;
+        final finalNodes = Map<String, tree.TreeNode>.of(seed);
+        final edits = <tree.TreeNode>[];
+        for (var i = 0; i < 120; i++) {
+          final folder = ids[(i * 127) % folders];
+          final leaf = seed[folder]!.childIds[i % files];
+          final next = seed[leaf]!.copyWith(name: 'journal-edit-$i');
+          edits.add(next);
+          finalNodes[leaf] = next;
+        }
+        final expected = const _ReferenceFlatten().flatten(
+          data: _data(Map.unmodifiable(finalNodes)),
+          expandedIds: ids.toSet(),
+        );
+        ({int metadata, int toggle}) run(bool track) {
+          final strategy = WorkspaceExplorerFlattenStrategy();
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          tree.TreeData snapshot() {
+            final data = _data(store.snapshot());
+            strategy.prepareUpdate(data, store.takeChangedKeys());
+            return data;
+          }
+
+          final controller = tree.DirectoryTreeController(
+            data: snapshot(),
+            flattenStrategy: strategy,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+            trackExpansionChanges: track,
+          );
+          controller.expansions.expandAll(ids);
+          final watch = Stopwatch();
+          var metadata = 0;
+          var toggle = 0;
+          try {
+            for (var i = 0; i < edits.length; i++) {
+              final edit = edits[i];
+              final folder = ids[(i * 127) % folders];
+              watch
+                ..reset()
+                ..start();
+              store.put(edit.id, edit);
+              controller.rebuild(snapshot());
+              final row =
+                  controller.visibleNodes[controller.indexOfNode(edit.id)];
+              watch.stop();
+              metadata += watch.elapsedMicroseconds;
+              expect(row.name, edit.name);
+              watch
+                ..reset()
+                ..start();
+              controller.collapse(folder);
+              final absent = controller.indexOfNode(edit.id);
+              controller.expand(folder);
+              final present = controller.indexOfNode(edit.id);
+              watch.stop();
+              toggle += watch.elapsedMicroseconds;
+              expect(absent, -1);
+              expect(present, greaterThanOrEqualTo(0));
+            }
+            _expectRows(controller.visibleNodes, expected);
+            for (var i = 0; i < expected.length; i++) {
+              expect(controller.indexOfNode(expected[i].id), i);
+            }
+            return (metadata: metadata, toggle: toggle);
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <({int metadata, int toggle})>[];
+        final after = <({int metadata, int toggle})>[];
+        for (var i = 0; i < 7; i++) {
+          for (final track in i.isEven ? [false, true] : [true, false]) {
+            (track ? after : before).add(run(track));
+          }
+        }
+        double median(Iterable<int> samples) {
+          final sorted = samples.toList()..sort();
+          return sorted[3] / 1000;
+        }
+
+        // ignore: avoid_print
+        print(
+          'Expansion journal folders=$folders files=${folders * files} batches=120 metadata=${median(before.map((s) => s.metadata))}->${median(after.map((s) => s.metadata))} toggles=${median(before.map((s) => s.toggle))}->${median(after.map((s) => s.toggle))}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   for (final nested in [false, true]) {
     for (final pathLookup in [false, true]) {
       test(
