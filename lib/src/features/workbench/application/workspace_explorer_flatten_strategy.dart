@@ -31,6 +31,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.batchParentValidation = true,
     this.indexedSameOrder = true,
     this.coldSameOrder = true,
+    this.streamingBranchRows = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -55,6 +56,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Reuse verified child positions for cold direct-file row updates.
   final bool coldSameOrder;
+
+  /// Build complete branches in one ordered walk with depth-bounded
+  /// traversal storage; disable for comparison with Phase 49.
+  final bool streamingBranchRows;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -461,6 +466,17 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       );
     }
 
+    if (streamingBranchRows) {
+      return _flattenBranchStreaming(
+        data,
+        expandedIds,
+        node,
+        depth,
+        expanded: expanded,
+        directFileCandidate:
+            canNest && node.childIds.length + 1 >= _minSegmentedRows,
+      );
+    }
     final rows = _flattenBranch(data, expandedIds, id, parentId, depth);
     if (rows == null) return null;
     // The reference walk already validated parent links and uniqueness.
@@ -579,6 +595,62 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         sourcePath: node.sourcePath,
         origin: node.origin,
       );
+
+  /// Walk a validated branch root's children in their original order.
+  /// Retain only suspended ancestor cursors, rather than pushing a
+  /// record for every pending sibling. Detect the direct-file shape
+  /// during the same walk instead of scanning its completed rows again.
+  static _VisibleBranch? _flattenBranchStreaming(
+    tree.TreeData data,
+    Set<String> expandedIds,
+    tree.TreeNode branch,
+    int startDepth, {
+    required bool expanded,
+    required bool directFileCandidate,
+  }) {
+    final rows = <tree.VisibleNode>[];
+    if (!branch.id.startsWith(placeholderPrefix)) {
+      rows.add(_row(branch, startDepth));
+    }
+    if (!expanded) return _VisibleBranch(rows);
+
+    final seen = <String>{branch.id};
+    final ancestors = <(tree.TreeNode, int, int)>[];
+    var parent = branch;
+    var depth = startDepth + 1;
+    var cursor = 0;
+    var directFiles = directFileCandidate;
+    while (true) {
+      final children = parent.childIds;
+      if (cursor == children.length) {
+        if (ancestors.isEmpty) break;
+        (parent, depth, cursor) = ancestors.removeLast();
+        continue;
+      }
+      final id = children[cursor++];
+      final node = data.nodes[id];
+      if (node == null ||
+          node.id != id ||
+          node.parentId != parent.id ||
+          !seen.add(id)) {
+        return null;
+      }
+      final placeholder = id.startsWith(placeholderPrefix);
+      final hasChildren = node.childIds.isNotEmpty;
+      final isFile = node.type == tree.NodeType.file;
+      if (directFiles && (placeholder || !isFile || hasChildren)) {
+        directFiles = false;
+      }
+      if (!placeholder) rows.add(_row(node, depth));
+      if (!isFile && hasChildren && expandedIds.contains(id)) {
+        ancestors.add((parent, depth, cursor));
+        parent = node;
+        depth++;
+        cursor = 0;
+      }
+    }
+    return _VisibleBranch(directFiles ? _DirectFileRows(rows) : rows);
+  }
 
   static List<tree.VisibleNode>? _flattenBranch(
     tree.TreeData data,

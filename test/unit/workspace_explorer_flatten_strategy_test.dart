@@ -1921,6 +1921,262 @@ void main() {
     );
   });
 
+  test('streaming full flatten reads wide direct child IDs once and retains sparse updates', () {
+    const dir = 'dir-0';
+    const count = 6000;
+    final nodes = _fixture(1, count);
+    final ids = _CountedChildIds(nodes[dir]!.childIds);
+    nodes[dir] = nodes[dir]!.copyWith(childIds: ids);
+    final data = _data(Map.unmodifiable(nodes));
+    final baseline = WorkspaceExplorerFlattenStrategy(
+      streamingBranchRows: false,
+    );
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    ids.reads = 0;
+    final old = baseline.flatten(data: data, expandedIds: {dir});
+    expect(ids.reads, count * 2);
+    ids.reads = 0;
+    final rows = strategy.flatten(data: data, expandedIds: {dir});
+    expect(ids.reads, count);
+    expect(rows, isA<tree.IndexedVisibleRows>());
+    _expectRows(rows, old);
+    _expectRows(
+      rows,
+      const _ReferenceFlatten().flatten(data: data, expandedIds: {dir}),
+    );
+    final fields = rows.map(_fields).toList();
+
+    // Unknown change sets must create a fresh compact snapshot.
+    const changedId = '$dir/file-5999.dart';
+    final changed = Map<String, tree.TreeNode>.of(nodes);
+    changed[changedId] = nodes[changedId]!.copyWith(name: 'replaced');
+    final next = _data(Map.unmodifiable(changed));
+    ids.reads = 0;
+    strategy.prepareUpdate(next, null);
+    final rebuilt = strategy.flatten(data: next, expandedIds: {dir});
+    expect(ids.reads, count);
+    expect(rebuilt.last.name, 'replaced');
+    expect(rebuilt[100], isNot(same(rows[100])));
+    expect(rows.map(_fields).toList(), fields);
+    final lookup = rebuilt as tree.IndexedVisibleRows;
+    expect(lookup.indexOfVisibleNode(changedId, next), count);
+    changed[changedId] = nodes[changedId]!.copyWith(name: 'sparse');
+    final third = _data(Map.unmodifiable(changed));
+    ids.reads = 0;
+    strategy.prepareUpdate(third, {changedId});
+    final updated = strategy.flatten(data: third, expandedIds: {dir});
+    expect(ids.reads, 2);
+    expect(updated.last.name, 'sparse');
+    expect(updated[100], same(rebuilt[100]));
+    _expectRows(
+      updated,
+      const _ReferenceFlatten().flatten(data: third, expandedIds: {dir}),
+    );
+  });
+
+  test('streaming full flatten preserves mixed branches and deep preorder', () {
+    const dir = 'dir-0';
+    final nodes = _fixture(1, 2600);
+    final children = List<String>.of(nodes[dir]!.childIds);
+    const placeholder = '${_placeholder}hidden';
+    const visibleThroughPlaceholder = 'visible-through-placeholder';
+    children.insert(12, placeholder);
+    nodes[placeholder] = _node(
+      placeholder,
+      dir,
+      children: [visibleThroughPlaceholder],
+    );
+    nodes[visibleThroughPlaceholder] = _node(
+      visibleThroughPlaceholder,
+      placeholder,
+    );
+    const hidden = 'hidden-folder';
+    children.insert(40, hidden);
+    nodes[hidden] = _node(hidden, dir, children: ['hidden-file']);
+    nodes['hidden-file'] = _node('hidden-file', hidden);
+    const first = 'deep-0';
+    children.insert(150, first);
+    final expanded = <String>{dir, placeholder};
+    for (var i = 0; i < 300; i++) {
+      final id = 'deep-$i';
+      final parent = i == 0 ? dir : 'deep-${i - 1}';
+      final next = i == 299 ? 'deep-leaf' : 'deep-${i + 1}';
+      final sibling = 'deep-sibling-$i';
+      nodes[id] = _node(id, parent, children: [next, sibling]);
+      nodes[sibling] = _node(sibling, id);
+      expanded.add(id);
+    }
+    nodes['deep-leaf'] = _node('deep-leaf', 'deep-299');
+    nodes[dir] = nodes[dir]!.copyWith(childIds: children);
+    final data = _data(Map.unmodifiable(nodes));
+    final baseline = WorkspaceExplorerFlattenStrategy(
+      streamingBranchRows: false,
+    );
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final expected = baseline.flatten(data: data, expandedIds: expanded);
+    final rows = strategy.flatten(data: data, expandedIds: expanded);
+    _expectRows(rows, expected);
+    _expectRows(
+      rows,
+      const _ReferenceFlatten().flatten(data: data, expandedIds: expanded),
+    );
+    expect(
+      rows.where((row) => row.id == placeholder || row.id == 'hidden-file'),
+      isEmpty,
+    );
+    expect(
+      rows.firstWhere((row) => row.id == visibleThroughPlaceholder).depth,
+      2,
+    );
+    expect(rows.firstWhere((row) => row.id == 'deep-leaf').depth, 301);
+    final leaf = rows.indexWhere((row) => row.id == 'deep-leaf');
+    expect(rows[leaf + 1].id, 'deep-sibling-299');
+    expect(rows[leaf + 300].id, 'deep-sibling-0');
+    expect(rows.last.id, '$dir/file-2599.dart');
+    final collapsed = strategy.flatten(data: data, expandedIds: {});
+    _expectRows(
+      collapsed,
+      const _ReferenceFlatten().flatten(data: data, expandedIds: {}),
+    );
+    final reopened = strategy.flatten(data: data, expandedIds: expanded);
+    _expectRows(reopened, expected);
+  });
+
+  test('streaming full flatten rejects duplicate, missing and mismatched child links', () {
+    const dir = 'dir-0';
+    final seed = _fixture(2, 2600);
+    for (final malformed in ['duplicate', 'missing', 'parent', 'id']) {
+      final nodes = Map<String, tree.TreeNode>.of(seed);
+      final children = List<String>.of(nodes[dir]!.childIds);
+      const target = '$dir/file-2500.dart';
+      switch (malformed) {
+        case 'duplicate':
+          children.add(target);
+        case 'missing':
+          nodes.remove(target);
+        case 'parent':
+          nodes[target] = _node(target, 'dir-1');
+        case 'id':
+          nodes[target] = _node('wrong-id', dir);
+      }
+      nodes[dir] = nodes[dir]!.copyWith(childIds: children);
+      final data = _data(Map.unmodifiable(nodes));
+      final strategy = WorkspaceExplorerFlattenStrategy();
+      final baseline = WorkspaceExplorerFlattenStrategy(
+        streamingBranchRows: false,
+      );
+      final expanded = {dir, 'dir-1'};
+      if (malformed == 'missing') {
+        // The upstream reference traversal uses nodes[id]!. Preserve
+        // its existing failure semantics, but never retain a bad cache.
+        expect(
+          () => strategy.flatten(data: data, expandedIds: expanded),
+          throwsA(isA<TypeError>()),
+        );
+        expect(
+          () => baseline.flatten(data: data, expandedIds: expanded),
+          throwsA(isA<TypeError>()),
+        );
+      } else {
+        final rows = strategy.flatten(data: data, expandedIds: expanded);
+        _expectRows(rows, baseline.flatten(data: data, expandedIds: expanded));
+        _expectRows(
+          rows,
+          const _ReferenceFlatten().flatten(data: data, expandedIds: expanded),
+        );
+        expect(rows, isNot(isA<tree.IndexedVisibleRows>()));
+      }
+      final restored = _data(Map.unmodifiable(seed));
+      strategy.prepareUpdate(restored, null);
+      final recovered = strategy.flatten(data: restored, expandedIds: expanded);
+      expect(recovered, isA<tree.IndexedVisibleRows>());
+      _expectRows(
+        recovered,
+        const _ReferenceFlatten().flatten(
+          data: restored,
+          expandedIds: expanded,
+        ),
+      );
+    }
+  });
+
+  test(
+    'benchmark streaming complete branch construction',
+    () {
+      for (final nested in [false, true]) {
+        final nodes = nested ? _nestedFixture(200, 200) : _fixture(1, 40000);
+        final data = _data(Map.unmodifiable(nodes));
+        final next = _data(data.nodes);
+        final expanded = nested
+            ? {'outer', 'inner', ...nodes['inner']!.childIds}
+            : {'dir-0'};
+        final reference = const _ReferenceFlatten().flatten(
+          data: data,
+          expandedIds: expanded,
+        );
+        ({int cold, int rebuild}) run(bool streaming) {
+          var cold = 0;
+          var rebuild = 0;
+          for (var i = 0; i < 4; i++) {
+            final strategy = WorkspaceExplorerFlattenStrategy(
+              streamingBranchRows: streaming,
+            );
+            final watch = Stopwatch()..start();
+            final first = strategy.flatten(data: data, expandedIds: expanded);
+            watch.stop();
+            cold += watch.elapsedMicroseconds;
+            strategy.prepareUpdate(next, null);
+            watch
+              ..reset()
+              ..start();
+            final second = strategy.flatten(data: next, expandedIds: expanded);
+            watch.stop();
+            rebuild += watch.elapsedMicroseconds;
+            expect(first.length, reference.length);
+            expect(second.length, reference.length);
+            expect(first.last, isNot(same(second.last)));
+            _expectRows(first, reference);
+            _expectRows(second, reference);
+            final indexed = second as tree.IndexedVisibleRows;
+            for (var j = 0; j < second.length; j += 337) {
+              expect(indexed.indexOfVisibleNode(second[j].id, next), j);
+            }
+          }
+          return (cold: cold, rebuild: rebuild);
+        }
+
+        run(false);
+        run(true);
+        final oldCold = <int>[];
+        final newCold = <int>[];
+        final oldRebuild = <int>[];
+        final newRebuild = <int>[];
+        for (var sample = 0; sample < 7; sample++) {
+          for (final streaming
+              in sample.isEven ? [false, true] : [true, false]) {
+            final measured = run(streaming);
+            (streaming ? newCold : oldCold).add(measured.cold);
+            (streaming ? newRebuild : oldRebuild).add(measured.rebuild);
+          }
+        }
+        double median(List<int> samples) {
+          samples.sort();
+          return samples[samples.length ~/ 2] / 4000;
+        }
+
+        final beforeCold = median(oldCold);
+        final afterCold = median(newCold);
+        final beforeRebuild = median(oldRebuild);
+        final afterRebuild = median(newRebuild);
+        // ignore: avoid_print
+        print(
+          'Explorer streaming full flatten nested=$nested nodes=${nodes.length} visible=${reference.length} cold_old_ms=${beforeCold.toStringAsFixed(3)} cold_new_ms=${afterCold.toStringAsFixed(3)} cold_speedup=${(beforeCold / afterCold).toStringAsFixed(2)}x rebuild_old_ms=${beforeRebuild.toStringAsFixed(3)} rebuild_new_ms=${afterRebuild.toStringAsFixed(3)} rebuild_speedup=${(beforeRebuild / afterRebuild).toStringAsFixed(2)}x',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'benchmark cold same-order metadata publications',
     () {
