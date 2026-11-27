@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_node_snapshots.dart';
 import 'package:flutter/material.dart';
@@ -98,6 +100,39 @@ Map<String, tree.TreeNode> _nestedFixture(int folders, int files) {
   nodes['outer'] = _node('outer', _root, children: ['inner']);
   nodes[_root] = _node(_root, '', children: ['outer']);
   return nodes;
+}
+
+/// Count actual child-list element reads, without changing list membership.
+final class _CountedChildIds extends ListBase<String> {
+  _CountedChildIds(Iterable<String> ids) : _ids = List.unmodifiable(ids);
+  final List<String> _ids;
+  int reads = 0;
+  int containsCalls = 0;
+
+  @override
+  int get length => _ids.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('Immutable child IDs');
+
+  @override
+  String operator [](int index) {
+    reads++;
+    return _ids[index];
+  }
+
+  @override
+  void operator []=(int index, String value) =>
+      throw UnsupportedError('Immutable child IDs');
+
+  @override
+  bool contains(Object? element) {
+    containsCalls++;
+    for (var i = 0; i < length; i++) {
+      if (this[i] == element) return true;
+    }
+    return false;
+  }
 }
 
 final class _Harness {
@@ -1320,6 +1355,254 @@ void main() {
     },
   );
 
+  test('batch validation scans shared wide child IDs once and retains collapsed rows', () {
+    const dir = 'dir-0';
+    const count = 6000;
+    const edits = 40;
+    ({int reads, int calls}) run(bool batch) {
+      final nodes = _fixture(1, count);
+      final children = _CountedChildIds(nodes[dir]!.childIds);
+      nodes[dir] = nodes[dir]!.copyWith(childIds: children);
+      final initial = _data(Map.unmodifiable(nodes));
+      final strategy = WorkspaceExplorerFlattenStrategy(
+        batchParentValidation: batch,
+      );
+      final oldRows = strategy.flatten(data: initial, expandedIds: {});
+      final changed = <String>{};
+      final nextNodes = Map<String, tree.TreeNode>.of(nodes);
+      for (var i = count - edits; i < count; i++) {
+        final id = '$dir/file-$i.dart';
+        changed.add(id);
+        nextNodes[id] = nodes[id]!.copyWith(name: 'updated-$i');
+      }
+      final next = _data(Map.unmodifiable(nextNodes));
+      children.reads = 0;
+      children.containsCalls = 0;
+      strategy.prepareUpdate(next, changed);
+      final rows = strategy.flatten(data: next, expandedIds: {});
+      expect(rows, same(oldRows));
+      final measured = (reads: children.reads, calls: children.containsCalls);
+      _expectRows(
+        rows,
+        const _ReferenceFlatten().flatten(data: next, expandedIds: {}),
+      );
+      return measured;
+    }
+
+    final old = run(false);
+    final next = run(true);
+    expect(old.calls, edits * 2);
+    expect(old.reads, 2 * edits * (2 * count - edits + 1) ~/ 2);
+    expect(next.calls, 0);
+    expect(next.reads, count);
+  });
+
+  test('wide validation keeps distinct old and new child lists separate', () {
+    const dir = 'dir-0';
+    final nodes = _fixture(1, 2600);
+    final previousIds = _CountedChildIds(nodes[dir]!.childIds);
+    nodes[dir] = nodes[dir]!.copyWith(childIds: previousIds);
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final initial = _data(Map.unmodifiable(nodes));
+    final original = strategy.flatten(data: initial, expandedIds: {});
+    final nextNodes = Map<String, tree.TreeNode>.of(nodes);
+    final nextIds = List<String>.of(previousIds);
+    final removed = nextIds.removeAt(20);
+    nextNodes.remove(removed);
+    const added = '$dir/new-file';
+    nextIds.insert(80, added);
+    nextNodes[added] = _node(added, dir);
+    final changed = <String>{dir, removed, added};
+    for (var i = 2580; i < 2600; i++) {
+      final id = '$dir/file-$i.dart';
+      nextNodes[id] = nodes[id]!.copyWith(name: 'edited-$i');
+      changed.add(id);
+    }
+    final nextChildren = _CountedChildIds(nextIds);
+    nextNodes[dir] = nodes[dir]!.copyWith(childIds: nextChildren);
+    final next = _data(Map.unmodifiable(nextNodes));
+    previousIds.reads = 0;
+    strategy.prepareUpdate(next, changed);
+    final rows = strategy.flatten(data: next, expandedIds: {});
+    expect(previousIds.reads, 2600);
+    expect(nextChildren.reads, 2600);
+    expect(rows.length, 1);
+    expect(rows.first, isNot(same(original.first)));
+    _expectRows(
+      rows,
+      const _ReferenceFlatten().flatten(data: next, expandedIds: {}),
+    );
+    final expanded = strategy.flatten(data: next, expandedIds: {dir});
+    _expectRows(
+      expanded,
+      const _ReferenceFlatten().flatten(data: next, expandedIds: {dir}),
+    );
+    expect(expanded.where((row) => row.id == removed), isEmpty);
+    expect(expanded[81].id, added);
+  });
+
+  test('batch validation rejects missing deferred edges and ancestor cycles before cache reuse', () {
+    const dir = 'dir-0';
+    final nodes = _fixture(2, 2600);
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final initial = _data(Map.unmodifiable(nodes));
+    final original = strategy.flatten(data: initial, expandedIds: {});
+    final changed = Map<String, tree.TreeNode>.of(nodes);
+    final changedIds = <String>{};
+    // Several valid edges share the same wide parent. A later orphan
+    // must still be verified even after its ancestors were memoized.
+    for (var i = 0; i < 8; i++) {
+      final id = '$dir/file-$i.dart';
+      changed[id] = nodes[id]!.copyWith(name: 'valid-$i');
+      changedIds.add(id);
+    }
+    const orphan = '$dir/orphan';
+    changed[orphan] = _node(orphan, dir);
+    changedIds.add(orphan);
+    final invalid = _data(Map.unmodifiable(changed));
+    strategy.prepareUpdate(invalid, changedIds);
+    final fallback = strategy.flatten(data: invalid, expandedIds: {});
+    _expectRows(
+      fallback,
+      const _ReferenceFlatten().flatten(data: invalid, expandedIds: {}),
+    );
+    expect(fallback.last, isNot(same(original.last)));
+
+    // Rebuild a valid cache and then introduce a hidden parent cycle.
+    final restored = strategy.flatten(data: initial, expandedIds: {});
+    final cyclic = Map<String, tree.TreeNode>.of(nodes);
+    cyclic['cycle-a'] = _node('cycle-a', 'cycle-b', children: ['cycle-b']);
+    cyclic['cycle-b'] = _node('cycle-b', 'cycle-a', children: ['cycle-a']);
+    final bad = _data(Map.unmodifiable(cyclic));
+    strategy.prepareUpdate(bad, {'cycle-a', 'cycle-b'});
+    final rejected = strategy.flatten(data: bad, expandedIds: {});
+    _expectRows(
+      rejected,
+      const _ReferenceFlatten().flatten(data: bad, expandedIds: {}),
+    );
+    expect(rejected.last, isNot(same(restored.last)));
+    final recovered = strategy.flatten(data: initial, expandedIds: {dir});
+    _expectRows(
+      recovered,
+      const _ReferenceFlatten().flatten(data: initial, expandedIds: {dir}),
+    );
+  });
+
+  test(
+    'same-graph hidden expansion changes validate common ancestors once',
+    () {
+      const dir = 'dir-0';
+      final nodes = _fixture(1, 2600);
+      final ids = _CountedChildIds(nodes[dir]!.childIds);
+      nodes[dir] = nodes[dir]!.copyWith(childIds: ids);
+      final folders = <String>{};
+      for (var i = 2590; i < 2600; i++) {
+        final id = '$dir/file-$i.dart';
+        final child = '$id/child';
+        nodes[id] = _node(id, dir, children: [child]);
+        nodes[child] = _node(child, id);
+        folders.add(id);
+      }
+      final data = _data(Map.unmodifiable(nodes));
+      final strategy = WorkspaceExplorerFlattenStrategy();
+      final before = strategy.flatten(data: data, expandedIds: {});
+      ids.reads = 0;
+      final after = strategy.flatten(data: data, expandedIds: folders);
+      expect(after, same(before));
+      expect(ids.reads, 2600);
+      expect(ids.containsCalls, 0);
+      ids.reads = 0;
+      expect(strategy.flatten(data: data, expandedIds: {}), same(before));
+      expect(ids.reads, 2600);
+      final visible = strategy.flatten(
+        data: data,
+        expandedIds: {dir, ...folders},
+      );
+      _expectRows(
+        visible,
+        const _ReferenceFlatten().flatten(
+          data: data,
+          expandedIds: {dir, ...folders},
+        ),
+      );
+    },
+  );
+
+  test(
+    'benchmark batched wide parent membership validation',
+    () {
+      final seed = _fixture(1, 40000);
+      const dir = 'dir-0';
+      const updates = 12;
+      ({int elapsed, List<Object> rows}) run(bool batched, bool expanded) {
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          batchParentValidation: batched,
+        );
+        final initial = _data(store.snapshot());
+        strategy.prepareUpdate(initial, store.takeChangedKeys());
+        final controller = tree.DirectoryTreeController(
+          data: initial,
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+        );
+        if (expanded) controller.expansions.expandAll([dir]);
+        final initialRows = controller.visibleNodes;
+        final perUpdate = expanded ? 24 : 120;
+        var elapsed = 0;
+        for (var batch = 0; batch < updates; batch++) {
+          final watch = Stopwatch()..start();
+          for (var i = 0; i < perUpdate; i++) {
+            final id = '$dir/file-${39999 - i - batch * 3}.dart';
+            store.put(id, seed[id]!.copyWith(name: 'batch-$batch-$i'));
+          }
+          final next = _data(store.snapshot());
+          strategy.prepareUpdate(next, store.takeChangedKeys());
+          controller.rebuild(next);
+          final index = controller.indexOfNode(
+            '$dir/file-${39999 - batch * 3}.dart',
+          );
+          watch.stop();
+          elapsed += watch.elapsedMicroseconds;
+          expect(index, expanded ? 40000 - batch * 3 : -1);
+          if (!expanded) expect(controller.visibleNodes, same(initialRows));
+        }
+        final rows = controller.visibleNodes.map(_fields).toList();
+        controller.dispose();
+        return (elapsed: elapsed, rows: rows);
+      }
+
+      double median(List<int> samples) {
+        samples.sort();
+        return samples[samples.length ~/ 2] / 1000;
+      }
+
+      for (final expanded in [false, true]) {
+        final reference = run(false, expanded);
+        final warm = run(true, expanded);
+        expect(warm.rows, reference.rows);
+        final before = <int>[];
+        final after = <int>[];
+        for (var sample = 0; sample < 7; sample++) {
+          for (final batched in sample.isEven ? [false, true] : [true, false]) {
+            final measured = run(batched, expanded);
+            expect(measured.rows, reference.rows);
+            (batched ? after : before).add(measured.elapsed);
+          }
+        }
+        final oldMs = median(before);
+        final newMs = median(after);
+        // ignore: avoid_print
+        print(
+          'Explorer batched parent validation expanded=$expanded nodes=${seed.length} updates=$updates edits_per_update=${expanded ? 24 : 120} old_ms=${oldMs.toStringAsFixed(3)} new_ms=${newMs.toStringAsFixed(3)} speedup=${(oldMs / newMs).toStringAsFixed(2)}x',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'benchmark separated wide direct-file edit batches',
     () {

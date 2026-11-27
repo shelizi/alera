@@ -1,0 +1,80 @@
+part of 'workspace_explorer_flatten_strategy.dart';
+
+/// Collect only the requested edges of wide child lists. The map uses
+/// list identity (never TreeNode equality), so old/new graphs can share
+/// checks only for the very same immutable ordered child buffer.
+final class _PendingChildLinks {
+  static const _wideChildCount = 256;
+  static const _linearLookupLimit = 4;
+
+  final _requested = Map<List<String>, Set<String>>.identity();
+
+  bool require(List<String> children, String id) {
+    if (children.length < _wideChildCount) {
+      return children.contains(id);
+    }
+    (_requested[children] ??= <String>{}).add(id);
+    return true;
+  }
+
+  bool verify() {
+    for (final entry in _requested.entries) {
+      final children = entry.key;
+      final remaining = entry.value;
+      if (remaining.length <= _linearLookupLimit) {
+        // A few linear contains calls avoid hashing every child ID.
+        for (final id in remaining) {
+          if (!children.contains(id)) return false;
+        }
+        continue;
+      }
+
+      // One pass, with storage proportional to the requested edges,
+      // not the size of the parent. Stop once every edge is present.
+      for (final id in children) {
+        if (remaining.remove(id) && remaining.isEmpty) break;
+      }
+      if (remaining.isNotEmpty) return false;
+    }
+    return true;
+  }
+}
+
+/// Per-graph ancestor validation. A path may join another path already
+/// walked in this publication, but must not share memoized results with
+/// a distinct graph. Wide-edge membership is deferred until verify().
+final class _BranchInvalidation {
+  _BranchInvalidation(this.data, this.rootChildren, this.dirty, this.links);
+
+  final tree.TreeData data;
+  final Set<String> rootChildren;
+  final Set<String> dirty;
+  final _PendingChildLinks links;
+  final _walked = <String>{};
+
+  bool mark(String id) {
+    if (id == data.rootId || _walked.contains(id)) return true;
+    // Missing IDs are normal for additions and removals.
+    if (!data.nodes.containsKey(id)) return true;
+
+    var current = id;
+    final path = <String>{};
+    while (!_walked.contains(current)) {
+      if (!path.add(current)) return false;
+      final node = data.nodes[current];
+      if (node == null || node.id != current) return false;
+      if (node.parentId == data.rootId) {
+        if (!rootChildren.contains(current)) return false;
+        break;
+      }
+      final parent = data.nodes[node.parentId];
+      if (parent == null || !links.require(parent.childIds, current)) {
+        return false;
+      }
+      current = node.parentId;
+    }
+    _walked.addAll(path);
+    dirty.addAll(path);
+    return true;
+  }
+}

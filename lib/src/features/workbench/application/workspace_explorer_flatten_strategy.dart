@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 
 part 'workspace_explorer_wide_file_splices.dart';
+part 'workspace_explorer_parent_validation.dart';
 
 /// Incrementally flattens Alera's rooted, immutable native Explorer graph.
 ///
@@ -27,6 +28,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.nestedBranches = true,
     this.wideFileSplices = true,
     this.multiFileSplices = true,
+    this.batchParentValidation = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -40,6 +42,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Detect separated edits without rebuilding the intervening rows.
   final bool multiFileSplices;
+
+  /// Share ancestor validation and wide child-list membership checks
+  /// within one publication; disable for comparison with Phase 46.
+  final bool batchParentValidation;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -112,10 +118,28 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         _previousRows != null;
     if (canReuse) {
       final oldRoot = previous.nodes[previous.rootId]!;
-      final oldChildren = oldRoot.childIds.toSet();
-      bool mark(String id) =>
-          _markBranch(previous, oldChildren, id, dirty) &&
-          _markBranch(data, rootChildren, id, dirty);
+      final oldChildren =
+          batchParentValidation && identical(oldRoot.childIds, root.childIds)
+          ? rootChildren
+          : oldRoot.childIds.toSet();
+      final links = batchParentValidation ? _PendingChildLinks() : null;
+      final oldValidator = links == null
+          ? null
+          : _BranchInvalidation(previous, oldChildren, dirty, links);
+      final newValidator = links == null
+          ? null
+          : identical(data, previous)
+          ? oldValidator
+          : _BranchInvalidation(data, rootChildren, dirty, links);
+      bool mark(String id) {
+        if (oldValidator == null || newValidator == null) {
+          return _markBranch(previous, oldChildren, id, dirty) &&
+              _markBranch(data, rootChildren, id, dirty);
+        }
+        return oldValidator.mark(id) &&
+            (identical(oldValidator, newValidator) || newValidator.mark(id));
+      }
+
       for (final id in changed) {
         if (!mark(id)) return fallback();
       }
@@ -125,6 +149,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       for (final id in expandedIds) {
         if (!_previousExpanded.contains(id) && !mark(id)) return fallback();
       }
+      // Ancestor walks can share provisional results, but no cached row
+      // may be reused until every requested wide child edge is verified.
+      if (links != null && !links.verify()) return fallback();
     }
 
     final nextBranches = <String, _VisibleBranch>{};
