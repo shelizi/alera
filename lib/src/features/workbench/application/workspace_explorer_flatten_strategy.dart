@@ -5,6 +5,7 @@ import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 part 'workspace_explorer_wide_file_splices.dart';
 part 'workspace_explorer_parent_validation.dart';
 part 'workspace_explorer_wide_root_files.dart';
+part 'workspace_explorer_wide_mixed_root.dart';
 
 /// Incrementally flattens Alera's rooted, immutable native Explorer graph.
 ///
@@ -34,6 +35,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.coldSameOrder = true,
     this.streamingBranchRows = true,
     this.wideRootFiles = true,
+    this.wideMixedRoot = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -65,6 +67,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Use compact direct-file snapshots for very wide, hidden-root lists.
   final bool wideRootFiles;
+
+  /// Retain bounded root-child blocks for wide mixed roots.
+  final bool wideMixedRoot;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -127,7 +132,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     }
 
     if (root.childIds.length > _maxRootChildren) {
-      if (!wideRootFiles || !segmentedRows || !nestedBranches) {
+      if ((!wideRootFiles && !wideMixedRoot) ||
+          !segmentedRows ||
+          !nestedBranches) {
         return fallback();
       }
       final old = _previousRows;
@@ -137,16 +144,35 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
           oldRoot != null &&
           previous!.rootId == data.rootId &&
           changed != null;
-      final rows = _buildWideRootFiles(
-        data,
-        root,
-        old: reusable ? old : null,
-        oldRoot: reusable ? oldRoot : null,
-        changed: reusable ? changed : null,
-      );
+      final fileRows = wideRootFiles && old is! _WideMixedRootRows
+          ? _buildWideRootFiles(
+              data,
+              root,
+              old: reusable ? old : null,
+              oldRoot: reusable ? oldRoot : null,
+              changed: reusable ? changed : null,
+            )
+          : null;
+      final rows =
+          fileRows ??
+          (wideMixedRoot &&
+                  (old is _WideMixedRootRows ||
+                      root.childIds.any(
+                        (id) => data.nodes[id]?.type == tree.NodeType.folder,
+                      ))
+              ? _buildWideMixedRoot(
+                  data,
+                  root,
+                  expandedIds,
+                  previous: previous,
+                  changed: changed,
+                )
+              : null);
       if (rows == null) return fallback();
       _previousData = data;
-      _previousExpanded = const {};
+      _previousExpanded = rows is _WideMixedRootRows
+          ? Set<String>.of(expandedIds)
+          : const {};
       _branches = const {};
       _previousOrder = const [];
       _previousRows = rows;
@@ -162,7 +188,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         changed != null &&
         previous.rootId == data.rootId &&
         _previousRows != null &&
-        _previousRows is! _WideRootFileRows;
+        _previousRows is! _WideRootFileRows &&
+        _previousRows is! _WideMixedRootRows;
     _PendingChildLinks? verifiedLinks;
     if (canReuse) {
       final oldRoot = previous.nodes[previous.rootId]!;
@@ -551,6 +578,123 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
             multiFileSplices: multiFileSplices,
           )
         : null;
+  }
+
+  _WideMixedRootRows? _buildWideMixedRoot(
+    tree.TreeData data,
+    tree.TreeNode root,
+    Set<String> expandedIds, {
+    required tree.TreeData? previous,
+    required Set<String>? changed,
+  }) {
+    final cached = _previousRows;
+    final old =
+        cached is _WideMixedRootRows &&
+            previous != null &&
+            previous.rootId == root.id &&
+            changed != null
+        ? cached
+        : null;
+    final sameOrder = old != null && identical(old.ids, root.childIds);
+    final positions = sameOrder ? old.positions : <String, int>{};
+    final members = sameOrder ? old.members : <String>{};
+    if (!sameOrder) {
+      for (var i = 0; i < root.childIds.length; i++) {
+        final id = root.childIds[i];
+        if (id == root.id ||
+            id.startsWith(placeholderPrefix) ||
+            !members.add(id)) {
+          return null;
+        }
+        positions[id] = i;
+      }
+    }
+    final dirty = <String>{};
+    _PendingChildLinks? links;
+    if (old != null) {
+      links = _PendingChildLinks();
+      final before = _BranchInvalidation(previous!, old.members, dirty, links);
+      final after = identical(previous, data)
+          ? before
+          : _BranchInvalidation(data, members, dirty, links);
+      bool mark(String id) => before.mark(id) && after.mark(id);
+      for (final id in changed!) {
+        if (!mark(id)) return null;
+      }
+      for (final id in _previousExpanded) {
+        if (!expandedIds.contains(id) && !mark(id)) return null;
+      }
+      for (final id in expandedIds) {
+        if (!_previousExpanded.contains(id) && !mark(id)) return null;
+      }
+      if (!links.verify()) return null;
+    }
+
+    final dirtyBlocks = <int>{};
+    if (sameOrder) {
+      for (final id in dirty) {
+        final position = positions[id];
+        if (position != null) dirtyBlocks.add(position ~/ _wideRootBlockSize);
+      }
+      if (dirtyBlocks.isEmpty) return old;
+    }
+    final blocks = <_WideRootBlock>[];
+    for (
+      var start = 0;
+      start < root.childIds.length;
+      start += _wideRootBlockSize
+    ) {
+      final blockIndex = blocks.length;
+      if (sameOrder && !dirtyBlocks.contains(blockIndex)) {
+        blocks.add(old.blocks[blockIndex]);
+        continue;
+      }
+      final end = (start + _wideRootBlockSize < root.childIds.length)
+          ? start + _wideRootBlockSize
+          : root.childIds.length;
+      final branches = <String, _VisibleBranch>{};
+      var unchanged = sameOrder;
+      for (var i = start; i < end; i++) {
+        final id = root.childIds[i];
+        final node = data.nodes[id];
+        if (node == null ||
+            node.id != id ||
+            node.parentId != root.id ||
+            node.type == tree.NodeType.root ||
+            (node.type == tree.NodeType.file && node.childIds.isNotEmpty)) {
+          return null;
+        }
+        final prior = old?.branchFor(id);
+        final branch = _buildBranch(
+          data,
+          expandedIds,
+          id,
+          root.id,
+          0,
+          previous: old == null ? null : previous,
+          old: prior,
+          dirty: dirty,
+          verifiedLinks: links,
+        );
+        if (branch == null) return null;
+        branches[id] = branch;
+        unchanged = unchanged && identical(prior, branch);
+      }
+      blocks.add(
+        unchanged ? old!.blocks[blockIndex] : _WideRootBlock(branches, root.id),
+      );
+    }
+    if (sameOrder &&
+        dirtyBlocks.every((i) => identical(blocks[i], old.blocks[i]))) {
+      return old;
+    }
+    return _WideMixedRootRows(
+      root.id,
+      root.childIds,
+      members,
+      positions,
+      blocks,
+    );
   }
 
   _WideRootFileRows? _buildWideRootFiles(
