@@ -59,17 +59,19 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
   int indexOfVisibleNode(String nodeId, tree.TreeData data) {
     if (nodeId == rootId) return header == null ? -1 : 0;
     var current = nodeId;
-    final seen = <String>{};
-    while (seen.add(current)) {
+    // Direct children need no ancestor-cycle allocation.
+    Set<String>? seen = layout.compact ? null : <String>{};
+    while (seen == null || seen.add(current)) {
       final node = data.nodes[current];
       if (node == null || node.id != current) return -1;
       if (node.parentId == rootId) {
-        final block = layout.blockFor(current);
-        if (block == null) return -1;
+        final slot = layout.locate(current);
+        if (slot == null) return -1;
+        final block = _wideBlockOf(slot);
         final entry = blocks[block];
         if (entry.compact) {
           if (current != nodeId) return -1;
-          final local = layout.offsetOf(current);
+          final local = _wideOffsetOf(slot);
           return _storage.startOf(block) + local;
         }
         final local = (entry.rows as _SegmentedVisibleRows).indexOfVisibleNode(
@@ -79,6 +81,7 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
         return local < 0 ? -1 : _storage.startOf(block) + local;
       }
       if (node.parentId.isEmpty) return -1;
+      seen ??= <String>{current};
       current = node.parentId;
     }
     return -1;

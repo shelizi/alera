@@ -4177,15 +4177,145 @@ void main() {
     },
   );
 
-  for (final mode in ['phase54', 'nested', 'root']) {
+  for (final compact in [false, true]) {
+    test(
+      'packed wide position index isolates rebuild lineages (compact=$compact)',
+      () {
+        final seed = _wideRootFixture(3300);
+        final ids = List<String>.of(seed[_root]!.childIds);
+        const folder = 'folder';
+        const leaf = 'folder/leaf';
+        ids.insert(127, folder);
+        seed[folder] = _node(folder, _root, children: [leaf]);
+        seed[leaf] = _node(leaf, folder);
+        seed[_root] = _node(_root, '', children: List.of(ids));
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          compactWidePositionIndex: compact,
+        );
+        var data = _data(store.snapshot());
+        strategy.prepareUpdate(data, store.takeChangedKeys());
+        final controller = tree.DirectoryTreeController(
+          data: data,
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+        );
+        addTearDown(controller.dispose);
+        controller.expansions.expandAll([folder]);
+        final firstData = data;
+        final first = controller.visibleNodes as tree.IndexedVisibleRows;
+        final oldFirst = first.first;
+        final oldLast = first.last;
+        final oldFolderIndex = controller.indexOfNode(folder);
+        final removed = <String>[];
+
+        void publish() {
+          store.put(_root, _node(_root, '', children: List.of(ids)));
+          data = _data(store.snapshot());
+          strategy.prepareUpdate(data, store.takeChangedKeys());
+          controller.rebuild(data);
+          final rows = controller.visibleNodes;
+          _expectRows(
+            rows,
+            const _ReferenceFlatten().flatten(
+              data: data,
+              expandedIds: {folder},
+            ),
+          );
+          expect(rows, isA<tree.IndexedVisibleRows>());
+          for (var i = 0; i < rows.length; i++) {
+            expect(controller.indexOfNode(rows[i].id), i);
+          }
+          for (final id in removed) {
+            expect(controller.indexOfNode(id), -1);
+          }
+          expect(
+            controller.indexOfNode(leaf),
+            controller.indexOfNode(folder) + 1,
+          );
+          expect(first.indexOfVisibleNode(folder, firstData), oldFolderIndex);
+          expect(first.first, same(oldFirst));
+          expect(first.last, same(oldLast));
+          expect(first.indexOfVisibleNode(oldFirst.id, firstData), 0);
+          expect(
+            first.indexOfVisibleNode(oldLast.id, firstData),
+            first.length - 1,
+          );
+        }
+
+        // New stable keys must not match numeric keys from an earlier
+        // compact base, even if the replacement has identical cardinality.
+        final swap = ids.first;
+        ids[0] = ids.last;
+        ids[ids.length - 1] = swap;
+        publish();
+        expect(controller.visibleNodes.first, same(oldLast));
+        expect(controller.visibleNodes.last, same(oldFirst));
+        expect(
+          controller.indexOfNode(swap),
+          controller.visibleNodes.length - 1,
+        );
+
+        // Retire and create separated blocks many times. This crosses the
+        // overlay budget and exercises slot reuse after compact rebuilds.
+        for (var batch = 0; batch < 25; batch++) {
+          for (var i = 0; i < 6; i++) {
+            final at = 200 + i * 480 + (batch * 19) % 90;
+            final id = ids.removeAt(at);
+            expect(id, isNot(folder));
+            store.remove(id);
+            removed.add(id);
+            final added = 'packed-$batch-$i';
+            ids.insert(at - 80, added);
+            store.put(added, _node(added, _root));
+          }
+          publish();
+        }
+        final restored = removed.removeAt(0);
+        ids.insert(128, restored);
+        store.put(restored, _node(restored, _root));
+        publish();
+        expect(controller.indexOfNode(restored), greaterThanOrEqualTo(128));
+
+        // Duplicate order must be rejected even when the ID is already
+        // mapped by a packed slot, then a clean graph must recover.
+        final malformed = Map<String, tree.TreeNode>.of(data.nodes);
+        malformed[_root] = _node(_root, '', children: [...ids, ids.first]);
+        final bad = _data(Map.unmodifiable(malformed));
+        strategy.prepareUpdate(bad, {_root});
+        final fallback = strategy.flatten(data: bad, expandedIds: {folder});
+        expect(fallback, isNot(isA<tree.IndexedVisibleRows>()));
+        _expectRows(
+          fallback,
+          const _ReferenceFlatten().flatten(data: bad, expandedIds: {folder}),
+        );
+        strategy.prepareUpdate(data, null);
+        final recovered = strategy.flatten(data: data, expandedIds: {folder});
+        _expectRows(recovered, controller.visibleNodes);
+        expect(recovered, isA<tree.IndexedVisibleRows>());
+      },
+    );
+  }
+
+  for (final mode in [
+    'phase54',
+    'nested',
+    'root',
+    'index-nested',
+    'index-root',
+  ]) {
     test(
       mode == 'phase54'
           ? 'benchmark wide nested mixed directory incremental publications'
+          : mode.startsWith('index-')
+          ? 'benchmark packed wide position index $mode'
           : 'benchmark compact wide file blocks $mode',
       () {
         final seed = _wideRootFixture(40000);
         final initialIds = List<String>.of(seed[_root]!.childIds);
-        final parent = mode == 'root' ? _root : 'large';
+        final parent = mode.endsWith('root') ? _root : 'large';
         for (final id in initialIds) {
           seed[id] = _node(id, parent);
         }
@@ -4211,15 +4341,15 @@ void main() {
           seed['wrapper'] = _node('wrapper', _root, children: [parent]);
           seed[_root] = _node(_root, '', children: ['wrapper']);
         }
-        ({int elapsed, int cold, List<Object> rows}) run(
-          bool optimized,
-          bool structural,
-        ) {
+        ({int elapsed, int cold, int lookup, int checksum, List<Object> rows})
+        run(bool optimized, bool structural) {
           final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
             ..replace(seed.entries);
           final strategy = WorkspaceExplorerFlattenStrategy(
             wideMixedBranches: mode != 'phase54' || optimized,
-            compactWideFileBlocks: mode != 'phase54' && optimized,
+            compactWideFileBlocks:
+                mode.startsWith('index-') || (mode != 'phase54' && optimized),
+            compactWidePositionIndex: mode.startsWith('index-') && optimized,
           );
           final initial = _data(store.snapshot());
           strategy.prepareUpdate(initial, store.takeChangedKeys());
@@ -4298,11 +4428,27 @@ void main() {
               expect(controller.visibleNodes.last, same(stable));
             }
           }
+          var checksum = 0;
+          var lookup = 0;
+          if (mode.startsWith('index-')) {
+            final watch = Stopwatch()..start();
+            // Two complete passes in a deterministic non-sequential order.
+            for (var round = 0; round < 2; round++) {
+              for (var i = 0; i < initialIds.length; i++) {
+                final id = initialIds[(i * 131 + round) % initialIds.length];
+                checksum += controller.indexOfNode(id);
+              }
+            }
+            watch.stop();
+            lookup = watch.elapsedMicroseconds;
+          }
           final rows = controller.visibleNodes.map(_fields).toList();
           controller.dispose();
           return (
             elapsed: elapsed,
             cold: coldWatch.elapsedMicroseconds,
+            lookup: lookup,
+            checksum: checksum,
             rows: rows,
           );
         }
@@ -4313,11 +4459,15 @@ void main() {
           final after = <int>[];
           final beforeCold = <int>[];
           final afterCold = <int>[];
+          final beforeLookup = <int>[];
+          final afterLookup = <int>[];
           for (var sample = 0; sample < 7; sample++) {
             for (final optimized
                 in sample.isEven ? [false, true] : [true, false]) {
               final result = run(optimized, structural);
               expect(result.rows, reference.rows);
+              expect(result.checksum, reference.checksum);
+              (optimized ? afterLookup : beforeLookup).add(result.lookup);
               (optimized ? after : before).add(result.elapsed);
               (optimized ? afterCold : beforeCold).add(result.cold);
             }
@@ -4326,11 +4476,13 @@ void main() {
           after.sort();
           beforeCold.sort();
           afterCold.sort();
+          beforeLookup.sort();
+          afterLookup.sort();
           final oldMs = before[3] / 1000;
           final newMs = after[3] / 1000;
           // ignore: avoid_print
           print(
-            'Explorer wide blocks mode=$mode structural=$structural nodes=${seed.length} old_ms=$oldMs new_ms=$newMs speedup=${oldMs / newMs} cold_old_ms=${beforeCold[3] / 1000} cold_new_ms=${afterCold[3] / 1000}',
+            'Explorer wide blocks mode=$mode structural=$structural nodes=${seed.length} old_ms=$oldMs new_ms=$newMs speedup=${oldMs / newMs} cold_old_ms=${beforeCold[3] / 1000} cold_new_ms=${afterCold[3] / 1000} lookup_old_ms=${beforeLookup[3] / 1000} lookup_new_ms=${afterLookup[3] / 1000}',
           );
         }
       },

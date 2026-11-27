@@ -40,6 +40,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.mixedRootSplices = true,
     this.wideMixedBranches = true,
     this.compactWideFileBlocks = true,
+    this.compactWidePositionIndex = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -83,6 +84,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Store pure-file wide blocks without allocating per-child branches.
   final bool compactWideFileBlocks;
+
+  /// Pack stable block keys and child offsets into integer slots.
+  final bool compactWidePositionIndex;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -694,7 +698,11 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         : (mixedRootSplices
                   ? prior?.layout.splice(node.childIds, node.id)
                   : null) ??
-              _WideRootLayout.full(node.childIds, node.id);
+              _WideRootLayout.full(
+                node.childIds,
+                node.id,
+                compact: compactWidePositionIndex,
+              );
     if (layout == null) return null;
     final result = _buildWideChildBlocks(
       data,
@@ -734,7 +742,11 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         : (mixedRootSplices
                   ? old?.layout.splice(root.childIds, root.id)
                   : null) ??
-              _WideRootLayout.full(root.childIds, root.id);
+              _WideRootLayout.full(
+                root.childIds,
+                root.id,
+                compact: compactWidePositionIndex,
+              );
     if (layout == null) return null;
     final dirty = <String>{};
     _PendingChildLinks? links;
@@ -805,9 +817,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     }
 
     final blocks = <_WideRootBlock>[];
+    final sameLineage = old != null && layout.sharesKeysWith(old.layout);
     for (final range in layout.ranges) {
       final blockIndex = blocks.length;
-      final oldIndex = old?.layout.blockIndexes[range.key];
+      final oldIndex = sameLineage ? old.layout.indexOfKey(range.key) : null;
       final priorBlock = oldIndex == null ? null : old!.blocks[oldIndex];
       if (priorBlock != null && !dirtyBlocks.contains(blockIndex)) {
         blocks.add(priorBlock);
@@ -923,16 +936,17 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
       // A retained range has exactly the same local child slots. A new
       // range may contain shifted children, resolved through the old layout.
-      final oldIndex = priorBlock == null ? old?.layout.blockFor(id) : null;
+      final oldSlot = priorBlock == null ? old?.layout.locate(id) : null;
       final oldBlock =
-          priorBlock ?? (oldIndex == null ? null : old!.blocks[oldIndex]);
+          priorBlock ??
+          (oldSlot == null ? null : old!.blocks[_wideBlockOf(oldSlot)]);
       final prior = oldBlock?.branches?[id];
       if (node.type == tree.NodeType.file) {
         final tree.VisibleNode? priorRow;
         if (oldBlock != null && oldBlock.compact) {
           final offset = priorBlock != null
               ? i - range.start
-              : old!.layout.offsetOf(id);
+              : _wideOffsetOf(oldSlot!);
           priorRow = oldBlock.rows[offset];
         } else {
           priorRow =
