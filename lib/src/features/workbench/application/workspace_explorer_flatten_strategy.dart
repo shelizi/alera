@@ -26,6 +26,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.segmentedRows = true,
     this.nestedBranches = true,
     this.wideFileSplices = true,
+    this.multiFileSplices = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -36,6 +37,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Allow bounded length-changing edits to wide direct-file row buffers.
   final bool wideFileSplices;
+
+  /// Detect separated edits without rebuilding the intervening rows.
+  final bool multiFileSplices;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -244,14 +248,27 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         final List<tree.VisibleNode>? patched;
         if (oldRows is _DirectFileRows &&
             previousNode.childIds.length == node.childIds.length) {
-          patched = _patchDirectFiles(
-            oldRows,
-            previousNode,
-            node,
-            depth,
-            data,
-            dirty,
-          );
+          patched =
+              _patchDirectFiles(
+                oldRows,
+                previousNode,
+                node,
+                depth,
+                data,
+                dirty,
+              ) ??
+              (wideFileSplices && multiFileSplices
+                  ? _trySpliceWideFiles(
+                      oldRows,
+                      previousNode,
+                      node,
+                      depth,
+                      data,
+                      dirty,
+                      multiFileSplices: true,
+                      separatedOnly: true,
+                    )
+                  : null);
         } else if (wideFileSplices) {
           patched = _trySpliceWideFiles(
             oldRows,
@@ -260,6 +277,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
             depth,
             data,
             dirty,
+            multiFileSplices: multiFileSplices,
           );
         } else {
           patched = null;

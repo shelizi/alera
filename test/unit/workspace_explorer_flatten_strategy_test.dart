@@ -1058,6 +1058,372 @@ void main() {
     },
   );
 
+  test('separated equal-length and growing edits reuse intervening rows', () {
+    final seed = _fixture(1, 2800);
+    final harness = _Harness(seed);
+    addTearDown(harness.dispose);
+    const dir = 'dir-0';
+    harness.expand([dir]);
+    final controller = harness.controller;
+    final initial = controller.visibleNodes;
+    final initialFields = initial.map(_fields).toList();
+    final children = List<String>.of(seed[dir]!.childIds);
+    final stable = initial[1200];
+    final tail = initial.last;
+    void insert(int index, String id) {
+      children.insert(index, id);
+      harness.store.put(id, _node(id, dir));
+    }
+
+    String remove(int index) {
+      final id = children.removeAt(index);
+      harness.store.remove(id);
+      return id;
+    }
+
+    void publish() {
+      harness.store.put(dir, seed[dir]!.copyWith(childIds: List.of(children)));
+      harness.publish();
+    }
+
+    // This batch has zero net length change, but shifts a long retained
+    // run. The old positional-only path would rebuild the entire folder.
+    const inserted = 'dir-0/inserted';
+    insert(100, inserted);
+    final boundary = children[101];
+    harness.store.put(
+      boundary,
+      _node(boundary, dir, name: 'edited at insertion boundary'),
+    );
+    final removed = remove(2200);
+    harness.select(removed);
+    publish();
+    final first = controller.visibleNodes;
+    final firstFields = first.map(_fields).toList();
+    expect(first.length, initial.length);
+    expect(controller.indexOfNode(inserted), 101);
+    expect(controller.indexOfNode(removed), -1);
+    expect(controller.selection.selectedIds, isEmpty);
+    expect(controller.indexOfNode(boundary), 102);
+    expect(first[102].name, 'edited at insertion boundary');
+    expect(first[1201], same(stable));
+    expect(first.last, same(tail));
+
+    // Multiple regions of different lengths, plus a same-ID edit and
+    // reintroduction of an ID retired by the previous piece snapshot.
+    final retired = remove(20);
+    insert(400, removed);
+    const second = 'dir-0/second';
+    const third = 'dir-0/third';
+    insert(1700, second);
+    insert(2500, third);
+    final edited = children[1000];
+    harness.store.put(edited, _node(edited, dir, name: 'updated retained row'));
+    publish();
+    expect(controller.visibleNodes.length, initial.length + 2);
+    expect(controller.indexOfNode(retired), -1);
+    expect(controller.indexOfNode(removed), 401);
+    expect(controller.indexOfNode(second), 1701);
+    expect(controller.indexOfNode(third), 2501);
+    expect(controller.visibleNodes[1001].name, 'updated retained row');
+    expect(
+      controller.visibleNodes[controller.indexOfNode(stable.id)],
+      same(stable),
+    );
+    expect(controller.visibleNodes.last, same(tail));
+    expect(initial.map(_fields).toList(), initialFields);
+    expect(first.map(_fields).toList(), firstFields);
+
+    controller.selectRange(anchorId: removed, toId: second);
+    harness.reference.selectRange(anchorId: removed, toId: second);
+    harness.check();
+    expect(
+      controller.selection.selectedIds,
+      containsAll([removed, second, stable.id]),
+    );
+    final rows = controller.visibleNodes;
+    final fields = rows.map(_fields).toList();
+    expect(
+      rows.getRange(390, 420).map(_fields).toList(),
+      fields.sublist(390, 420),
+    );
+    expect(
+      rows.getRange(1695, 1710).map(_fields).toList(),
+      fields.sublist(1695, 1710),
+    );
+  });
+
+  test('repeated separated edits preserve ordering and rebuild on wide reorder or budget overflow', () {
+    final seed = _fixture(1, 3200);
+    final harness = _Harness(seed);
+    addTearDown(harness.dispose);
+    const dir = 'dir-0';
+    harness.expand([dir]);
+    final controller = harness.controller;
+    final original = controller.visibleNodes;
+    final originalFields = original.map(_fields).toList();
+    final stable = original.last;
+    final children = List<String>.of(seed[dir]!.childIds);
+    final retainedSnapshots = <(List<tree.VisibleNode>, List<Object>)>[];
+    void publish() {
+      harness.store.put(dir, seed[dir]!.copyWith(childIds: List.of(children)));
+      harness.publish();
+    }
+
+    for (var batch = 0; batch < 20; batch++) {
+      if (batch % 5 == 0) {
+        final rows = controller.visibleNodes;
+        retainedSnapshots.add((rows, rows.map(_fields).toList()));
+      }
+      final first = '$dir/new-a-$batch';
+      final second = '$dir/new-b-$batch';
+      final a = 50 + (batch * 31) % 500;
+      final b = 1600 + (batch * 47) % 400;
+      final oldA = children.removeAt(900 + batch);
+      final oldB = children.removeAt(2600 + batch);
+      harness.store.remove(oldA);
+      harness.store.remove(oldB);
+      children.insert(a, first);
+      children.insert(b, second);
+      harness.store.put(first, _node(first, dir));
+      harness.store.put(second, _node(second, dir));
+      if (batch.isOdd) {
+        final extra = '$dir/extra-$batch';
+        children.insert(2300, extra);
+        harness.store.put(extra, _node(extra, dir));
+      }
+      final metadata = children[1400 + batch];
+      harness.store.put(metadata, _node(metadata, dir, name: 'batch-$batch'));
+      publish();
+      expect(controller.indexOfNode(oldA), -1);
+      expect(controller.indexOfNode(oldB), -1);
+      expect(controller.indexOfNode(first), a + 1);
+      expect(controller.indexOfNode(second), b + 1);
+      expect(
+        controller.visibleNodes[controller.indexOfNode(metadata)].name,
+        'batch-$batch',
+      );
+      expect(controller.visibleNodes.last, same(stable));
+    }
+    for (final (rows, fields) in retainedSnapshots) {
+      expect(rows.map(_fields).toList(), fields);
+    }
+    expect(original.map(_fields).toList(), originalFields);
+
+    // A retained-ID move across a large range cannot be proved an ordered
+    // sparse edit. The reference traversal must rebuild the branch.
+    final moved = children.removeAt(20);
+    children.insert(2800, moved);
+    publish();
+    final afterMove = controller.visibleNodes.last;
+    expect(controller.indexOfNode(moved), 2801);
+    expect(afterMove, isNot(same(stable)));
+
+    // More than 64 changed rows, even spread over small intervals, must
+    // not bypass the per-publication budget.
+    for (var i = 0; i < 65; i++) {
+      final id = '$dir/bulk-$i';
+      children.insert(i * 25, id);
+      harness.store.put(id, _node(id, dir));
+    }
+    publish();
+    expect(controller.visibleNodes.last, isNot(same(afterMove)));
+    expect(original.map(_fields).toList(), originalFields);
+  });
+
+  test('separated duplicate IDs do not escape the reference fallback', () {
+    final seed = _fixture(1, 2600);
+    const dir = 'dir-0';
+    final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+      ..replace(seed.entries);
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final initial = _data(store.snapshot());
+    strategy.prepareUpdate(initial, store.takeChangedKeys());
+    final original = strategy.flatten(data: initial, expandedIds: {dir});
+    final children = List<String>.of(seed[dir]!.childIds);
+    const inserted = 'dir-0/duplicate';
+    children.insert(20, inserted);
+    children.insert(2200, inserted);
+    store.put(inserted, _node(inserted, dir));
+    store.put(dir, seed[dir]!.copyWith(childIds: children));
+    final next = _data(store.snapshot());
+    strategy.prepareUpdate(next, store.takeChangedKeys());
+    final actual = strategy.flatten(data: next, expandedIds: {dir});
+    final expected = const _ReferenceFlatten().flatten(
+      data: next,
+      expandedIds: {dir},
+    );
+    _expectRows(actual, expected);
+    expect(actual, isNot(isA<tree.IndexedVisibleRows>()));
+    expect(actual.last, isNot(same(original.last)));
+  });
+
+  testWidgets(
+    'separated equal-length edits preserve scroll anchor between regions',
+    (tester) async {
+      final seed = _fixture(1, 2600);
+      final harness = _Harness(seed);
+      addTearDown(harness.dispose);
+      const dir = 'dir-0';
+      harness.expand([dir]);
+      final controller = harness.controller;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            height: 240,
+            child: tree.DirectoryTreeView(
+              controller: controller,
+              scrollController: scroll,
+              showScrollbar: false,
+              nodeBuilder: (context, node, state) => Text(
+                node.name,
+                key: ValueKey('text:${node.id}'),
+                style: TextStyle(
+                  color: state.isSelected ? Colors.red : Colors.black,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final rowHeight = tree.DirectoryTreeTheme.of(
+        tester.element(find.byType(tree.DirectoryTreeView)),
+      ).rowHeight;
+      const anchor = 'dir-0/file-1200.dart';
+      final oldIndex = controller.indexOfNode(anchor);
+      final offset = oldIndex * rowHeight + 2;
+      scroll.jumpTo(offset);
+      await tester.pumpAndSettle();
+      harness.select(anchor);
+      await tester.pumpAndSettle();
+      final original = controller.visibleNodes;
+      final anchorRow = original[oldIndex];
+      final children = List<String>.of(seed[dir]!.childIds);
+      const added = 'dir-0/before-anchor';
+      children.insert(100, added);
+      final removed = children.removeAt(2300);
+      harness.store.put(added, _node(added, dir));
+      harness.store.remove(removed);
+      harness.store.put(dir, seed[dir]!.copyWith(childIds: children));
+      harness.publish();
+      await tester.pumpAndSettle();
+      expect(controller.visibleNodes.length, original.length);
+      expect(controller.indexOfNode(anchor), oldIndex + 1);
+      expect(controller.visibleNodes[oldIndex + 1], same(anchorRow));
+      expect(scroll.offset, closeTo(offset + rowHeight, 0.01));
+      final finder = find.byKey(const ValueKey('text:$anchor'));
+      expect(tester.widget<Text>(finder).style!.color, Colors.red);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'benchmark separated wide direct-file edit batches',
+    () {
+      final seed = _fixture(1, 40000);
+      const dir = 'dir-0';
+      const updates = 12;
+      ({int elapsed, List<Object> rows, int reused}) run(
+        bool multi,
+        bool equalLength,
+      ) {
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          multiFileSplices: multi,
+        );
+        final initial = _data(store.snapshot());
+        strategy.prepareUpdate(initial, store.takeChangedKeys());
+        final controller = tree.DirectoryTreeController(
+          data: initial,
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+        );
+        controller.expansions.expandAll([dir]);
+        var elapsed = 0;
+        var reused = 0;
+        var children = List<String>.of(seed[dir]!.childIds);
+        const distant = 'dir-0/file-39999.dart';
+        for (var i = 0; i < updates; i++) {
+          final oldStable = controller.visibleNodes.last;
+          final first = '$dir/insert-a-$i';
+          final second = '$dir/insert-b-$i';
+          final a = 100 + i * 13;
+          final b = 22000 + i * 11;
+          final watch = Stopwatch()..start();
+          children = List<String>.of(children);
+          children.insert(a, first);
+          store.put(first, _node(first, dir));
+          final removed = children.removeAt(10000 + i * 17);
+          store.remove(removed);
+          children.insert(b, second);
+          store.put(second, _node(second, dir));
+          if (equalLength) {
+            store.remove(children.removeAt(34000 + i * 7));
+          }
+          final metadata = children[18000 + i];
+          store.put(metadata, _node(metadata, dir, name: 'updated-$i'));
+          store.put(dir, seed[dir]!.copyWith(childIds: children));
+          final next = _data(store.snapshot());
+          strategy.prepareUpdate(next, store.takeChangedKeys());
+          controller.rebuild(next);
+          final firstIndex = controller.indexOfNode(first);
+          final secondIndex = controller.indexOfNode(second);
+          final removedIndex = controller.indexOfNode(removed);
+          final metadataIndex = controller.indexOfNode(metadata);
+          final stableIndex = controller.indexOfNode(distant);
+          final row = controller.visibleNodes[stableIndex];
+          watch.stop();
+          elapsed += watch.elapsedMicroseconds;
+          expect(firstIndex, a + 1);
+          expect(secondIndex, b + 1);
+          expect(removedIndex, -1);
+          expect(metadataIndex, 18001 + i);
+          expect(controller.visibleNodes[metadataIndex].name, 'updated-$i');
+          expect(stableIndex, controller.visibleNodes.length - 1);
+          expect(row.id, distant);
+          if (identical(oldStable, row)) reused++;
+        }
+        final rows = controller.visibleNodes.map(_fields).toList();
+        controller.dispose();
+        return (elapsed: elapsed, rows: rows, reused: reused);
+      }
+
+      double median(List<int> samples) {
+        samples.sort();
+        return samples[samples.length ~/ 2] / 1000;
+      }
+
+      for (final equalLength in [true, false]) {
+        final reference = run(false, equalLength);
+        final warm = run(true, equalLength);
+        expect(warm.rows, reference.rows);
+        expect(warm.reused, updates);
+        final before = <int>[];
+        final after = <int>[];
+        for (var sample = 0; sample < 7; sample++) {
+          for (final multi in sample.isEven ? [false, true] : [true, false]) {
+            final measured = run(multi, equalLength);
+            expect(measured.rows, reference.rows);
+            expect(measured.reused, multi ? updates : 0);
+            (multi ? after : before).add(measured.elapsed);
+          }
+        }
+        final oldMs = median(before);
+        final newMs = median(after);
+        // ignore: avoid_print
+        print(
+          'Explorer separated splices equal_length=$equalLength nodes=${seed.length} final_visible=${reference.rows.length} updates=$updates old_ms=${oldMs.toStringAsFixed(3)} new_ms=${newMs.toStringAsFixed(3)} speedup=${(oldMs / newMs).toStringAsFixed(2)}x',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'benchmark wide direct-file length-changing splices',
     () {

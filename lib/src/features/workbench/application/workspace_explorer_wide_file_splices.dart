@@ -4,17 +4,76 @@ const _maxSpliceEditRows = 64;
 const _maxSplicePieces = 256;
 const _maxSpliceRetainedEdits = 512;
 
-/// Verify a bounded changed interval using the unchanged prefix/suffix of
-/// the authoritative ordered child IDs. Other dirty rows may be patched
-/// independently, so a simultaneous metadata edit cannot be missed.
+/// One ordered changed interval in child coordinates (without the header).
+typedef _ChildSplice = ({int oldStart, int oldEnd, int newStart, int newEnd});
+
+/// Align remaining IDs by their verified old positions. Retained IDs must
+/// occur in increasing old order. Missing IDs are insertions; forward
+/// jumps are deletions. Backward jumps, duplicates and over-budget edits
+/// cannot be proved sparse and fall back to the complete traversal.
+List<_ChildSplice>? _planSeparatedFileSplices(
+  List<String> before,
+  List<String> after,
+  tree.IndexedVisibleRows old,
+  tree.TreeData data,
+  int prefix,
+  int oldEnd,
+  int newEnd,
+) {
+  final result = <_ChildSplice>[];
+  var i = prefix;
+  var j = prefix;
+  var cost = 0;
+  while (i < oldEnd || j < newEnd) {
+    // No per-row map lookup for the retained runs.
+    while (i < oldEnd && j < newEnd && before[i] == after[j]) {
+      i++;
+      j++;
+    }
+    if (i == oldEnd && j == newEnd) break;
+    final startOld = i;
+    final startNew = j;
+    while (i < oldEnd || j < newEnd) {
+      if (i < oldEnd && j < newEnd && before[i] == after[j]) break;
+      if (j == newEnd) {
+        cost += oldEnd - i;
+        i = oldEnd;
+      } else {
+        final oldPosition = old.indexOfVisibleNode(after[j], data);
+        if (oldPosition == -1) {
+          j++;
+          cost++;
+        } else {
+          final oldChild = oldPosition - 1;
+          if (oldChild <= i ||
+              oldChild >= oldEnd ||
+              before[oldChild] != after[j]) {
+            return null;
+          }
+          cost += oldChild - i;
+          i = oldChild;
+        }
+      }
+      if (cost > _maxSpliceEditRows) return null;
+    }
+    result.add((oldStart: startOld, oldEnd: i, newStart: startNew, newEnd: j));
+  }
+  return result;
+}
+
+/// Verify a bounded changed interval, or multiple separated intervals,
+/// against the authoritative ordered child IDs. Dirty retained rows may
+/// also be patched without rebuilding the intervening row buffers.
 List<tree.VisibleNode>? _trySpliceWideFiles(
   tree.IndexedVisibleRows old,
   tree.TreeNode previous,
   tree.TreeNode next,
   int depth,
   tree.TreeData data,
-  Set<String> dirty,
-) {
+  Set<String> dirty, {
+  required bool multiFileSplices,
+  bool separatedOnly = false,
+}) {
   final before = previous.childIds;
   final after = next.childIds;
   if (old.length != before.length + 1 ||
@@ -41,8 +100,43 @@ List<tree.VisibleNode>? _trySpliceWideFiles(
     oldEnd--;
     newEnd--;
   }
-  var cost = oldEnd - prefix + newEnd - prefix;
-  if (cost > _maxSpliceEditRows) return null;
+  final span = oldEnd - prefix + newEnd - prefix;
+  final List<_ChildSplice> regions;
+  if (span <= _maxSpliceEditRows && !separatedOnly) {
+    regions = span == 0
+        ? const []
+        : [
+            (
+              oldStart: prefix,
+              oldEnd: oldEnd,
+              newStart: prefix,
+              newEnd: newEnd,
+            ),
+          ];
+  } else {
+    if (!multiFileSplices) return null;
+    final separated = _planSeparatedFileSplices(
+      before,
+      after,
+      old,
+      data,
+      prefix,
+      oldEnd,
+      newEnd,
+    );
+    if (separated == null) return null;
+    // The Phase 44 positional overlay retains its own compaction limit.
+    // Only bypass it for a genuinely separated length shift, not a
+    // collection of same-position replacements or a retained-ID reorder.
+    if (separatedOnly &&
+        (separated.length < 2 ||
+            !separated.any(
+              (r) => r.oldEnd - r.oldStart != r.newEnd - r.newStart,
+            ))) {
+      return null;
+    }
+    regions = separated;
+  }
 
   tree.VisibleNode? fileRow(String id) {
     final node = data.nodes[id];
@@ -57,9 +151,8 @@ List<tree.VisibleNode>? _trySpliceWideFiles(
     return WorkspaceExplorerFlattenStrategy._row(node, depth + 1);
   }
 
-  // Coordinates below include the folder header at index zero.
-  final start = prefix + 1;
-  final end = oldEnd + 1;
+  // All edit coordinates refer to the old list, including its header.
+  var cost = 0;
   final edits = <_FileRowEdit>[];
   if (!identical(previous, next)) {
     edits.add(
@@ -67,15 +160,19 @@ List<tree.VisibleNode>? _trySpliceWideFiles(
     );
     cost++;
   }
-  if (prefix != oldEnd || prefix != newEnd) {
+  final addedIds = <String>{};
+  for (final region in regions) {
+    final start = region.oldStart + 1;
+    final end = region.oldEnd + 1;
+    cost += end - start + region.newEnd - region.newStart;
+    if (cost > _maxSpliceEditRows) return null;
     final added = <tree.VisibleNode>[];
-    final seen = <String>{};
-    for (var i = prefix; i < newEnd; i++) {
+    for (var i = region.newStart; i < region.newEnd; i++) {
       final id = after[i];
-      if (!seen.add(id)) return null;
+      if (!addedIds.add(id)) return null;
       final oldIndex = old.indexOfVisibleNode(id, data);
-      // Reusing an ID is safe only when its previous occurrence is being
-      // removed by this splice. Retained IDs must stay globally unique.
+      // A retained ID cannot appear in a new buffer. A replacement may
+      // reuse an ID only within its own discarded interval.
       if (oldIndex >= 0 && (oldIndex < start || oldIndex >= end)) return null;
       final row = fileRow(id);
       if (row == null) return null;
@@ -86,10 +183,21 @@ List<tree.VisibleNode>? _trySpliceWideFiles(
 
   for (final id in dirty) {
     final index = old.indexOfVisibleNode(id, data);
-    if (index <= 0 || (index >= start && index < end)) continue;
-    final newIndex = index < start
-        ? index
-        : index + after.length - before.length;
+    if (index <= 0) continue;
+    var shift = 0;
+    var replaced = false;
+    for (final region in regions) {
+      final start = region.oldStart + 1;
+      final end = region.oldEnd + 1;
+      if (index < start) break;
+      if (index < end) {
+        replaced = true;
+        break;
+      }
+      shift += region.newEnd - region.newStart - (end - start);
+    }
+    if (replaced) continue;
+    final newIndex = index + shift;
     if (newIndex <= 0 || newIndex > after.length || after[newIndex - 1] != id) {
       return null;
     }
@@ -100,8 +208,7 @@ List<tree.VisibleNode>? _trySpliceWideFiles(
   if (cost > _maxSpliceEditRows) return null;
   if (edits.isEmpty) return old;
 
-  // All edits use old coordinates, including metadata outside the splice.
-  // An insertion at a row boundary must precede replacement of that row.
+  // A zero-length insertion at a boundary precedes replacement of that row.
   edits.sort((a, b) {
     final byStart = a.start.compareTo(b.start);
     return byStart != 0 ? byStart : a.end.compareTo(b.end);
