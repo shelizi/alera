@@ -168,22 +168,32 @@ extension _WorkspaceExplorerWatcher on _WorkspaceExplorerState {
     if (handle == null) {
       return;
     }
-    final watchedPaths = _childrenByDirectory.keys.toSet();
+    final watchedPaths = _projectionIndex.loadedDirectoryPaths;
     final lastSynced = _lastSyncedWatchedDirectories;
+    if (identical(lastSynced, watchedPaths)) return;
     if (lastSynced != null &&
         lastSynced.length == watchedPaths.length &&
         lastSynced.containsAll(watchedPaths)) {
+      _lastSyncedWatchedDirectories = watchedPaths;
       return;
     }
     _lastSyncedWatchedDirectories = watchedPaths;
+    final generation = _watcherGeneration;
     try {
       await _workspaceFiles.updateExplorerWatcher(
         handle: handle,
         watchedRelativePaths: watchedPaths.toList(growable: false),
       );
     } catch (_) {
+      // A failure from a retired watcher must not invalidate the new
+      // handle's cached membership or schedule recovery for that handle.
+      if (!mounted ||
+          generation != _watcherGeneration ||
+          _watcherHandle != handle) {
+        return;
+      }
       _lastSyncedWatchedDirectories = null;
-      _scheduleWatcherRecovery(_watcherGeneration);
+      _scheduleWatcherRecovery(generation);
     }
   }
 

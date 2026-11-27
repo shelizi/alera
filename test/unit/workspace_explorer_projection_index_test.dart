@@ -1,5 +1,11 @@
 import 'package:alera/src/features/workbench/application/workspace_explorer_projection_index.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_node_snapshots.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_explorer.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
+import 'package:alera/src/shared/infra/git/git_explorer_status.dart';
+import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 import 'package:flutter_test/flutter_test.dart';
 
 native.WorkspaceFileEntry entry(
@@ -120,6 +126,251 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 }
 
 void main() {
+  test(
+    'profile decoded directory updates through tree publication',
+    () async {
+      final service = WorkspaceFileService();
+      addTearDown(service.dispose);
+      const root = 'workspace-root';
+      String id(String path) => 'path:$path';
+      tree.TreeNode node(
+        native.WorkspaceFileEntry row,
+        String parent, {
+        List<String> childIds = const [],
+      }) => tree.TreeNode(
+        id: id(row.relativePath),
+        name: row.name,
+        type: row.kind == native.WorkspaceFileKind.directory
+            ? tree.NodeType.folder
+            : tree.NodeType.file,
+        parentId: parent,
+        virtualPath: '/${row.relativePath}',
+        entryId: id(row.relativePath),
+        childIds: childIds,
+      );
+      final clean = GitExplorerStatusSnapshot({});
+      for (final shape in [(2000, 20, 120), (1, 40000, 12)]) {
+        final (folders, files, batches) = shape;
+        final paths = [for (var i = 0; i < folders; i++) 'dir-$i'];
+        final initial = projection([
+          children('', [
+            for (final path in paths) entry(path, directory: true),
+          ]),
+          for (final path in paths)
+            children(path, [
+              for (var i = 0; i < files; i++) entry('$path/file-$i'),
+            ]),
+        ]);
+        final seed = <String, tree.TreeNode>{
+          root: tree.TreeNode(
+            id: root,
+            name: root,
+            type: tree.NodeType.root,
+            parentId: '',
+            virtualPath: '/',
+            childIds: paths.map(id).toList(),
+            isExpanded: true,
+          ),
+          for (final dir in initial.directories.skip(1)) ...{
+            id(dir.relativePath): node(
+              entry(dir.relativePath, directory: true),
+              root,
+              childIds: dir.children.map((r) => id(r.relativePath)).toList(),
+            ),
+            for (final row in dir.children)
+              id(row.relativePath): node(row, id(dir.relativePath)),
+          },
+        };
+        final current = {
+          for (final dir in initial.directories) dir.relativePath: dir.children,
+        };
+        final updates =
+            <
+              ({
+                native.WorkspaceExplorerProjectionDelta delta,
+                String? removed,
+                native.WorkspaceFileEntry? inserted,
+              })
+            >[];
+        final oracle = FullIndex(initial);
+        for (var i = 0; i < batches; i++) {
+          final path = paths[i % folders];
+          final before = current[path]!;
+          final old = before.first;
+          final structural = i % 4 == 3;
+          final changed = i % 4 != 0;
+          final first = structural
+              ? entry('$path/renamed-$i', revision: i + 2)
+              : changed
+              ? entry(old.relativePath, revision: i + 2)
+              : old;
+          final next = [
+            first,
+            for (final row in before.skip(1))
+              entry(row.relativePath, revision: row.size.toInt()),
+          ];
+          final update = delta(
+            changed: [children(path, next)],
+            bindings: structural ? [binding(first.relativePath)] : const [],
+            removedBindings: structural ? [id(old.relativePath)] : const [],
+          );
+          updates.add((
+            delta: update,
+            removed: structural ? old.relativePath : null,
+            inserted: structural ? first : null,
+          ));
+          current[path] = next;
+          oracle.apply(update);
+        }
+        Map<String, int> run(bool cached) {
+          final index = WorkspaceExplorerProjectionIndex()..replace(initial);
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          final flatten = WorkspaceExplorerFlattenStrategy();
+          tree.TreeData data() {
+            final result = tree.TreeData(
+              nodes: store.snapshot(),
+              rootId: root,
+              visibleRootId: root,
+              omitContainerRowAtRoot: true,
+            );
+            flatten.prepareUpdate(result, store.takeChangedKeys());
+            return result;
+          }
+
+          final controller = tree.DirectoryTreeController(
+            data: data(),
+            flattenStrategy: flatten,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          controller.expansions.expandAll(paths.map(id));
+          final times = <String, int>{};
+          T measure<T>(String name, T Function() work) {
+            final watch = Stopwatch()..start();
+            final result = work();
+            watch.stop();
+            times.update(
+              name,
+              (value) => value + watch.elapsedMicroseconds,
+              ifAbsent: () => watch.elapsedMicroseconds,
+            );
+            return result;
+          }
+
+          var watched = cached
+              ? index.loadedDirectoryPaths
+              : index.childrenByDirectory.keys.toSet();
+          try {
+            for (final update in updates) {
+              final dir = update.delta.changedDirectories.single;
+              final rows = measure('git_overlay', () {
+                if (cached) {
+                  return service.applyGitStatusSnapshot(dir.children, clean);
+                }
+                // Previous clean-status overlay performs one lookup per row.
+                for (var i = 0; i < dir.children.length; i++) {
+                  if (clean.statusFor(dir.children[i].relativePath) != null) {
+                    throw StateError('Expected an empty Git snapshot');
+                  }
+                }
+                return dir.children;
+              });
+              final unchanged = measure(
+                'no_op_compare',
+                () => workspaceExplorerDirectoryChildrenUnchanged(
+                  index.childrenByDirectory[dir.relativePath],
+                  rows,
+                ),
+              );
+              if (!unchanged) {
+                measure('entry_projection', () => index.apply(update.delta));
+              }
+              measure('watch_membership', () {
+                final desired = cached
+                    ? index.loadedDirectoryPaths
+                    : index.childrenByDirectory.keys.toSet();
+                if (!identical(watched, desired)) {
+                  if (watched.length != desired.length ||
+                      !watched.containsAll(desired)) {
+                    throw StateError('Fixture changes directory membership');
+                  }
+                  watched = desired;
+                }
+              });
+              if (!unchanged && update.inserted != null) {
+                measure('tree_publication', () {
+                  final inserted = update.inserted!;
+                  store.remove(id(update.removed!));
+                  store.put(
+                    id(inserted.relativePath),
+                    node(inserted, id(dir.relativePath)),
+                  );
+                  store.put(
+                    id(dir.relativePath),
+                    node(
+                      entry(dir.relativePath, directory: true),
+                      root,
+                      childIds: dir.children
+                          .map((r) => id(r.relativePath))
+                          .toList(),
+                    ),
+                  );
+                  controller.rebuild(data());
+                });
+              }
+            }
+            expectParity(index, oracle);
+            expect(controller.visibleNodes.map((r) => r.id), [
+              for (final path in paths) ...[
+                id(path),
+                for (final row in current[path]!) id(row.relativePath),
+              ],
+            ]);
+            return times;
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <Map<String, int>>[];
+        final after = <Map<String, int>>[];
+        for (var i = 0; i < 7; i++) {
+          for (final cached in i.isEven ? [false, true] : [true, false]) {
+            (cached ? after : before).add(run(cached));
+          }
+        }
+        double median(Iterable<int> values) {
+          final sorted = values.toList()..sort();
+          return sorted[sorted.length ~/ 2] / 1000;
+        }
+
+        for (final stage in before.first.keys) {
+          final old = median(before.map((s) => s[stage]!));
+          final next = median(after.map((s) => s[stage]!));
+          // ignore: avoid_print
+          print(
+            'Decoded pipeline folders=$folders stage=$stage before_ms=$old after_ms=$next',
+          );
+        }
+        final old = median(
+          before.map((s) => s.values.fold(0, (a, b) => a + b)),
+        );
+        final next = median(
+          after.map((s) => s.values.fold(0, (a, b) => a + b)),
+        );
+        // ignore: avoid_print
+        print(
+          'Decoded pipeline folders=$folders files=${folders * files} batches=$batches before_ms=$old after_ms=$next speedup=${old / next}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   test(
     'structural and metadata deltas preserve untouched entry identities',
     () {
@@ -920,5 +1171,72 @@ void main() {
     },
     skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
     timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
+    'watch membership snapshot changes only with loaded directory membership',
+    () {
+      for (final sparse in [false, true]) {
+        final initial = projection([
+          children('', [entry('a', directory: true)]),
+          children('a', [entry('a/first'), entry('a/last')]),
+        ]);
+        final actual = WorkspaceExplorerProjectionIndex(sparseMetadata: sparse)
+          ..replace(initial);
+        final first = actual.loadedDirectoryPaths;
+        expect(first, {'', 'a'});
+        expect(() => first.add('unexpected'), throwsUnsupportedError);
+        actual.apply(
+          delta(
+            changed: [
+              children('a', [entry('a/first', revision: 2), entry('a/last')]),
+            ],
+          ),
+        );
+        expect(actual.loadedDirectoryPaths, same(first));
+        actual.apply(
+          delta(
+            changed: [
+              children('a', [
+                entry('a/first', revision: 2),
+                entry('a/renamed'),
+              ]),
+            ],
+            bindings: [binding('a/renamed')],
+            removedBindings: ['path:a/last'],
+          ),
+        );
+        expect(actual.loadedDirectoryPaths, same(first));
+        actual.apply(
+          delta(removed: ['absent'], bindings: [binding('a/first')]),
+        );
+        expect(actual.loadedDirectoryPaths, same(first));
+        actual.apply(delta(changed: [children('empty', [])]));
+        final expanded = actual.loadedDirectoryPaths;
+        expect(expanded, {'', 'a', 'empty'});
+        expect(first, {'', 'a'});
+        expect(actual.loadedDirectoryPaths, same(expanded));
+        actual.apply(delta(removed: ['a']));
+        final removed = actual.loadedDirectoryPaths;
+        expect(removed, {'', 'empty'});
+        expect(expanded, {'', 'a', 'empty'});
+        // Noncanonical fallback must also invalidate on a new directory.
+        actual.apply(
+          delta(
+            changed: [
+              children('noncanonical', [entry('outside')]),
+            ],
+            bindings: [binding('outside', id: 'alias')],
+          ),
+        );
+        expect(actual.loadedDirectoryPaths, {'', 'empty', 'noncanonical'});
+        actual.clear();
+        final cleared = actual.loadedDirectoryPaths;
+        expect(cleared, isEmpty);
+        actual.replace(initial);
+        expect(actual.loadedDirectoryPaths, first);
+        expect(cleared, isEmpty);
+      }
+    },
   );
 }

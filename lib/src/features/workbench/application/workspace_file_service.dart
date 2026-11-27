@@ -258,8 +258,9 @@ class WorkspaceFileService {
     // A queued authoritative scan cannot be postponed or downgraded by
     // another watcher notification.
     if (allowIncremental &&
-        _quickOpenRefreshIncremental[workspacePath] == false)
+        _quickOpenRefreshIncremental[workspacePath] == false) {
       return;
+    }
     _quickOpenRefreshIncremental[workspacePath] = allowIncremental;
     _quickOpenRefreshTimers.remove(workspacePath)?.cancel();
     _quickOpenRefreshTimers[workspacePath] = Timer(debounce, () {
@@ -561,6 +562,9 @@ class WorkspaceFileService {
     List<native.WorkspaceFileEntry> entries,
     GitExplorerStatusSnapshot snapshot,
   ) {
+    // An empty status snapshot cannot overlay any entry, including
+    // already populated native Git badges. Avoid scanning clean listings.
+    if (snapshot.statuses.isEmpty) return entries;
     List<native.WorkspaceFileEntry>? updated;
     for (var index = 0; index < entries.length; index += 1) {
       final entry = entries[index];

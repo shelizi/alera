@@ -23,7 +23,30 @@ final class WorkspaceExplorerProjectionIndex {
   final _bindingPaths = <String, String>{};
   bool _directPaths = true;
 
+  Set<String>? _loadedDirectoryPaths;
+
+  /// Watch registration depends on directory membership, not entry
+  /// metadata or the order of a directory's children. Publish one
+  /// immutable key snapshot until a directory actually enters or leaves.
+  Set<String> get loadedDirectoryPaths => _loadedDirectoryPaths ??=
+      Set<String>.unmodifiable(childrenByDirectory.keys);
+
+  void _putDirectory(String path, List<native.WorkspaceFileEntry> children) {
+    if (_loadedDirectoryPaths != null &&
+        !childrenByDirectory.containsKey(path)) {
+      _loadedDirectoryPaths = null;
+    }
+    childrenByDirectory[path] = children;
+  }
+
+  void _removeDirectory(String path) {
+    if (childrenByDirectory.remove(path) != null) {
+      _loadedDirectoryPaths = null;
+    }
+  }
+
   void clear() {
+    if (childrenByDirectory.isNotEmpty) _loadedDirectoryPaths = null;
     childrenByDirectory.clear();
     entryByPath.clear();
     entryByNodeId.clear();
@@ -34,7 +57,7 @@ final class WorkspaceExplorerProjectionIndex {
   void replace(native.WorkspaceExplorerTreeProjection projection) {
     clear();
     for (final directory in projection.directories) {
-      childrenByDirectory[directory.relativePath] = directory.children;
+      _putDirectory(directory.relativePath, directory.children);
       _directPaths = _directPaths && _isDirectDirectory(directory);
     }
     for (final binding in projection.entryBindings) {
@@ -71,10 +94,10 @@ final class WorkspaceExplorerProjectionIndex {
     }
 
     for (final path in delta.removedDirectoryPaths) {
-      childrenByDirectory.remove(path);
+      _removeDirectory(path);
     }
     for (final directory in delta.changedDirectories) {
-      childrenByDirectory[directory.relativePath] = directory.children;
+      _putDirectory(directory.relativePath, directory.children);
     }
     for (final id in delta.removedBindingNodeIds) {
       _bindingPaths.remove(id);
@@ -166,9 +189,9 @@ final class WorkspaceExplorerProjectionIndex {
     for (final patch in patches) {
       final children = patch.children;
       if (children == null) {
-        childrenByDirectory.remove(patch.path);
+        _removeDirectory(patch.path);
       } else {
-        childrenByDirectory[patch.path] = children;
+        _putDirectory(patch.path, children);
       }
       for (final entry in patch.changed) {
         final path = entry.relativePath;
