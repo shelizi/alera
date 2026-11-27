@@ -9,21 +9,29 @@ final class _WideRootBlock {
   final _SegmentedVisibleRows rows;
 }
 
-/// Root block offsets are independent of the local branch row buffers.
+/// Block offsets are independent of the local branch row buffers.
+/// The optional visible header keeps nested directories on the same index.
 final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
     implements tree.IndexedVisibleRows {
   _WideMixedRootRows(
     String rootId,
     _WideRootLayout layout,
-    List<_WideRootBlock> blocks,
-  ) : this._(rootId, layout, blocks, _WideRootStorage(blocks));
+    List<_WideRootBlock> blocks, {
+    tree.VisibleNode? header,
+  }) : this._(rootId, layout, blocks, header, _WideRootStorage(blocks, header));
 
-  _WideMixedRootRows._(this.rootId, this.layout, this.blocks, this._storage)
-    : super(_storage);
+  _WideMixedRootRows._(
+    this.rootId,
+    this.layout,
+    this.blocks,
+    this.header,
+    this._storage,
+  ) : super(_storage);
 
   final String rootId;
   final _WideRootLayout layout;
   final List<_WideRootBlock> blocks;
+  final tree.VisibleNode? header;
   final _WideRootStorage _storage;
 
   _VisibleBranch? branchFor(String id) {
@@ -40,7 +48,7 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
 
   @override
   int indexOfVisibleNode(String nodeId, tree.TreeData data) {
-    if (nodeId == rootId) return -1;
+    if (nodeId == rootId) return header == null ? -1 : 0;
     var current = nodeId;
     final seen = <String>{};
     while (seen.add(current)) {
@@ -60,8 +68,8 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
 }
 
 final class _WideRootStorage extends ListBase<tree.VisibleNode> {
-  _WideRootStorage(this.blocks) {
-    var offset = 0;
+  _WideRootStorage(this.blocks, this.header) {
+    var offset = header == null ? 0 : 1;
     for (final block in blocks) {
       offset += block.rows.length;
       _ends.add(offset);
@@ -69,12 +77,14 @@ final class _WideRootStorage extends ListBase<tree.VisibleNode> {
   }
 
   final List<_WideRootBlock> blocks;
+  final tree.VisibleNode? header;
   final _ends = <int>[];
 
-  int startOf(int block) => block == 0 ? 0 : _ends[block - 1];
+  int startOf(int block) =>
+      block == 0 ? (header == null ? 0 : 1) : _ends[block - 1];
 
   @override
-  int get length => _ends.isEmpty ? 0 : _ends.last;
+  int get length => _ends.isEmpty ? (header == null ? 0 : 1) : _ends.last;
 
   int _blockAt(int index) {
     var low = 0;
@@ -93,6 +103,7 @@ final class _WideRootStorage extends ListBase<tree.VisibleNode> {
   @override
   tree.VisibleNode operator [](int index) {
     RangeError.checkValidIndex(index, this);
+    if (index == 0 && header != null) return header!;
     final block = _blockAt(index);
     return blocks[block].rows[index - startOf(block)];
   }
@@ -112,6 +123,11 @@ final class _WideRootStorage extends ListBase<tree.VisibleNode> {
 
   Iterable<tree.VisibleNode> _range(int start, int end) sync* {
     if (start == end) return;
+    if (start == 0 && header != null) {
+      yield header!;
+      start++;
+      if (start == end) return;
+    }
     var block = _blockAt(start);
     var index = start;
     while (index < end) {

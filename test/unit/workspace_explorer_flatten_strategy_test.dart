@@ -3759,4 +3759,396 @@ void main() {
     skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
     timeout: const Timeout(Duration(minutes: 10)),
   );
+
+  test('wide nested mixed directory validates sparse metadata without rescanning children', () {
+    final seed = _wideRootFixture(6000);
+    final ids = List<String>.of(seed[_root]!.childIds);
+    const folder = 'wide-dir';
+    const child = 'child-folder';
+    const leaf = 'child-folder/leaf';
+    ids.insert(1600, child);
+    final countedIds = _CountedChildIds(ids);
+    for (final id in seed[_root]!.childIds) {
+      seed[id] = _node(id, folder);
+    }
+    seed[_root] = _node(_root, '', children: ['wrapper']);
+    seed['wrapper'] = _node('wrapper', _root, children: [folder]);
+    seed[folder] = _node(folder, 'wrapper', children: countedIds);
+    seed[child] = _node(child, folder, children: [leaf]);
+    seed[leaf] = _node(leaf, child);
+    final expanded = {'wrapper', folder, child};
+    final next = Map<String, tree.TreeNode>.of(seed);
+    next[leaf] = _node(leaf, child, name: 'edited leaf');
+    next['file-5900.dart'] = _node(
+      'file-5900.dart',
+      folder,
+      name: 'edited file',
+    );
+    next[folder] = _node(
+      folder,
+      'wrapper',
+      children: countedIds,
+      name: 'renamed folder',
+    );
+
+    ({int children, int nodes}) run(bool optimized) {
+      final strategy = WorkspaceExplorerFlattenStrategy(
+        wideMixedBranches: optimized,
+      );
+      final initialData = _data(Map.unmodifiable(seed));
+      final before = strategy.flatten(data: initialData, expandedIds: expanded);
+      final stable = before[5000];
+      final countedNodes = _CountedRootNodes(Map.unmodifiable(next));
+      final data = _data(countedNodes);
+      countedIds.reads = 0;
+      countedIds.containsCalls = 0;
+      strategy.prepareUpdate(data, {folder, leaf, 'file-5900.dart'});
+      final after = strategy.flatten(data: data, expandedIds: expanded);
+      final childReads = countedIds.reads;
+      final nodeReads = countedNodes.reads;
+      _expectRows(
+        after,
+        const _ReferenceFlatten().flatten(data: data, expandedIds: expanded),
+      );
+      expect(after[1].name, 'renamed folder');
+      expect(before[1].name, folder);
+      if (optimized) {
+        expect(after[5000], same(stable));
+        final indexed = after as tree.IndexedVisibleRows;
+        for (var i = 0; i < after.length; i++) {
+          expect(indexed.indexOfVisibleNode(after[i].id, data), i);
+        }
+        expect(
+          indexed.getRange(0, 4).map(_fields).toList(),
+          after.sublist(0, 4).map(_fields).toList(),
+        );
+        expect(indexed.indexOfVisibleNode(_root, data), -1);
+        expect(before[5000], same(stable));
+      }
+      return (children: childReads, nodes: nodeReads);
+    }
+
+    final before = run(false);
+    final after = run(true);
+    expect(before.children, greaterThanOrEqualTo(6000));
+    expect(after.children, lessThan(1000));
+    expect(after.nodes, lessThan(before.nodes ~/ 4));
+  });
+
+  test('wide nested mixed directory splices across nested and root blocks', () {
+    final seed = _wideRootFixture(2200);
+    final rootIds = List<String>.of(seed[_root]!.childIds);
+    const outer = 'outer';
+    const wide = 'wide';
+    const inner = 'wide-inner';
+    const tiny = 'tiny';
+    const leaf = 'tiny/leaf';
+    final wideIds = [for (var i = 0; i < 2600; i++) 'wide-file-$i'];
+    final innerIds = [for (var i = 0; i < 2300; i++) 'inner-file-$i'];
+    for (final id in wideIds) {
+      seed[id] = _node(id, wide);
+    }
+    for (final id in innerIds) {
+      seed[id] = _node(id, inner);
+    }
+    rootIds.insert(400, outer);
+    wideIds.insert(700, inner);
+    innerIds.insert(100, tiny);
+    seed[_root] = _node(_root, '', children: List.of(rootIds));
+    seed[outer] = _node(outer, _root, children: [wide]);
+    seed[wide] = _node(wide, outer, children: List.of(wideIds));
+    seed[inner] = _node(inner, wide, children: List.of(innerIds));
+    seed[tiny] = _node(tiny, inner, children: [leaf]);
+    seed[leaf] = _node(leaf, tiny);
+    final harness = _Harness(seed);
+    addTearDown(harness.dispose);
+    harness.expand([outer, wide, inner, tiny]);
+    final controller = harness.controller;
+    final initial = controller.visibleNodes;
+    final initialData = harness.data;
+    final stable = initial[controller.indexOfNode('inner-file-2200')];
+    final originalHeaderIndex = controller.indexOfNode(inner);
+    final originalLeafIndex = controller.indexOfNode(leaf);
+    expect(initial[originalLeafIndex].depth, 4);
+    harness.select(leaf);
+
+    // Move between two wide nested layouts and the wide hidden root, and
+    // combine separated deletions/insertions and a visible header update.
+    const intoInner = 'wide-file-20';
+    const intoRoot = 'inner-file-200';
+    const intoWide = 'file-1100.dart';
+    wideIds.remove(intoInner);
+    innerIds.insert(1800, intoInner);
+    innerIds.remove(intoRoot);
+    rootIds.insert(1400, intoRoot);
+    rootIds.remove(intoWide);
+    wideIds.insert(1500, intoWide);
+    final removed = wideIds.removeAt(400);
+    wideIds.insert(2, 'new-wide');
+    final removedInner = innerIds.removeAt(1200);
+    innerIds.insert(5, 'new-inner');
+    harness.store.remove(removed);
+    harness.store.remove(removedInner);
+    harness.store.put(intoInner, _node(intoInner, inner));
+    harness.store.put(intoRoot, _node(intoRoot, _root));
+    harness.store.put(intoWide, _node(intoWide, wide));
+    harness.store.put('new-wide', _node('new-wide', wide));
+    harness.store.put('new-inner', _node('new-inner', inner));
+    harness.store.put(_root, _node(_root, '', children: List.of(rootIds)));
+    harness.store.put(
+      wide,
+      _node(wide, outer, children: List.of(wideIds), name: 'wide renamed'),
+    );
+    harness.store.put(
+      inner,
+      _node(inner, wide, children: List.of(innerIds), name: 'inner renamed'),
+    );
+    harness.publish();
+    expect(controller.visibleNodes[controller.indexOfNode(intoInner)].depth, 3);
+    expect(controller.visibleNodes[controller.indexOfNode(intoRoot)].depth, 0);
+    expect(controller.visibleNodes[controller.indexOfNode(intoWide)].depth, 2);
+    expect(controller.indexOfNode(removed), -1);
+    expect(controller.indexOfNode(removedInner), -1);
+    expect(
+      controller.visibleNodes[controller.indexOfNode(inner)].name,
+      'inner renamed',
+    );
+    expect(
+      controller.visibleNodes[controller.indexOfNode(stable.id)],
+      same(stable),
+    );
+    expect(controller.selection.selectedIds, contains(leaf));
+    final newInnerIndex = controller.indexOfNode(inner);
+    final indexed = controller.visibleNodes as tree.IndexedVisibleRows;
+    final slice = indexed.getRange(newInnerIndex - 1, newInnerIndex + 3);
+    expect(
+      slice.map(_fields).toList(),
+      controller.visibleNodes
+          .sublist(newInnerIndex - 1, newInnerIndex + 3)
+          .map(_fields)
+          .toList(),
+    );
+    expect(
+      (initial as tree.IndexedVisibleRows).indexOfVisibleNode(
+        leaf,
+        initialData,
+      ),
+      originalLeafIndex,
+    );
+    expect(initial[originalHeaderIndex].name, inner);
+    expect(initial[originalLeafIndex].depth, 4);
+
+    harness.collapse(inner);
+    expect(controller.indexOfNode(leaf), -1);
+    final hidden = controller.visibleNodes;
+    harness.store.put(leaf, _node(leaf, tiny, name: 'changed while hidden'));
+    harness.publish();
+    expect(controller.visibleNodes, same(hidden));
+    harness.expand([inner, tiny]);
+    expect(
+      controller.visibleNodes[controller.indexOfNode(leaf)].name,
+      'changed while hidden',
+    );
+    harness.collapse(wide);
+    harness.expand([wide, inner, tiny]);
+    harness.filter('changed while hidden');
+    harness.filter('');
+    harness.check();
+  });
+
+  test('wide nested mixed directory recovers from threshold and malformed order changes', () {
+    final seed = _wideRootFixture(2050);
+    final ids = List<String>.of(seed[_root]!.childIds);
+    for (final id in ids) {
+      seed[id] = _node(id, 'wide');
+    }
+    ids.insert(200, 'sub');
+    seed['sub'] = _node('sub', 'wide', children: ['leaf']);
+    seed['leaf'] = _node('leaf', 'sub');
+    seed['wide'] = _node('wide', _root, children: List.of(ids));
+    seed[_root] = _node(_root, '', children: ['wide']);
+    final harness = _Harness(seed);
+    addTearDown(harness.dispose);
+    harness.expand(['wide', 'sub']);
+    final initial = harness.controller.visibleNodes;
+    final deleted = ids.sublist(ids.length - 4);
+    ids.removeRange(ids.length - 4, ids.length);
+    for (final id in deleted) {
+      harness.store.remove(id);
+    }
+    harness.store.put('wide', _node('wide', _root, children: List.of(ids)));
+    harness.publish();
+    for (final id in deleted) {
+      expect(harness.controller.indexOfNode(id), -1);
+      harness.store.put(id, _node(id, 'wide'));
+    }
+    ids.addAll(deleted);
+    harness.store.put('wide', _node('wide', _root, children: List.of(ids)));
+    harness.publish();
+    expect(initial.length, harness.controller.visibleNodes.length);
+    final malformed = Map<String, tree.TreeNode>.of(harness.data.nodes);
+    malformed['wide'] = _node('wide', _root, children: [...ids, ids.first]);
+    final bad = _data(Map.unmodifiable(malformed));
+    const expanded = {'wide', 'sub'};
+    harness.strategy.prepareUpdate(bad, {'wide'});
+    final rows = harness.strategy.flatten(data: bad, expandedIds: expanded);
+    expect(rows, isNot(isA<tree.IndexedVisibleRows>()));
+    _expectRows(
+      rows,
+      const _ReferenceFlatten().flatten(data: bad, expandedIds: expanded),
+    );
+    harness.strategy.prepareUpdate(harness.data, null);
+    _expectRows(
+      harness.strategy.flatten(data: harness.data, expandedIds: expanded),
+      harness.reference.visibleNodes,
+    );
+  });
+
+  test(
+    'benchmark wide nested mixed directory incremental publications',
+    () {
+      final seed = _wideRootFixture(40000);
+      final initialIds = List<String>.of(seed[_root]!.childIds);
+      const parent = 'large';
+      for (final id in initialIds) {
+        seed[id] = _node(id, parent);
+      }
+      final folders = <String>[];
+      for (var i = 0; i < 16; i++) {
+        final folder = 'nested-mixed-$i';
+        final leaves = [for (var j = 0; j < 24; j++) '$folder/leaf-$j'];
+        initialIds.insert(i * 2300, folder);
+        folders.add(folder);
+        seed[folder] = _node(folder, parent, children: leaves);
+        for (final id in leaves) {
+          seed[id] = _node(id, folder);
+        }
+      }
+      seed[parent] = _node(parent, 'wrapper', children: List.of(initialIds));
+      seed['wrapper'] = _node('wrapper', _root, children: [parent]);
+      seed[_root] = _node(_root, '', children: ['wrapper']);
+      ({int elapsed, int cold, List<Object> rows}) run(
+        bool optimized,
+        bool structural,
+      ) {
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          wideMixedBranches: optimized,
+        );
+        final initial = _data(store.snapshot());
+        strategy.prepareUpdate(initial, store.takeChangedKeys());
+        final coldWatch = Stopwatch()..start();
+        final controller = tree.DirectoryTreeController(
+          data: initial,
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+        );
+        controller.expansions.expandAll([
+          'wrapper',
+          parent,
+          ...folders.take(8),
+        ]);
+        final stable = controller.visibleNodes.last;
+        final initialIndex = controller.indexOfNode(stable.id);
+        coldWatch.stop();
+        expect(initialIndex, controller.visibleNodes.length - 1);
+        var children = List<String>.of(initialIds);
+        var elapsed = 0;
+        for (var batch = 0; batch < 12; batch++) {
+          final watch = Stopwatch()..start();
+          String? removedA;
+          String? removedB;
+          String? addedA;
+          String? addedB;
+          if (structural) {
+            children = List<String>.of(children);
+            removedA = children.removeAt(10000 + batch * 3);
+            removedB = children.removeAt(34000 + batch * 5);
+            addedA = 'nested-a-$batch';
+            addedB = 'nested-b-$batch';
+            children.insert(100 + batch * 7, addedA);
+            children.insert(22000 + batch * 11, addedB);
+            store.remove(removedA);
+            store.remove(removedB);
+            store.put(addedA, _node(addedA, parent));
+            store.put(addedB, _node(addedB, parent));
+            store.put(parent, seed[parent]!.copyWith(childIds: children));
+          } else {
+            for (var i = 0; i < 24; i++) {
+              final id = 'file-${38000 - batch * 30 - i}.dart';
+              store.put(id, seed[id]!.copyWith(name: 'batch-$batch-$i'));
+            }
+          }
+          final leaf = '${folders[batch % 8]}/leaf-0';
+          store.put(leaf, seed[leaf]!.copyWith(name: 'leaf-$batch'));
+          final data = _data(store.snapshot());
+          strategy.prepareUpdate(data, store.takeChangedKeys());
+          controller.rebuild(data);
+          if (batch.isEven) {
+            controller.expansions.expandAll([folders[8]]);
+          } else {
+            controller.collapse(folders[8]);
+          }
+          final leafIndex = controller.indexOfNode(leaf);
+          final stableIndex = controller.indexOfNode(stable.id);
+          final leafRow = controller.visibleNodes[leafIndex];
+          if (structural) {
+            expect(controller.indexOfNode(removedA!), -1);
+            expect(controller.indexOfNode(removedB!), -1);
+            expect(
+              controller.visibleNodes[controller.indexOfNode(addedA!)].id,
+              addedA,
+            );
+            expect(
+              controller.visibleNodes[controller.indexOfNode(addedB!)].id,
+              addedB,
+            );
+          }
+          watch.stop();
+          elapsed += watch.elapsedMicroseconds;
+          expect(leafRow.name, 'leaf-$batch');
+          expect(stableIndex, controller.visibleNodes.length - 1);
+          if (optimized) expect(controller.visibleNodes.last, same(stable));
+        }
+        final rows = controller.visibleNodes.map(_fields).toList();
+        controller.dispose();
+        return (
+          elapsed: elapsed,
+          cold: coldWatch.elapsedMicroseconds,
+          rows: rows,
+        );
+      }
+
+      for (final structural in [false, true]) {
+        final reference = run(false, structural);
+        final before = <int>[];
+        final after = <int>[];
+        final beforeCold = <int>[];
+        final afterCold = <int>[];
+        for (var sample = 0; sample < 7; sample++) {
+          for (final optimized
+              in sample.isEven ? [false, true] : [true, false]) {
+            final result = run(optimized, structural);
+            expect(result.rows, reference.rows);
+            (optimized ? after : before).add(result.elapsed);
+            (optimized ? afterCold : beforeCold).add(result.cold);
+          }
+        }
+        before.sort();
+        after.sort();
+        beforeCold.sort();
+        afterCold.sort();
+        final oldMs = before[3] / 1000;
+        final newMs = after[3] / 1000;
+        // ignore: avoid_print
+        print(
+          'Explorer wide nested mixed structural=$structural nodes=${seed.length} old_ms=$oldMs new_ms=$newMs speedup=${oldMs / newMs} cold_old_ms=${beforeCold[3] / 1000} cold_new_ms=${afterCold[3] / 1000}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 }
