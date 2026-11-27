@@ -4,10 +4,18 @@ import 'package:alera/src/rust/api/workspace_files.dart' as native;
 /// structure and bindings; only direct, uniquely owned directory children
 /// are patched incrementally. Consumers must not mutate the exposed maps.
 final class WorkspaceExplorerProjectionIndex {
-  WorkspaceExplorerProjectionIndex({this.sparseMetadata = true});
+  WorkspaceExplorerProjectionIndex({
+    this.sparseMetadata = true,
+    this.sparseStructure = true,
+  });
+
+  static const _maxStructuralEdits = 64;
 
   /// Patch same-order canonical directories without rebuilding their maps.
   final bool sparseMetadata;
+
+  /// Also patch bounded ordered insertions and deletions.
+  final bool sparseStructure;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -37,7 +45,7 @@ final class WorkspaceExplorerProjectionIndex {
   }
 
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
-    if (sparseMetadata && _directPaths && _tryApplySameOrder(delta)) return;
+    if (sparseMetadata && _directPaths && _tryApplySparse(delta)) return;
     final affectedDirectories = <String>{
       ...delta.removedDirectoryPaths,
       for (final directory in delta.changedDirectories) directory.relativePath,
@@ -103,45 +111,51 @@ final class WorkspaceExplorerProjectionIndex {
     }
   }
 
-  /// A previously validated directory with precisely the same ordered
-  /// paths cannot acquire overlapping or duplicate ownership. Reconcile
-  /// all entry metadata before touching any live maps; if any directory
-  /// changes shape, or binding IDs are noncanonical, use the original path.
-  bool _tryApplySameOrder(native.WorkspaceExplorerProjectionDelta delta) {
-    if (delta.changedDirectories.isEmpty ||
-        delta.removedDirectoryPaths.isNotEmpty ||
+  /// Prove every affected directory before touching any live index. A
+  /// retained ordered run inherits the already validated direct ownership;
+  /// only inserted paths need new ownership and uniqueness checks.
+  bool _tryApplySparse(native.WorkspaceExplorerProjectionDelta delta) {
+    if ((delta.changedDirectories.isEmpty &&
+            delta.removedDirectoryPaths.isEmpty) ||
+        (!sparseStructure && delta.removedDirectoryPaths.isNotEmpty) ||
         !delta.changedBindings.every(_isDirectBinding)) {
       return false;
     }
     final seen = <String>{};
-    final patches = <_DirectoryMetadataPatch>[];
+    final patches = <_DirectoryEntryPatch>[];
+    for (final path in delta.removedDirectoryPaths) {
+      if (!seen.add(path)) return false;
+      final previous = childrenByDirectory[path];
+      if (previous == null) continue;
+      if (previous.length > _maxStructuralEdits) return false;
+      patches.add(
+        _DirectoryEntryPatch(path, null, const [], [
+          for (final row in previous) row.relativePath,
+        ]),
+      );
+    }
     for (final directory in delta.changedDirectories) {
       final path = directory.relativePath;
       if (!seen.add(path)) return false;
       final previous = childrenByDirectory[path];
       final current = directory.children;
-      if (previous == null || previous.length != current.length) return false;
       if (identical(previous, current)) continue;
-      List<native.WorkspaceFileEntry>? reconciled;
-      final changed = <native.WorkspaceFileEntry>[];
-      for (var i = 0; i < current.length; i++) {
-        final old = previous[i];
-        final next = current[i];
-        if (old.relativePath != next.relativePath) return false;
-        // The generated value equality includes every native entry field.
-        // Reuse equal rows even when FRB decoded fresh entry objects.
-        if (old == next) continue;
-        reconciled ??= List<native.WorkspaceFileEntry>.of(previous);
-        reconciled[i] = next;
-        changed.add(next);
-      }
-      if (reconciled != null) {
-        patches.add(_DirectoryMetadataPatch(path, reconciled, changed));
-      }
+      final patch =
+          (previous == null ? null : _planSameOrder(path, previous, current)) ??
+          (sparseStructure ? _planStructural(directory, previous) : null);
+      if (patch == null) return false;
+      if (!identical(patch.children, previous)) patches.add(patch);
     }
 
-    // Binding changes are authoritative and applied before entry patches.
-    // Equal entries keep their previous object identity in both indexes.
+    // Remove old paths before adding new ones, including directory
+    // removals. Binding changes remain authoritative even when a path
+    // disappears temporarily or is bound without a directory change.
+    for (final patch in patches) {
+      for (final path in patch.removed) {
+        entryByPath.remove(path);
+        entryByNodeId.remove(_nodeId(path));
+      }
+    }
     for (final id in delta.removedBindingNodeIds) {
       _bindingPaths.remove(id);
       entryByNodeId.remove(id);
@@ -150,7 +164,12 @@ final class WorkspaceExplorerProjectionIndex {
       _bindingPaths[binding.nodeId] = binding.relativePath;
     }
     for (final patch in patches) {
-      childrenByDirectory[patch.path] = patch.children;
+      final children = patch.children;
+      if (children == null) {
+        childrenByDirectory.remove(patch.path);
+      } else {
+        childrenByDirectory[patch.path] = children;
+      }
       for (final entry in patch.changed) {
         final path = entry.relativePath;
         entryByPath[path] = entry;
@@ -169,6 +188,108 @@ final class WorkspaceExplorerProjectionIndex {
       }
     }
     return true;
+  }
+
+  static _DirectoryEntryPatch? _planSameOrder(
+    String path,
+    List<native.WorkspaceFileEntry> previous,
+    List<native.WorkspaceFileEntry> current,
+  ) {
+    if (previous.length != current.length) return null;
+    List<native.WorkspaceFileEntry>? reconciled;
+    final changed = <native.WorkspaceFileEntry>[];
+    for (var i = 0; i < current.length; i++) {
+      final old = previous[i];
+      final next = current[i];
+      if (old.relativePath != next.relativePath) return null;
+      // Generated value equality covers every native entry field.
+      if (old == next) continue;
+      reconciled ??= List<native.WorkspaceFileEntry>.of(previous);
+      reconciled[i] = next;
+      changed.add(next);
+    }
+    return _DirectoryEntryPatch(
+      path,
+      reconciled ?? previous,
+      changed,
+      const [],
+    );
+  }
+
+  /// Match the new list against ordered runs of old paths and bounded
+  /// insertions/deletions. Canonical global ownership makes an existing
+  /// path an old child or a malformed/reordered entry, never a new one.
+  /// No per-directory full membership map or full sort is needed.
+  _DirectoryEntryPatch? _planStructural(
+    native.WorkspaceExplorerDirectoryChildren directory,
+    List<native.WorkspaceFileEntry>? previous,
+  ) {
+    final path = directory.relativePath;
+    final current = directory.children;
+    if (previous == null) {
+      if (current.length > _maxStructuralEdits ||
+          !_isDirectDirectory(directory)) {
+        return null;
+      }
+      return _DirectoryEntryPatch(path, current, current, const []);
+    }
+    if ((current.length - previous.length).abs() > _maxStructuralEdits) {
+      return null;
+    }
+    final prefix = path.isEmpty ? '' : '$path/';
+    final removed = <String>[];
+    final changed = <native.WorkspaceFileEntry>[];
+    final inserted = <String>{};
+    final reconciled = <native.WorkspaceFileEntry>[];
+    var i = 0;
+    var j = 0;
+    var edits = 0;
+    while (j < current.length) {
+      final next = current[j];
+      final id = next.relativePath;
+      if (i < previous.length && previous[i].relativePath == id) {
+        final old = previous[i++];
+        if (old == next) {
+          reconciled.add(old);
+        } else {
+          reconciled.add(next);
+          changed.add(next);
+        }
+        j++;
+        continue;
+      }
+      if (entryByPath.containsKey(id)) {
+        // An existing child must appear later in the retained order.
+        // Search only within the remaining edit budget; reordered or
+        // duplicate old paths must use the conservative original path.
+        var at = i + 1;
+        final limit = i + _maxStructuralEdits - edits;
+        while (at < previous.length &&
+            at <= limit &&
+            previous[at].relativePath != id) {
+          at++;
+        }
+        if (at >= previous.length || at > limit) return null;
+        while (i < at) {
+          removed.add(previous[i++].relativePath);
+          edits++;
+        }
+        continue;
+      }
+      if (++edits > _maxStructuralEdits ||
+          !_isDirectChild(id, prefix) ||
+          !inserted.add(id)) {
+        return null;
+      }
+      changed.add(next);
+      reconciled.add(next);
+      j++;
+    }
+    if (edits + previous.length - i > _maxStructuralEdits) return null;
+    while (i < previous.length) {
+      removed.add(previous[i++].relativePath);
+    }
+    return _DirectoryEntryPatch(path, reconciled, changed, removed);
   }
 
   /// Resolve only requested paths in the canonical index. For arbitrary
@@ -244,26 +365,31 @@ final class WorkspaceExplorerProjectionIndex {
     final seen = <String>{};
     for (final entry in directory.children) {
       final relative = entry.relativePath;
-      if (!relative.startsWith(prefix)) return false;
-      final name = relative.substring(prefix.length);
-      if (name.isEmpty ||
-          name == '.' ||
-          name == '..' ||
-          name.contains('/') ||
-          !seen.add(relative)) {
+      if (!_isDirectChild(relative, prefix) || !seen.add(relative)) {
         return false;
       }
     }
     return true;
   }
+
+  static bool _isDirectChild(String relative, String prefix) {
+    if (!relative.startsWith(prefix)) return false;
+    final start = prefix.length;
+    final length = relative.length - start;
+    return length > 0 &&
+        relative.indexOf('/', start) < 0 &&
+        !(length == 1 && relative.endsWith('.')) &&
+        !(length == 2 && relative.endsWith('..'));
+  }
 }
 
-/// Owns the reconciled list and only its changed entries. The previous
-/// directory list and its immutable entry objects are never modified.
-final class _DirectoryMetadataPatch {
-  _DirectoryMetadataPatch(this.path, this.children, this.changed);
+/// A verified directory replacement or removal, with only its changed
+/// and deleted entries. Earlier published lists are never mutated.
+final class _DirectoryEntryPatch {
+  _DirectoryEntryPatch(this.path, this.children, this.changed, this.removed);
 
   final String path;
-  final List<native.WorkspaceFileEntry> children;
+  final List<native.WorkspaceFileEntry>? children;
   final List<native.WorkspaceFileEntry> changed;
+  final List<String> removed;
 }
