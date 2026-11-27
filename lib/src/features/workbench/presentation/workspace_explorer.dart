@@ -1048,12 +1048,14 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       setState(() {});
       return;
     }
-    final nodes = _controller.visibleNodes
-        .where((node) => _entryByNodeId.containsKey(node.id))
-        .toList(growable: false);
-    if (nodes.isEmpty) return;
-    selectAllWorkspaceExplorerNodes(_controller, nodes);
-    _selectedRelativePath = _entryByNodeId[nodes.first.id]?.relativePath;
+    final visible = _controller.visibleNodes;
+    final first = selectAllWorkspaceExplorerNodes(
+      _controller,
+      visible.where((node) => _entryByNodeId.containsKey(node.id)),
+      uniqueIds: visible is tree.IndexedVisibleRows,
+    );
+    if (first == null) return;
+    _selectedRelativePath = _entryByNodeId[first]?.relativePath;
     setState(() {});
   }
 

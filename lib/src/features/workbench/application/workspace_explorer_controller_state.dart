@@ -19,15 +19,28 @@ void restoreWorkspaceExplorerControllerState({
 
 /// Keep the first visible row as the selection anchor and preserve the
 /// original toggle semantics, while avoiding one notification per row.
-void selectAllWorkspaceExplorerNodes(
+/// [uniqueIds] is only valid for rows from a verified unique-ID snapshot
+/// (including a filtered subsequence of that snapshot).
+/// Returns the first selected row ID, or null for an empty input.
+String? selectAllWorkspaceExplorerNodes(
   tree.DirectoryTreeController controller,
-  List<tree.VisibleNode> nodes,
-) {
-  if (nodes.isEmpty) return;
-  controller.selection.performBatch(() {
-    controller.selection.selectOnly(nodes.first.id);
-    for (final node in nodes.skip(1)) {
-      controller.selection.toggle(node.id);
+  Iterable<tree.VisibleNode> nodes, {
+  bool uniqueIds = false,
+}) {
+  final first = nodes.firstOrNull;
+  if (first == null) return null;
+  final selection = controller.selection;
+  selection.performBatch(() {
+    selection.selectOnly(first.id);
+    if (uniqueIds && selection.mode == tree.SelectionMode.multi) {
+      selection.addAll(nodes.skip(1).map((node) => node.id));
+    } else {
+      // Preserve duplicate-toggle and single-selection behavior for callers
+      // that cannot prove the unique-ID invariant.
+      for (final node in nodes.skip(1)) {
+        selection.toggle(node.id);
+      }
     }
   });
+  return first.id;
 }
