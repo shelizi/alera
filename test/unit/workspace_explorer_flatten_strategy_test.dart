@@ -278,6 +278,307 @@ final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
 
 void main() {
   for (final nested in [false, true]) {
+    for (final pathLookup in [false, true]) {
+      test(
+        'wide slot offsets survive expansion and structural changes (nested=$nested path=$pathLookup)',
+        () {
+          final seed = _wideRootFixture(3300);
+          final parent = nested ? 'wide' : _root;
+          final ids = List<String>.of(seed[_root]!.childIds);
+          for (final id in ids) {
+            seed[id] = _node(id, parent);
+          }
+          for (final at in [3, 7, 130, 2600]) {
+            final folder = 'folder-$at';
+            final leaves = [for (var j = 0; j < 5; j++) '$folder/leaf-$j'];
+            ids.insert(at, folder);
+            seed[folder] = _node(folder, parent, children: leaves);
+            for (final leaf in leaves) {
+              seed[leaf] = _node(leaf, folder);
+            }
+          }
+          seed[parent] = _node(
+            parent,
+            nested ? _root : '',
+            children: List.of(ids),
+          );
+          if (nested) seed[_root] = _node(_root, '', children: [parent]);
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            singlePathLookup: pathLookup,
+          );
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          final expanded = {if (nested) parent, 'folder-3', 'folder-130'};
+          tree.TreeData data() {
+            final next = _data(store.snapshot());
+            strategy.prepareUpdate(next, store.takeChangedKeys());
+            return next;
+          }
+
+          var current = data();
+          List<tree.VisibleNode> check() {
+            final rows = strategy.flatten(data: current, expandedIds: expanded);
+            final expected = const _ReferenceFlatten().flatten(
+              data: current,
+              expandedIds: expanded,
+            );
+            _expectRows(rows, expected);
+            final indexed = rows as tree.IndexedVisibleRows;
+            for (var i = 0; i < expected.length; i++) {
+              expect(indexed.indexOfVisibleNode(expected[i].id, current), i);
+            }
+            for (final index in [0, 1, 127, 128, 129, 258, rows.length - 5]) {
+              final end = index + 5 < rows.length ? index + 5 : rows.length;
+              _expectRows(
+                rows.getRange(index, end).toList(),
+                expected.sublist(index, end),
+              );
+            }
+            expect(indexed.indexOfVisibleNode(_root, current), -1);
+            expect(indexed.indexOfVisibleNode('absent', current), -1);
+            return rows;
+          }
+
+          final initial = check();
+          final initialFields = initial.map(_fields).toList();
+          final last = initial.last;
+          // Simultaneous same-block length changes with net-zero outer
+          // length must update the intervening local offsets.
+          expanded.remove('folder-3');
+          expanded.add('folder-7');
+          final shifted = check();
+          expect(shifted.length, initial.length);
+          expect(shifted.last, same(last));
+          expect(
+            (shifted as tree.IndexedVisibleRows).indexOfVisibleNode(
+              'folder-3/leaf-0',
+              current,
+            ),
+            -1,
+          );
+          expect(
+            shifted.indexOfVisibleNode('folder-7/leaf-0', current),
+            greaterThan(0),
+          );
+
+          // Same-length edits retain the old offset buffer but not stale rows.
+          store.put(
+            'folder-7/leaf-2',
+            _node('folder-7/leaf-2', 'folder-7', name: 'updated'),
+          );
+          store.put(
+            'file-4.dart',
+            _node('file-4.dart', parent, name: 'updated file'),
+          );
+          current = data();
+          final edited = check();
+          expect(edited.last, same(last));
+          expect(
+            (edited as tree.IndexedVisibleRows).indexOfVisibleNode(
+              'folder-7/leaf-2',
+              current,
+            ),
+            greaterThan(0),
+          );
+
+          // Shift stable retained blocks; a new range and a moved descendant
+          // must still use the new layout's exact child slots.
+          final removed = ids.removeAt(140);
+          store.remove(removed);
+          ids.insert(11, 'inserted');
+          store.put('inserted', _node('inserted', parent));
+          final leaves = List<String>.of(seed['folder-130']!.childIds);
+          final moved = leaves.removeLast();
+          store.put(
+            'folder-130',
+            _node('folder-130', parent, children: leaves),
+          );
+          ids.insert(2700, moved);
+          store.put(moved, _node(moved, parent));
+          store.put(
+            parent,
+            _node(parent, nested ? _root : '', children: List.of(ids)),
+          );
+          current = data();
+          final structural = check() as tree.IndexedVisibleRows;
+          expect(structural.indexOfVisibleNode(removed, current), -1);
+          expect(
+            structural.indexOfVisibleNode(moved, current),
+            greaterThan(2600),
+          );
+          expect(initial.map(_fields).toList(), initialFields);
+
+          // Unknown change sets and independently rebuilt layouts must not
+          // reuse slots from a different lineage.
+          final reordered = List<String>.of(ids)
+            ..insert(0, ids.last)
+            ..removeLast();
+          store.put(
+            parent,
+            _node(parent, nested ? _root : '', children: reordered),
+          );
+          current = data();
+          strategy.prepareUpdate(current, null);
+          check();
+          expect(initial.map(_fields).toList(), initialFields);
+        },
+      );
+    }
+  }
+
+  test(
+    'benchmark wide slot block publication and expansion',
+    () {
+      for (final shape in ['medium', 'wide', 'nested']) {
+        final medium = shape == 'medium';
+        final nested = shape == 'nested';
+        final seed = medium ? _fixture(2000, 20) : _wideRootFixture(40000);
+        final parent = nested ? 'wide' : _root;
+        final ids = List<String>.of(seed[_root]!.childIds);
+        final folders = <String>[];
+        if (medium) {
+          folders.addAll(ids);
+        } else {
+          for (final id in ids) {
+            seed[id] = _node(id, parent);
+          }
+          for (var i = 0; i < 32; i++) {
+            final folder = 'folder-$i';
+            final leaves = [for (var j = 0; j < 24; j++) '$folder/leaf-$j'];
+            folders.add(folder);
+            ids.insert((i ~/ 2) * 2400 + i % 2 * 4, folder);
+            seed[folder] = _node(folder, parent, children: leaves);
+            for (final leaf in leaves) {
+              seed[leaf] = _node(leaf, folder);
+            }
+          }
+          seed[parent] = _node(parent, nested ? _root : '', children: ids);
+          if (nested) seed[_root] = _node(_root, '', children: [parent]);
+        }
+        final initialExpanded = {if (nested) parent, ...folders};
+        final edits = <tree.TreeNode>[];
+        final finalNodes = Map<String, tree.TreeNode>.of(seed);
+        for (var i = 0; i < 120; i++) {
+          final folder = folders[(i * 127) % folders.length];
+          final leaf = seed[folder]!.childIds[i % (medium ? 20 : 24)];
+          final edit = seed[leaf]!.copyWith(name: 'slot-edit-$i');
+          edits.add(edit);
+          finalNodes[leaf] = edit;
+        }
+        final finalData = _data(Map.unmodifiable(finalNodes));
+        final expected = const _ReferenceFlatten().flatten(
+          data: finalData,
+          expandedIds: initialExpanded,
+        );
+        ({int cold, int edits, int expansion, int lookup}) run(bool slots) {
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            slotWideBlocks: slots,
+          );
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          tree.TreeData snapshot() {
+            final next = _data(store.snapshot());
+            strategy.prepareUpdate(next, store.takeChangedKeys());
+            return next;
+          }
+
+          final watch = Stopwatch()..start();
+          final controller = tree.DirectoryTreeController(
+            data: snapshot(),
+            flattenStrategy: strategy,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          controller.expansions.expandAll(initialExpanded);
+          watch.stop();
+          final cold = watch.elapsedMicroseconds;
+          var editTime = 0;
+          var expansionTime = 0;
+          try {
+            for (var i = 0; i < edits.length; i++) {
+              final edit = edits[i];
+              final folder = folders[(i * 127) % folders.length];
+              watch
+                ..reset()
+                ..start();
+              store.put(edit.id, edit);
+              controller.rebuild(snapshot());
+              final row =
+                  controller.visibleNodes[controller.indexOfNode(edit.id)];
+              watch.stop();
+              editTime += watch.elapsedMicroseconds;
+              expect(row.name, edit.name);
+              watch
+                ..reset()
+                ..start();
+              controller.collapse(folder);
+              final absent = controller.indexOfNode(edit.id);
+              controller.expansions.expandAll([folder]);
+              final restored = controller.indexOfNode(edit.id);
+              watch.stop();
+              expansionTime += watch.elapsedMicroseconds;
+              expect(absent, -1);
+              expect(restored, greaterThanOrEqualTo(0));
+            }
+            _expectRows(controller.visibleNodes, expected);
+            watch
+              ..reset()
+              ..start();
+            var checksum = 0;
+            for (var pass = 0; pass < 2; pass++) {
+              for (var i = 0; i < expected.length; i++) {
+                final index = (i * 131 + pass) % expected.length;
+                checksum += controller.indexOfNode(expected[index].id);
+              }
+            }
+            watch.stop();
+            final lookup = watch.elapsedMicroseconds;
+            expect(checksum, expected.length * (expected.length - 1));
+            for (var i = 0; i < expected.length; i++) {
+              expect(controller.indexOfNode(expected[i].id), i);
+            }
+            return (
+              cold: cold,
+              edits: editTime,
+              expansion: expansionTime,
+              lookup: lookup,
+            );
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <({int cold, int edits, int expansion, int lookup})>[];
+        final after = <({int cold, int edits, int expansion, int lookup})>[];
+        for (var i = 0; i < 7; i++) {
+          for (final slots in i.isEven ? [false, true] : [true, false]) {
+            (slots ? after : before).add(run(slots));
+          }
+        }
+        double median(Iterable<int> values) {
+          final sorted = values.toList()..sort();
+          return sorted[3] / 1000;
+        }
+
+        final oldEdit = median(before.map((s) => s.edits));
+        final newEdit = median(after.map((s) => s.edits));
+        final oldExpand = median(before.map((s) => s.expansion));
+        final newExpand = median(after.map((s) => s.expansion));
+        final oldLookup = median(before.map((s) => s.lookup));
+        final newLookup = median(after.map((s) => s.lookup));
+        // ignore: avoid_print
+        print(
+          'Wide slot blocks shape=$shape cold=${median(before.map((s) => s.cold))}->${median(after.map((s) => s.cold))} edits=$oldEdit->$newEdit expansion=$oldExpand->$newExpand lookup=$oldLookup->$newLookup',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  for (final nested in [false, true]) {
     test('retained wide blocks validate only dirty slots (nested=$nested)', () {
       final seed = _wideRootFixture(6000);
       final parent = nested ? 'wide' : _root;

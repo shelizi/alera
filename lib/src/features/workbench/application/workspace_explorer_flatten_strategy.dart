@@ -46,6 +46,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.singlePathLookup = true,
     this.mediumMixedRoot = true,
     this.sparseWideBlocks = true,
+    this.slotWideBlocks = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -102,6 +103,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Patch only dirty direct children of a retained validated wide block.
   final bool sparseWideBlocks;
+
+  /// Reuse the wide layout's child slots instead of a second local ID map.
+  final bool slotWideBlocks;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -856,14 +860,32 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       return old;
     }
 
-    final blocks = <_WideRootBlock>[];
+    final reuseOrder = sameOrder && slotWideBlocks;
+    final blocks = reuseOrder
+        ? List<_WideRootBlock>.of(old.blocks)
+        : <_WideRootBlock>[];
     final sameLineage = old != null && layout.sharesKeysWith(old.layout);
-    for (final range in layout.ranges) {
-      final blockIndex = blocks.length;
-      final oldIndex = sameLineage ? old.layout.indexOfKey(range.key) : null;
+    void putBlock(int index, _WideRootBlock block) {
+      if (reuseOrder) {
+        blocks[index] = block;
+      } else {
+        blocks.add(block);
+      }
+    }
+
+    final indexes = reuseOrder
+        ? dirtyBlocks
+        : Iterable<int>.generate(layout.ranges.length);
+    for (final blockIndex in indexes) {
+      final range = layout.ranges[blockIndex];
+      final oldIndex = reuseOrder
+          ? blockIndex
+          : sameLineage
+          ? old.layout.indexOfKey(range.key)
+          : null;
       final priorBlock = oldIndex == null ? null : old!.blocks[oldIndex];
       if (priorBlock != null && !dirtyBlocks.contains(blockIndex)) {
-        blocks.add(priorBlock);
+        putBlock(blockIndex, priorBlock);
         continue;
       }
       if (compactWideFileBlocks) {
@@ -884,7 +906,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
             childDepth: childDepth,
           );
           if (patched != null) {
-            blocks.add(patched);
+            putBlock(blockIndex, patched);
             continue;
           }
         }
@@ -902,7 +924,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
           prefixRows: prefixRows,
         );
         if (block == null) return null;
-        blocks.add(block);
+        putBlock(blockIndex, block);
         continue;
       }
       final branches = <String, _VisibleBranch>{};
@@ -938,7 +960,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         branches[id] = branch;
         unchanged = unchanged && identical(prior, branch);
       }
-      blocks.add(
+      putBlock(
+        blockIndex,
         unchanged
             ? priorBlock!
             : _WideRootBlock(
@@ -959,6 +982,14 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       blocks,
       header: header,
       singlePathLookup: singlePathLookup,
+      sharedEnds:
+          reuseOrder &&
+              (header == null) == (old.header == null) &&
+              dirtyBlocks.every(
+                (i) => blocks[i].rows.length == old.blocks[i].rows.length,
+              )
+          ? old._storage._ends
+          : null,
     );
   }
 
@@ -977,6 +1008,16 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     final oldBranches = prior.branches;
     List<tree.VisibleNode>? files;
     Map<String, _VisibleBranch>? branches;
+    Map<int, _VisibleBranch>? slots;
+
+    void replaceBranch(String id, int offset, _VisibleBranch branch) {
+      if (prior.slotRows != null) {
+        (slots ??= {})[offset] = branch;
+      } else {
+        (branches ??= Map.of(oldBranches!))[id] = branch;
+      }
+    }
+
     for (final offset in offsets) {
       final index = range.start + offset;
       if (index >= range.end) return null;
@@ -989,8 +1030,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
           (node.type == tree.NodeType.file && node.childIds.isNotEmpty)) {
         return null;
       }
-      final oldBranch = oldBranches?[id];
-      final oldRow = oldBranches == null
+      final oldBranch = prior.branchAt(id, offset);
+      final oldRow = prior.compact
           ? prior.rows[offset]
           : oldBranch?.rows.firstOrNull;
       // A type transition can change the compact/general representation.
@@ -1001,10 +1042,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       if (node.type == tree.NodeType.file) {
         if (identical(previous.nodes[id], node)) continue;
         final row = _row(node, childDepth);
-        if (oldBranches == null) {
+        if (prior.compact) {
           (files ??= List.of(prior.rows))[offset] = row;
         } else {
-          (branches ??= Map.of(oldBranches))[id] = _VisibleBranch([row]);
+          replaceBranch(id, offset, _VisibleBranch([row]));
         }
         continue;
       }
@@ -1022,13 +1063,16 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       );
       if (branch == null) return null;
       if (!identical(branch, oldBranch)) {
-        (branches ??= Map.of(oldBranches!))[id] = branch;
+        replaceBranch(id, offset, branch);
       }
     }
     if (files != null) return _WideRootBlock.files(files);
+    if (slots != null) {
+      return _WideRootBlock.slots(prior.slotRows!.withEdits(slots!));
+    }
     if (branches != null) {
       return _WideRootBlock(
-        branches,
+        branches!,
         parent.id,
         singlePathLookup: singlePathLookup,
       );
@@ -1089,7 +1133,10 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       final oldBlock =
           priorBlock ??
           (oldSlot == null ? null : old!.blocks[_wideBlockOf(oldSlot)]);
-      final prior = oldBlock?.branches?[id];
+      final prior = oldBlock?.branchAt(
+        id,
+        priorBlock != null ? i - range.start : _wideOffsetOf(oldSlot!),
+      );
       if (node.type == tree.NodeType.file) {
         final tree.VisibleNode? priorRow;
         if (oldBlock != null && oldBlock.compact) {
@@ -1146,6 +1193,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
             branches!,
             parent.id,
             singlePathLookup: singlePathLookup,
+            slotIndexed: slotWideBlocks,
           );
   }
 
