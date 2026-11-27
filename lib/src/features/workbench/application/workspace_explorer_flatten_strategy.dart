@@ -4,13 +4,14 @@ import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 
 part 'workspace_explorer_wide_file_splices.dart';
 part 'workspace_explorer_parent_validation.dart';
+part 'workspace_explorer_wide_root_files.dart';
 
 /// Incrementally flattens Alera's rooted, immutable native Explorer graph.
 ///
 /// Cache row buffers per branch and optionally split large expanded branches
 /// into bounded-depth child segments. Known structural and expansion edits
 /// invalidate their old and new ancestor paths. Unknown edits, filtering,
-/// non-rooted graphs and very wide roots retain the reference traversal.
+/// non-rooted graphs and unsupported wide roots retain the reference traversal.
 final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   static const placeholderPrefix = '__alera_placeholder__:';
   static const _delegate = tree.DefaultFlattenStrategy();
@@ -32,6 +33,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.indexedSameOrder = true,
     this.coldSameOrder = true,
     this.streamingBranchRows = true,
+    this.wideRootFiles = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -60,6 +62,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   /// Build complete branches in one ordered walk with depth-bounded
   /// traversal storage; disable for comparison with Phase 49.
   final bool streamingBranchRows;
+
+  /// Use compact direct-file snapshots for very wide, hidden-root lists.
+  final bool wideRootFiles;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -117,10 +122,37 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         root.id != data.rootId ||
         root.type != tree.NodeType.root ||
         root.parentId.isNotEmpty ||
-        data.nodes.length < _minNodes ||
-        root.childIds.length > _maxRootChildren) {
+        data.nodes.length < _minNodes) {
       return fallback();
     }
+
+    if (root.childIds.length > _maxRootChildren) {
+      if (!wideRootFiles || !segmentedRows || !nestedBranches) {
+        return fallback();
+      }
+      final old = _previousRows;
+      final oldRoot = previous?.nodes[previous.rootId];
+      final reusable =
+          old is _WideRootFileRows &&
+          oldRoot != null &&
+          previous!.rootId == data.rootId &&
+          changed != null;
+      final rows = _buildWideRootFiles(
+        data,
+        root,
+        old: reusable ? old : null,
+        oldRoot: reusable ? oldRoot : null,
+        changed: reusable ? changed : null,
+      );
+      if (rows == null) return fallback();
+      _previousData = data;
+      _previousExpanded = const {};
+      _branches = const {};
+      _previousOrder = const [];
+      _previousRows = rows;
+      return rows;
+    }
+
     final rootChildren = root.childIds.toSet();
     if (rootChildren.length != root.childIds.length) return fallback();
 
@@ -129,7 +161,8 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         previous != null &&
         changed != null &&
         previous.rootId == data.rootId &&
-        _previousRows != null;
+        _previousRows != null &&
+        _previousRows is! _WideRootFileRows;
     _PendingChildLinks? verifiedLinks;
     if (canReuse) {
       final oldRoot = previous.nodes[previous.rootId]!;
@@ -375,50 +408,20 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         (oldRows is _DirectFileRows || oldRows is _SplicedFileRows)) {
       final previousNode = previous.nodes[id];
       if (previousNode != null) {
-        final List<tree.VisibleNode>? patched;
-        if (oldRows is _DirectFileRows &&
-            previousNode.childIds.length == node.childIds.length) {
-          patched =
-              _patchDirectFiles(
-                oldRows,
-                previousNode,
-                node,
-                depth,
-                data,
-                dirty,
-                indexedSameOrder: indexedSameOrder,
-                verifiedPositions:
-                    indexedSameOrder &&
-                        coldSameOrder &&
-                        identical(previousNode.childIds, node.childIds)
-                    ? verifiedLinks?.positionsFor(node.childIds)
-                    : null,
-              ) ??
-              (wideFileSplices && multiFileSplices
-                  ? _trySpliceWideFiles(
-                      oldRows,
-                      previousNode,
-                      node,
-                      depth,
-                      data,
-                      dirty,
-                      multiFileSplices: true,
-                      separatedOnly: true,
-                    )
-                  : null);
-        } else if (wideFileSplices) {
-          patched = _trySpliceWideFiles(
-            oldRows,
-            previousNode,
-            node,
-            depth,
-            data,
-            dirty,
-            multiFileSplices: multiFileSplices,
-          );
-        } else {
-          patched = null;
-        }
+        final patched = _tryPatchFileRows(
+          oldRows,
+          previousNode,
+          node,
+          depth,
+          data,
+          dirty,
+          verifiedPositions:
+              indexedSameOrder &&
+                  coldSameOrder &&
+                  identical(previousNode.childIds, node.childIds)
+              ? verifiedLinks?.positionsFor(node.childIds)
+              : null,
+        );
         if (patched != null) {
           return identical(patched, oldRows) ? old : _VisibleBranch(patched);
         }
@@ -499,6 +502,116 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       if (directFiles) return _VisibleBranch(_DirectFileRows(rows));
     }
     return _VisibleBranch(rows);
+  }
+
+  /// The same immutable row storage serves expanded folders and the
+  /// hidden-root file view. The latter keeps its header private.
+  tree.IndexedVisibleRows? _tryPatchFileRows(
+    tree.IndexedVisibleRows old,
+    tree.TreeNode previous,
+    tree.TreeNode next,
+    int depth,
+    tree.TreeData data,
+    Set<String> dirty, {
+    Map<String, int>? verifiedPositions,
+  }) {
+    if (old is _DirectFileRows &&
+        previous.childIds.length == next.childIds.length) {
+      return _patchDirectFiles(
+            old,
+            previous,
+            next,
+            depth,
+            data,
+            dirty,
+            indexedSameOrder: indexedSameOrder,
+            verifiedPositions: verifiedPositions,
+          ) ??
+          (wideFileSplices && multiFileSplices
+              ? _trySpliceWideFiles(
+                  old,
+                  previous,
+                  next,
+                  depth,
+                  data,
+                  dirty,
+                  multiFileSplices: true,
+                  separatedOnly: true,
+                )
+              : null);
+    }
+    return wideFileSplices
+        ? _trySpliceWideFiles(
+            old,
+            previous,
+            next,
+            depth,
+            data,
+            dirty,
+            multiFileSplices: multiFileSplices,
+          )
+        : null;
+  }
+
+  _WideRootFileRows? _buildWideRootFiles(
+    tree.TreeData data,
+    tree.TreeNode root, {
+    required _WideRootFileRows? old,
+    required tree.TreeNode? oldRoot,
+    required Set<String>? changed,
+  }) {
+    if (old != null && oldRoot != null && changed != null) {
+      // This representation has no visible folder descendants. Only the
+      // authoritative root order and changed direct rows affect it.
+      // Changes to detached nodes and expansion IDs cannot expose rows.
+      if (identical(oldRoot, root) && changed.isEmpty) return old;
+      final full = old._full;
+      Map<String, int>? positions;
+      if (indexedSameOrder &&
+          coldSameOrder &&
+          full is _DirectFileRows &&
+          !full._hasIndex &&
+          identical(oldRoot.childIds, root.childIds)) {
+        // Reuse the cold positional path without a full membership index.
+        final pending = Set<String>.of(changed)..remove(root.id);
+        positions = <String, int>{};
+        for (var i = 0; i < root.childIds.length && pending.isNotEmpty; i++) {
+          final id = root.childIds[i];
+          if (pending.remove(id)) positions[id] = i;
+        }
+      }
+      final patched = _tryPatchFileRows(
+        full,
+        oldRoot,
+        root,
+        -1,
+        data,
+        changed,
+        verifiedPositions: positions,
+      );
+      if (patched != null) {
+        return identical(patched, full) ? old : _WideRootFileRows(patched);
+      }
+    }
+
+    // Validate and build a compact base in one pass. Do not allocate one
+    // branch per root child or force a lazy ID index during construction.
+    final seen = <String>{root.id};
+    final rows = <tree.VisibleNode>[_row(root, -1)];
+    for (final id in root.childIds) {
+      final node = data.nodes[id];
+      if (node == null ||
+          node.id != id ||
+          node.parentId != root.id ||
+          node.type != tree.NodeType.file ||
+          node.childIds.isNotEmpty ||
+          id.startsWith(placeholderPrefix) ||
+          !seen.add(id)) {
+        return null;
+      }
+      rows.add(_row(node, 0));
+    }
+    return _WideRootFileRows(_DirectFileRows(rows));
   }
 
   static _DirectFileRows? _patchDirectFiles(

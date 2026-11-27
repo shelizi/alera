@@ -89,6 +89,14 @@ Map<String, tree.TreeNode> _fixture(int folders, int files) {
   return nodes;
 }
 
+Map<String, tree.TreeNode> _wideRootFixture(int count) {
+  final ids = [for (var i = 0; i < count; i++) 'file-$i.dart'];
+  return {
+    _root: _node(_root, '', children: ids),
+    for (final id in ids) id: _node(id, _root),
+  };
+}
+
 /// Put many expanded branches beneath two single-child wrappers.
 Map<String, tree.TreeNode> _nestedFixture(int folders, int files) {
   final nodes = _fixture(folders, files);
@@ -2100,6 +2108,399 @@ void main() {
     }
   });
 
+  test('wide root files keep the private header hidden and reuse cold and warm metadata rows', () {
+    const count = 6000;
+    final nodes = _wideRootFixture(count);
+    final ids = _CountedChildIds(nodes[_root]!.childIds);
+    nodes[_root] = nodes[_root]!.copyWith(childIds: ids);
+    final initial = _data(Map.unmodifiable(nodes));
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final original = strategy.flatten(data: initial, expandedIds: {});
+    expect(ids.reads, count);
+    expect(original.length, count);
+    expect(original.every((row) => row.depth == 0), isTrue);
+    expect(original.first.id, 'file-0.dart');
+    final indexed = original as tree.IndexedVisibleRows;
+    expect(indexed.indexOfVisibleNode(_root, initial), -1);
+    expect(() => original[-1], throwsRangeError);
+    expect(() => original[count], throwsRangeError);
+    expect(() => original.getRange(-1, 2), throwsRangeError);
+    expect(() => original.getRange(0, count + 1), throwsRangeError);
+    expect(() => original[0] = original[1], throwsUnsupportedError);
+    expect(original.getRange(0, 0), isEmpty);
+    expect(original.getRange(count, count), isEmpty);
+
+    final nextNodes = Map<String, tree.TreeNode>.of(nodes);
+    nextNodes['file-2.dart'] = nodes['file-2.dart']!.copyWith(
+      name: 'cold edit',
+    );
+    final next = _data(Map.unmodifiable(nextNodes));
+    ids.reads = 0;
+    strategy.prepareUpdate(next, {'file-2.dart'});
+    final cold = strategy.flatten(data: next, expandedIds: {});
+    expect(ids.reads, 3);
+    expect(cold[2].name, 'cold edit');
+    expect(cold[0], same(original[0]));
+    expect(original[2].name, 'file-2.dart');
+
+    nextNodes[_root] = nodes[_root]!.copyWith(name: 'renamed hidden root');
+    final renamed = _data(Map.unmodifiable(nextNodes));
+    ids.reads = 0;
+    strategy.prepareUpdate(renamed, {_root});
+    final headerOnly = strategy.flatten(data: renamed, expandedIds: {});
+    expect(ids.reads, 0);
+    expect(headerOnly.first, same(cold.first));
+    expect(headerOnly.last, same(cold.last));
+    final warmIndex = headerOnly as tree.IndexedVisibleRows;
+    expect(warmIndex.indexOfVisibleNode('file-100.dart', renamed), 100);
+
+    nextNodes['file-5999.dart'] = nodes['file-5999.dart']!.copyWith(
+      name: 'warm edit',
+    );
+    final warmData = _data(Map.unmodifiable(nextNodes));
+    ids.reads = 0;
+    strategy.prepareUpdate(warmData, {'file-5999.dart'});
+    final warm = strategy.flatten(data: warmData, expandedIds: {});
+    expect(ids.reads, 1);
+    expect(warm.last.name, 'warm edit');
+    expect(warm.first, same(original.first));
+    expect(strategy.flatten(data: warmData, expandedIds: {_root}), same(warm));
+    _expectRows(
+      warm,
+      const _ReferenceFlatten().flatten(data: warmData, expandedIds: {}),
+    );
+    final lookup = warm as tree.IndexedVisibleRows;
+    for (var i = 0; i < warm.length; i++) {
+      expect(lookup.indexOfVisibleNode(warm[i].id, warmData), i);
+    }
+    expect(lookup.indexOfVisibleNode(_root, warmData), -1);
+    expect(lookup.indexOfVisibleNode('missing', warmData), -1);
+    expect(
+      warm.getRange(0, 4).map(_fields).toList(),
+      warm.take(4).map(_fields).toList(),
+    );
+    expect(
+      warm.getRange(count - 3, count).map(_fields).toList(),
+      warm.skip(count - 3).map(_fields).toList(),
+    );
+  });
+
+  testWidgets(
+    'wide root splices preserve zero-based selection and scroll anchors',
+    (tester) async {
+      final seed = _wideRootFixture(2600);
+      final harness = _Harness(seed);
+      addTearDown(harness.dispose);
+      final controller = harness.controller;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            height: 240,
+            child: tree.DirectoryTreeView(
+              controller: controller,
+              scrollController: scroll,
+              showScrollbar: false,
+              nodeBuilder: (context, node, state) => Text(
+                node.name,
+                key: ValueKey('text:${node.id}'),
+                style: TextStyle(
+                  color: state.isSelected ? Colors.red : Colors.black,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final rowHeight = tree.DirectoryTreeTheme.of(
+        tester.element(find.byType(tree.DirectoryTreeView)),
+      ).rowHeight;
+      const anchor = 'file-1200.dart';
+      expect(controller.indexOfNode(anchor), 1200);
+      final offset = 1200 * rowHeight + 2;
+      scroll.jumpTo(offset);
+      await tester.pumpAndSettle();
+      harness.select(anchor);
+      await tester.pumpAndSettle();
+      final original = controller.visibleNodes;
+      final originalFields = original.map(_fields).toList();
+      final anchorRow = original[1200];
+      final children = List<String>.of(seed[_root]!.childIds);
+      const first = 'before-anchor.dart';
+      children.insert(100, first);
+      final removed = children.removeAt(2300);
+      harness.store.put(first, _node(first, _root));
+      harness.store.remove(removed);
+      harness.store.put(
+        _root,
+        seed[_root]!.copyWith(childIds: List.of(children)),
+      );
+      harness.publish();
+      await tester.pumpAndSettle();
+      expect(controller.visibleNodes.length, original.length);
+      expect(controller.indexOfNode(first), 100);
+      expect(controller.indexOfNode(removed), -1);
+      expect(controller.indexOfNode(anchor), 1201);
+      expect(controller.visibleNodes[1201], same(anchorRow));
+      expect(controller.visibleNodes.last, same(original.last));
+      expect(scroll.offset, closeTo(offset + rowHeight, 0.01));
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('text:$anchor')))
+            .style!
+            .color,
+        Colors.red,
+      );
+
+      // A growing edit in two separated regions reuses the previous
+      // immutable pieces and reintroduces a previously removed ID.
+      children.insert(10, removed);
+      const extra = 'after-anchor.dart';
+      children.insert(2000, extra);
+      harness.store.put(removed, _node(removed, _root, name: 'reintroduced'));
+      harness.store.put(extra, _node(extra, _root));
+      harness.store.put(
+        _root,
+        seed[_root]!.copyWith(childIds: List.of(children)),
+      );
+      harness.publish();
+      await tester.pumpAndSettle();
+      expect(controller.indexOfNode(removed), 10);
+      expect(controller.indexOfNode(anchor), 1202);
+      expect(controller.visibleNodes[1202], same(anchorRow));
+      expect(scroll.offset, closeTo(offset + 2 * rowHeight, 0.01));
+      expect(controller.indexOfNode(_root), -1);
+      controller.selectRange(anchorId: removed, toId: first);
+      harness.reference.selectRange(anchorId: removed, toId: first);
+      harness.check();
+      expect(controller.selection.selectedIds, isNot(contains(_root)));
+      expect(original.map(_fields).toList(), originalFields);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('wide root file snapshots transition through the threshold and mixed fallback', () {
+    final seed = _wideRootFixture(2050);
+    final harness = _Harness(seed);
+    addTearDown(harness.dispose);
+    final controller = harness.controller;
+    final initial = controller.visibleNodes;
+    expect(initial, isA<tree.IndexedVisibleRows>());
+    final children = List<String>.of(seed[_root]!.childIds);
+    void publish() {
+      harness.store.put(
+        _root,
+        seed[_root]!.copyWith(childIds: List.of(children)),
+      );
+      harness.publish();
+      expect(controller.indexOfNode(_root), -1);
+    }
+
+    harness.store.remove(children.removeLast());
+    harness.store.remove(children.removeLast());
+    publish();
+    expect(controller.visibleNodes.length, 2048);
+    expect(controller.visibleNodes.first, isNot(same(initial.first)));
+    const newFile = 'new.dart';
+    children.add(newFile);
+    harness.store.put(newFile, _node(newFile, _root));
+    publish();
+    expect(controller.visibleNodes.length, 2049);
+    expect(controller.visibleNodes, isA<tree.IndexedVisibleRows>());
+    final pure = controller.visibleNodes;
+
+    const folder = 'mixed-folder';
+    const leaf = 'mixed-leaf.dart';
+    children.insert(25, folder);
+    harness.store.put(folder, _node(folder, _root, children: [leaf]));
+    harness.store.put(leaf, _node(leaf, folder));
+    publish();
+    expect(controller.visibleNodes, isNot(isA<tree.IndexedVisibleRows>()));
+    harness.expand([folder]);
+    expect(controller.visibleNodes[26].id, leaf);
+    expect(controller.visibleNodes[26].depth, 1);
+    harness.filter('mixed-leaf');
+    expect(controller.visibleNodes.any((row) => row.id == leaf), isTrue);
+    harness.filter('');
+    children.remove(folder);
+    harness.store.remove(folder);
+    harness.store.remove(leaf);
+    publish();
+    expect(controller.visibleNodes.length, pure.length);
+    expect(controller.visibleNodes, isA<tree.IndexedVisibleRows>());
+    expect(controller.visibleNodes.first, isNot(same(pure.first)));
+    expect(initial.length, 2050);
+    expect(initial.last.id, 'file-2049.dart');
+  });
+
+  test('wide root rebuilds reject malformed child IDs and preserve reference recovery', () {
+    final seed = _wideRootFixture(2600);
+    final initial = _data(Map.unmodifiable(seed));
+    for (final malformed in [
+      'duplicate',
+      'wrong-parent',
+      'wrong-id',
+      'missing',
+      'placeholder',
+    ]) {
+      final strategy = WorkspaceExplorerFlattenStrategy();
+      final original = strategy.flatten(data: initial, expandedIds: {});
+      expect(original, isA<tree.IndexedVisibleRows>());
+      // Ensure the incremental path also sees a warm base index.
+      expect(
+        (original as tree.IndexedVisibleRows).indexOfVisibleNode(
+          'file-0.dart',
+          initial,
+        ),
+        0,
+      );
+      final nodes = Map<String, tree.TreeNode>.of(seed);
+      final children = List<String>.of(seed[_root]!.childIds);
+      const target = 'file-2500.dart';
+      final changed = <String>{_root, target};
+      switch (malformed) {
+        case 'duplicate':
+          children.add(target);
+        case 'wrong-parent':
+          nodes[target] = _node(target, 'detached');
+        case 'wrong-id':
+          nodes[target] = _node('wrong-id', _root);
+        case 'missing':
+          nodes.remove(target);
+        case 'placeholder':
+          const placeholder = '${_placeholder}root-child';
+          children.add(placeholder);
+          nodes[placeholder] = _node(placeholder, _root);
+          changed.add(placeholder);
+      }
+      nodes[_root] = seed[_root]!.copyWith(childIds: children);
+      final next = _data(Map.unmodifiable(nodes));
+      strategy.prepareUpdate(next, changed);
+      if (malformed == 'missing') {
+        expect(
+          () => strategy.flatten(data: next, expandedIds: {}),
+          throwsA(isA<TypeError>()),
+        );
+      } else {
+        final actual = strategy.flatten(data: next, expandedIds: {});
+        expect(actual, isNot(isA<tree.IndexedVisibleRows>()));
+        _expectRows(
+          actual,
+          const _ReferenceFlatten().flatten(data: next, expandedIds: {}),
+        );
+      }
+      strategy.prepareUpdate(initial, null);
+      final recovered = strategy.flatten(data: initial, expandedIds: {});
+      expect(recovered, isA<tree.IndexedVisibleRows>());
+      expect(recovered.first, isNot(same(original.first)));
+      _expectRows(recovered, original);
+    }
+  });
+
+  test(
+    'benchmark wide root file incremental publications',
+    () {
+      final seed = _wideRootFixture(40000);
+      const updates = 12;
+      for (final structural in [false, true]) {
+        ({int initial, int elapsed, List<Object> rows}) run(bool wide) {
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            wideRootFiles: wide,
+          );
+          final initial = _data(store.snapshot());
+          strategy.prepareUpdate(initial, store.takeChangedKeys());
+          final initialWatch = Stopwatch()..start();
+          final controller = tree.DirectoryTreeController(
+            data: initial,
+            flattenStrategy: strategy,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          final firstIndex = controller.indexOfNode('file-0.dart');
+          initialWatch.stop();
+          expect(firstIndex, 0);
+          final stable = controller.visibleNodes.last;
+          var children = List<String>.of(seed[_root]!.childIds);
+          var elapsed = 0;
+          for (var batch = 0; batch < updates; batch++) {
+            final watch = Stopwatch()..start();
+            if (structural) {
+              children = List<String>.of(children);
+              final addedA = 'insert-a-$batch';
+              final addedB = 'insert-b-$batch';
+              final removedA = children.removeAt(10000 + batch);
+              final removedB = children.removeAt(34000 + batch);
+              children.insert(100 + batch, addedA);
+              children.insert(23000 + batch, addedB);
+              store.remove(removedA);
+              store.remove(removedB);
+              store.put(addedA, _node(addedA, _root));
+              store.put(addedB, _node(addedB, _root));
+              store.put(_root, seed[_root]!.copyWith(childIds: children));
+            }
+            final edits = structural ? 1 : 24;
+            for (var i = 0; i < edits; i++) {
+              final id = children[39000 - batch * 3 - i];
+              store.put(id, seed[id]!.copyWith(name: 'batch-$batch-$i'));
+            }
+            final data = _data(store.snapshot());
+            strategy.prepareUpdate(data, store.takeChangedKeys());
+            controller.rebuild(data);
+            final index = controller.indexOfNode(children[39000 - batch * 3]);
+            final row = controller.visibleNodes[index];
+            watch.stop();
+            elapsed += watch.elapsedMicroseconds;
+            expect(index, 39000 - batch * 3);
+            expect(row.name, 'batch-$batch-0');
+            expect(controller.indexOfNode(_root), -1);
+            if (wide) expect(controller.visibleNodes.last, same(stable));
+          }
+          final fields = controller.visibleNodes.map(_fields).toList();
+          for (var i = 0; i < controller.visibleNodes.length; i += 337) {
+            expect(controller.indexOfNode(controller.visibleNodes[i].id), i);
+          }
+          controller.dispose();
+          return (
+            initial: initialWatch.elapsedMicroseconds,
+            elapsed: elapsed,
+            rows: fields,
+          );
+        }
+
+        final reference = run(false);
+        expect(run(true).rows, reference.rows);
+        final oldInitial = <int>[];
+        final newInitial = <int>[];
+        final before = <int>[];
+        final after = <int>[];
+        for (var sample = 0; sample < 7; sample++) {
+          for (final wide in sample.isEven ? [false, true] : [true, false]) {
+            final measured = run(wide);
+            expect(measured.rows, reference.rows);
+            (wide ? newInitial : oldInitial).add(measured.initial);
+            (wide ? after : before).add(measured.elapsed);
+          }
+        }
+        double median(List<int> values) {
+          values.sort();
+          return values[values.length ~/ 2] / 1000;
+        }
+
+        final oldMs = median(before);
+        final newMs = median(after);
+        // ignore: avoid_print
+        print(
+          'Explorer wide root structural=$structural nodes=${seed.length} visible=${reference.rows.length} updates=$updates initial_old_ms=${median(oldInitial).toStringAsFixed(3)} initial_new_ms=${median(newInitial).toStringAsFixed(3)} old_ms=${oldMs.toStringAsFixed(3)} new_ms=${newMs.toStringAsFixed(3)} speedup=${(oldMs / newMs).toStringAsFixed(2)}x',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'benchmark streaming complete branch construction',
     () {

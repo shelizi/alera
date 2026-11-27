@@ -64,7 +64,7 @@ List<_ChildSplice>? _planSeparatedFileSplices(
 /// Verify a bounded changed interval, or multiple separated intervals,
 /// against the authoritative ordered child IDs. Dirty retained rows may
 /// also be patched without rebuilding the intervening row buffers.
-List<tree.VisibleNode>? _trySpliceWideFiles(
+tree.IndexedVisibleRows? _trySpliceWideFiles(
   tree.IndexedVisibleRows old,
   tree.TreeNode previous,
   tree.TreeNode next,
