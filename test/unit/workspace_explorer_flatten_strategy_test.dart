@@ -277,6 +277,214 @@ final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
 }
 
 void main() {
+  for (final nested in [false, true]) {
+    test('retained wide blocks validate only dirty slots (nested=$nested)', () {
+      final seed = _wideRootFixture(6000);
+      final parent = nested ? 'wide' : _root;
+      final ids = List<String>.of(seed[_root]!.childIds);
+      for (final id in ids) {
+        seed[id] = _node(id, parent);
+      }
+      ids.insert(0, 'folder');
+      seed['folder'] = _node('folder', parent, children: ['leaf']);
+      seed['leaf'] = _node('leaf', 'folder');
+      final countedIds = _CountedChildIds(ids);
+      seed[parent] = _node(parent, nested ? _root : '', children: countedIds);
+      if (nested) seed[_root] = _node(_root, '', children: [parent]);
+      final expanded = {if (nested) parent, 'folder'};
+      final next = Map<String, tree.TreeNode>.of(seed)
+        ..['leaf'] = _node('leaf', 'folder', name: 'changed leaf')
+        ..['file-7.dart'] = _node('file-7.dart', parent, name: 'mixed edit')
+        ..['file-3000.dart'] = _node(
+          'file-3000.dart',
+          parent,
+          name: 'compact edit',
+        );
+      ({int children, int nodes}) run(bool sparse) {
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          sparseWideBlocks: sparse,
+        );
+        final beforeData = _data(Map.unmodifiable(seed));
+        final before = strategy.flatten(
+          data: beforeData,
+          expandedIds: expanded,
+        );
+        final beforeFields = before.map(_fields).toList();
+        final stable = before.last;
+        final sameBlock = before[nested ? 4 : 3];
+        final counted = _CountedRootNodes(Map.unmodifiable(next));
+        final data = _data(counted);
+        countedIds.reads = 0;
+        strategy.prepareUpdate(data, {'leaf', 'file-7.dart', 'file-3000.dart'});
+        final after = strategy.flatten(data: data, expandedIds: expanded);
+        final result = (children: countedIds.reads, nodes: counted.reads);
+        _expectRows(
+          after,
+          const _ReferenceFlatten().flatten(data: data, expandedIds: expanded),
+        );
+        expect(after.last, same(stable));
+        expect(after[nested ? 4 : 3], same(sameBlock));
+        expect(before.map(_fields).toList(), beforeFields);
+        final indexed = after as tree.IndexedVisibleRows;
+        for (var i = 0; i < after.length; i++) {
+          expect(indexed.indexOfVisibleNode(after[i].id, data), i);
+        }
+        // A hidden descendant update must retain the collapsed row buffer.
+        final collapsed = {if (nested) parent};
+        final hidden = strategy.flatten(data: data, expandedIds: collapsed);
+        final changed = Map<String, tree.TreeNode>.of(next)
+          ..['leaf'] = _node('leaf', 'folder', name: 'hidden edit');
+        final changedData = _data(Map.unmodifiable(changed));
+        strategy.prepareUpdate(changedData, {'leaf'});
+        final hiddenAfter = strategy.flatten(
+          data: changedData,
+          expandedIds: collapsed,
+        );
+        expect(hiddenAfter, same(hidden));
+        final reopened = strategy.flatten(
+          data: changedData,
+          expandedIds: expanded,
+        );
+        _expectRows(
+          reopened,
+          const _ReferenceFlatten().flatten(
+            data: changedData,
+            expandedIds: expanded,
+          ),
+        );
+        return result;
+      }
+
+      final before = run(false);
+      final after = run(true);
+      expect(before.children, greaterThanOrEqualTo(256));
+      expect(after.children, lessThan(before.children ~/ 4));
+      expect(after.nodes, lessThan(before.nodes ~/ 4));
+      // ignore: avoid_print
+      print(
+        'Retained block nested=$nested child_reads=${before.children}->${after.children} node_reads=${before.nodes}->${after.nodes}',
+      );
+    });
+  }
+
+  test(
+    'benchmark retained mixed block sparse publications',
+    () {
+      for (final shape in ['medium', 'wide', 'nested']) {
+        final medium = shape == 'medium';
+        final nested = shape == 'nested';
+        final seed = medium ? _fixture(2000, 20) : _wideRootFixture(40000);
+        final parent = nested ? 'wide' : _root;
+        final ids = List<String>.of(seed[_root]!.childIds);
+        final folders = <String>[];
+        if (medium) {
+          folders.addAll(ids);
+        } else {
+          for (final id in ids) {
+            seed[id] = _node(id, parent);
+          }
+          for (var i = 0; i < 16; i++) {
+            final folder = 'folder-$i';
+            final leaves = [for (var j = 0; j < 24; j++) '$folder/leaf-$j'];
+            folders.add(folder);
+            ids.insert(i * 2400, folder);
+            seed[folder] = _node(folder, parent, children: leaves);
+            for (final id in leaves) {
+              seed[id] = _node(id, folder);
+            }
+          }
+          seed[parent] = _node(parent, nested ? _root : '', children: ids);
+          if (nested) seed[_root] = _node(_root, '', children: [parent]);
+        }
+        final expanded = {if (nested) parent, ...folders};
+        final updates = <List<tree.TreeNode>>[];
+        final finalNodes = Map<String, tree.TreeNode>.of(seed);
+        for (var i = 0; i < 120; i++) {
+          final folder = folders[(i * 127) % folders.length];
+          final leaf = seed[folder]!.childIds[i % (medium ? 20 : 24)];
+          final changes = [
+            seed[leaf]!.copyWith(name: 'leaf-update-$i'),
+            if (!medium)
+              seed['file-${i * 331 % 40000}.dart']!.copyWith(
+                name: 'file-update-$i',
+              ),
+          ];
+          updates.add(changes);
+          for (final node in changes) {
+            finalNodes[node.id] = node;
+          }
+        }
+        final expectedData = _data(Map.unmodifiable(finalNodes));
+        final expected = const _ReferenceFlatten().flatten(
+          data: expectedData,
+          expandedIds: expanded,
+        );
+        int run(bool sparse) {
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            sparseWideBlocks: sparse,
+          );
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          tree.TreeData snapshot() {
+            final next = _data(store.snapshot());
+            strategy.prepareUpdate(next, store.takeChangedKeys());
+            return next;
+          }
+
+          final controller = tree.DirectoryTreeController(
+            data: snapshot(),
+            flattenStrategy: strategy,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          controller.expansions.expandAll(expanded);
+          var elapsed = 0;
+          try {
+            for (final changes in updates) {
+              final watch = Stopwatch()..start();
+              for (final node in changes) {
+                store.put(node.id, node);
+              }
+              controller.rebuild(snapshot());
+              final row = controller
+                  .visibleNodes[controller.indexOfNode(changes.first.id)];
+              watch.stop();
+              elapsed += watch.elapsedMicroseconds;
+              expect(row.name, changes.first.name);
+            }
+            _expectRows(controller.visibleNodes, expected);
+            for (var i = 0; i < expected.length; i++) {
+              expect(controller.indexOfNode(expected[i].id), i);
+            }
+            return elapsed;
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 7; i++) {
+          for (final sparse in i.isEven ? [false, true] : [true, false]) {
+            (sparse ? after : before).add(run(sparse));
+          }
+        }
+        before.sort();
+        after.sort();
+        final old = before[3] / 1000;
+        final next = after[3] / 1000;
+        // ignore: avoid_print
+        print(
+          'Retained mixed blocks shape=$shape batches=120 before_ms=$old after_ms=$next speedup=${old / next}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   test(
     'medium mixed root only revisits the dirty block and retains old snapshots',
     () {

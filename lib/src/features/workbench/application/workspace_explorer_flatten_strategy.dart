@@ -45,6 +45,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.compactWidePositionIndex = true,
     this.singlePathLookup = true,
     this.mediumMixedRoot = true,
+    this.sparseWideBlocks = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -98,6 +99,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   /// Use the bounded block layout for medium, populated mixed roots too.
   /// Keep small graphs and medium pure-file roots on their existing path.
   final bool mediumMixedRoot;
+
+  /// Patch only dirty direct children of a retained validated wide block.
+  final bool sparseWideBlocks;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -838,9 +842,15 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   }) {
     final sameOrder = old != null && identical(layout, old.layout);
     final dirtyBlocks = <int>{};
+    final dirtySlots = sparseWideBlocks ? <int, List<int>>{} : null;
     for (final id in dirty) {
-      final block = layout.blockFor(id);
-      if (block != null) dirtyBlocks.add(block);
+      final slot = layout.locate(id);
+      if (slot == null) continue;
+      final block = _wideBlockOf(slot);
+      dirtyBlocks.add(block);
+      if (dirtySlots != null) {
+        (dirtySlots[block] ??= []).add(_wideOffsetOf(slot));
+      }
     }
     if (sameOrder && dirtyBlocks.isEmpty && identical(header, old.header)) {
       return old;
@@ -857,6 +867,27 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         continue;
       }
       if (compactWideFileBlocks) {
+        // A retained key represents the same complete ordered child run.
+        // The ancestor validator has already proved every dirty edge.
+        // Promotions, demotions and unverified/new ranges use the full builder.
+        if (priorBlock != null && dirtySlots != null && previous != null) {
+          final patched = _patchRetainedWideBlock(
+            data,
+            root,
+            expandedIds,
+            range,
+            priorBlock,
+            dirtySlots[blockIndex]!,
+            previous: previous,
+            dirty: dirty,
+            verifiedLinks: verifiedLinks,
+            childDepth: childDepth,
+          );
+          if (patched != null) {
+            blocks.add(patched);
+            continue;
+          }
+        }
         final block = _buildCompactWideBlock(
           data,
           root,
@@ -929,6 +960,80 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
       header: header,
       singlePathLookup: singlePathLookup,
     );
+  }
+
+  _WideRootBlock? _patchRetainedWideBlock(
+    tree.TreeData data,
+    tree.TreeNode parent,
+    Set<String> expandedIds,
+    _WideRootRange range,
+    _WideRootBlock prior,
+    List<int> offsets, {
+    required tree.TreeData previous,
+    required Set<String> dirty,
+    required _PendingChildLinks? verifiedLinks,
+    required int childDepth,
+  }) {
+    final oldBranches = prior.branches;
+    List<tree.VisibleNode>? files;
+    Map<String, _VisibleBranch>? branches;
+    for (final offset in offsets) {
+      final index = range.start + offset;
+      if (index >= range.end) return null;
+      final id = parent.childIds[index];
+      final node = data.nodes[id];
+      if (node == null ||
+          node.id != id ||
+          node.parentId != parent.id ||
+          node.type == tree.NodeType.root ||
+          (node.type == tree.NodeType.file && node.childIds.isNotEmpty)) {
+        return null;
+      }
+      final oldBranch = oldBranches?[id];
+      final oldRow = oldBranches == null
+          ? prior.rows[offset]
+          : oldBranch?.rows.firstOrNull;
+      // A type transition can change the compact/general representation.
+      // Preserve both promotion and demotion through the full builder.
+      if (oldRow == null || oldRow.id != id || oldRow.type != node.type) {
+        return null;
+      }
+      if (node.type == tree.NodeType.file) {
+        if (identical(previous.nodes[id], node)) continue;
+        final row = _row(node, childDepth);
+        if (oldBranches == null) {
+          (files ??= List.of(prior.rows))[offset] = row;
+        } else {
+          (branches ??= Map.of(oldBranches))[id] = _VisibleBranch([row]);
+        }
+        continue;
+      }
+      if (oldBranch == null) return null;
+      final branch = _buildBranch(
+        data,
+        expandedIds,
+        id,
+        parent.id,
+        childDepth,
+        previous: previous,
+        old: oldBranch,
+        dirty: dirty,
+        verifiedLinks: verifiedLinks,
+      );
+      if (branch == null) return null;
+      if (!identical(branch, oldBranch)) {
+        (branches ??= Map.of(oldBranches!))[id] = branch;
+      }
+    }
+    if (files != null) return _WideRootBlock.files(files);
+    if (branches != null) {
+      return _WideRootBlock(
+        branches,
+        parent.id,
+        singlePathLookup: singlePathLookup,
+      );
+    }
+    return prior;
   }
 
   _WideRootBlock? _buildCompactWideBlock(
