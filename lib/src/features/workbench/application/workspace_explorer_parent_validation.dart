@@ -89,7 +89,7 @@ final class _BranchInvalidation {
   _BranchInvalidation(this.data, this.rootChildren, this.dirty, this.links);
 
   final tree.TreeData data;
-  final Set<String> rootChildren;
+  final bool Function(String) rootChildren;
   final Set<String> dirty;
   final _PendingChildLinks links;
   final _walked = <String>{};
@@ -106,7 +106,7 @@ final class _BranchInvalidation {
       final node = data.nodes[current];
       if (node == null || node.id != current) return false;
       if (node.parentId == data.rootId) {
-        if (!rootChildren.contains(current)) return false;
+        if (!rootChildren(current)) return false;
         break;
       }
       final parent = data.nodes[node.parentId];

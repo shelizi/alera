@@ -5,45 +5,30 @@ const _wideRootBlockSize = 128;
 final class _WideRootBlock {
   _WideRootBlock(this.branches, String root)
     : rows = _SegmentedVisibleRows(branches, parentId: root);
-
   final Map<String, _VisibleBranch> branches;
   final _SegmentedVisibleRows rows;
 }
 
-/// A two-level index: root-child positions select an immutable block;
-/// block-local offsets account for expanded descendants. Unchanged root
-/// order shares the position index and only dirty blocks are replaced.
+/// Root block offsets are independent of the local branch row buffers.
 final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
     implements tree.IndexedVisibleRows {
   _WideMixedRootRows(
     String rootId,
-    List<String> ids,
-    Set<String> members,
-    Map<String, int> positions,
+    _WideRootLayout layout,
     List<_WideRootBlock> blocks,
-  ) : this._(rootId, ids, members, positions, blocks, _WideRootStorage(blocks));
+  ) : this._(rootId, layout, blocks, _WideRootStorage(blocks));
 
-  _WideMixedRootRows._(
-    this.rootId,
-    this.ids,
-    this.members,
-    this.positions,
-    this.blocks,
-    this._storage,
-  ) : super(_storage);
+  _WideMixedRootRows._(this.rootId, this.layout, this.blocks, this._storage)
+    : super(_storage);
 
   final String rootId;
-  final List<String> ids;
-  final Set<String> members;
-  final Map<String, int> positions;
+  final _WideRootLayout layout;
   final List<_WideRootBlock> blocks;
   final _WideRootStorage _storage;
 
   _VisibleBranch? branchFor(String id) {
-    final position = positions[id];
-    return position == null
-        ? null
-        : blocks[position ~/ _wideRootBlockSize].branches[id];
+    final block = layout.blockFor(id);
+    return block == null ? null : blocks[block].branches[id];
   }
 
   @override
@@ -62,9 +47,8 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
       final node = data.nodes[current];
       if (node == null || node.id != current) return -1;
       if (node.parentId == rootId) {
-        final position = positions[current];
-        if (position == null) return -1;
-        final block = position ~/ _wideRootBlockSize;
+        final block = layout.blockFor(current);
+        if (block == null) return -1;
         final local = blocks[block].rows.indexOfVisibleNode(nodeId, data);
         return local < 0 ? -1 : _storage.startOf(block) + local;
       }
