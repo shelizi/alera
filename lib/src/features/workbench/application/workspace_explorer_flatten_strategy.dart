@@ -2,6 +2,8 @@ import 'dart:collection';
 
 import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 
+part 'workspace_explorer_wide_file_splices.dart';
+
 /// Incrementally flattens Alera's rooted, immutable native Explorer graph.
 ///
 /// Cache row buffers per branch and optionally split large expanded branches
@@ -23,6 +25,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   WorkspaceExplorerFlattenStrategy({
     this.segmentedRows = true,
     this.nestedBranches = true,
+    this.wideFileSplices = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -30,6 +33,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Retain the root-only Phase 43 strategy for comparisons and fallback.
   final bool nestedBranches;
+
+  /// Allow bounded length-changing edits to wide direct-file row buffers.
+  final bool wideFileSplices;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -225,21 +231,41 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         expanded &&
         !id.startsWith(placeholderPrefix);
 
-    // For a wide pure-file folder, retain a verified immutable base and
-    // patch only a small number of same-position row replacements.
-    if (canNest && old?.rows is _DirectFileRows && previous != null) {
+    // Retain the same-position overlay for direct-file snapshots. For
+    // length changes (or an existing piece snapshot), try a bounded splice
+    // against the verified previous order before the full traversal.
+    final oldRows = old?.rows;
+    if (canNest &&
+        previous != null &&
+        oldRows is tree.IndexedVisibleRows &&
+        (oldRows is _DirectFileRows || oldRows is _SplicedFileRows)) {
       final previousNode = previous.nodes[id];
       if (previousNode != null) {
-        final patched = _patchDirectFiles(
-          old!.rows as _DirectFileRows,
-          previousNode,
-          node,
-          depth,
-          data,
-          dirty,
-        );
+        final List<tree.VisibleNode>? patched;
+        if (oldRows is _DirectFileRows &&
+            previousNode.childIds.length == node.childIds.length) {
+          patched = _patchDirectFiles(
+            oldRows,
+            previousNode,
+            node,
+            depth,
+            data,
+            dirty,
+          );
+        } else if (wideFileSplices) {
+          patched = _trySpliceWideFiles(
+            oldRows,
+            previousNode,
+            node,
+            depth,
+            data,
+            dirty,
+          );
+        } else {
+          patched = null;
+        }
         if (patched != null) {
-          return identical(patched, old.rows) ? old : _VisibleBranch(patched);
+          return identical(patched, oldRows) ? old : _VisibleBranch(patched);
         }
       }
     }

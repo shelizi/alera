@@ -763,7 +763,7 @@ void main() {
     expect(controller.visibleNodes[2500], same(stable));
     expect(before[11].id, removed);
 
-    // Retained-ID reorder and length changes must use complete traversal.
+    // Retained-ID reorders of a positional overlay use complete traversal.
     final reordered = List<String>.of(children);
     final first = reordered[0];
     reordered[0] = reordered[1];
@@ -825,6 +825,323 @@ void main() {
     expect(controller.indexOfNode('dir-0/file-526.dart'), -1);
   });
 
+  test(
+    'wide file splices preserve identities, indexes and simultaneous row edits',
+    () {
+      final seed = _fixture(1, 2600);
+      final harness = _Harness(seed);
+      addTearDown(harness.dispose);
+      const dir = 'dir-0';
+      harness.expand([dir]);
+      final controller = harness.controller;
+      final initial = controller.visibleNodes;
+      final originalFields = initial.map(_fields).toList();
+      final children = List<String>.of(seed[dir]!.childIds);
+      final stable = initial[2500];
+      void publishChildren() {
+        harness.store.put(
+          dir,
+          seed[dir]!.copyWith(childIds: List.of(children)),
+        );
+        harness.publish();
+      }
+
+      // Begin with a nonempty Phase 44 positional overlay as the splice base.
+      final firstRemoved = children[10];
+      const firstReplacement = 'dir-0/replacement';
+      harness.store.remove(firstRemoved);
+      children[10] = firstReplacement;
+      harness.store.put(firstReplacement, _node(firstReplacement, dir));
+      publishChildren();
+      final overlay = controller.visibleNodes;
+      expect(overlay[2500], same(stable));
+
+      const inserted = 'dir-0/inserted';
+      children.insert(0, inserted);
+      harness.store.put(inserted, _node(inserted, dir));
+      const changed = 'dir-0/file-1000.dart';
+      harness.store.put(
+        changed,
+        _node(changed, dir, name: 'changed in suffix'),
+      );
+      publishChildren();
+      final spliced = controller.visibleNodes;
+      expect(controller.indexOfNode(inserted), 1);
+      expect(controller.indexOfNode(firstRemoved), -1);
+      expect(controller.indexOfNode(firstReplacement), 12);
+      expect(controller.indexOfNode(changed), 1002);
+      expect(spliced[1002].name, 'changed in suffix');
+      expect(spliced[2501], same(stable));
+      expect(overlay[1001].name, changed);
+      expect(overlay.length, 2601);
+
+      // Remove a base slot and reinsert an ID retired by the frozen overlay.
+      final removed = children.removeAt(101);
+      harness.store.remove(removed);
+      publishChildren();
+      expect(controller.indexOfNode(removed), -1);
+      expect(controller.visibleNodes[2500], same(stable));
+      children.insert(101, firstRemoved);
+      harness.store.put(
+        firstRemoved,
+        _node(firstRemoved, dir, name: 'reintroduced'),
+      );
+      publishChildren();
+      expect(controller.indexOfNode(firstRemoved), 102);
+      expect(controller.visibleNodes[102].name, 'reintroduced');
+      expect(controller.visibleNodes[2501], same(stable));
+
+      // Replace a small range that spans multiple prior pieces.
+      final retired = children.sublist(0, 14);
+      children.removeRange(0, 14);
+      for (final id in retired) {
+        harness.store.remove(id);
+      }
+      const newFirst = 'dir-0/new-first';
+      children.insert(0, newFirst);
+      harness.store.put(newFirst, _node(newFirst, dir));
+      publishChildren();
+      expect(controller.indexOfNode(newFirst), 1);
+      expect(controller.indexOfNode(firstReplacement), -1);
+      expect(
+        controller.visibleNodes[controller.indexOfNode(stable.id)],
+        same(stable),
+      );
+      expect(initial.map(_fields).toList(), originalFields);
+      expect(spliced[1002].name, 'changed in suffix');
+      expect(spliced[1].id, inserted);
+
+      final rows = controller.visibleNodes;
+      final expected = rows.map(_fields).toList();
+      expect(
+        rows.getRange(0, 115).map(_fields).toList(),
+        expected.sublist(0, 115),
+      );
+      expect(
+        rows.getRange(rows.length - 3, rows.length).map(_fields).toList(),
+        expected.sublist(rows.length - 3),
+      );
+      expect(() => rows[-1], throwsRangeError);
+      expect(() => rows[rows.length], throwsRangeError);
+      expect(() => rows.getRange(0, rows.length + 1), throwsRangeError);
+      expect(() => rows.add(stable), throwsUnsupportedError);
+
+      controller.selectRange(anchorId: newFirst, toId: firstRemoved);
+      harness.reference.selectRange(anchorId: newFirst, toId: firstRemoved);
+      harness.check();
+
+      // An insertion of a folder is not a direct-file splice.
+      const folder = 'dir-0/lazy';
+      const placeholder = '${_placeholder}dir-0/lazy';
+      children.insert(0, folder);
+      harness.store.put(folder, _node(folder, dir, children: [placeholder]));
+      harness.store.put(placeholder, _node(placeholder, folder));
+      publishChildren();
+      expect(controller.visibleNodes[1].id, folder);
+      expect(controller.visibleNodes[1].hasChildren, isTrue);
+      expect(controller.indexOfNode(placeholder), -1);
+      expect(
+        controller.visibleNodes[controller.indexOfNode(stable.id)],
+        isNot(same(stable)),
+      );
+      harness.collapse(dir);
+      harness.expand([dir]);
+      harness.check();
+    },
+  );
+
+  test('wide splice compaction bounds inserted and discarded base rows', () {
+    for (final adding in [true, false]) {
+      final seed = _fixture(1, 2800);
+      final harness = _Harness(seed);
+      addTearDown(harness.dispose);
+      const dir = 'dir-0';
+      harness.expand([dir]);
+      final controller = harness.controller;
+      final original = controller.visibleNodes;
+      final originalFields = original.map(_fields).toList();
+      final stable = original[1500];
+      final children = List<String>.of(seed[dir]!.childIds);
+      for (var batch = 0; batch < 16; batch++) {
+        if (adding) {
+          for (var i = 0; i < 32; i++) {
+            final id = '$dir/insert-${batch * 32 + i}';
+            children.add(id);
+            harness.store.put(id, _node(id, dir));
+          }
+        } else {
+          for (var i = 0; i < 32; i++) {
+            harness.store.remove(children.removeLast());
+          }
+        }
+        harness.store.put(
+          dir,
+          seed[dir]!.copyWith(childIds: List.of(children)),
+        );
+        harness.publish();
+        // At 512 inserted or removed slots plus a replaced header, the
+        // bounded piece storage must start a fresh validated compact base.
+        final current =
+            controller.visibleNodes[controller.indexOfNode(stable.id)];
+        if (batch < 15) {
+          expect(current, same(stable));
+        } else {
+          expect(current, isNot(same(stable)));
+        }
+      }
+      expect(original.map(_fields).toList(), originalFields);
+    }
+  });
+
+  testWidgets(
+    'wide splice keeps scroll anchor and selected row after length changes',
+    (tester) async {
+      final seed = _fixture(1, 2600);
+      final harness = _Harness(seed);
+      addTearDown(harness.dispose);
+      const dir = 'dir-0';
+      harness.expand([dir]);
+      final controller = harness.controller;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox(
+            height: 240,
+            child: tree.DirectoryTreeView(
+              controller: controller,
+              scrollController: scroll,
+              showScrollbar: false,
+              nodeBuilder: (context, node, state) => Text(
+                node.name,
+                key: ValueKey('text:${node.id}'),
+                style: TextStyle(
+                  color: state.isSelected ? Colors.red : Colors.black,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final rowHeight = tree.DirectoryTreeTheme.of(
+        tester.element(find.byType(tree.DirectoryTreeView)),
+      ).rowHeight;
+      const anchor = 'dir-0/file-1200.dart';
+      final oldIndex = controller.indexOfNode(anchor);
+      final offset = oldIndex * rowHeight + 2;
+      scroll.jumpTo(offset);
+      await tester.pumpAndSettle();
+      harness.select(anchor);
+      await tester.pumpAndSettle();
+      final finder = find.byKey(const ValueKey('text:$anchor'));
+      expect(tester.widget<Text>(finder).style!.color, Colors.red);
+      const added = 'dir-0/before-anchor';
+      harness.store.put(added, _node(added, dir));
+      harness.store.put(
+        dir,
+        seed[dir]!.copyWith(childIds: [added, ...seed[dir]!.childIds]),
+      );
+      harness.publish();
+      await tester.pumpAndSettle();
+      expect(controller.indexOfNode(anchor), oldIndex + 1);
+      expect(scroll.offset, closeTo(offset + rowHeight, 0.01));
+      expect(tester.widget<Text>(finder).style!.color, Colors.red);
+      harness.store.remove(added);
+      harness.store.put(dir, seed[dir]!);
+      harness.publish();
+      await tester.pumpAndSettle();
+      expect(controller.indexOfNode(anchor), oldIndex);
+      expect(scroll.offset, closeTo(offset, 0.01));
+      expect(tester.widget<Text>(finder).style!.color, Colors.red);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'benchmark wide direct-file length-changing splices',
+    () {
+      final seed = _fixture(1, 40000);
+      const dir = 'dir-0';
+      const updates = 12;
+
+      ({int elapsed, List<Object> rows, int reused}) run(bool splice) {
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          wideFileSplices: splice,
+        );
+        final initial = _data(store.snapshot());
+        strategy.prepareUpdate(initial, store.takeChangedKeys());
+        final controller = tree.DirectoryTreeController(
+          data: initial,
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+        );
+        controller.expansions.expandAll([dir]);
+        var elapsed = 0;
+        var reused = 0;
+        var children = List<String>.of(seed[dir]!.childIds);
+        const distant = 'dir-0/file-39999.dart';
+        for (var i = 0; i < updates; i++) {
+          final oldStable = controller.visibleNodes.last;
+          final at = i * 1700 + 300;
+          final watch = Stopwatch()..start();
+          children = List<String>.of(children);
+          final id = i.isEven ? '$dir/inserted-$i.dart' : children[at];
+          if (i.isEven) {
+            children.insert(at, id);
+            store.put(id, _node(id, dir));
+          } else {
+            children.removeAt(at);
+            store.remove(id);
+          }
+          store.put(dir, seed[dir]!.copyWith(childIds: children));
+          final next = _data(store.snapshot());
+          strategy.prepareUpdate(next, store.takeChangedKeys());
+          controller.rebuild(next);
+          final index = controller.indexOfNode(id);
+          final stableIndex = controller.indexOfNode(distant);
+          final row = controller.visibleNodes[stableIndex];
+          watch.stop();
+          elapsed += watch.elapsedMicroseconds;
+          expect(index, i.isEven ? at + 1 : -1);
+          expect(stableIndex, controller.visibleNodes.length - 1);
+          expect(row.id, distant);
+          if (identical(oldStable, row)) reused++;
+        }
+        final rows = controller.visibleNodes.map(_fields).toList();
+        controller.dispose();
+        return (elapsed: elapsed, rows: rows, reused: reused);
+      }
+
+      final reference = run(false);
+      final warm = run(true);
+      expect(warm.rows, reference.rows);
+      expect(warm.reused, updates);
+      final before = <int>[];
+      final after = <int>[];
+      for (var sample = 0; sample < 7; sample++) {
+        for (final splice in sample.isEven ? [false, true] : [true, false]) {
+          final measured = run(splice);
+          expect(measured.rows, reference.rows);
+          expect(measured.reused, splice ? updates : 0);
+          (splice ? after : before).add(measured.elapsed);
+        }
+      }
+      before.sort();
+      after.sort();
+      final oldMs = before[3] / 1000;
+      final newMs = after[3] / 1000;
+      // ignore: avoid_print
+      print(
+        'Explorer wide splices nodes=${seed.length} final_visible=${reference.rows.length} updates=$updates old_ms=${oldMs.toStringAsFixed(3)} new_ms=${newMs.toStringAsFixed(3)} speedup=${(oldMs / newMs).toStringAsFixed(2)}x',
+      );
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'benchmark nested branches and wide direct-file overlays',
     () {
