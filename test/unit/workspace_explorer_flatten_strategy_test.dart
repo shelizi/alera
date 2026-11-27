@@ -110,6 +110,35 @@ Map<String, tree.TreeNode> _nestedFixture(int folders, int files) {
   return nodes;
 }
 
+Map<String, tree.TreeNode> _pathLookupFixture(
+  int folders,
+  int files, {
+  required bool wideRoot,
+}) {
+  final nodes = _nestedFixture(folders, files);
+  nodes['outer'] = _node('outer', 'shell-1', children: ['inner']);
+  nodes['shell-1'] = _node('shell-1', 'shell-0', children: ['outer']);
+  nodes['shell-0'] = _node('shell-0', _root, children: ['shell-1']);
+  final rootIds = ['shell-0'];
+  if (wideRoot) {
+    for (var i = 0; i < 2200; i++) {
+      final id = 'root-file-$i';
+      rootIds.add(id);
+      nodes[id] = _node(id, _root);
+    }
+  }
+  nodes[_root] = _node(_root, '', children: rootIds);
+  return nodes;
+}
+
+Set<String> _pathExpanded(Map<String, tree.TreeNode> nodes) => {
+  'shell-0',
+  'shell-1',
+  'outer',
+  'inner',
+  ...nodes['inner']!.childIds,
+};
+
 /// Count actual child-list element reads, without changing list membership.
 final class _CountedChildIds extends ListBase<String> {
   _CountedChildIds(Iterable<String> ids) : _ids = List.unmodifiable(ids);
@@ -4490,4 +4519,189 @@ void main() {
       timeout: const Timeout(Duration(minutes: 10)),
     );
   }
+
+  for (final wideRoot in [false, true]) {
+    test('single path lookup reads each ancestor once (wide=$wideRoot)', () {
+      final seed = _pathLookupFixture(4, 2500, wideRoot: wideRoot);
+      final expanded = _pathExpanded(seed);
+      const target = 'dir-3/file-2499.dart';
+      final expected = const _ReferenceFlatten().flatten(
+        data: _data(seed),
+        expandedIds: expanded,
+      );
+
+      int run(bool singlePath) {
+        final graph = _CountedRootNodes(Map.unmodifiable(seed));
+        final data = _data(graph);
+        final strategy = WorkspaceExplorerFlattenStrategy(
+          singlePathLookup: singlePath,
+        );
+        final rows = strategy.flatten(data: data, expandedIds: expanded);
+        _expectRows(rows, expected);
+        final indexed = rows as tree.IndexedVisibleRows;
+        graph.reads = 0;
+        expect(
+          indexed.indexOfVisibleNode(target, data),
+          expected.indexWhere((row) => row.id == target),
+        );
+        final reads = graph.reads;
+        for (var i = 0; i < rows.length; i++) {
+          expect(indexed.indexOfVisibleNode(rows[i].id, data), i);
+        }
+        expect(indexed.indexOfVisibleNode(_root, data), -1);
+        expect(indexed.indexOfVisibleNode('unknown-file', data), -1);
+        // Collapse a branch while retaining its nodes; they must not be
+        // resolved through the old route or a direct-file index.
+        final hidden = strategy.flatten(
+          data: data,
+          expandedIds: {...expanded}..remove('dir-3'),
+        );
+        expect(
+          (hidden as tree.IndexedVisibleRows).indexOfVisibleNode(target, data),
+          -1,
+        );
+        expect(
+          indexed.indexOfVisibleNode(target, data),
+          expected.indexWhere((row) => row.id == target),
+        );
+        return reads;
+      }
+
+      final before = run(false);
+      final after = run(true);
+      expect(after, 6);
+      expect(before, greaterThanOrEqualTo(20));
+      // ignore: avoid_print
+      print('Single path graph reads wide=$wideRoot: $before -> $after');
+    });
+  }
+
+  test(
+    'single path lookup handles deep flattened tails and malformed chains',
+    () {
+      final seed = _pathLookupFixture(2, 2500, wideRoot: true);
+      final expanded = _pathExpanded(seed);
+      // Add a deep expanded tail beyond the segmented recursion limit.
+      final children = List<String>.of(seed['inner']!.childIds);
+      children.add('deep-0');
+      seed['inner'] = _node('inner', 'outer', children: children);
+      for (var i = 0; i < 40; i++) {
+        final id = 'deep-$i';
+        seed[id] = _node(
+          id,
+          i == 0 ? 'inner' : 'deep-${i - 1}',
+          children: [i == 39 ? 'deep-leaf' : 'deep-${i + 1}'],
+        );
+        expanded.add(id);
+      }
+      seed['deep-leaf'] = _node('deep-leaf', 'deep-39');
+      final data = _data(Map.unmodifiable(seed));
+      final strategy = WorkspaceExplorerFlattenStrategy();
+      final rows = strategy.flatten(
+        data: data,
+        expandedIds: expanded,
+      ) as tree.IndexedVisibleRows;
+      final expected = const _ReferenceFlatten().flatten(
+        data: data,
+        expandedIds: expanded,
+      );
+      _expectRows(rows, expected);
+      final at = rows.indexOfVisibleNode('deep-leaf', data);
+      expect(at, greaterThan(0));
+      expect(rows[at].id, 'deep-leaf');
+      for (var i = 0; i < rows.length; i++) {
+        expect(rows.indexOfVisibleNode(rows[i].id, data), i);
+      }
+
+      // Query immutable rows with separate graph snapshots containing
+      // broken parent routes. No missing/cyclic/detached path may hang
+      // or accidentally return a row from an unrelated segment.
+      final broken = Map<String, tree.TreeNode>.of(seed);
+      broken['deep-0'] = _node('deep-0', 'deep-20', children: ['deep-1']);
+      expect(rows.indexOfVisibleNode('deep-leaf', _data(broken)), -1);
+      broken['deep-0'] = _node('deep-0', 'absent-parent', children: ['deep-1']);
+      expect(rows.indexOfVisibleNode('deep-leaf', _data(broken)), -1);
+      broken['deep-0'] = _node('deep-0', 'root-file-0', children: ['deep-1']);
+      expect(rows.indexOfVisibleNode('deep-leaf', _data(broken)), -1);
+      broken['deep-0'] = _node('deep-0', 'deep-0', children: ['deep-1']);
+      expect(rows.indexOfVisibleNode('deep-leaf', _data(broken)), -1);
+      broken['deep-0'] = seed['deep-0']!;
+      broken['deep-20'] = _node('wrong-id', 'deep-19', children: ['deep-21']);
+      expect(rows.indexOfVisibleNode('deep-leaf', _data(broken)), -1);
+      expect(rows.indexOfVisibleNode('deep-leaf', data), at);
+    },
+  );
+
+  test(
+    'benchmark single path lookup in nested visible rows',
+    () {
+      for (final wideRoot in [false, true]) {
+        final seed = _pathLookupFixture(16, 2500, wideRoot: wideRoot);
+        final data = _data(Map.unmodifiable(seed));
+        final expanded = _pathExpanded(seed);
+        final ids = [
+          for (var folder = 0; folder < 16; folder++)
+            for (var file = 0; file < 2500; file++)
+              'dir-$folder/file-$file.dart',
+        ];
+        final expected = const _ReferenceFlatten().flatten(
+          data: data,
+          expandedIds: expanded,
+        );
+        final indexes = {
+          for (var i = 0; i < expected.length; i++) expected[i].id: i,
+        };
+        int checksum = 0;
+        for (final id in ids) {
+          checksum += indexes[id]!;
+        }
+        final before = <int>[];
+        final after = <int>[];
+        int run(bool optimized) {
+          final strategy = WorkspaceExplorerFlattenStrategy(
+            singlePathLookup: optimized,
+          );
+          final rows = strategy.flatten(
+            data: data,
+            expandedIds: expanded,
+          ) as tree.IndexedVisibleRows;
+          _expectRows(rows, expected);
+          // Prime any leaf-local lookup indexes before timing.
+          for (var i = 0; i < rows.length; i++) {
+            expect(rows.indexOfVisibleNode(rows[i].id, data), i);
+          }
+          var actual = 0;
+          final watch = Stopwatch()..start();
+          for (var round = 0; round < 2; round++) {
+            for (var i = 0; i < ids.length; i++) {
+              actual += rows.indexOfVisibleNode(
+                ids[(i * 131 + round) % ids.length],
+                data,
+              );
+            }
+          }
+          watch.stop();
+          expect(actual, checksum * 2);
+          return watch.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        for (var sample = 0; sample < 7; sample++) {
+          for (final optimized
+              in sample.isEven ? [false, true] : [true, false]) {
+            (optimized ? after : before).add(run(optimized));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Single path lookup wide=$wideRoot nodes=${seed.length} queries=${ids.length * 2} before_ms=${before[3] / 1000} after_ms=${after[3] / 1000} speedup=${before[3] / after[3]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
 }

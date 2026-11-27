@@ -41,6 +41,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     this.wideMixedBranches = true,
     this.compactWideFileBlocks = true,
     this.compactWidePositionIndex = true,
+    this.singlePathLookup = true,
   });
 
   /// Retain the contiguous Phase 42 path for small lists and comparisons.
@@ -87,6 +88,9 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
 
   /// Pack stable block keys and child offsets into integer slots.
   final bool compactWidePositionIndex;
+
+  /// Route nested row lookups through one validated parent chain.
+  final bool singlePathLookup;
 
   tree.TreeData? _pendingData;
   Set<String>? _pendingChanges;
@@ -305,7 +309,11 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
                   nextBranches.values.any(
                     (b) => b.rows is tree.IndexedVisibleRows,
                   ))
-        ? _SegmentedVisibleRows(nextBranches, parentId: data.rootId)
+        ? _SegmentedVisibleRows(
+            nextBranches,
+            parentId: data.rootId,
+            singlePathLookup: singlePathLookup,
+          )
         : UnmodifiableListView<tree.VisibleNode>([
             for (final branch in nextBranches.values) ...branch.rows,
           ]);
@@ -556,6 +564,7 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         _SegmentedVisibleRows(
           children,
           parentId: id,
+          singlePathLookup: singlePathLookup,
           prefix: [_row(node, depth)],
         ),
         children: children,
@@ -877,14 +886,28 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
         branches[id] = branch;
         unchanged = unchanged && identical(prior, branch);
       }
-      blocks.add(unchanged ? priorBlock! : _WideRootBlock(branches, root.id));
+      blocks.add(
+        unchanged
+            ? priorBlock!
+            : _WideRootBlock(
+                branches,
+                root.id,
+                singlePathLookup: singlePathLookup,
+              ),
+      );
     }
     if (sameOrder &&
         identical(header, old.header) &&
         dirtyBlocks.every((i) => identical(blocks[i], old.blocks[i]))) {
       return old;
     }
-    return _WideMixedRootRows(root.id, layout, blocks, header: header);
+    return _WideMixedRootRows(
+      root.id,
+      layout,
+      blocks,
+      header: header,
+      singlePathLookup: singlePathLookup,
+    );
   }
 
   _WideRootBlock? _buildCompactWideBlock(
@@ -993,7 +1016,11 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
     if (unchanged) return priorBlock;
     return files != null
         ? _WideRootBlock.files(files)
-        : _WideRootBlock(branches!, parent.id);
+        : _WideRootBlock(
+            branches!,
+            parent.id,
+            singlePathLookup: singlePathLookup,
+          );
   }
 
   _WideRootFileRows? _buildWideRootFiles(
@@ -1243,6 +1270,52 @@ final class WorkspaceExplorerFlattenStrategy extends tree.FlattenStrategy {
   }
 }
 
+abstract interface class _PathIndexedRows {
+  String get _routeParentId;
+  int _routeHeaderIndex(String nodeId);
+  int _indexOnPath(
+    String nodeId,
+    tree.TreeData data,
+    List<String>? path,
+    int cursor,
+  );
+}
+
+/// Resolve the parent chain once, then descend immutable row segments
+/// using that path. Direct children need neither a path nor a seen set;
+/// unusually deep chains switch to a set for bounded per-edge work.
+int _lookupVisiblePath(
+  _PathIndexedRows rows,
+  String nodeId,
+  tree.TreeData data,
+) {
+  final parentId = rows._routeParentId;
+  if (nodeId == parentId) return rows._routeHeaderIndex(nodeId);
+  var current = nodeId;
+  List<String>? path;
+  Set<String>? seen;
+  while (true) {
+    final node = data.nodes[current];
+    if (node == null || node.id != current) return -1;
+    final next = node.parentId;
+    if (next == parentId) {
+      if (path == null) return rows._indexOnPath(nodeId, data, null, 0);
+      path.add(current);
+      return rows._indexOnPath(nodeId, data, path, path.length - 1);
+    }
+    if (next.isEmpty || next == current) return -1;
+    final chain = path ??= <String>[];
+    chain.add(current);
+    if (seen != null) {
+      if (!seen.add(next)) return -1;
+    } else {
+      if (chain.contains(next)) return -1;
+      if (chain.length >= 8) seen = {...chain, next};
+    }
+    current = next;
+  }
+}
+
 /// Row buffers are owned by the flatten strategy and never mutated. The
 /// branch-local index is allocated on first lookup and shared with later
 /// publications that retain this branch, without storing global offsets.
@@ -1253,6 +1326,24 @@ final class _VisibleBranch {
   late final Map<String, int> _index = {
     for (var i = 0; i < rows.length; i++) rows[i].id: i,
   };
+
+  int indexOnPath(
+    String id,
+    tree.TreeData data,
+    List<String>? path,
+    int cursor,
+  ) {
+    // The target is the root of this exact visible branch. No branch-
+    // local index (or another graph read) is needed for its own row.
+    if (cursor < 0) {
+      return rows.isNotEmpty && rows.first.id == id ? 0 : -1;
+    }
+    final current = rows;
+    if (current is _PathIndexedRows) {
+      return (current as _PathIndexedRows)._indexOnPath(id, data, path, cursor);
+    }
+    return indexOf(id, data);
+  }
 
   int indexOf(String id, tree.TreeData data) {
     final indexed = rows;
@@ -1266,16 +1357,19 @@ final class _VisibleBranch {
 /// The view and controller can retain this exact immutable list. Its
 /// storage holds only branch references, cumulative ends and root offsets.
 final class _SegmentedVisibleRows extends UnmodifiableListView<tree.VisibleNode>
-    implements tree.IndexedVisibleRows {
+    implements tree.IndexedVisibleRows, _PathIndexedRows {
   _SegmentedVisibleRows(
     Map<String, _VisibleBranch> branches, {
     required String parentId,
     List<tree.VisibleNode> prefix = const [],
-  }) : this._(_SegmentStorage(branches, parentId, prefix));
+    required bool singlePathLookup,
+  }) : this._(_SegmentStorage(branches, parentId, prefix), singlePathLookup);
 
-  _SegmentedVisibleRows._(this._storage) : super(_storage);
+  _SegmentedVisibleRows._(this._storage, this._singlePathLookup)
+    : super(_storage);
 
   final _SegmentStorage _storage;
+  final bool _singlePathLookup;
 
   @override
   Iterator<tree.VisibleNode> get iterator =>
@@ -1286,8 +1380,23 @@ final class _SegmentedVisibleRows extends UnmodifiableListView<tree.VisibleNode>
       _storage.getRange(start, end);
 
   @override
-  int indexOfVisibleNode(String nodeId, tree.TreeData data) =>
-      _storage.indexOfVisibleNode(nodeId, data);
+  int indexOfVisibleNode(String nodeId, tree.TreeData data) => _singlePathLookup
+      ? _lookupVisiblePath(this, nodeId, data)
+      : _storage.indexOfVisibleNode(nodeId, data);
+
+  @override
+  String get _routeParentId => _storage._parentId;
+
+  @override
+  int _routeHeaderIndex(String nodeId) => _storage._headerIndex(nodeId);
+
+  @override
+  int _indexOnPath(
+    String nodeId,
+    tree.TreeData data,
+    List<String>? path,
+    int cursor,
+  ) => _storage._indexOnPath(nodeId, data, path, cursor);
 }
 
 final class _SegmentStorage extends ListBase<tree.VisibleNode> {
@@ -1369,6 +1478,23 @@ final class _SegmentStorage extends ListBase<tree.VisibleNode> {
       index = limit;
       segment++;
     }
+  }
+
+  int _headerIndex(String nodeId) =>
+      _prefix.isNotEmpty && _prefix.first.id == nodeId ? 0 : -1;
+
+  int _indexOnPath(
+    String nodeId,
+    tree.TreeData data,
+    List<String>? path,
+    int cursor,
+  ) {
+    if (cursor < 0) return _headerIndex(nodeId);
+    final child = path == null ? nodeId : path[cursor];
+    final location = _locations[child];
+    if (location == null) return -1;
+    final local = location.$1.indexOnPath(nodeId, data, path, cursor - 1);
+    return local < 0 ? -1 : location.$2 + local;
   }
 
   int indexOfVisibleNode(String nodeId, tree.TreeData data) {

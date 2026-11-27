@@ -6,9 +6,16 @@ const _wideRootBlockSize = 128;
 /// offsets already live in the validated wide layout, so no branch map,
 /// per-file list, or block-local lookup index is required.
 final class _WideRootBlock {
-  _WideRootBlock(Map<String, _VisibleBranch> branches, String root)
-    : branches = branches,
-      rows = _SegmentedVisibleRows(branches, parentId: root);
+  _WideRootBlock(
+    Map<String, _VisibleBranch> branches,
+    String root, {
+    required bool singlePathLookup,
+  }) : branches = branches,
+       rows = _SegmentedVisibleRows(
+         branches,
+         parentId: root,
+         singlePathLookup: singlePathLookup,
+       );
 
   _WideRootBlock.files(this.rows) : branches = null;
 
@@ -21,13 +28,21 @@ final class _WideRootBlock {
 /// Block offsets are independent of the local branch row buffers.
 /// The optional visible header keeps nested directories on the same index.
 final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
-    implements tree.IndexedVisibleRows {
+    implements tree.IndexedVisibleRows, _PathIndexedRows {
   _WideMixedRootRows(
     String rootId,
     _WideRootLayout layout,
     List<_WideRootBlock> blocks, {
     tree.VisibleNode? header,
-  }) : this._(rootId, layout, blocks, header, _WideRootStorage(blocks, header));
+    required bool singlePathLookup,
+  }) : this._(
+         rootId,
+         layout,
+         blocks,
+         header,
+         _WideRootStorage(blocks, header),
+         singlePathLookup,
+       );
 
   _WideMixedRootRows._(
     this.rootId,
@@ -35,6 +50,7 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
     this.blocks,
     this.header,
     this._storage,
+    this._singlePathLookup,
   ) : super(_storage);
 
   final String rootId;
@@ -42,6 +58,7 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
   final List<_WideRootBlock> blocks;
   final tree.VisibleNode? header;
   final _WideRootStorage _storage;
+  final bool _singlePathLookup;
 
   _VisibleBranch? branchFor(String id) {
     final block = layout.blockFor(id);
@@ -56,7 +73,40 @@ final class _WideMixedRootRows extends UnmodifiableListView<tree.VisibleNode>
       _storage.getRange(start, end);
 
   @override
+  String get _routeParentId => rootId;
+
+  @override
+  int _routeHeaderIndex(String nodeId) =>
+      header != null && nodeId == rootId ? 0 : -1;
+
+  @override
+  int _indexOnPath(
+    String nodeId,
+    tree.TreeData data,
+    List<String>? path,
+    int cursor,
+  ) {
+    if (cursor < 0) return _routeHeaderIndex(nodeId);
+    final child = path == null ? nodeId : path[cursor];
+    final slot = layout.locate(child);
+    if (slot == null) return -1;
+    final block = _wideBlockOf(slot);
+    final entry = blocks[block];
+    if (entry.compact) {
+      return cursor == 0 ? _storage.startOf(block) + _wideOffsetOf(slot) : -1;
+    }
+    final local = (entry.rows as _SegmentedVisibleRows)._indexOnPath(
+      nodeId,
+      data,
+      path,
+      cursor,
+    );
+    return local < 0 ? -1 : _storage.startOf(block) + local;
+  }
+
+  @override
   int indexOfVisibleNode(String nodeId, tree.TreeData data) {
+    if (_singlePathLookup) return _lookupVisiblePath(this, nodeId, data);
     if (nodeId == rootId) return header == null ? -1 : 0;
     var current = nodeId;
     // Direct children need no ancestor-cycle allocation.
