@@ -248,9 +248,17 @@ final class _Harness {
 
 /// Count node lookups without changing the graph's immutable contents.
 final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
-  _CountedRootNodes(this.nodes);
+  _CountedRootNodes(this.nodes, {this.countMembership = false});
   final Map<String, tree.TreeNode> nodes;
+  final bool countMembership;
   int reads = 0;
+
+  @override
+  bool containsKey(Object? key) {
+    if (!countMembership) return super.containsKey(key);
+    reads++;
+    return nodes.containsKey(key);
+  }
 
   @override
   tree.TreeNode? operator [](Object? key) {
@@ -277,6 +285,162 @@ final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
 }
 
 void main() {
+  test(
+    'sparse retention avoids full expanded and selected membership reads',
+    () {
+      final seed = _fixture(2000, 20);
+      final ids = seed[_root]!.childIds;
+      final changed = 'dir-100/file-0.dart';
+      final selected = seed.keys.where((id) => id != _root).toList();
+      final updated = Map<String, tree.TreeNode>.of(seed)
+        ..[changed] = seed[changed]!.copyWith(name: 'changed');
+      ({int reads, int rows}) run(bool incremental) {
+        final strategy = WorkspaceExplorerFlattenStrategy();
+        final controller = tree.DirectoryTreeController(
+          data: _data(Map.unmodifiable(seed)),
+          flattenStrategy: strategy,
+          selection: tree.SelectionController(mode: tree.SelectionMode.multi),
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+          trackExpansionChanges: true,
+          incrementalStateRetention: incremental,
+        );
+        try {
+          controller.expansions.expandAll(ids);
+          controller.selection.addAll(selected);
+          controller.rebuild(controller.data);
+          final before = controller.visibleNodes;
+          final counted = _CountedRootNodes(
+            Map.unmodifiable(updated),
+            countMembership: true,
+          );
+          final data = _data(counted);
+          strategy.prepareUpdate(data, {changed});
+          controller.rebuild(data, changedNodeIds: {changed});
+          final reads = counted.reads;
+          final actualSelected = controller.selection.selectedIds;
+          expect(actualSelected.length, selected.length);
+          expect(selected.every(actualSelected.contains), isTrue);
+          expect(ids.every(controller.expansions.expandedIds.contains), isTrue);
+          expect(controller.visibleNodes.last, same(before.last));
+          _expectRows(
+            controller.visibleNodes,
+            const _ReferenceFlatten().flatten(
+              data: data,
+              expandedIds: controller.expansions.expandedIds,
+            ),
+          );
+          return (reads: reads, rows: controller.visibleNodes.length);
+        } finally {
+          controller.dispose();
+          controller.selection.dispose();
+        }
+      }
+
+      final before = run(false);
+      final after = run(true);
+      expect(after.rows, before.rows);
+      expect(before.reads, greaterThanOrEqualTo(44000));
+      expect(after.reads, lessThan(200));
+      // ignore: avoid_print
+      print('State retention graph reads ${before.reads}->${after.reads}');
+    },
+  );
+
+  test(
+    'benchmark sparse controller state retention',
+    () {
+      for (final shape in [(2000, 20), (10000, 4)]) {
+        final (folders, files) = shape;
+        final seed = _fixture(folders, files);
+        final ids = seed[_root]!.childIds;
+        final selected = seed.keys.where((id) => id != _root).toList();
+        final finalNodes = Map<String, tree.TreeNode>.of(seed);
+        final edits = <tree.TreeNode>[];
+        for (var i = 0; i < 120; i++) {
+          final folder = ids[(i * 127) % folders];
+          final leaf = seed[folder]!.childIds[i % files];
+          final next = seed[leaf]!.copyWith(name: 'retention-edit-$i');
+          edits.add(next);
+          finalNodes[leaf] = next;
+        }
+        final expected = const _ReferenceFlatten().flatten(
+          data: _data(Map.unmodifiable(finalNodes)),
+          expandedIds: ids.toSet(),
+        );
+        int run(bool incremental) {
+          final strategy = WorkspaceExplorerFlattenStrategy();
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          final controller = tree.DirectoryTreeController(
+            data: _data(store.snapshot()),
+            flattenStrategy: strategy,
+            selection: tree.SelectionController(mode: tree.SelectionMode.multi),
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+            trackExpansionChanges: true,
+            incrementalStateRetention: incremental,
+          );
+          void publish() {
+            final next = _data(store.snapshot());
+            final changed = store.takeChangedKeys();
+            strategy.prepareUpdate(next, changed);
+            controller.rebuild(next, changedNodeIds: changed);
+          }
+
+          controller.expansions.expandAll(ids);
+          controller.selection.addAll(selected);
+          publish();
+          final watch = Stopwatch();
+          var elapsed = 0;
+          try {
+            for (final edit in edits) {
+              watch
+                ..reset()
+                ..start();
+              store.put(edit.id, edit);
+              publish();
+              final row =
+                  controller.visibleNodes[controller.indexOfNode(edit.id)];
+              watch.stop();
+              elapsed += watch.elapsedMicroseconds;
+              expect(row.name, edit.name);
+            }
+            _expectRows(controller.visibleNodes, expected);
+            final actualSelected = controller.selection.selectedIds;
+            expect(actualSelected.length, selected.length);
+            expect(selected.every(actualSelected.contains), isTrue);
+            for (var i = 0; i < expected.length; i++) {
+              expect(controller.indexOfNode(expected[i].id), i);
+            }
+            return elapsed;
+          } finally {
+            controller.dispose();
+            controller.selection.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 7; i++) {
+          for (final incremental in i.isEven ? [false, true] : [true, false]) {
+            (incremental ? after : before).add(run(incremental));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'State retention folders=$folders selected=${selected.length} batches=120 before=${before[3] / 1000} after=${after[3] / 1000} speedup=${before[3] / after[3]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   for (final folders in [320, 2000, 6000]) {
     test(
       'tracked expansion history safely invalidates cached rows (folders=$folders)',

@@ -240,12 +240,13 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     _folderOpener = ref.read(workspaceFolderOpenerProvider);
     _gitBackend = ref.read(gitBackendProvider);
     _controller = tree.DirectoryTreeController(
-      data: _buildTreeData(),
+      data: _buildTreeData().data,
       selection: tree.SelectionController(mode: tree.SelectionMode.multi),
       flattenStrategy: _flattenStrategy,
       lazyLookupIndexes: true,
       immutableVisibleRows: true,
       trackExpansionChanges: true,
+      incrementalStateRetention: true,
     );
     unawaited(_bootstrapExplorer());
   }
@@ -285,12 +286,13 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       _controller.dispose();
       _flattenStrategy = WorkspaceExplorerFlattenStrategy();
       _controller = tree.DirectoryTreeController(
-        data: _buildTreeData(),
+        data: _buildTreeData().data,
         selection: tree.SelectionController(mode: tree.SelectionMode.multi),
         flattenStrategy: _flattenStrategy,
         lazyLookupIndexes: true,
         immutableVisibleRows: true,
         trackExpansionChanges: true,
+        incrementalStateRetention: true,
       );
       unawaited(_restartExplorer());
     } else if (oldWidget.workspace.branch != widget.workspace.branch) {
@@ -822,7 +824,11 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     _cancelBatchedTreeRebuild();
     final next = _buildTreeData();
     _publishedTreeStructureRevision = _treeStructureRevision;
-    _controller.rebuild(next, tryPreserveState: tryPreserveState);
+    _controller.rebuild(
+      next.data,
+      tryPreserveState: tryPreserveState,
+      changedNodeIds: next.changedKeys,
+    );
   }
 
   void _cancelBatchedTreeRebuild() {
@@ -863,7 +869,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     return relativePath.split('/').length;
   }
 
-  tree.TreeData _buildTreeData() {
+  ({tree.TreeData data, Set<String>? changedKeys}) _buildTreeData() {
     final nodes = !_hasProjection
         ? Map<String, tree.TreeNode>.unmodifiableOf({
             _rootId: tree.TreeNode(
@@ -883,8 +889,10 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       visibleRootId: _rootId,
       omitContainerRowAtRoot: true,
     );
-    _flattenStrategy.prepareUpdate(data, _treeNodesById.takeChangedKeys());
-    return data;
+    final pending = _treeNodesById.takeChangedKeys();
+    final changedKeys = _hasProjection ? pending : null;
+    _flattenStrategy.prepareUpdate(data, changedKeys);
+    return (data: data, changedKeys: changedKeys);
   }
 
   tree.TreeNode _toDartExplorerTreeNode(
