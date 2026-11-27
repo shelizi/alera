@@ -1539,6 +1539,7 @@ void main() {
       final initial = _data(Map.unmodifiable(nodes));
       final strategy = WorkspaceExplorerFlattenStrategy(
         indexedSameOrder: indexed,
+        coldSameOrder: false,
       );
       final old = strategy.flatten(data: initial, expandedIds: {dir});
       expect(old, isA<tree.IndexedVisibleRows>());
@@ -1731,6 +1732,269 @@ void main() {
     },
   );
 
+  test('cold same-order metadata uses one validation scan and stays lazy', () {
+    const dir = 'dir-0';
+    const count = 6000;
+    const edits = 12;
+    final nodes = _fixture(1, count);
+    final ids = _CountedChildIds(nodes[dir]!.childIds);
+    nodes[dir] = nodes[dir]!.copyWith(childIds: ids);
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final initial = _data(Map.unmodifiable(nodes));
+    final original = strategy.flatten(data: initial, expandedIds: {dir});
+    expect(original, isA<tree.IndexedVisibleRows>());
+    final current = Map<String, tree.TreeNode>.of(nodes);
+    final changed = <String>{};
+    for (var i = count - edits; i < count; i++) {
+      final id = '$dir/file-$i.dart';
+      current[id] = nodes[id]!.copyWith(name: 'batch-$i');
+      changed.add(id);
+    }
+    final next = _data(Map.unmodifiable(current));
+    ids.reads = 0;
+    ids.containsCalls = 0;
+    strategy.prepareUpdate(next, changed);
+    final rows = strategy.flatten(data: next, expandedIds: {dir});
+    expect(ids.reads, count);
+    expect(ids.containsCalls, 0);
+    expect(rows[100], same(original[100]));
+    expect(rows.last.name, 'batch-${count - 1}');
+    expect(original.last.name, '$dir/file-${count - 1}.dart');
+
+    // No index lookup yet. A near-front edit scans only to the requested
+    // slot, proving the first publication did not warm the full ID map.
+    const first = '$dir/file-2.dart';
+    current[first] = nodes[first]!.copyWith(name: 'front');
+    final third = _data(Map.unmodifiable(current));
+    ids.reads = 0;
+    strategy.prepareUpdate(third, {first});
+    final front = strategy.flatten(data: third, expandedIds: {dir});
+    expect(ids.reads, 3);
+    expect(front[3].name, 'front');
+    expect(front.last, same(rows.last));
+
+    current[dir] = nodes[dir]!.copyWith(name: 'renamed directory');
+    final headerData = _data(Map.unmodifiable(current));
+    ids.reads = 0;
+    strategy.prepareUpdate(headerData, {dir});
+    final header = strategy.flatten(data: headerData, expandedIds: {dir});
+    expect(ids.reads, 0);
+    expect(header.first.name, 'renamed directory');
+    expect(header[3], same(front[3]));
+    expect(header.last, same(rows.last));
+
+    // An explicit lookup warms the existing index; subsequent edits
+    // should use the Phase 48 indexed path, not another cold scan.
+    final indexed = header as tree.IndexedVisibleRows;
+    expect(indexed.indexOfVisibleNode(first, headerData), 3);
+    // An overlay hit alone does not initialize the compact base index.
+    expect(indexed.indexOfVisibleNode('$dir/file-100.dart', headerData), 101);
+    const last = '$dir/file-5999.dart';
+    current[last] = nodes[last]!.copyWith(name: 'warm');
+    final warmData = _data(Map.unmodifiable(current));
+    ids.reads = 0;
+    strategy.prepareUpdate(warmData, {last});
+    final warm = strategy.flatten(data: warmData, expandedIds: {dir});
+    expect(ids.reads, 2);
+    expect(warm.last.name, 'warm');
+    _expectRows(
+      warm,
+      const _ReferenceFlatten().flatten(data: warmData, expandedIds: {dir}),
+    );
+    final result = warm as tree.IndexedVisibleRows;
+    for (var i = 0; i < warm.length; i++) {
+      expect(result.indexOfVisibleNode(warm[i].id, warmData), i);
+    }
+    expect(rows.last.name, 'batch-${count - 1}');
+  });
+
+  test('cold nested positions isolate sibling buffers and fall back on invalid links', () {
+    final nodes = _nestedFixture(2, 2600);
+    const a = 'dir-0';
+    const b = 'dir-1';
+    final aIds = _CountedChildIds(nodes[a]!.childIds);
+    final bIds = _CountedChildIds(nodes[b]!.childIds);
+    nodes[a] = nodes[a]!.copyWith(childIds: aIds);
+    nodes[b] = nodes[b]!.copyWith(childIds: bIds);
+    final expanded = {'outer', 'inner', a, b};
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final initial = _data(Map.unmodifiable(nodes));
+    final original = strategy.flatten(data: initial, expandedIds: expanded);
+    final current = Map<String, tree.TreeNode>.of(nodes);
+    const first = '$a/file-2599.dart';
+    const second = '$b/file-5.dart';
+    current[first] = nodes[first]!.copyWith(name: 'a changed');
+    current[second] = nodes[second]!.copyWith(name: 'b changed');
+    final next = _data(Map.unmodifiable(current));
+    aIds.reads = 0;
+    bIds.reads = 0;
+    strategy.prepareUpdate(next, {first, second});
+    final rows = strategy.flatten(data: next, expandedIds: expanded);
+    expect(aIds.reads, 2600);
+    expect(bIds.reads, 6);
+    expect(rows[100], same(original[100]));
+    expect(rows.last, same(original.last));
+    _expectRows(
+      rows,
+      const _ReferenceFlatten().flatten(data: next, expandedIds: expanded),
+    );
+
+    // A malformed orphan cannot become a verified position.
+    const orphan = '$a/orphan';
+    final invalid = _data(
+      Map.unmodifiable({...current, orphan: _node(orphan, a)}),
+    );
+    strategy.prepareUpdate(invalid, {orphan});
+    final rejected = strategy.flatten(data: invalid, expandedIds: expanded);
+    expect(rejected, isNot(isA<tree.IndexedVisibleRows>()));
+    _expectRows(
+      rejected,
+      const _ReferenceFlatten().flatten(data: invalid, expandedIds: expanded),
+    );
+
+    final restored = strategy.flatten(data: next, expandedIds: expanded);
+    // Changing a child from file to folder with unchanged child-list
+    // identity must fail the direct-file patch and rebuild only that branch.
+    current[first] = _node(first, a, children: []);
+    final converted = _data(Map.unmodifiable(current));
+    strategy.prepareUpdate(converted, {first});
+    final convertedRows = strategy.flatten(
+      data: converted,
+      expandedIds: expanded,
+    );
+    _expectRows(
+      convertedRows,
+      const _ReferenceFlatten().flatten(data: converted, expandedIds: expanded),
+    );
+    expect(convertedRows.last, same(restored.last));
+    expect(
+      convertedRows.firstWhere((row) => row.id == first).type,
+      tree.NodeType.folder,
+    );
+  });
+
+  test('cold same-order patch preserves bounded overlay compaction and distinct-list fallback', () {
+    const dir = 'dir-0';
+    final nodes = _fixture(1, 2600);
+    final ids = _CountedChildIds(nodes[dir]!.childIds);
+    nodes[dir] = nodes[dir]!.copyWith(childIds: ids);
+    final strategy = WorkspaceExplorerFlattenStrategy();
+    final initial = _data(Map.unmodifiable(nodes));
+    final original = strategy.flatten(data: initial, expandedIds: {dir});
+    final current = Map<String, tree.TreeNode>.of(nodes);
+    final originalFields = original.map(_fields).toList();
+    var previous = original;
+    for (var batch = 0; batch < 17; batch++) {
+      final changed = <String>{};
+      for (var i = 0; i < 32; i++) {
+        final id = '$dir/file-${batch * 32 + i}.dart';
+        current[id] = nodes[id]!.copyWith(name: 'batch-$batch-$i');
+        changed.add(id);
+      }
+      final next = _data(Map.unmodifiable(current));
+      strategy.prepareUpdate(next, changed);
+      final rows = strategy.flatten(data: next, expandedIds: {dir});
+      if (batch < 16) {
+        expect(rows.last, same(original.last));
+      } else {
+        expect(rows.last, isNot(same(previous.last)));
+      }
+      previous = rows;
+    }
+    expect(original.map(_fields).toList(), originalFields);
+    final reorderedIds = List<String>.of(ids);
+    final moved = reorderedIds.removeAt(20);
+    reorderedIds.insert(2300, moved);
+    final reordered = _CountedChildIds(reorderedIds);
+    current[dir] = nodes[dir]!.copyWith(childIds: reordered);
+    final next = _data(Map.unmodifiable(current));
+    strategy.prepareUpdate(next, {dir});
+    final rows = strategy.flatten(data: next, expandedIds: {dir});
+    expect(reordered.reads, greaterThanOrEqualTo(2600));
+    _expectRows(
+      rows,
+      const _ReferenceFlatten().flatten(data: next, expandedIds: {dir}),
+    );
+    expect(
+      (rows as tree.IndexedVisibleRows).indexOfVisibleNode(moved, next),
+      2301,
+    );
+  });
+
+  test(
+    'benchmark cold same-order metadata publications',
+    () {
+      final seed = _fixture(1, 40000);
+      const dir = 'dir-0';
+      const updates = 12;
+      const perUpdate = 24;
+      ({int elapsed, List<Object> rows}) run(bool cold) {
+        final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+          ..replace(seed.entries);
+        final strategy = WorkspaceExplorerFlattenStrategy(coldSameOrder: cold);
+        final initial = _data(store.snapshot());
+        strategy.prepareUpdate(initial, store.takeChangedKeys());
+        final controller = tree.DirectoryTreeController(
+          data: initial,
+          flattenStrategy: strategy,
+          immutableVisibleRows: true,
+          lazyLookupIndexes: true,
+        );
+        controller.expansions.expandAll([dir]);
+        final stable = controller.visibleNodes[100];
+        var elapsed = 0;
+        for (var batch = 0; batch < updates; batch++) {
+          final watch = Stopwatch()..start();
+          for (var i = 0; i < perUpdate; i++) {
+            final id = '$dir/file-${39999 - i - batch * 3}.dart';
+            store.put(id, seed[id]!.copyWith(name: 'batch-$batch-$i'));
+          }
+          final next = _data(store.snapshot());
+          strategy.prepareUpdate(next, store.takeChangedKeys());
+          controller.rebuild(next);
+          // Read by known row position, deliberately do not request the
+          // full ID index until the complete measurement is finished.
+          final row = controller.visibleNodes[40000 - batch * 3];
+          watch.stop();
+          elapsed += watch.elapsedMicroseconds;
+          expect(row.name, 'batch-$batch-0');
+          expect(controller.visibleNodes[100], same(stable));
+        }
+        final rows = controller.visibleNodes;
+        final fields = rows.map(_fields).toList();
+        for (var i = 0; i < rows.length; i += 337) {
+          expect(controller.indexOfNode(rows[i].id), i);
+        }
+        controller.dispose();
+        return (elapsed: elapsed, rows: fields);
+      }
+
+      double median(List<int> samples) {
+        samples.sort();
+        return samples[samples.length ~/ 2] / 1000;
+      }
+
+      final reference = run(false);
+      expect(run(true).rows, reference.rows);
+      final before = <int>[];
+      final after = <int>[];
+      for (var sample = 0; sample < 7; sample++) {
+        for (final cold in sample.isEven ? [false, true] : [true, false]) {
+          final measured = run(cold);
+          expect(measured.rows, reference.rows);
+          (cold ? after : before).add(measured.elapsed);
+        }
+      }
+      final oldMs = median(before);
+      final newMs = median(after);
+      // ignore: avoid_print
+      print(
+        'Explorer cold same-order nodes=${seed.length} updates=$updates edits_per_update=$perUpdate old_ms=${oldMs.toStringAsFixed(3)} new_ms=${newMs.toStringAsFixed(3)} speedup=${(oldMs / newMs).toStringAsFixed(2)}x',
+      );
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'benchmark warm indexed same-order metadata publications',
     () {

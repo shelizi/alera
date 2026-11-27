@@ -7,9 +7,19 @@ final class _PendingChildLinks {
   static const _wideChildCount = 256;
   static const _linearLookupLimit = 4;
 
-  _PendingChildLinks({this.verifyCached});
+  _PendingChildLinks({this.verifyCached, this.collectPositions});
 
   final bool? Function(String, List<String>, Set<String>)? verifyCached;
+  final bool Function(String, List<String>)? collectPositions;
+  final _positions = Map<List<String>, Map<String, int>>.identity();
+
+  /// Call only after verify succeeds. An absent request means no dirty
+  /// direct child edges; an uncollected request must use the old path.
+  Map<String, int>? positionsFor(List<String> children) {
+    if (collectPositions == null) return null;
+    return _requested.containsKey(children) ? _positions[children] : const {};
+  }
+
   final _requested =
       Map<List<String>, ({String parentId, Set<String> ids})>.identity();
 
@@ -36,6 +46,21 @@ final class _PendingChildLinks {
       );
       if (cached != null) {
         if (!cached) return false;
+        continue;
+      }
+      if (collectPositions?.call(entry.value.parentId, children) ?? false) {
+        // A previously validated direct-file branch has a unique row
+        // per child. Save just the requested positions for row patching.
+        final positions = <String, int>{};
+        for (var i = 0; i < children.length; i++) {
+          final id = children[i];
+          if (remaining.remove(id)) {
+            positions[id] = i;
+            if (remaining.isEmpty) break;
+          }
+        }
+        if (remaining.isNotEmpty) return false;
+        _positions[children] = positions;
         continue;
       }
       if (remaining.length <= _linearLookupLimit) {
