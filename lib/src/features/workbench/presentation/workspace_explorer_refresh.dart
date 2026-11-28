@@ -215,6 +215,7 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
   void _disposeNativeProjectionSession({bool bumpGeneration = true}) {
     if (bumpGeneration) {
       _nativeProjectionGeneration += 1;
+      _directoryReadBatch.clear();
       _cancelBatchedTreeRebuild();
       _publishedTreeStructureRevision = _treeStructureRevision;
       _gitSnapshotRefresh.clear();
