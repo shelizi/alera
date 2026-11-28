@@ -13,6 +13,7 @@ final class WorkspaceExplorerProjectionIndex {
     this.compactBindingDeltas = true,
     this.compactBulkRemoval = true,
     this.compactDirectoryReplacement = true,
+    this.compactBatchReplacement = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -41,6 +42,9 @@ final class WorkspaceExplorerProjectionIndex {
 
   /// Fuse validation and reindexing for large existing directory replacements.
   final bool compactDirectoryReplacement;
+
+  /// Fuse validation and indexing when several directory changes arrive together.
+  final bool compactBatchReplacement;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -199,6 +203,13 @@ final class WorkspaceExplorerProjectionIndex {
       ...delta.removedDirectoryPaths,
       for (final directory in delta.changedDirectories) directory.relativePath,
     };
+    if (compactBatchReplacement &&
+        _directPaths &&
+        affectedDirectories.length > 1 &&
+        delta.changedDirectories.isNotEmpty &&
+        _tryReplaceDirectoryBatch(delta, affectedDirectories)) {
+      return;
+    }
     // A noncanonical payload can contain overlapping directory children or
     // arbitrary binding IDs. Retain the full-rebuild policy for the rest of
     // this generation, until a complete projection proves the invariant again.
@@ -261,6 +272,112 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// The sparse planner declined a batch. The final index is also the
+  /// uniqueness check; do not validate all replacement rows in a separate
+  /// pass or resolve their bindings twice.
+  bool _tryReplaceDirectoryBatch(
+    native.WorkspaceExplorerProjectionDelta delta,
+    Set<String> affected,
+  ) {
+    // Benchmarks only justify this extra planning for multiple wide,
+    // already-loaded replacements. Pure appends, small directories and
+    // subtree removals keep the previously optimized general paths.
+    if (delta.removedDirectoryPaths.isNotEmpty) return false;
+    var wideReplacements = 0;
+    for (final directory in delta.changedDirectories) {
+      if (directory.children.length >= 1024 &&
+          (childrenByDirectory[directory.relativePath]?.length ?? 0) >= 1024 &&
+          ++wideReplacements == 2) {
+        break;
+      }
+    }
+    if (wideReplacements < 2) return false;
+
+    final changedPaths = <String>{};
+    var oldRows = 0;
+    for (final directory in delta.changedDirectories) {
+      final path = directory.relativePath;
+      if (!changedPaths.add(path) || !_isCanonicalDirectoryPath(path)) {
+        return false;
+      }
+      oldRows += childrenByDirectory[path]?.length ?? 0;
+    }
+
+    final allRowsAffected = oldRows == entryByPath.length;
+    if (allRowsAffected) {
+      entryByPath.clear();
+      entryByNodeId.clear();
+    } else if (!compactBulkRemoval || !_tryPruneAffectedDirectories(affected)) {
+      for (final path in affected) {
+        for (final entry
+            in childrenByDirectory[path] ??
+                const <native.WorkspaceFileEntry>[]) {
+          entryByPath.remove(entry.relativePath);
+          entryByNodeId.remove(_nodeId(entry.relativePath));
+        }
+      }
+    }
+
+    for (final directory in delta.changedDirectories) {
+      _putDirectory(directory.relativePath, directory.children);
+    }
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      if (!allRowsAffected) entryByNodeId.remove(id);
+    }
+
+    // Only surviving rows can resolve external bindings before the
+    // replacements are installed. Defer publishing them until after the
+    // affected rows so the original binding insertion order is preserved.
+    List<MapEntry<String, native.WorkspaceFileEntry>>? externalBindings;
+    for (final binding in delta.changedBindings) {
+      final id = binding.nodeId;
+      final relative = binding.relativePath;
+      _bindingPaths[id] = relative;
+      _directPaths =
+          _directPaths &&
+          id.length == relative.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(relative, 5);
+      if (_directPaths && !allRowsAffected) {
+        final entry = entryByPath[relative];
+        if (entry != null) {
+          (externalBindings ??= []).add(MapEntry(id, entry));
+        }
+      }
+    }
+
+    if (_directPaths) {
+      for (final path in affected) {
+        final rows = childrenByDirectory[path];
+        if (rows == null) continue;
+        final prefix = path.isEmpty ? '' : '$path/';
+        for (final entry in rows) {
+          final relative = entry.relativePath;
+          if (!_isDirectChild(relative, prefix) ||
+              entryByPath.containsKey(relative)) {
+            _directPaths = false;
+            break;
+          }
+          entryByPath[relative] = entry;
+          final id = _nodeId(relative);
+          if (_bindingPaths[id] == relative) entryByNodeId[id] = entry;
+        }
+        if (!_directPaths) break;
+      }
+    }
+    if (!_directPaths) {
+      _rebuildEntryIndexes();
+      return true;
+    }
+    if (externalBindings != null) {
+      for (final binding in externalBindings) {
+        entryByNodeId[binding.key] = binding.value;
+      }
+    }
+    return true;
   }
 
   /// The sparse planner has declined a single large directory replacement.

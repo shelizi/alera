@@ -127,6 +127,322 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 
 void main() {
   test(
+    'compact multi-directory replacement preserves order and external bindings',
+    () {
+      final a = [for (var i = 0; i < 2400; i++) entry('a/file-$i')];
+      final b = [for (var i = 0; i < 1800; i++) entry('b/file-$i')];
+      final z = [entry('z/stable'), entry('z/unbound')];
+      final initial = projection(
+        [
+          children('z', z),
+          children('b', b),
+          children('', [
+            entry('a', directory: true),
+            entry('b', directory: true),
+            entry('z', directory: true),
+          ]),
+          children('a', a),
+        ],
+        bindings: [
+          binding('a'),
+          binding('b'),
+          binding('z'),
+          for (final row in [...a, ...b])
+            if (!row.relativePath.endsWith('-3')) binding(row.relativePath),
+          binding('z/stable'),
+          binding('a/latent'),
+          binding('new/latent'),
+        ],
+      );
+      final aNext = [
+        for (var i = 1200; i < 3600; i++) entry('a/file-$i', revision: 2),
+        entry('a/latent'),
+      ];
+      final bNext = [
+        for (var i = 900; i < 2700; i++) entry('b/file-$i', revision: 2),
+      ];
+      final newRows = [
+        for (var i = 0; i < 150; i++) entry('new/file-$i'),
+        entry('new/latent'),
+      ];
+      final cases = [
+        delta(
+          changed: [children('b', bNext), children('a', aNext)],
+          bindings: [
+            binding('z/unbound'),
+            binding('b/file-2000'),
+            binding('a/file-2403'),
+            binding('a/missing'),
+            binding('z/unbound'),
+            binding('b/file-2000'),
+          ],
+          removedBindings: [
+            'path:z/stable',
+            'path:b/file-901',
+            'path:a/file-0',
+            'path:b/file-901',
+            'unknown',
+          ],
+        ),
+        delta(
+          removed: ['b', 'unknown', 'b'],
+          changed: [
+            children('', [
+              entry('a', directory: true),
+              entry('new', directory: true),
+              entry('z', directory: true),
+            ]),
+            children('a', aNext),
+            children('new', newRows),
+          ],
+          bindings: [
+            binding('new'),
+            binding('new/file-5'),
+            binding('z/unbound'),
+          ],
+          removedBindings: ['path:b', 'path:b/file-1'],
+        ),
+        delta(
+          removed: ['a', 'b', 'z', ''],
+          changed: [
+            children('b', bNext),
+            children('a', aNext),
+            children('new', newRows),
+          ],
+          bindings: [
+            binding('z/unbound'),
+            binding('b/file-2000'),
+            binding('a/file-2403'),
+          ],
+          removedBindings: ['path:a/file-0'],
+        ),
+        delta(
+          changed: [
+            children('new', newRows),
+            children('extra', [
+              for (var i = 0; i < 150; i++) entry('extra/file-$i'),
+            ]),
+          ],
+          bindings: [binding('new/file-3'), binding('z/unbound')],
+        ),
+        delta(
+          changed: [
+            children('a', a.reversed.toList()),
+            children('b', b.reversed.toList()),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...aNext, aNext.first]),
+            children('b', bNext),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...aNext, bNext.first]),
+            children('b', bNext),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...aNext, entry('a/..')]),
+            children('b', bNext),
+          ],
+        ),
+        delta(
+          changed: [children('a', aNext), children('b', bNext)],
+          bindings: [
+            binding('z/unbound'),
+            binding('a/file-2403', id: 'alias'),
+            binding('b/file-2003', id: 'alias'),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...aNext, entry('a/..')]),
+            children('a', aNext),
+            children('b', bNext),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a/..', [entry('a/../file')]),
+            children('b', bNext),
+          ],
+        ),
+      ];
+      for (final first in cases) {
+        final old = WorkspaceExplorerProjectionIndex(
+          compactBatchReplacement: false,
+        )..replace(initial);
+        final next = WorkspaceExplorerProjectionIndex()..replace(initial);
+        final oracle = FullIndex(initial);
+        final watch = next.loadedDirectoryPaths;
+        for (final update in [
+          first,
+          delta(
+            bindings: [
+              binding('a/file-1201'),
+              binding('b/file-901'),
+              binding('z/stable'),
+            ],
+          ),
+          delta(
+            changed: [
+              children('a', [...a, entry('a/latent'), entry('a/missing')]),
+              children('b', b),
+            ],
+          ),
+          delta(removed: ['a', 'b', 'new']),
+          delta(changed: [children('a', aNext), children('b', bNext)]),
+        ]) {
+          old.apply(update);
+          next.apply(update);
+          oracle.apply(update);
+          expectParity(next, oracle);
+          expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+          expect(
+            next.entryByNodeId.keys.toList(),
+            old.entryByNodeId.keys.toList(),
+          );
+          expect(
+            next.childrenByDirectory.keys.toList(),
+            old.childrenByDirectory.keys.toList(),
+          );
+          expect(next.loadedDirectoryPaths, old.loadedDirectoryPaths);
+          expect(
+            next.boundNodeIdsForPaths({
+              'a/file-2403',
+              'b/file-2003',
+              'z/unbound',
+            }).toList(),
+            old.boundNodeIdsForPaths({
+              'a/file-2403',
+              'b/file-2003',
+              'z/unbound',
+            }).toList(),
+          );
+          for (final path in next.entryByPath.keys) {
+            expect(next.entryByPath[path], same(old.entryByPath[path]));
+          }
+          if (!first.removedDirectoryPaths.contains('z')) {
+            expect(next.childrenByDirectory['z'], same(z));
+          }
+        }
+        expect(watch, {'', 'a', 'b', 'z'});
+      }
+    },
+  );
+
+  test(
+    'benchmark compact Explorer multi-directory replacement',
+    () {
+      for (final (folders, files, changeCount, removeCount, addCount) in [
+        (8, 5000, 8, 0, 0),
+        (8, 5000, 4, 0, 0),
+        (200, 200, 200, 0, 0),
+        (200, 200, 0, 180, 0),
+        (8, 5000, 0, 0, 8),
+      ]) {
+        final paths = [for (var i = 0; i < folders; i++) 'dir-$i'];
+        final added = [for (var i = 0; i < addCount; i++) 'new-$i'];
+        final dirs = [
+          children('', [
+            for (final p in [...paths, ...added]) entry(p, directory: true),
+          ]),
+          for (final p in paths)
+            children(p, [for (var i = 0; i < files; i++) entry('$p/file-$i')]),
+        ];
+        final initial = projection(dirs);
+        final removed = paths.take(removeCount).toSet();
+        final replaced = paths.skip(removeCount).take(changeCount).toSet();
+        final replacements = [
+          if (removeCount > 0)
+            children('', [
+              for (final p in paths.skip(removeCount))
+                entry(p, directory: true),
+            ]),
+          for (final p in replaced)
+            children(p, [
+              for (var i = files ~/ 2; i < files + files ~/ 2; i++)
+                entry('$p/file-$i', revision: 2),
+            ]),
+          for (final p in added)
+            children(p, [for (var i = 0; i < files; i++) entry('$p/file-$i')]),
+        ];
+        final update = delta(
+          removed: removed.toList(),
+          changed: replacements,
+          bindings: [
+            for (final p in replaced)
+              for (var i = files; i < files + files ~/ 2; i++)
+                binding('$p/file-$i'),
+            for (final p in added)
+              for (var i = 0; i < files; i++) binding('$p/file-$i'),
+          ],
+          removedBindings: [
+            for (final p in removed) ...[
+              'path:$p',
+              for (var i = 0; i < files; i++) 'path:$p/file-$i',
+            ],
+            for (final p in replaced)
+              for (var i = 0; i < files ~/ 2; i++) 'path:$p/file-$i',
+          ],
+        );
+        final oracle = FullIndex(initial)..apply(update);
+        final baseline =
+            WorkspaceExplorerProjectionIndex(compactBatchReplacement: false)
+              ..replace(initial)
+              ..apply(update);
+        final expectedPaths = baseline.entryByPath.keys.toList();
+        final expectedIds = baseline.entryByNodeId.keys.toList();
+        int run(bool compact) {
+          final index = WorkspaceExplorerProjectionIndex(
+            compactBatchReplacement: compact,
+          )..replace(initial);
+          final watch = Stopwatch()..start();
+          index.apply(update);
+          watch.stop();
+          expect(index.entryByPath.keys.toList(), expectedPaths);
+          expect(index.entryByNodeId.keys.toList(), expectedIds);
+          expect(
+            expectedPaths.every(
+              (p) => identical(index.entryByPath[p], oracle.byPath[p]),
+            ),
+            isTrue,
+          );
+          expect(
+            expectedIds.every(
+              (id) => identical(index.entryByNodeId[id], oracle.byId[id]),
+            ),
+            isTrue,
+          );
+          return watch.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 9; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Batch replacement folders=$folders changed=$changeCount removed=$removeCount added=$addCount '
+          'before=${before[4] / 1000} after=${after[4] / 1000} '
+          'speedup=${before[4] / after[4]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+  test(
     'compact large directory replacement preserves fallback and binding order',
     () {
       final oldRows = [for (var i = 0; i < 200; i++) entry('a/file-$i')];
