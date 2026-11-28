@@ -216,12 +216,12 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
     if (structural) {
       // Native includes the root on the first projection, even for an
       // empty directory. Unchanged Dart nodes and entries remain in place.
-      for (final id in delta.removedNodeIds) {
-        _treeNodesById.remove(id);
-      }
-      for (final node in delta.changedNodes) {
-        _treeNodesById.put(node.id, _toDartExplorerTreeNode(node));
-      }
+      _treeNodesById.applyDelta(
+        delta.removedNodeIds,
+        delta.changedNodes,
+        keyOf: (node) => node.id,
+        valueOf: _toDartExplorerTreeNode,
+      );
       _hasProjection = true;
       _treeStructureRevision += 1;
     } else {

@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_node_snapshots.dart';
+import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:flutter/material.dart';
 import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 import 'package:flutter_test/flutter_test.dart';
@@ -285,6 +286,197 @@ final class _CountedRootNodes extends MapBase<String, tree.TreeNode> {
 }
 
 void main() {
+  test('compact initial delta preserves ordered snapshots and later sparse handoff', () {
+    final old = WorkspaceExplorerNodeSnapshots<int>();
+    final next = WorkspaceExplorerNodeSnapshots<int>();
+    void apply(
+      WorkspaceExplorerNodeSnapshots<int> store,
+      List<String> removed,
+      List<(String, int)> changed, {
+      required bool compact,
+    }) {
+      store.applyDelta(
+        removed,
+        changed,
+        keyOf: (entry) => entry.$1,
+        valueOf: (entry) => entry.$2,
+        compactInitial: compact,
+      );
+    }
+
+    final initial = [for (var i = 0; i < 700; i++) ('id-$i', i), ('id-3', 900)];
+    final empty = next.snapshot();
+    apply(next, ['missing'], [], compact: true);
+    expect(next.snapshot(), same(empty));
+    apply(old, ['missing', 'id-3'], initial, compact: false);
+    apply(next, ['missing', 'id-3'], initial, compact: true);
+    final before = next.snapshot();
+    expect(before.keys.toList(), old.snapshot().keys.toList());
+    expect(
+      before.entries.map((e) => (e.key, e.value)).toList(),
+      old.snapshot().entries.map((e) => (e.key, e.value)).toList(),
+    );
+    expect(before['id-3'], 900);
+    expect(old.takeChangedKeys(), isNull);
+    expect(next.takeChangedKeys(), isNull);
+    expect(() => before['id-3'] = 4, throwsUnsupportedError);
+    final removed = ['id-1', 'id-3', 'missing'];
+    final changed = [('id-3', 33), ('id-2', 22), ('new', 1)];
+    apply(old, removed, changed, compact: false);
+    apply(next, removed, changed, compact: true);
+    final after = next.snapshot();
+    expect(
+      after.entries.map((e) => (e.key, e.value)).toList(),
+      old.snapshot().entries.map((e) => (e.key, e.value)).toList(),
+    );
+    expect(next.takeChangedKeys(), old.takeChangedKeys());
+    expect(after.keys.toList().sublist(after.length - 2), ['id-3', 'new']);
+    expect(before['id-1'], 1);
+    expect(before['id-3'], 900);
+    next.clear();
+    final cleared = next.snapshot();
+    expect(cleared, isEmpty);
+    expect(next.takeChangedKeys(), isNull);
+    // Empty graph with a known published delta must retain exact keys,
+    // not introduce a full invalidation.
+    apply(next, [], [('fresh', 1)], compact: true);
+    expect(next.snapshot()['fresh'], 1);
+    expect(next.takeChangedKeys(), {'fresh'});
+    next.replace(initial.map((e) => MapEntry(e.$1, e.$2)));
+    expect(next.takeChangedKeys(), isNull);
+    expect(next.snapshot().keys.toList(), before.keys.toList());
+    expect(next.snapshot()['id-3'], 900);
+    expect(cleared, isEmpty);
+    expect(after['id-3'], 33);
+  });
+
+  test(
+    'benchmark compact initial decoded graph publication',
+    () {
+      for (final shape in ['wide-root', 'restored-mixed']) {
+        final seed = shape == 'wide-root'
+            ? _wideRootFixture(40000)
+            : _fixture(2000, 20);
+        final decoded = [
+          for (final n in seed.values)
+            native.WorkspaceExplorerTreeNode(
+              id: n.id,
+              name: n.name,
+              kind: switch (n.type) {
+                tree.NodeType.root => native.WorkspaceExplorerTreeNodeKind.root,
+                tree.NodeType.folder =>
+                  native.WorkspaceExplorerTreeNodeKind.folder,
+                _ => native.WorkspaceExplorerTreeNodeKind.file,
+              },
+              parentId: n.parentId,
+              virtualPath: n.virtualPath,
+              sourcePath: n.sourcePath ?? '/repo/${n.id}',
+              entryId: n.entryId,
+              childIds: n.childIds,
+              isExpanded: n.id == _root,
+              isVirtual: n.isVirtual,
+            ),
+        ];
+        tree.TreeNode convert(native.WorkspaceExplorerTreeNode n) =>
+            tree.TreeNode(
+              id: n.id,
+              name: n.name,
+              type: switch (n.kind) {
+                native.WorkspaceExplorerTreeNodeKind.root => tree.NodeType.root,
+                native.WorkspaceExplorerTreeNodeKind.folder =>
+                  tree.NodeType.folder,
+                native.WorkspaceExplorerTreeNodeKind.file => tree.NodeType.file,
+              },
+              parentId: n.parentId,
+              virtualPath: n.virtualPath,
+              sourcePath: n.sourcePath,
+              entryId: n.entryId,
+              childIds: n.childIds,
+              isExpanded: n.isExpanded,
+              isVirtual: n.isVirtual,
+            );
+        final expanded = {
+          _root,
+          if (shape != 'wide-root') ...seed[_root]!.childIds,
+        };
+        final expectedGraph = Map<String, tree.TreeNode>.fromEntries(
+          decoded.map((n) => MapEntry(n.id, convert(n))),
+        );
+        final expected = const _ReferenceFlatten().flatten(
+          data: _data(expectedGraph),
+          expandedIds: expanded,
+        );
+        ({int build, int publish}) run(bool compact) {
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..clear();
+          final flatten = WorkspaceExplorerFlattenStrategy();
+          final controller = tree.DirectoryTreeController(
+            data: _data({_root: _node(_root, '', children: [])}),
+            flattenStrategy: flatten,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+            trackExpansionChanges: true,
+            incrementalStateRetention: true,
+          );
+          final clock = Stopwatch()..start();
+          store.applyDelta(
+            const <String>[],
+            decoded,
+            keyOf: (node) => node.id,
+            valueOf: convert,
+            compactInitial: compact,
+          );
+          final graph = store.snapshot();
+          final changed = store.takeChangedKeys();
+          clock.stop();
+          final build = clock.elapsedMicroseconds;
+          expect(changed, isNull);
+          try {
+            clock
+              ..reset()
+              ..start();
+            final data = _data(graph);
+            flatten.prepareUpdate(data, changed);
+            controller.rebuild(data, changedNodeIds: changed);
+            controller.expansions.expandAll(expanded);
+            final last = controller.visibleNodes.last;
+            final at = controller.indexOfNode(last.id);
+            clock.stop();
+            final publish = clock.elapsedMicroseconds;
+            expect(at, expected.length - 1);
+            _expectRows(controller.visibleNodes, expected);
+            expect(graph.length, decoded.length);
+            expect(graph.keys.toList(), expectedGraph.keys.toList());
+            return (build: build, publish: publish);
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <({int build, int publish})>[];
+        final after = <({int build, int publish})>[];
+        for (var i = 0; i < 7; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        double median(Iterable<int> samples) {
+          final values = samples.toList()..sort();
+          return values[3] / 1000;
+        }
+
+        // ignore: avoid_print
+        print(
+          'Initial graph shape=$shape nodes=${decoded.length} delta=${median(before.map((s) => s.build))}->${median(after.map((s) => s.build))} publish=${median(before.map((s) => s.publish))}->${median(after.map((s) => s.publish))} total=${median(before.map((s) => s.build + s.publish))}->${median(after.map((s) => s.build + s.publish))}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   test(
     'sparse retention avoids full expanded and selected membership reads',
     () {
