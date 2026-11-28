@@ -212,7 +212,6 @@ impl WorkspaceTree {
         };
         for entry in directory {
             let entry = entry?;
-            let name = entry.file_name().to_string_lossy().into_owned();
             let kind = entry.file_type()?;
             if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
                 continue;
@@ -220,23 +219,36 @@ impl WorkspaceTree {
             if !self.visibility.includes_entry(&entry, kind.is_dir()) {
                 continue;
             }
-            entries.push((name, kind.is_dir(), relative.join(entry.file_name())));
+            // Defer relative path construction until the sorted row is
+            // actually visible. Preserve the OS filename on the unlikely
+            // non-Unicode fallback, while reusing the common UTF-8 name.
+            let (name, original) = match entry.file_name().into_string() {
+                Ok(name) => (name, None),
+                Err(original) => (original.to_string_lossy().into_owned(), Some(original)),
+            };
+            entries.push((name, kind.is_dir(), original));
         }
         sort_desktop_directory_entries(&mut entries, |entry| (entry.0.as_str(), entry.1));
-        for (name, is_directory, path) in entries {
+        for (name, is_directory, original) in entries {
             if rows.len() >= MAX_TREE_ROWS {
                 *truncated = true;
                 break;
             }
+            let path = relative.join(
+                original
+                    .as_deref()
+                    .unwrap_or_else(|| std::ffi::OsStr::new(&name)),
+            );
             let expanded = is_directory && self.expanded.contains(&path);
+            let recurse = expanded.then(|| path.clone());
             rows.push(TreeRow {
-                relative_path: path.clone(),
+                relative_path: path,
                 name,
                 depth,
                 is_directory,
                 expanded,
             });
-            if expanded {
+            if let Some(path) = recurse {
                 self.load_children(&path, depth + 1, rows, truncated)?;
             }
         }
@@ -248,6 +260,179 @@ impl WorkspaceTree {
 mod tests {
     use super::*;
 
+    impl WorkspaceTree {
+        fn load_children_before_deferred_paths(
+            &self,
+            relative: &Path,
+            depth: usize,
+            rows: &mut Vec<TreeRow>,
+            truncated: &mut bool,
+        ) -> io::Result<()> {
+            if depth >= MAX_TREE_DEPTH {
+                *truncated = true;
+                return Ok(());
+            }
+            let mut entries = Vec::new();
+            let directory = match fs::read_dir(self.root.join(relative)) {
+                Ok(directory) => directory,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            for entry in directory {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let kind = entry.file_type()?;
+                if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                    continue;
+                }
+                if !self.visibility.includes_entry(&entry, kind.is_dir()) {
+                    continue;
+                }
+                entries.push((name, kind.is_dir(), relative.join(entry.file_name())));
+            }
+            sort_desktop_directory_entries(&mut entries, |entry| (entry.0.as_str(), entry.1));
+            for (name, is_directory, path) in entries {
+                if rows.len() >= MAX_TREE_ROWS {
+                    *truncated = true;
+                    break;
+                }
+                let expanded = is_directory && self.expanded.contains(&path);
+                rows.push(TreeRow {
+                    relative_path: path.clone(),
+                    name,
+                    depth,
+                    is_directory,
+                    expanded,
+                });
+                if expanded {
+                    self.load_children_before_deferred_paths(&path, depth + 1, rows, truncated)?;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    fn wide_tree_fixture(count: usize) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(".gitignore"), "*.tmp\n").unwrap();
+        git2::Repository::init(root.path()).unwrap();
+        let directory = root.path().join("src/deep/visible");
+        fs::create_dir_all(&directory).unwrap();
+        fs::create_dir_all(directory.join("a-subdirectory")).unwrap();
+        fs::write(directory.join("a-subdirectory/\u{4e2d}\u{6587}.rs"), "code").unwrap();
+        fs::create_dir_all(directory.join("node_modules")).unwrap();
+        fs::write(directory.join("node_modules/ignored.txt"), "ignored").unwrap();
+        for index in 0..count {
+            let name = match index % 5 {
+                0 => format!("cache-{index:05}.tmp"),
+                1 => format!("File-{index:05}.TXT"),
+                2 => format!("unicode-\u{4e2d}\u{6587}-{index:05}.rs"),
+                _ => format!("file-{index:05}.txt"),
+            };
+            fs::write(directory.join(name), "fixture").unwrap();
+        }
+        fs::write(root.path().join("z-last.txt"), "root").unwrap();
+        root
+    }
+
+    fn listing_with_policy(tree: &WorkspaceTree, optimized: bool) -> (Vec<TreeRow>, bool) {
+        let mut rows = Vec::new();
+        let mut truncated = false;
+        if optimized {
+            tree.load_children(Path::new(""), 0, &mut rows, &mut truncated)
+                .unwrap();
+        } else {
+            tree.load_children_before_deferred_paths(Path::new(""), 0, &mut rows, &mut truncated)
+                .unwrap();
+        }
+        (rows, truncated)
+    }
+
+    #[test]
+    fn deferred_paths_match_wide_tree_limit_order_and_expansion() {
+        let root = wide_tree_fixture(MAX_TREE_ROWS + 257);
+        let mut tree = WorkspaceTree::new_with_options(
+            root.path(),
+            ExplorerVisibilityOptions {
+                show_ignored: true,
+                show_hidden: true,
+            },
+        )
+        .unwrap();
+        tree.reveal_directory(Path::new("src/deep/visible/a-subdirectory"))
+            .unwrap();
+        for show_ignored in [true, false] {
+            for show_hidden in [true, false] {
+                tree.set_visibility_options(ExplorerVisibilityOptions {
+                    show_ignored,
+                    show_hidden,
+                })
+                .unwrap();
+                let expected = listing_with_policy(&tree, false);
+                let actual = listing_with_policy(&tree, true);
+                assert_eq!(actual, expected);
+                assert_eq!(tree.rows(), actual.0);
+                assert_eq!(tree.truncated(), actual.1);
+                assert!(actual.0.iter().any(|row| row.name == "\u{4e2d}\u{6587}.rs"));
+                assert_eq!(actual.1, show_ignored);
+                if actual.1 {
+                    assert_eq!(actual.0.len(), MAX_TREE_ROWS);
+                }
+            }
+        }
+        tree.collapse_all().unwrap();
+        assert_eq!(
+            listing_with_policy(&tree, true),
+            listing_with_policy(&tree, false)
+        );
+    }
+
+    #[test]
+    #[ignore = "wide GPUI filesystem tree benchmark"]
+    fn benchmark_deferred_workspace_tree_paths() {
+        use std::time::{Duration, Instant};
+        for count in [1500, 12000] {
+            let root = wide_tree_fixture(count);
+            let mut tree = WorkspaceTree::new_with_options(
+                root.path(),
+                ExplorerVisibilityOptions {
+                    show_ignored: true,
+                    show_hidden: true,
+                },
+            )
+            .unwrap();
+            tree.reveal_directory(Path::new("src/deep/visible/a-subdirectory"))
+                .unwrap();
+            let expected = listing_with_policy(&tree, false);
+            assert_eq!(listing_with_policy(&tree, true), expected);
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..9 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let start = Instant::now();
+                    let actual = listing_with_policy(&tree, optimized);
+                    let elapsed = start.elapsed();
+                    assert_eq!(actual, expected);
+                    if optimized {
+                        after.push(elapsed);
+                    } else {
+                        before.push(elapsed);
+                    }
+                }
+            }
+            fn median_ms(values: &mut [Duration]) -> f64 {
+                values.sort();
+                values[values.len() / 2].as_secs_f64() * 1000.0
+            }
+            let before = median_ms(&mut before);
+            let after = median_ms(&mut after);
+            println!("GPUI tree entries={count} rows={} truncated={} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", expected.0.len(), expected.1, before / after);
+        }
+    }
     #[test]
     fn changing_gitignore_visibility_keeps_expanded_folders_and_safe_root() {
         let root = tempfile::tempdir().unwrap();

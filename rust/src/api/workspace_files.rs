@@ -1079,10 +1079,13 @@ fn is_protected_relative_path(relative_path: &str) -> bool {
         .any(|component| PROTECTED_NAMES.contains(&component))
 }
 
-fn is_protected_child_path(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
+fn is_protected_child_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
         .is_some_and(|name| PROTECTED_NAMES.contains(&name))
+}
+
+fn is_protected_child_path(path: &Path) -> bool {
+    path.file_name().is_some_and(is_protected_child_name)
 }
 
 // One canonical parent per listing. The optimized path is read-only and

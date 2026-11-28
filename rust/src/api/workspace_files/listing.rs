@@ -13,9 +13,9 @@ use alera_core::workspace_files::desktop_listing::sort_desktop_directory_entries
 use ignore::WalkBuilder;
 
 use super::{
-    entry_for_path_filtered, is_protected_child_path, resolve_existing, workspace_root,
-    ListingRelativePrefix, WorkspaceFileEntry, WorkspaceFileError, WorkspaceFileErrorKind,
-    WorkspaceFileKind,
+    entry_for_path_filtered, is_protected_child_name, is_protected_child_path, resolve_existing,
+    workspace_root, ListingRelativePrefix, WorkspaceFileEntry, WorkspaceFileError,
+    WorkspaceFileErrorKind, WorkspaceFileKind,
 };
 
 const LISTABLE_DESCENDANT_MAX_DEPTH: usize = 32;
@@ -347,7 +347,7 @@ pub(super) fn has_unprotected_child(directory: &Path) -> Result<bool, WorkspaceF
     {
         let entry = result
             .map_err(|error| WorkspaceFileError::from_io(error, directory.to_string_lossy()))?;
-        if !is_protected_child_path(&entry.path()) {
+        if !is_protected_child_name(&entry.file_name()) {
             return Ok(true);
         }
     }
@@ -1058,6 +1058,109 @@ mod tests {
         }
     }
 
+    fn has_unprotected_child_before_filename(directory: &Path) -> Result<bool, WorkspaceFileError> {
+        for result in fs::read_dir(directory)
+            .map_err(|error| WorkspaceFileError::from_io(error, directory.to_string_lossy()))?
+        {
+            let entry = result
+                .map_err(|error| WorkspaceFileError::from_io(error, directory.to_string_lossy()))?;
+            if !is_protected_child_path(&entry.path()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[test]
+    fn child_filename_probe_preserves_empty_protected_and_error_behavior() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("one/two/three");
+        fs::create_dir_all(&directory).unwrap();
+        for name in [".git", ".hg", ".svn"] {
+            fs::create_dir(directory.join(name)).unwrap();
+        }
+        assert!(!has_unprotected_child(&directory).unwrap());
+        assert_eq!(
+            has_unprotected_child(&directory).unwrap(),
+            has_unprotected_child_before_filename(&directory).unwrap()
+        );
+        for name in ["ordinary.txt", "\u{4e2d}\u{6587}.rs", ".hidden"] {
+            let path = directory.join(name);
+            fs::write(&path, "fixture").unwrap();
+            assert!(has_unprotected_child(&directory).unwrap());
+            assert_eq!(
+                has_unprotected_child(&directory).unwrap(),
+                has_unprotected_child_before_filename(&directory).unwrap()
+            );
+            fs::remove_file(path).unwrap();
+        }
+        let missing = directory.join("missing");
+        let before = has_unprotected_child_before_filename(&missing).unwrap_err();
+        let after = has_unprotected_child(&missing).unwrap_err();
+        assert_eq!(after.kind, before.kind);
+        assert_eq!(after.context, before.context);
+    }
+
+    #[test]
+    #[ignore = "directory child existence filesystem benchmark"]
+    fn benchmark_child_filename_probe() {
+        use std::time::{Duration, Instant};
+        let root = tempfile::tempdir().unwrap();
+        let parent = root.path().join("one/two/three/four/five/six");
+        fs::create_dir_all(&parent).unwrap();
+        let paths: Vec<_> = (0..1000)
+            .map(|index| {
+                let dir = parent.join(format!("directory-{index:04}"));
+                fs::create_dir(&dir).unwrap();
+                fs::create_dir(dir.join(".git")).unwrap();
+                if index % 2 == 0 {
+                    fs::write(dir.join("file.txt"), "fixture").unwrap();
+                }
+                dir
+            })
+            .collect();
+        let measure = |optimized| {
+            let start = Instant::now();
+            let mut found = 0;
+            for path in &paths {
+                let exists = if optimized {
+                    has_unprotected_child(path)
+                } else {
+                    has_unprotected_child_before_filename(path)
+                }
+                .unwrap();
+                found += usize::from(exists);
+            }
+            let elapsed = start.elapsed();
+            assert_eq!(found, 500);
+            elapsed
+        };
+        measure(false);
+        measure(true);
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for round in 0..9 {
+            for optimized in if round % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            } {
+                let elapsed = measure(optimized);
+                if optimized {
+                    after.push(elapsed);
+                } else {
+                    before.push(elapsed);
+                }
+            }
+        }
+        fn median_ms(values: &mut [Duration]) -> f64 {
+            values.sort();
+            values[values.len() / 2].as_secs_f64() * 1000.0
+        }
+        let before = median_ms(&mut before);
+        let after = median_ms(&mut after);
+        println!("child filename probe dirs=1000 before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", before / after);
+    }
     #[test]
     fn listable_walk_skips_reopening_intermediate_directories() {
         let workspace = tempfile::tempdir().expect("tempdir");
