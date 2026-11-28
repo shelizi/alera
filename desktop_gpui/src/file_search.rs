@@ -48,7 +48,9 @@ pub struct WorkspaceFileIndex {
 struct IndexedSearchPath {
     relative: PathBuf,
     path: String,
-    name: String,
+    name_start: usize,
+    path_end: usize,
+    byte_mask: u64,
     depth: usize,
     parent_names: Range<usize>,
 }
@@ -98,33 +100,65 @@ fn build_indexed_directories(paths: impl IntoIterator<Item = PathBuf>) -> Vec<In
 
 impl IndexedSearchPath {
     fn new(relative: PathBuf, parent_names: Range<usize>) -> Self {
-        let path = relative.to_string_lossy().replace('\\', "/").to_lowercase();
-        let name = relative
-            .file_name()
-            .map(|name| name.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        let depth = path.matches('/').count();
+        let raw = relative.to_string_lossy();
+        let raw_name = relative.file_name().map(|name| name.to_string_lossy());
+        let mut path = raw.replace('\\', "/");
+        if path.is_ascii() {
+            path.make_ascii_lowercase();
+        } else {
+            path = path.to_lowercase();
+        }
+        let path_end = path.len();
+        let depth = path.bytes().filter(|&byte| byte == b'/').count();
+        // Ordinary filenames are already the suffix of the normalized path.
+        // Preserve the original filename semantics for exceptional paths,
+        // such as a literal backslash in a Unix filename or a trailing dot.
+        let name_start = if raw_name.as_deref() == raw.rsplit(['/', '\\']).next() {
+            path.rfind('/').map_or(0, |index| index + 1)
+        } else {
+            if let Some(name) = raw_name {
+                path.push_str(&name.to_lowercase());
+            }
+            path_end
+        };
+        let byte_mask = search_byte_mask(&path);
         Self {
             relative,
             path,
-            name,
+            name_start,
+            path_end,
+            byte_mask,
             depth,
             parent_names,
         }
     }
 
+    fn name(&self) -> &str {
+        &self.path[self.name_start..]
+    }
+
+    fn search_path(&self) -> &str {
+        &self.path[..self.path_end]
+    }
+
+    fn matches_mask(&self, required: u64) -> bool {
+        self.byte_mask & required == required
+    }
+
     fn score(&self, words: &[&str]) -> Option<i32> {
+        let name = self.name();
+        let path = self.search_path();
         let mut score = 0;
         for word in words {
-            score += if self.name == *word {
+            score += if name == *word {
                 1000
-            } else if self.name.starts_with(word) {
+            } else if name.starts_with(word) {
                 650
-            } else if self.name.contains(word) {
+            } else if name.contains(word) {
                 400
-            } else if self.path.contains(word) {
+            } else if path.contains(word) {
                 200
-            } else if is_subsequence(word, &self.path) {
+            } else if is_subsequence(word, path) {
                 60
             } else {
                 return None;
@@ -266,13 +300,16 @@ impl WorkspaceFileIndex {
         }
         let query = query.trim().to_lowercase().replace('\\', "/");
         let words: Vec<_> = query.split_whitespace().collect();
+        let required = words
+            .iter()
+            .fold(0, |mask, word| mask | search_byte_mask(word));
         let excluded: HashSet<_> = excluded_directory_names
             .iter()
             .map(|name| name.to_lowercase())
             .collect();
         let mut matches = TopMatches::new(limit);
         for entry in &self.files {
-            if entry.excluded(&self.parent_names, &excluded) {
+            if !entry.matches_mask(required) || entry.excluded(&self.parent_names, &excluded) {
                 continue;
             }
             if let Some(score) = entry.score(&words) {
@@ -295,6 +332,9 @@ impl WorkspaceFileIndex {
             return Vec::new();
         }
         let words: Vec<_> = query.split_whitespace().collect();
+        let required = words
+            .iter()
+            .fold(0, |mask, word| mask | search_byte_mask(word));
         let mut matches = TopMatches::new(limit);
         for (entry, is_directory) in self
             .directories
@@ -302,6 +342,9 @@ impl WorkspaceFileIndex {
             .map(|entry| (entry, true))
             .chain(self.files.iter().map(|entry| (entry, false)))
         {
+            if !entry.matches_mask(required) {
+                continue;
+            }
             if let Some(score) = entry.score(&words) {
                 // Preserve directory-before-file ordering for exact key ties.
                 matches.push((Reverse(score), entry.depth, &entry.relative, !is_directory));
@@ -318,9 +361,28 @@ impl WorkspaceFileIndex {
     }
 }
 
+/// A conservative query-independent signature. Equal bytes map to equal bits;
+/// collisions only produce extra candidates, never discard valid matches.
+fn search_byte_mask(text: &str) -> u64 {
+    text.bytes()
+        .fold(0, |mask, byte| mask | 1u64.rotate_left(u32::from(byte)))
+}
+
 fn is_subsequence(needle: &str, haystack: &str) -> bool {
-    let mut haystack = haystack.chars();
-    needle.chars().all(|ch| haystack.by_ref().any(|c| c == ch))
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    if needle.is_ascii() {
+        // ASCII bytes cannot appear inside a multi-byte UTF-8 character.
+        let mut bytes = haystack.bytes();
+        return needle
+            .bytes()
+            .all(|byte| bytes.by_ref().any(|candidate| candidate == byte));
+    }
+    let mut chars = haystack.chars();
+    needle
+        .chars()
+        .all(|ch| chars.by_ref().any(|candidate| candidate == ch))
 }
 
 #[cfg(test)]
@@ -335,7 +397,6 @@ mod tests {
             .map(|entry| {
                 std::mem::size_of::<IndexedSearchPath>() - std::mem::size_of::<PathBuf>()
                     + entry.path.capacity()
-                    + entry.name.capacity()
             })
             .sum::<usize>()
             + names.len() * std::mem::size_of::<String>()
@@ -407,8 +468,8 @@ mod tests {
         for (path, entry) in paths.iter().zip(&actual) {
             let expected = UnsharedSearchPath::new(path.clone(), false);
             assert_eq!(entry.relative, expected.relative);
-            assert_eq!(entry.path, expected.path);
-            assert_eq!(entry.name, expected.name);
+            assert_eq!(entry.search_path(), expected.path);
+            assert_eq!(entry.name(), expected.name);
             assert_eq!(entry.depth, expected.depth);
             assert_eq!(
                 &names[entry.parent_names.clone()],
@@ -453,8 +514,8 @@ mod tests {
             let (after_rows, names) = build_indexed_files(paths.iter().cloned());
             for (old, new) in before_rows.iter().zip(&after_rows) {
                 assert_eq!(new.relative, old.relative);
-                assert_eq!(new.path, old.path);
-                assert_eq!(new.name, old.name);
+                assert_eq!(new.search_path(), old.path);
+                assert_eq!(new.name(), old.name);
                 assert_eq!(new.depth, old.depth);
                 assert_eq!(&names[new.parent_names.clone()], old.parent_names.as_ref());
             }
@@ -511,6 +572,56 @@ mod tests {
             println!("shared index {label} rows={count} before_ms={before:.3} after_ms={after:.3} speedup={:.3}x old_payload={old_payload} new_payload={new_payload}",before/after);
         }
     }
+    // Independent character-by-character oracle for the optimized matcher.
+    fn reference_subsequence(needle: &str, haystack: &str) -> bool {
+        let mut chars = haystack.chars();
+        needle.chars().all(|ch| chars.by_ref().any(|c| c == ch))
+    }
+
+    #[test]
+    fn shared_filename_and_subsequence_preserve_special_paths() {
+        let paths = [
+            "root.txt",
+            "SRC/FILE.RS",
+            "src/\u{039f}\u{03a3}.txt",
+            "src/\u{0130}tem",
+            "src/中文-\u{1f680}.md",
+            "src/a/.",
+            "src/a/",
+            ".",
+            "src//file.txt",
+            "src/part\\name.rs",
+        ];
+        for raw in paths {
+            let path = PathBuf::from(raw);
+            let expected = UnsharedSearchPath::new(path.clone(), false);
+            let row = IndexedSearchPath::new(path, 0..0);
+            assert_eq!(row.search_path(), expected.path, "{raw}");
+            assert_eq!(row.name(), expected.name, "{raw}");
+            assert_eq!(row.depth, expected.depth, "{raw}");
+            assert!(row.matches_mask(search_byte_mask(&expected.path)));
+            assert!(row.matches_mask(search_byte_mask(&expected.name)));
+            for needle in [
+                "",
+                "rs",
+                "sf",
+                "中",
+                "文\u{1f680}",
+                "a\\",
+                "i\u{0307}",
+                "\u{03bf}\u{03c2}",
+                "zzzz",
+                "\u{1f680}\u{1f680}",
+            ] {
+                assert_eq!(
+                    is_subsequence(needle, row.search_path()),
+                    reference_subsequence(needle, &expected.path),
+                    "{needle:?} {raw:?}"
+                );
+            }
+        }
+    }
+
     // Test oracle: the pre-optimization search methods on the original
     // raw PathBuf index. Keep scores, sort and exclusion rules independent.
     struct LegacyIndex {
@@ -561,7 +672,7 @@ mod tests {
                             score += 400;
                         } else if path.contains(word) {
                             score += 200;
-                        } else if is_subsequence(word, &path) {
+                        } else if reference_subsequence(word, &path) {
                             score += 60;
                         } else {
                             return None;
@@ -605,7 +716,7 @@ mod tests {
                             score += 400;
                         } else if path.contains(word) {
                             score += 200;
-                        } else if is_subsequence(word, &path) {
+                        } else if reference_subsequence(word, &path) {
                             score += 60;
                         } else {
                             return None;
