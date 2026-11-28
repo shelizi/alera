@@ -126,6 +126,200 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 }
 
 void main() {
+  test('compact binding deltas preserve order, aliases and latent entries', () {
+    final rows = [for (var i = 0; i < 2000; i++) entry('a/file-$i')];
+    final initial = projection(
+      [
+        children('', [
+          entry('a', directory: true),
+          entry('b', directory: true),
+        ]),
+        children('a', rows),
+        children('b', [entry('b/stable')]),
+      ],
+      bindings: [
+        binding('b/stable'),
+        binding('a/file-1'),
+        binding('a/file-3'),
+        binding('a/latent'),
+      ],
+    );
+    final cases = [
+      delta(
+        bindings: [
+          binding('a/file-3'),
+          binding('a/file-4'),
+          binding('a/file-4'),
+          binding('a/missing'),
+          binding('a/file-1'),
+        ],
+        removedBindings: ['path:a/file-1', 'path:a/file-1', 'path:b/stable'],
+      ),
+      delta(
+        bindings: [
+          binding('a/file-4'),
+          binding('a/file-2', id: 'alias'),
+          binding('a/file-1'),
+          binding('a/missing', id: 'alias'),
+          binding('a/file-3', id: 'path:a/file-1'),
+        ],
+        removedBindings: ['path:a/file-3'],
+      ),
+      delta(
+        bindings: [
+          binding('a/file-2', id: 'alias'),
+          binding('a/file-3', id: 'alias'),
+          binding('a/file-9'),
+        ],
+      ),
+      delta(
+        bindings: [
+          binding('a/missing', id: 'path:a/file-1'),
+          binding('a/file-1'),
+        ],
+      ),
+      delta(removedBindings: ['path:a/file-3', 'path:a/latent', 'unknown']),
+      delta(),
+    ];
+    for (final first in cases) {
+      final old = WorkspaceExplorerProjectionIndex(compactBindingDeltas: false)
+        ..replace(initial);
+      final next = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final oracle = FullIndex(initial);
+      final watch = next.loadedDirectoryPaths;
+      final original = next.childrenByDirectory['a'];
+      void compare() {
+        expectParity(next, oracle);
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+        expect(
+          next.boundNodeIdsForPaths({
+            'a/file-1',
+            'a/file-2',
+            'a/file-3',
+          }).toList(),
+          old.boundNodeIdsForPaths({
+            'a/file-1',
+            'a/file-2',
+            'a/file-3',
+          }).toList(),
+        );
+      }
+
+      next.apply(first);
+      old.apply(first);
+      oracle.apply(first);
+      compare();
+      expect(next.loadedDirectoryPaths, same(watch));
+      expect(next.childrenByDirectory['a'], same(original));
+      for (final update in [
+        delta(bindings: [binding('b/stable'), binding('a/latent')]),
+        delta(
+          changed: [
+            children('a', [...rows, entry('a/latent'), entry('a/missing')]),
+          ],
+        ),
+        delta(removed: ['a']),
+        delta(changed: [children('a', rows)]),
+      ]) {
+        next.apply(update);
+        old.apply(update);
+        oracle.apply(update);
+        compare();
+      }
+      next.replace(initial);
+      old.replace(initial);
+      next.apply(cases.first);
+      old.apply(cases.first);
+      expect(next.entryByNodeId.keys.toList(), old.entryByNodeId.keys.toList());
+    }
+  });
+
+  test(
+    'benchmark compact Explorer binding-only deltas',
+    () {
+      final rows = [for (var i = 0; i < 40000; i++) entry('a/file-$i')];
+      final initial = projection(
+        [
+          children('', [entry('a', directory: true)]),
+          children('a', rows),
+        ],
+        bindings: [
+          binding('a'),
+          for (var i = 0; i < rows.length; i += 2)
+            binding(rows[i].relativePath),
+        ],
+      );
+      for (final (batchSize, removeExisting) in [
+        (40000, false),
+        (40000, true),
+        (4000, true),
+      ]) {
+        final update = delta(
+          bindings: [
+            for (var i = batchSize - 1; i >= 0; i--)
+              binding(rows[i].relativePath),
+            binding('a/missing'),
+          ],
+          removedBindings: [
+            if (removeExisting)
+              for (var i = 0; i < batchSize; i += 2)
+                'path:${rows[i].relativePath}',
+          ],
+        );
+        final oracle = FullIndex(initial)..apply(update);
+        final baseline =
+            WorkspaceExplorerProjectionIndex(compactBindingDeltas: false)
+              ..replace(initial)
+              ..apply(update);
+        final expectedIds = baseline.entryByNodeId.keys.toList();
+        int run(bool compact) {
+          final index = WorkspaceExplorerProjectionIndex(
+            compactBindingDeltas: compact,
+          )..replace(initial);
+          final watch = Stopwatch()..start();
+          index.apply(update);
+          watch.stop();
+          expect(index.entryByNodeId.keys.toList(), expectedIds);
+          expect(index.entryByPath.length, oracle.byPath.length);
+          expect(
+            expectedIds.every(
+              (id) => identical(index.entryByNodeId[id], oracle.byId[id]),
+            ),
+            isTrue,
+          );
+          return watch.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 9; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Binding delta batch=$batchSize remove=$removeExisting '
+          'before=${before[4] / 1000} after=${after[4] / 1000} '
+          'speedup=${before[4] / after[4]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test(
     'compact replacement preserves sorted indexes and subsequent deltas',
     () {

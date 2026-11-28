@@ -10,6 +10,7 @@ final class WorkspaceExplorerProjectionIndex {
     this.compactInitial = true,
     this.compactAppendedDirectories = true,
     this.compactReplacement = true,
+    this.compactBindingDeltas = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -29,6 +30,9 @@ final class WorkspaceExplorerProjectionIndex {
 
   /// Fuse full projection validation with its ordered index rebuild.
   final bool compactReplacement;
+
+  /// Resolve binding-only changes in one pass without constructing node IDs.
+  final bool compactBindingDeltas;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -147,6 +151,13 @@ final class WorkspaceExplorerProjectionIndex {
   }
 
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
+    if (compactBindingDeltas &&
+        _directPaths &&
+        delta.changedDirectories.isEmpty &&
+        delta.removedDirectoryPaths.isEmpty) {
+      _applyBindingDelta(delta);
+      return;
+    }
     if (compactInitial &&
         _directPaths &&
         childrenByDirectory.isEmpty &&
@@ -232,6 +243,34 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// Without directory changes, each canonical binding can be resolved
+  /// immediately. A noncanonical ID invalidates the direct-path invariant
+  /// for the whole generation and restores the original sorted rebuild.
+  void _applyBindingDelta(native.WorkspaceExplorerProjectionDelta delta) {
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      entryByNodeId.remove(id);
+    }
+    for (final binding in delta.changedBindings) {
+      final id = binding.nodeId;
+      final path = binding.relativePath;
+      _bindingPaths[id] = path;
+      _directPaths =
+          _directPaths &&
+          id.length == path.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(path, 5);
+      if (!_directPaths) continue;
+      final entry = entryByPath[path];
+      if (entry == null) {
+        entryByNodeId.remove(id);
+      } else {
+        entryByNodeId[id] = entry;
+      }
+    }
+    if (!_directPaths) _rebuildEntryIndexes();
   }
 
   /// The empty graph has no old paths or bindings to reconcile.
