@@ -12,10 +12,12 @@ use std::fs;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 const MAX_INDEXED_FILES: usize = 30_000;
 const MAX_SCANNED_ENTRIES: usize = 75_000;
 const MAX_DEPTH: usize = 20;
+const MAX_CACHED_QUERY_BYTES: usize = 4096;
 #[derive(Clone, Copy)]
 struct IndexScanLimits {
     files: usize,
@@ -39,7 +41,58 @@ pub struct WorkspaceFileIndex {
     files: Vec<IndexedSearchPath>,
     directories: Vec<IndexedSearchPath>,
     parent_names: Box<[String]>,
+    quick_open_memo: Arc<Mutex<Option<SearchMemo>>>,
+    explorer_memo: Arc<Mutex<Option<SearchMemo>>>,
     pub truncated: bool,
+}
+
+/// An immutable index generation owns two independent search memos. The
+/// candidates contain ALL matching row IDs, never just the displayed top K.
+/// Candidate bits stay bounded by the existing index visit budget.
+#[derive(Debug)]
+struct SearchMemo {
+    query: String,
+    exclusions: Vec<String>,
+    limit: usize,
+    results: Vec<ExplorerSearchHit>,
+    candidates: Option<SearchCandidates>,
+}
+
+#[derive(Debug)]
+struct SearchCandidates {
+    bits: Vec<u64>,
+    count: usize,
+}
+
+impl SearchCandidates {
+    fn new(rows: usize) -> Self {
+        Self {
+            bits: vec![0; rows.div_ceil(64)],
+            count: 0,
+        }
+    }
+
+    fn insert(&mut self, id: usize) {
+        self.bits[id / 64] |= 1 << (id % 64);
+        self.count += 1;
+    }
+
+    fn ids(&self) -> impl Iterator<Item = usize> + '_ {
+        self.bits
+            .iter()
+            .copied()
+            .enumerate()
+            .flat_map(|(chunk, mut bits)| {
+                std::iter::from_fn(move || {
+                    if bits == 0 {
+                        return None;
+                    }
+                    let bit = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    Some(chunk * 64 + bit)
+                })
+            })
+    }
 }
 
 /// Cache query-independent text once per bounded index generation. Keep the
@@ -193,6 +246,8 @@ impl WorkspaceFileIndex {
             files,
             directories: build_indexed_directories(directories),
             parent_names,
+            quick_open_memo: Arc::default(),
+            explorer_memo: Arc::default(),
             truncated,
         }
     }
@@ -294,78 +349,134 @@ impl WorkspaceFileIndex {
         limit: usize,
         excluded_directory_names: &[String],
     ) -> Vec<PathBuf> {
-        let limit = limit.min(60);
-        if limit == 0 {
-            return Vec::new();
-        }
-        let query = query.trim().to_lowercase().replace('\\', "/");
-        let words: Vec<_> = query.split_whitespace().collect();
-        let required = words
-            .iter()
-            .fold(0, |mask, word| mask | search_byte_mask(word));
-        let excluded: HashSet<_> = excluded_directory_names
-            .iter()
-            .map(|name| name.to_lowercase())
-            .collect();
-        let mut matches = TopMatches::new(limit);
-        for entry in &self.files {
-            if !entry.matches_mask(required) || entry.excluded(&self.parent_names, &excluded) {
-                continue;
-            }
-            if let Some(score) = entry.score(&words) {
-                matches.push((Reverse(score), entry.depth, &entry.relative));
-            }
-        }
-        matches
-            .into_sorted_vec()
+        self.search_cached::<false>(query, limit.min(60), excluded_directory_names)
             .into_iter()
-            .map(|(_, _, relative)| self.root.join(relative))
+            .map(|hit| hit.path)
             .collect()
     }
     /// The original Flutter Explorer filter searches files and directories
     /// across the project even when their ancestors are collapsed. Unlike
     /// Ctrl+P, this includes folders and caps the list at 200 results.
     pub fn search_explorer(&self, query: &str, limit: usize) -> Vec<ExplorerSearchHit> {
-        let limit = limit.min(200);
+        self.search_cached::<true>(query, limit.min(200), &[])
+    }
+
+    fn search_cached<'a, const EXPLORER: bool>(
+        &'a self,
+        query: &str,
+        limit: usize,
+        exclusions: &[String],
+    ) -> Vec<ExplorerSearchHit> {
         let query = query.trim().to_lowercase().replace('\\', "/");
-        if limit == 0 || query.is_empty() {
+        if limit == 0 || (EXPLORER && query.is_empty()) {
             return Vec::new();
         }
+        let cache = if EXPLORER {
+            &self.explorer_memo
+        } else {
+            &self.quick_open_memo
+        };
+        let mut memo = cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(previous) = memo.as_ref().filter(|previous| {
+            previous.query == query && previous.exclusions == exclusions && previous.limit >= limit
+        }) {
+            return previous.results.iter().take(limit).cloned().collect();
+        }
+        // A normalized prefix extension can only narrow the set of matches:
+        // every old word remains a word or a prefix of a new word. Unicode
+        // context-sensitive case changes, deletion, edits and exclusions
+        // that fail this check take the complete scan path.
+        let previous = memo.take();
+        let prior_candidates = previous.as_ref().and_then(|previous| {
+            (previous.exclusions == exclusions && query.starts_with(&previous.query))
+                .then_some(previous.candidates.as_ref())
+                .flatten()
+        });
         let words: Vec<_> = query.split_whitespace().collect();
         let required = words
             .iter()
             .fold(0, |mask, word| mask | search_byte_mask(word));
+        let excluded: HashSet<_> = exclusions.iter().map(|name| name.to_lowercase()).collect();
+        let directory_count = if EXPLORER { self.directories.len() } else { 0 };
+        let row_count = directory_count + self.files.len();
+        let cacheable = query.len() <= MAX_CACHED_QUERY_BYTES
+            && exclusions.len() <= 256
+            && exclusions.iter().map(String::len).sum::<usize>() <= MAX_CACHED_QUERY_BYTES;
+        let mut candidates = (!query.is_empty() && cacheable && row_count <= MAX_SCANNED_ENTRIES)
+            .then(|| SearchCandidates::new(row_count));
         let mut matches = TopMatches::new(limit);
-        for (entry, is_directory) in self
-            .directories
-            .iter()
-            .map(|entry| (entry, true))
-            .chain(self.files.iter().map(|entry| (entry, false)))
-        {
-            if !entry.matches_mask(required) {
-                continue;
+        let mut visit = |id: usize, entry: &'a IndexedSearchPath, is_directory: bool| {
+            if !entry.matches_mask(required)
+                || (!EXPLORER && entry.excluded(&self.parent_names, &excluded))
+            {
+                return;
             }
             if let Some(score) = entry.score(&words) {
-                // Preserve directory-before-file ordering for exact key ties.
                 matches.push((Reverse(score), entry.depth, &entry.relative, !is_directory));
+                if let Some(ids) = &mut candidates {
+                    ids.insert(id);
+                }
+            }
+        };
+        // Contiguous full scans are cheaper than indirect visits for dense sets.
+        if let Some(prior) = prior_candidates.filter(|set| set.count <= row_count / 2) {
+            for id in prior.ids() {
+                if id < directory_count {
+                    visit(id, &self.directories[id], true);
+                } else {
+                    visit(id, &self.files[id - directory_count], false);
+                }
+            }
+        } else {
+            if EXPLORER {
+                for (id, entry) in self.directories.iter().enumerate() {
+                    visit(id, entry, true);
+                }
+            }
+            for (id, entry) in self.files.iter().enumerate() {
+                visit(directory_count + id, entry, false);
             }
         }
-        matches
+        let results: Vec<_> = matches
             .into_sorted_vec()
             .into_iter()
             .map(|(_, _, relative, is_file)| ExplorerSearchHit {
                 path: self.root.join(relative),
                 is_directory: !is_file,
             })
-            .collect()
+            .collect();
+        if cacheable {
+            *memo = Some(SearchMemo {
+                query,
+                exclusions: exclusions.to_vec(),
+                limit,
+                results: results.clone(),
+                candidates,
+            });
+        }
+        results
     }
 }
 
 /// A conservative query-independent signature. Equal bytes map to equal bits;
 /// collisions only produce extra candidates, never discard valid matches.
 fn search_byte_mask(text: &str) -> u64 {
-    text.bytes()
-        .fold(0, |mask, byte| mask | 1u64.rotate_left(u32::from(byte)))
+    let mut chunks = text.as_bytes().chunks_exact(4);
+    let (mut a, mut b, mut c, mut d) = (0u64, 0u64, 0u64, 0u64);
+    for bytes in &mut chunks {
+        a |= 1u64.rotate_left(u32::from(bytes[0]));
+        b |= 1u64.rotate_left(u32::from(bytes[1]));
+        c |= 1u64.rotate_left(u32::from(bytes[2]));
+        d |= 1u64.rotate_left(u32::from(bytes[3]));
+    }
+    chunks
+        .remainder()
+        .iter()
+        .fold(a | b | c | d, |mask, &byte| {
+            mask | 1u64.rotate_left(u32::from(byte))
+        })
 }
 
 fn is_subsequence(needle: &str, haystack: &str) -> bool {
@@ -1174,6 +1285,180 @@ mod tests {
             directories,
         };
         (legacy, index)
+    }
+
+    #[test]
+    fn incremental_search_memo_preserves_full_candidates_and_invalidates_safely() {
+        let root = PathBuf::from("fixture");
+        let mut files: Vec<_> = (0..300)
+            .map(|id| PathBuf::from(format!("src/test-{id:03}.rs")))
+            .collect();
+        files.extend([
+            PathBuf::from("generated/test-unique.rs"),
+            PathBuf::from("src/test-unique.rs"),
+            PathBuf::from("src/\u{039f}\u{03a3}A.txt"),
+            PathBuf::from("src/\u{039f}\u{03a3}.txt"),
+            PathBuf::from("src/中文-文件.rs"),
+        ]);
+        files.sort();
+        let directories = vec![PathBuf::from("generated"), PathBuf::from("src")];
+        let legacy = LegacyIndex {
+            root: root.clone(),
+            files: files.clone(),
+            directories: directories.clone(),
+        };
+        let index = WorkspaceFileIndex::from_paths(root.clone(), files, directories, false);
+        let exclusions = vec!["generated".to_owned()];
+        // The displayed top 1 cannot contain the later unique match.
+        assert_eq!(
+            index.search_with_exclusions("test", 1, &exclusions),
+            legacy.search_with_exclusions("test", 1, &exclusions)
+        );
+        assert_eq!(
+            index
+                .quick_open_memo
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .candidates
+                .as_ref()
+                .unwrap()
+                .count,
+            301
+        );
+        for (query, limit, excluded) in [
+            ("test-u", 1, exclusions.as_slice()),
+            ("test-unique", 60, exclusions.as_slice()),
+            ("test-unique", 60, &[][..]),
+            ("test", 1, &[][..]),
+            ("test", 60, &[][..]),
+            ("TEST", 3, &[][..]),
+            ("test rs", 3, &[][..]),
+            ("src\\test", 60, &[][..]),
+            ("src/test-", 60, &[][..]),
+            ("\u{039f}\u{03a3}", 60, &[][..]),
+            ("\u{039f}\u{03a3}A", 60, &[][..]),
+            ("中文", 60, &[][..]),
+            ("中文-文", 60, &[][..]),
+            ("", 60, &[][..]),
+        ] {
+            assert_eq!(
+                index.search_with_exclusions(query, limit, excluded),
+                legacy.search_with_exclusions(query, limit, excluded),
+                "{query:?}"
+            );
+            assert_eq!(
+                index.search_explorer(query, limit),
+                legacy.search_explorer(query, limit),
+                "{query:?}"
+            );
+        }
+        // Both interfaces own independent cache keys and candidate sets.
+        assert_eq!(
+            index.search_explorer("test", 200),
+            legacy.search_explorer("test", 200)
+        );
+        assert_eq!(
+            index.search_with_exclusions("test", 60, &exclusions),
+            legacy.search_with_exclusions("test", 60, &exclusions)
+        );
+        assert_eq!(
+            index.search_explorer("test-unique", 200),
+            legacy.search_explorer("test-unique", 200)
+        );
+        assert_eq!(
+            index
+                .clone()
+                .search_with_exclusions("test-u", 60, &exclusions),
+            legacy.search_with_exclusions("test-u", 60, &exclusions)
+        );
+        let refreshed = WorkspaceFileIndex::from_paths(
+            root.clone(),
+            [PathBuf::from("new/test-unique.rs")],
+            [],
+            false,
+        );
+        assert_eq!(
+            refreshed.search_with_exclusions("test-unique", 60, &exclusions),
+            vec![root.join("new/test-unique.rs")]
+        );
+    }
+
+    #[test]
+    fn broad_search_memo_preserves_all_candidate_bits() {
+        let root = PathBuf::from("fixture");
+        let mut files: Vec<_> = (0..9000)
+            .map(|id| PathBuf::from(format!("src/test-{id:05}.rs")))
+            .collect();
+        files.push(PathBuf::from("src/test-zzunique.rs"));
+        let index = WorkspaceFileIndex::from_paths(root.clone(), files, [], false);
+        assert_eq!(index.search_explorer("test", 1).len(), 1);
+        assert!(index
+            .explorer_memo
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .candidates
+            .as_ref()
+            .is_some_and(|set| set.count == 9001));
+        assert_eq!(
+            index.search_explorer("test-zzunique", 200),
+            vec![ExplorerSearchHit {
+                path: root.join("src/test-zzunique.rs"),
+                is_directory: false
+            }]
+        );
+        assert_eq!(index.search_with_exclusions("test", 1, &[]).len(), 1);
+        assert!(index
+            .quick_open_memo
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .candidates
+            .as_ref()
+            .is_some_and(|set| set.count == 9001));
+        assert_eq!(
+            index.search_with_exclusions("test-zzunique", 60, &[]),
+            vec![root.join("src/test-zzunique.rs")]
+        );
+        assert!(index.search_explorer("nothing", 200).is_empty());
+        assert_eq!(
+            index
+                .explorer_memo
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .candidates
+                .as_ref()
+                .map(|set| set.count),
+            Some(0)
+        );
+        assert!(index.search_explorer("nothingmore", 200).is_empty());
+        assert_eq!(index.search_explorer("test-zzunique", 1).len(), 1);
+    }
+
+    #[test]
+    fn search_byte_mask_matches_scalar_reference() {
+        let text = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/\\ 中文\u{0130}\u{039f}\u{03a3}\u{1f680}";
+        for (end, _) in text
+            .char_indices()
+            .chain(std::iter::once((text.len(), ' ')))
+        {
+            for (start, _) in text[..end]
+                .char_indices()
+                .chain(std::iter::once((end, ' ')))
+            {
+                let part = &text[start..end];
+                let reference = part
+                    .bytes()
+                    .fold(0u64, |mask, byte| mask | 1u64.rotate_left(u32::from(byte)));
+                assert_eq!(search_byte_mask(part), reference);
+            }
+        }
     }
 
     #[test]
