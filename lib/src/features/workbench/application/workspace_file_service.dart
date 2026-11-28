@@ -650,6 +650,14 @@ class WorkspaceFileService {
         return applyGitStatusSnapshot(entries, snapshot);
       }
     }
+    // For a wide listing with few Git badges, record only the overlaid
+    // positions in the matching prefix. A late mismatch must not rescan
+    // tens of thousands of clean rows just to recover a handful of badges.
+    if (entries.length >= 1024 &&
+        snapshot.statuses.length >= 2 &&
+        snapshot.statuses.length * 16 <= entries.length) {
+      return _prepareSparseGitRefresh(entries, snapshot, previous);
+    }
     List<native.WorkspaceFileEntry>? updated;
     var unchanged = true;
     var firstOverlay = -1;
@@ -703,6 +711,54 @@ class WorkspaceFileService {
     }
     return unchanged ? null : updated ?? entries;
   }
+
+  List<native.WorkspaceFileEntry>? _prepareSparseGitRefresh(
+    List<native.WorkspaceFileEntry> entries,
+    GitExplorerStatusSnapshot snapshot,
+    List<native.WorkspaceFileEntry> previous,
+  ) {
+    List<int>? overlaidPrefix;
+    var firstDifference = 0;
+    for (; firstDifference < entries.length; firstDifference++) {
+      final raw = entries[firstDifference];
+      final old = previous[firstDifference];
+      final status = snapshot.statusFor(raw.relativePath);
+      final effective = status == null
+          ? raw.gitStatus
+          : _nativeGitStatus(status);
+      if (!_entryMatches(old, raw, effective)) break;
+      if (effective != raw.gitStatus) {
+        (overlaidPrefix ??= <int>[]).add(firstDifference);
+      }
+    }
+    if (firstDifference == entries.length) return null;
+
+    List<native.WorkspaceFileEntry>? updated;
+    if (overlaidPrefix != null) {
+      updated = List<native.WorkspaceFileEntry>.of(entries, growable: false);
+      for (final index in overlaidPrefix) {
+        updated[index] = previous[index];
+      }
+    }
+    for (var index = firstDifference; index < entries.length; index++) {
+      final raw = entries[index];
+      final status = snapshot.statusFor(raw.relativePath);
+      if (status == null) continue;
+      final effective = _nativeGitStatus(status);
+      if (effective == raw.gitStatus) continue;
+      updated ??= List<native.WorkspaceFileEntry>.of(entries, growable: false);
+      updated[index] = _entryWithGitStatus(raw, effective);
+    }
+    return updated ?? entries;
+  }
+
+  static native.WorkspaceFileGitStatus _nativeGitStatus(
+    GitExplorerStatus status,
+  ) => switch (status) {
+    GitExplorerStatus.untracked => native.WorkspaceFileGitStatus.untracked,
+    GitExplorerStatus.added => native.WorkspaceFileGitStatus.added,
+    GitExplorerStatus.modified => native.WorkspaceFileGitStatus.modified,
+  };
 
   static native.WorkspaceFileGitStatus? _effectiveGitStatus(
     native.WorkspaceFileEntry entry,
