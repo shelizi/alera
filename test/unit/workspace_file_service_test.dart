@@ -563,6 +563,211 @@ void main() {
     });
   });
 
+  group('WorkspaceFileService.prepareExplorerDirectoryRefresh', () {
+    final service = WorkspaceFileService();
+
+    List<native.WorkspaceFileEntry>? reference(
+      List<native.WorkspaceFileEntry> raw,
+      GitExplorerStatusSnapshot snapshot,
+      List<native.WorkspaceFileEntry>? previous,
+    ) {
+      final overlaid = service.applyGitStatusSnapshot(raw, snapshot);
+      return workspaceFileDirectoryChildrenUnchanged(previous, overlaid)
+          ? null
+          : overlaid;
+    }
+
+    test('same-length listing parity and immutable overlay prefix reuse', () {
+      final raw = [
+        _workspaceEntry('a/dirty'),
+        _workspaceEntry('a/clean'),
+        _workspaceEntry('a/dirty-2'),
+        _workspaceEntry(
+          'a/last',
+          gitStatus: native.WorkspaceFileGitStatus.added,
+        ),
+      ];
+      final snapshot = GitExplorerStatusSnapshot({
+        'a/dirty': GitExplorerStatus.modified,
+        'a/dirty-2': GitExplorerStatus.untracked,
+        'missing/file': GitExplorerStatus.added,
+      });
+      final previous = service.applyGitStatusSnapshot(raw, snapshot);
+      expect(
+        service.prepareExplorerDirectoryRefresh(raw, snapshot, previous),
+        isNull,
+      );
+      final fresh = [
+        _workspaceEntry('a/dirty'),
+        _workspaceEntry('a/clean'),
+        _workspaceEntry('a/dirty-2'),
+        _workspaceEntry(
+          'a/renamed',
+          gitStatus: native.WorkspaceFileGitStatus.added,
+        ),
+      ];
+      final changed = service.prepareExplorerDirectoryRefresh(
+        fresh,
+        snapshot,
+        previous,
+      )!;
+      expect(changed, reference(fresh, snapshot, previous));
+      expect(changed[0], same(previous[0]));
+      expect(changed[1], same(fresh[1]));
+      expect(changed[2], same(previous[2]));
+      expect(changed[3], same(fresh[3]));
+      expect(previous.last.relativePath, 'a/last');
+      expect(fresh.first.gitStatus, isNull);
+      expect(previous.first.gitStatus, native.WorkspaceFileGitStatus.modified);
+
+      for (final status in GitExplorerStatus.values) {
+        for (final next in [
+          const GitExplorerStatusSnapshot.empty(),
+          GitExplorerStatusSnapshot({'a/dirty': status}),
+          GitExplorerStatusSnapshot({'a/dirty-2': status, 'a/last': status}),
+          GitExplorerStatusSnapshot({'unknown': status}),
+        ]) {
+          for (final rows in [
+            raw,
+            fresh,
+            raw.reversed.toList(),
+            raw.take(3).toList(),
+            [...raw, raw.first],
+            <native.WorkspaceFileEntry>[],
+          ]) {
+            for (final old in [
+              null,
+              previous,
+              raw,
+              <native.WorkspaceFileEntry>[],
+            ]) {
+              expect(
+                service.prepareExplorerDirectoryRefresh(rows, next, old),
+                reference(rows, next, old),
+              );
+            }
+          }
+        }
+      }
+    });
+
+    test(
+      'fused comparison checks every native field and effective Git badge',
+      () {
+        final raw = _workspaceEntry('src/file');
+        final snapshot = GitExplorerStatusSnapshot({
+          'src/file': GitExplorerStatus.added,
+        });
+        final old = service.applyGitStatusSnapshot([raw], snapshot);
+        native.WorkspaceFileEntry variant(int field) =>
+            native.WorkspaceFileEntry(
+              relativePath: field == 0 ? 'src/other' : raw.relativePath,
+              name: field == 1 ? 'other' : raw.name,
+              kind: field == 2 ? native.WorkspaceFileKind.directory : raw.kind,
+              size: field == 3 ? BigInt.from(99) : raw.size,
+              modifiedMillis: field == 4 ? 99 : raw.modifiedMillis,
+              contentToken: field == 5 ? 'new token' : raw.contentToken,
+              isIgnored: field == 6,
+              isHidden: field == 7,
+              isSymlink: field == 8,
+              isProtected: field == 9,
+              hasChildrenHint: field == 10,
+              gitStatus: field == 11
+                  ? native.WorkspaceFileGitStatus.modified
+                  : null,
+            );
+        for (var field = 0; field < 12; field++) {
+          final rows = [variant(field)];
+          final actual = service.prepareExplorerDirectoryRefresh(
+            rows,
+            snapshot,
+            old,
+          );
+          expect(
+            actual,
+            reference(rows, snapshot, old),
+            reason: 'field=$field',
+          );
+          if (field < 11) {
+            expect(actual, isNotNull, reason: 'field=$field');
+          } else {
+            // The authoritative snapshot overrides a conflicting native badge.
+            expect(actual, isNull);
+          }
+        }
+      },
+    );
+
+    test(
+      'benchmark fused Git overlay and directory no-op comparison',
+      () {
+        const count = 40000;
+        for (final (label, stride, changedAt) in [
+          ('dense-noop', 1, -1),
+          ('sparse-noop', 100, -1),
+          ('dense-late-change', 1, count - 1),
+          ('dense-early-change', 1, 0),
+          ('dense-interior-change', 1, count - 137),
+          ('sparse-interior-change', 100, count - 137),
+          ('unrelated-noop', 0, -1),
+          ('clean-noop', -1, -1),
+        ]) {
+          final raw = [
+            for (var i = 0; i < count; i++) _workspaceEntry('src/file-$i'),
+          ];
+          final previousRaw = [
+            for (var i = 0; i < count; i++) _workspaceEntry('src/file-$i'),
+          ];
+          final snapshot = GitExplorerStatusSnapshot({
+            if (stride > 0)
+              for (var i = 0; i < count; i += stride)
+                raw[i].relativePath: GitExplorerStatus.values[i % 3],
+            if (stride == 0) 'elsewhere/file': GitExplorerStatus.modified,
+          });
+          final previous = service.applyGitStatusSnapshot(
+            previousRaw,
+            snapshot,
+          );
+          if (changedAt >= 0) {
+            raw[changedAt] = _workspaceEntry('src/renamed-$changedAt');
+          }
+          final expected = reference(raw, snapshot, previous);
+          int measure(bool compact) {
+            final watch = Stopwatch()..start();
+            final result = compact
+                ? service.prepareExplorerDirectoryRefresh(
+                    raw,
+                    snapshot,
+                    previous,
+                  )
+                : reference(raw, snapshot, previous);
+            watch.stop();
+            expect(result, expected);
+            return watch.elapsedMicroseconds;
+          }
+
+          measure(false);
+          measure(true);
+          final before = <int>[];
+          final after = <int>[];
+          for (var i = 0; i < 9; i++) {
+            for (final compact in i.isEven ? [false, true] : [true, false]) {
+              (compact ? after : before).add(measure(compact));
+            }
+          }
+          before.sort();
+          after.sort();
+          // ignore: avoid_print
+          print(
+            'Git overlay $label rows=$count old_us=${before[4]} '
+            'new_us=${after[4]} speedup=${before[4] / after[4]}',
+          );
+        }
+      },
+      skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+      timeout: const Timeout(Duration(minutes: 10)),
+    );
+  });
   group('EditorSessionRegistry', () {
     test(
       'forwards language navigation only to the live editor session',

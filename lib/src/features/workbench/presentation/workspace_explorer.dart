@@ -807,11 +807,11 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
         workspacePath != widget.workspace.path) {
       return;
     }
-    final children = _workspaceFiles.applyGitStatusSnapshot(
+    await _replaceDirectoryChildren(
+      relativePath,
       rawChildren,
       _gitStatusSnapshot,
     );
-    await _replaceDirectoryChildren(relativePath, children);
   }
 
   Future<void> _refreshGitStatusSnapshot() =>

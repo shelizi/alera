@@ -19,6 +19,38 @@ class const WorkspaceFileClipboardPayload({
   required final int sequenceNumber,
 });
 
+/// Compare the complete native directory payload, including every metadata
+/// field and Git status. Directory order is part of the projection contract.
+bool workspaceFileDirectoryChildrenUnchanged(
+  List<native.WorkspaceFileEntry>? previous,
+  List<native.WorkspaceFileEntry> current,
+) {
+  if (previous == null || previous.length != current.length) return false;
+  for (var index = 0; index < current.length; index++) {
+    final entry = current[index];
+    if (!_entryMatches(previous[index], entry, entry.gitStatus)) return false;
+  }
+  return true;
+}
+
+bool _entryMatches(
+  native.WorkspaceFileEntry previous,
+  native.WorkspaceFileEntry current,
+  native.WorkspaceFileGitStatus? effectiveStatus,
+) =>
+    previous.relativePath == current.relativePath &&
+    previous.name == current.name &&
+    previous.kind == current.kind &&
+    previous.size == current.size &&
+    previous.modifiedMillis == current.modifiedMillis &&
+    previous.contentToken == current.contentToken &&
+    previous.isIgnored == current.isIgnored &&
+    previous.isHidden == current.isHidden &&
+    previous.isSymlink == current.isSymlink &&
+    previous.isProtected == current.isProtected &&
+    previous.hasChildrenHint == current.hasChildrenHint &&
+    previous.gitStatus == effectiveStatus;
+
 class WorkspaceFileService {
   static const _quickOpenQueryLimit = 24;
   static const _quickOpenResultLimit = 500;
@@ -569,35 +601,136 @@ class WorkspaceFileService {
     for (var index = 0; index < entries.length; index += 1) {
       final entry = entries[index];
       final status = snapshot.statusFor(entry.relativePath);
-      if (status == null) {
-        continue;
-      }
+      if (status == null) continue;
       final gitStatus = switch (status) {
         GitExplorerStatus.untracked => native.WorkspaceFileGitStatus.untracked,
         GitExplorerStatus.added => native.WorkspaceFileGitStatus.added,
         GitExplorerStatus.modified => native.WorkspaceFileGitStatus.modified,
       };
-      if (entry.gitStatus == gitStatus) {
-        continue;
-      }
+      if (entry.gitStatus == gitStatus) continue;
       updated ??= List<native.WorkspaceFileEntry>.of(entries, growable: false);
-      updated[index] = native.WorkspaceFileEntry(
-        relativePath: entry.relativePath,
-        name: entry.name,
-        kind: entry.kind,
-        size: entry.size,
-        modifiedMillis: entry.modifiedMillis,
-        contentToken: entry.contentToken,
-        isIgnored: entry.isIgnored,
-        isHidden: entry.isHidden,
-        isSymlink: entry.isSymlink,
-        isProtected: entry.isProtected,
-        hasChildrenHint: entry.hasChildrenHint,
-        gitStatus: gitStatus,
-      );
+      updated[index] = _entryWithGitStatus(entry, gitStatus);
     }
     return updated ?? entries;
   }
+
+  /// Reconcile against the latest accepted listing in the serialized
+  /// projection queue. Null means every row, including its effective Git
+  /// badge, is unchanged. Avoid constructing a throwaway overlaid list or
+  /// badge-only entry copies in this common watcher case.
+  List<native.WorkspaceFileEntry>? prepareExplorerDirectoryRefresh(
+    List<native.WorkspaceFileEntry> entries,
+    GitExplorerStatusSnapshot snapshot,
+    List<native.WorkspaceFileEntry>? previous,
+  ) {
+    if (previous == null || previous.length != entries.length) {
+      return applyGitStatusSnapshot(entries, snapshot);
+    }
+    if (snapshot.statuses.isEmpty) {
+      return workspaceFileDirectoryChildrenUnchanged(previous, entries)
+          ? null
+          : entries;
+    }
+    // A sorted wide listing often changes at its boundaries. A proven
+    // difference is sufficient: skip no-op reconciliation and apply the
+    // badges directly, without scanning a long matching prefix first.
+    if (entries.length >= 1024) {
+      final first = entries.first;
+      final last = entries.last;
+      if (!_entryMatches(
+            previous.first,
+            first,
+            _effectiveGitStatus(first, snapshot),
+          ) ||
+          !_entryMatches(
+            previous.last,
+            last,
+            _effectiveGitStatus(last, snapshot),
+          )) {
+        return applyGitStatusSnapshot(entries, snapshot);
+      }
+    }
+    List<native.WorkspaceFileEntry>? updated;
+    var unchanged = true;
+    var firstOverlay = -1;
+    var lastOverlay = -1;
+    var overlayCount = 0;
+    for (var index = 0; index < entries.length; index++) {
+      final entry = entries[index];
+      final gitStatus = _effectiveGitStatus(entry, snapshot);
+      final needsOverlay = gitStatus != entry.gitStatus;
+      if (unchanged) {
+        if (_entryMatches(previous[index], entry, gitStatus)) {
+          if (needsOverlay) {
+            if (firstOverlay < 0) firstOverlay = index;
+            lastOverlay = index;
+            overlayCount++;
+          }
+          continue;
+        }
+        unchanged = false;
+        if (firstOverlay >= 0) {
+          // The verified prefix already has the effective badges. Reuse
+          // those immutable entries instead of overlaying them a second
+          // time; unmodified raw rows keep their original identities.
+          updated = List<native.WorkspaceFileEntry>.of(
+            entries,
+            growable: false,
+          );
+          if (lastOverlay - firstOverlay + 1 == overlayCount) {
+            updated.setRange(
+              firstOverlay,
+              lastOverlay + 1,
+              previous,
+              firstOverlay,
+            );
+          } else {
+            for (var prefix = firstOverlay; prefix <= lastOverlay; prefix++) {
+              if (previous[prefix].gitStatus != entries[prefix].gitStatus) {
+                updated[prefix] = previous[prefix];
+              }
+            }
+          }
+        }
+      }
+      if (needsOverlay) {
+        updated ??= List<native.WorkspaceFileEntry>.of(
+          entries,
+          growable: false,
+        );
+        updated[index] = _entryWithGitStatus(entry, gitStatus);
+      }
+    }
+    return unchanged ? null : updated ?? entries;
+  }
+
+  static native.WorkspaceFileGitStatus? _effectiveGitStatus(
+    native.WorkspaceFileEntry entry,
+    GitExplorerStatusSnapshot snapshot,
+  ) => switch (snapshot.statusFor(entry.relativePath)) {
+    GitExplorerStatus.untracked => native.WorkspaceFileGitStatus.untracked,
+    GitExplorerStatus.added => native.WorkspaceFileGitStatus.added,
+    GitExplorerStatus.modified => native.WorkspaceFileGitStatus.modified,
+    null => entry.gitStatus,
+  };
+
+  static native.WorkspaceFileEntry _entryWithGitStatus(
+    native.WorkspaceFileEntry entry,
+    native.WorkspaceFileGitStatus? gitStatus,
+  ) => native.WorkspaceFileEntry(
+    relativePath: entry.relativePath,
+    name: entry.name,
+    kind: entry.kind,
+    size: entry.size,
+    modifiedMillis: entry.modifiedMillis,
+    contentToken: entry.contentToken,
+    isIgnored: entry.isIgnored,
+    isHidden: entry.isHidden,
+    isSymlink: entry.isSymlink,
+    isProtected: entry.isProtected,
+    hasChildrenHint: entry.hasChildrenHint,
+    gitStatus: gitStatus,
+  );
 
   Future<native.WorkspaceExplorerTreeProjection> projectExplorerTree({
     required String workspaceName,

@@ -8,28 +8,7 @@ part of 'workspace_explorer.dart';
 bool workspaceExplorerDirectoryChildrenUnchanged(
   List<native.WorkspaceFileEntry>? previous,
   List<native.WorkspaceFileEntry> current,
-) {
-  if (previous == null || previous.length != current.length) return false;
-  for (var index = 0; index < current.length; index++) {
-    final a = previous[index];
-    final b = current[index];
-    if (a.relativePath != b.relativePath ||
-        a.name != b.name ||
-        a.kind != b.kind ||
-        a.size != b.size ||
-        a.modifiedMillis != b.modifiedMillis ||
-        a.contentToken != b.contentToken ||
-        a.isIgnored != b.isIgnored ||
-        a.isHidden != b.isHidden ||
-        a.isSymlink != b.isSymlink ||
-        a.isProtected != b.isProtected ||
-        a.hasChildrenHint != b.hasChildrenHint ||
-        a.gitStatus != b.gitStatus) {
-      return false;
-    }
-  }
-  return true;
-}
+) => workspaceFileDirectoryChildrenUnchanged(previous, current);
 
 extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
   void _listenForRevealRequest() {
@@ -116,17 +95,20 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
 
   Future<void> _replaceDirectoryChildren(
     String relativePath,
-    List<native.WorkspaceFileEntry> children,
+    List<native.WorkspaceFileEntry> rawChildren,
+    GitExplorerStatusSnapshot snapshot,
   ) {
     final generation = _nativeProjectionGeneration;
     // A watcher event can overlap user-triggered refreshes; serialize native
     // versions so a later directory replacement never races an earlier one.
     final update = _nativeProjectionQueue.then((_) async {
       if (!mounted || generation != _nativeProjectionGeneration) return;
-      if (workspaceExplorerDirectoryChildrenUnchanged(
+      final children = _workspaceFiles.prepareExplorerDirectoryRefresh(
+        rawChildren,
+        snapshot,
         _childrenByDirectory[relativePath],
-        children,
-      )) {
+      );
+      if (children == null) {
         await _syncWatchedDirectories();
         return;
       }
