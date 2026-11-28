@@ -37,7 +37,10 @@ class WorkspaceExplorerWatchRefreshQueue {
       _drainIfReady();
       return;
     }
-    if (_urgent) return;
+    // Once a trailing batch is due, the active read's completion will
+    // drain it immediately. More notifications only add pending paths;
+    // resetting debounce timers cannot change that deadline.
+    if (_urgent || _overdue) return;
     _timer?.cancel();
     _timer = Timer(debounce, _drainIfReady);
     _maxWaitTimer ??= Timer(maxWait, _drainIfReady);
@@ -45,14 +48,16 @@ class WorkspaceExplorerWatchRefreshQueue {
 
   void _drainIfReady() {
     if (_disposed || _pending.isEmpty) return;
-    if (_inFlight) {
-      _overdue = true;
-      return;
-    }
+    // Both deadlines are redundant once a pending batch is ready,
+    // including while another read is still in flight.
     _timer?.cancel();
     _timer = null;
     _maxWaitTimer?.cancel();
     _maxWaitTimer = null;
+    if (_inFlight) {
+      _overdue = true;
+      return;
+    }
     _overdue = false;
     _inFlight = true;
     _urgent = false;
