@@ -127,6 +127,292 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 
 void main() {
   test(
+    'compact initial index preserves order, missing bindings and late entries',
+    () {
+      final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
+      final next = WorkspaceExplorerProjectionIndex();
+      final oracle = FullIndex(projection([]));
+      final first = delta(
+        changed: [
+          children('z', [
+            entry('z/last'),
+            entry('z/first'),
+            entry('z/unbound'),
+          ]),
+          children('', [
+            entry('z', directory: true),
+            entry('a', directory: true),
+          ]),
+          children('a', [entry('a/file')]),
+        ],
+        bindings: [
+          binding('a/file'),
+          binding('z/first'),
+          binding('z'),
+          binding('z/last'),
+          binding('z/first'),
+          binding('missing/file'),
+          binding('a'),
+        ],
+      );
+      final empty = next.loadedDirectoryPaths;
+      final updates = [
+        first,
+        delta(
+          changed: [
+            children('missing', [entry('missing/file')]),
+          ],
+        ),
+        delta(
+          bindings: [binding('z/unbound')],
+          removedBindings: ['path:z/first'],
+        ),
+        delta(
+          changed: [
+            children('z', [entry('z/last', revision: 2), entry('z/unbound')]),
+          ],
+          removedBindings: ['path:z/first'],
+        ),
+        delta(removed: ['missing']),
+        delta(
+          changed: [
+            children('missing', [entry('missing/file', revision: 2)]),
+          ],
+        ),
+        delta(bindings: [binding('z/last', id: 'alias')]),
+      ];
+      for (final update in updates) {
+        old.apply(update);
+        next.apply(update);
+        oracle.apply(update);
+        expectParity(next, oracle);
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+        for (final path in next.entryByPath.keys) {
+          expect(next.entryByPath[path], same(old.entryByPath[path]));
+        }
+      }
+      expect(empty, isEmpty);
+      expect(next.loadedDirectoryPaths, {'', 'z', 'a', 'missing'});
+      expect(next.entryByNodeId['path:missing/file']!.size, BigInt.from(2));
+      expect(next.boundNodeIdsForPaths({'z/last'}).toList(), [
+        'alias',
+        'path:z/last',
+      ]);
+      next.clear();
+      old.clear();
+      final snapshot = next.loadedDirectoryPaths;
+      final emptyRoot = delta(changed: [children('', [])]);
+      next.apply(emptyRoot);
+      old.apply(emptyRoot);
+      expect(snapshot, isEmpty);
+      expect(next.loadedDirectoryPaths, {''});
+      expect(next.entryByPath, isEmpty);
+      expect(next.loadedDirectoryPaths, old.loadedDirectoryPaths);
+    },
+  );
+
+  test('compact initial index rejects malformed or overlapping candidates', () {
+    final invalid = [
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+          children('a', [
+            entry('a/duplicate'),
+            entry('a/duplicate', revision: 2),
+          ]),
+        ],
+        bindings: [binding('root.txt'), binding('a/duplicate')],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt'), entry('a/file', revision: 2)]),
+          children('a', [entry('a/file', revision: 3)]),
+        ],
+        bindings: [binding('root.txt'), binding('a/file')],
+      ),
+      delta(
+        changed: [
+          children('a', [entry('a/old')]),
+          children('a', [entry('a/new')]),
+        ],
+        bindings: [binding('a/old'), binding('a/new')],
+      ),
+      delta(
+        changed: [
+          children('a/..', [entry('a/../file')]),
+        ],
+        bindings: [binding('a/../file')],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+        ],
+        bindings: [
+          binding('root.txt'),
+          binding('root.txt', id: 'custom'),
+        ],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+        ],
+        removed: [''],
+        bindings: [binding('root.txt')],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+        ],
+        removedBindings: ['path:root.txt'],
+        bindings: [binding('root.txt')],
+      ),
+    ];
+    for (final initial in invalid) {
+      final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
+      final next = WorkspaceExplorerProjectionIndex();
+      final oracle = FullIndex(projection([]));
+      final retained = next.loadedDirectoryPaths;
+      for (final update in [
+        initial,
+        delta(
+          changed: [
+            children('later', [entry('later/file')]),
+          ],
+          bindings: [binding('later/file')],
+        ),
+        delta(removed: ['a', 'a/..', 'later']),
+      ]) {
+        old.apply(update);
+        next.apply(update);
+        oracle.apply(update);
+        expectParity(next, oracle);
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+      }
+      expect(retained, isEmpty);
+    }
+  });
+
+  test('compact initial index does not discard existing latent bindings', () {
+    final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
+    final next = WorkspaceExplorerProjectionIndex();
+    final oracle = FullIndex(projection([]));
+    for (final update in [
+      delta(bindings: [binding('late/file')]),
+      delta(
+        changed: [
+          children('late', [entry('late/file')]),
+        ],
+      ),
+      delta(removed: ['late']),
+      delta(
+        changed: [
+          children('late', [entry('late/file', revision: 2)]),
+        ],
+      ),
+    ]) {
+      old.apply(update);
+      next.apply(update);
+      oracle.apply(update);
+      expectParity(next, oracle);
+      expect(next.entryByNodeId.keys.toList(), old.entryByNodeId.keys.toList());
+    }
+    expect(next.entryByNodeId['path:late/file']!.size, BigInt.from(2));
+  });
+
+  test(
+    'benchmark compact initial Explorer entry index',
+    () {
+      for (final (folders, files) in [(1, 40000), (2000, 20)]) {
+        final dirs = folders == 1
+            ? [
+                children('', [
+                  for (var i = 0; i < files; i++) entry('file-$i'),
+                ]),
+              ]
+            : [
+                children('', [
+                  for (var i = 0; i < folders; i++)
+                    entry('dir-$i', directory: true),
+                ]),
+                for (var i = 0; i < folders; i++)
+                  children('dir-$i', [
+                    for (var j = 0; j < files; j++) entry('dir-$i/file-$j'),
+                  ]),
+              ];
+        final bindings = [
+          for (final dir in dirs)
+            for (final row in dir.children) binding(row.relativePath),
+        ]..sort((a, b) => a.nodeId.compareTo(b.nodeId));
+        final initial = delta(changed: dirs, bindings: bindings);
+        final expectedPaths = [
+          for (final dir in dirs)
+            for (final row in dir.children) row.relativePath,
+        ];
+        final expectedIds = expectedPaths.map((p) => 'path:$p').toList();
+        final expectedEntries = {
+          for (final dir in dirs)
+            for (final row in dir.children) row.relativePath: row,
+        };
+        int run(bool compact) {
+          final index = WorkspaceExplorerProjectionIndex(
+            compactInitial: compact,
+          );
+          final clock = Stopwatch()..start();
+          index.apply(initial);
+          final watched = index.loadedDirectoryPaths;
+          clock.stop();
+          expect(watched.length, dirs.length);
+          expect(index.entryByPath.keys.toList(), expectedPaths);
+          expect(index.entryByNodeId.keys.toList(), expectedIds);
+          expect(
+            expectedPaths.every(
+              (p) =>
+                  identical(index.entryByPath[p], expectedEntries[p]) &&
+                  identical(index.entryByNodeId['path:$p'], expectedEntries[p]),
+            ),
+            isTrue,
+          );
+          return clock.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 7; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Initial entry index folders=$folders files=${folders * files} entries=${bindings.length} before=${before[3] / 1000} after=${after[3] / 1000} speedup=${before[3] / after[3]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
     'profile decoded directory updates through tree publication',
     () async {
       final service = WorkspaceFileService();

@@ -7,6 +7,7 @@ final class WorkspaceExplorerProjectionIndex {
   WorkspaceExplorerProjectionIndex({
     this.sparseMetadata = true,
     this.sparseStructure = true,
+    this.compactInitial = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -16,6 +17,10 @@ final class WorkspaceExplorerProjectionIndex {
 
   /// Also patch bounded ordered insertions and deletions.
   final bool sparseStructure;
+
+  /// Build an initially empty direct index without a second path set
+  /// or a redundant binding-resolution pass.
+  final bool compactInitial;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -68,6 +73,18 @@ final class WorkspaceExplorerProjectionIndex {
   }
 
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
+    if (compactInitial &&
+        _directPaths &&
+        childrenByDirectory.isEmpty &&
+        entryByPath.isEmpty &&
+        entryByNodeId.isEmpty &&
+        _bindingPaths.isEmpty &&
+        delta.removedDirectoryPaths.isEmpty &&
+        delta.removedBindingNodeIds.isEmpty &&
+        delta.changedDirectories.isNotEmpty &&
+        _trySeedDirectIndex(delta)) {
+      return;
+    }
     if (sparseMetadata && _directPaths && _tryApplySparse(delta)) return;
     final affectedDirectories = <String>{
       ...delta.removedDirectoryPaths,
@@ -132,6 +149,49 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// The empty graph has no old paths or bindings to reconcile.
+  /// Keep the usual directory/child insertion order, and leave missing
+  /// bindings unresolved until a later directory arrives. A malformed
+  /// candidate is discarded synchronously before the legacy path runs.
+  bool _trySeedDirectIndex(native.WorkspaceExplorerProjectionDelta delta) {
+    for (final binding in delta.changedBindings) {
+      if (!_isDirectBinding(binding)) {
+        clear();
+        return false;
+      }
+      _bindingPaths[binding.nodeId] = binding.relativePath;
+    }
+
+    for (final directory in delta.changedDirectories) {
+      final path = directory.relativePath;
+      if (childrenByDirectory.containsKey(path) ||
+          !_isCanonicalDirectoryPath(path)) {
+        clear();
+        return false;
+      }
+      _putDirectory(path, directory.children);
+      final prefix = path.isEmpty ? '' : '$path/';
+      for (final entry in directory.children) {
+        final relative = entry.relativePath;
+        // Direct ownership makes the final path map itself a uniqueness
+        // check; no temporary set of every child path is needed.
+        if (!_isDirectChild(relative, prefix) ||
+            entryByPath.containsKey(relative)) {
+          clear();
+          return false;
+        }
+        entryByPath[relative] = entry;
+        final id = _nodeId(relative);
+        if (_bindingPaths[id] == relative) {
+          entryByNodeId[id] = entry;
+        }
+      }
+    }
+    // Every resolved binding was encountered in the ordered child walk.
+    // Bindings for absent entries stay in _bindingPaths, not entryByNodeId.
+    return true;
   }
 
   /// Prove every affected directory before touching any live index. A
@@ -378,12 +438,7 @@ final class WorkspaceExplorerProjectionIndex {
     native.WorkspaceExplorerDirectoryChildren directory,
   ) {
     final path = directory.relativePath;
-    if (path.isNotEmpty &&
-        path
-            .split('/')
-            .any((part) => part.isEmpty || part == '.' || part == '..')) {
-      return false;
-    }
+    if (!_isCanonicalDirectoryPath(path)) return false;
     final prefix = path.isEmpty ? '' : '$path/';
     final seen = <String>{};
     for (final entry in directory.children) {
@@ -394,6 +449,12 @@ final class WorkspaceExplorerProjectionIndex {
     }
     return true;
   }
+
+  static bool _isCanonicalDirectoryPath(String path) =>
+      path.isEmpty ||
+      !path
+          .split('/')
+          .any((part) => part.isEmpty || part == '.' || part == '..');
 
   static bool _isDirectChild(String relative, String prefix) {
     if (!relative.startsWith(prefix)) return false;
