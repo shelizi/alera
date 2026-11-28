@@ -215,29 +215,24 @@ impl WorkspaceTree {
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
             Err(error) => return Err(error),
         };
-        for entry in directory {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
-                continue;
-            }
-            if !self.visibility.includes_entry(&entry, kind.is_dir()) {
-                continue;
-            }
-            // Defer relative path construction until the sorted row is
-            // actually visible. Preserve the OS filename on the unlikely
-            // non-Unicode fallback, while reusing the common UTF-8 name.
-            entries.push(
-                || {
-                    let (name, original) = match entry.file_name().into_string() {
-                        Ok(name) => (name, None),
-                        Err(original) => (original.to_string_lossy().into_owned(), Some(original)),
-                    };
-                    (name, kind.is_dir(), original)
-                },
-                |entry| (entry.0.as_str(), entry.1),
-            );
-        }
+        self.visibility
+            .visit_visible_directory_entries(directory, |entry, is_directory| {
+                // Defer relative path construction until the sorted row is
+                // actually visible. Preserve the OS filename on the unlikely
+                // non-Unicode fallback, while reusing the common UTF-8 name.
+                entries.push(
+                    || {
+                        let (name, original) = match entry.file_name().into_string() {
+                            Ok(name) => (name, None),
+                            Err(original) => {
+                                (original.to_string_lossy().into_owned(), Some(original))
+                            }
+                        };
+                        (name, is_directory, original)
+                    },
+                    |entry| (entry.0.as_str(), entry.1),
+                );
+            })?;
         // Every direct child consumes at least one visible row. Descendants
         // of expanded children can only reduce this remaining budget, so
         // no row beyond this stable sorted prefix can ever be displayed.
@@ -467,6 +462,87 @@ mod tests {
         }
     }
 
+    impl WorkspaceTree {
+        fn load_children_before_parallel_visibility(
+            &self,
+            relative: &Path,
+            depth: usize,
+            rows: &mut Vec<TreeRow>,
+            truncated: &mut bool,
+        ) -> io::Result<()> {
+            if depth >= MAX_TREE_DEPTH {
+                *truncated = true;
+                return Ok(());
+            }
+            let remaining = MAX_TREE_ROWS.saturating_sub(rows.len());
+            let mut entries = DesktopDirectoryPrefix::new(remaining);
+            let directory = match fs::read_dir(self.root.join(relative)) {
+                Ok(directory) => directory,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            for entry in directory {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                    continue;
+                }
+                if !self.visibility.includes_entry(&entry, kind.is_dir()) {
+                    continue;
+                }
+                // Defer relative path construction until the sorted row is
+                // actually visible. Preserve the OS filename on the unlikely
+                // non-Unicode fallback, while reusing the common UTF-8 name.
+                entries.push(
+                    || {
+                        let (name, original) = match entry.file_name().into_string() {
+                            Ok(name) => (name, None),
+                            Err(original) => {
+                                (original.to_string_lossy().into_owned(), Some(original))
+                            }
+                        };
+                        (name, kind.is_dir(), original)
+                    },
+                    |entry| (entry.0.as_str(), entry.1),
+                );
+            }
+            // Every direct child consumes at least one visible row. Descendants
+            // of expanded children can only reduce this remaining budget, so
+            // no row beyond this stable sorted prefix can ever be displayed.
+            let (entries, omitted) = entries.finish(|entry| (entry.0.as_str(), entry.1));
+            *truncated |= omitted;
+            for (name, is_directory, original) in entries {
+                if rows.len() >= MAX_TREE_ROWS {
+                    *truncated = true;
+                    break;
+                }
+                let path = relative.join(
+                    original
+                        .as_deref()
+                        .unwrap_or_else(|| std::ffi::OsStr::new(&name)),
+                );
+                let expanded = is_directory && self.expanded.contains(&path);
+                let recurse = expanded.then(|| path.clone());
+                rows.push(TreeRow {
+                    relative_path: path,
+                    name,
+                    depth,
+                    is_directory,
+                    expanded,
+                });
+                if let Some(path) = recurse {
+                    self.load_children_before_parallel_visibility(
+                        &path,
+                        depth + 1,
+                        rows,
+                        truncated,
+                    )?;
+                }
+            }
+            Ok(())
+        }
+    }
+
     fn wide_tree_fixture(count: usize) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join(".gitignore"), "*.tmp\n").unwrap();
@@ -629,6 +705,77 @@ mod tests {
         (rows, truncated)
     }
 
+    fn listing_with_parallel_policy(tree: &WorkspaceTree, optimized: bool) -> (Vec<TreeRow>, bool) {
+        let mut rows = Vec::new();
+        let mut truncated = false;
+        if optimized {
+            tree.load_children(Path::new(""), 0, &mut rows, &mut truncated)
+                .unwrap();
+        } else {
+            tree.load_children_before_parallel_visibility(
+                Path::new(""),
+                0,
+                &mut rows,
+                &mut truncated,
+            )
+            .unwrap();
+        }
+        (rows, truncated)
+    }
+
+    #[test]
+    #[ignore = "GPUI parallel visibility filesystem benchmark"]
+    fn benchmark_parallel_workspace_tree_visibility() {
+        use std::time::{Duration, Instant};
+        for count in [1500, 6000] {
+            let root = wide_tree_fixture(count);
+            let mut tree = WorkspaceTree::new_with_options(
+                root.path(),
+                ExplorerVisibilityOptions {
+                    show_ignored: true,
+                    show_hidden: true,
+                },
+            )
+            .unwrap();
+            tree.reveal_directory(Path::new("src/deep/visible/a-subdirectory"))
+                .unwrap();
+            for (show_ignored, show_hidden) in [(false, false), (false, true), (true, true)] {
+                tree.set_visibility_options(ExplorerVisibilityOptions {
+                    show_ignored,
+                    show_hidden,
+                })
+                .unwrap();
+                let expected = listing_with_parallel_policy(&tree, false);
+                assert_eq!(listing_with_parallel_policy(&tree, true), expected);
+                let mut before = Vec::new();
+                let mut after = Vec::new();
+                for round in 0..7 {
+                    for optimized in if round % 2 == 0 {
+                        [false, true]
+                    } else {
+                        [true, false]
+                    } {
+                        let start = Instant::now();
+                        let actual = listing_with_parallel_policy(&tree, optimized);
+                        let elapsed = start.elapsed();
+                        assert_eq!(actual, expected);
+                        if optimized {
+                            after.push(elapsed);
+                        } else {
+                            before.push(elapsed);
+                        }
+                    }
+                }
+                fn median_ms(values: &mut [Duration]) -> f64 {
+                    values.sort();
+                    values[values.len() / 2].as_secs_f64() * 1000.0
+                }
+                let before = median_ms(&mut before);
+                let after = median_ms(&mut after);
+                println!("GPUI parallel visibility entries={count} show_ignored={show_ignored} show_hidden={show_hidden} rows={} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", expected.0.len(), before / after);
+            }
+        }
+    }
     #[test]
     #[ignore = "GPUI wide directory bounded collection filesystem benchmark"]
     fn benchmark_bounded_workspace_tree_collection() {
