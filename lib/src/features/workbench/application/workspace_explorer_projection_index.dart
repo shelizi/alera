@@ -12,6 +12,7 @@ final class WorkspaceExplorerProjectionIndex {
     this.compactReplacement = true,
     this.compactBindingDeltas = true,
     this.compactBulkRemoval = true,
+    this.compactDirectoryReplacement = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -37,6 +38,9 @@ final class WorkspaceExplorerProjectionIndex {
 
   /// Retain the small surviving indexes during large directory removals.
   final bool compactBulkRemoval;
+
+  /// Fuse validation and reindexing for large existing directory replacements.
+  final bool compactDirectoryReplacement;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -184,6 +188,13 @@ final class WorkspaceExplorerProjectionIndex {
       return;
     }
     if (sparseMetadata && _directPaths && _tryApplySparse(delta)) return;
+    if (compactDirectoryReplacement &&
+        _directPaths &&
+        delta.changedDirectories.length == 1 &&
+        delta.removedDirectoryPaths.isEmpty &&
+        _tryReplaceLoadedDirectory(delta)) {
+      return;
+    }
     final affectedDirectories = <String>{
       ...delta.removedDirectoryPaths,
       for (final directory in delta.changedDirectories) directory.relativePath,
@@ -250,6 +261,88 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// The sparse planner has declined a single large directory replacement.
+  /// Reuse the final path map to prove uniqueness while building it. If a
+  /// malformed row or binding is encountered, rebuild from the already
+  /// updated authoritative directory/binding maps in the original order.
+  bool _tryReplaceLoadedDirectory(
+    native.WorkspaceExplorerProjectionDelta delta,
+  ) {
+    final directory = delta.changedDirectories.single;
+    final path = directory.relativePath;
+    final previous = childrenByDirectory[path];
+    final rows = directory.children;
+    if (previous == null ||
+        (previous.length <= _maxStructuralEdits &&
+            rows.length <= _maxStructuralEdits)) {
+      return false;
+    }
+
+    final allRowsAffected = previous.length == entryByPath.length;
+    if (allRowsAffected) {
+      entryByPath.clear();
+      entryByNodeId.clear();
+    } else if (!compactBulkRemoval || !_tryPruneAffectedDirectories({path})) {
+      for (final entry in previous) {
+        entryByPath.remove(entry.relativePath);
+        entryByNodeId.remove(_nodeId(entry.relativePath));
+      }
+    }
+    _putDirectory(path, rows);
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      if (!allRowsAffected) entryByNodeId.remove(id);
+    }
+
+    final prefix = path.isEmpty ? '' : '$path/';
+    List<native.WorkspaceExplorerEntryBinding>? externalBindings;
+    for (final binding in delta.changedBindings) {
+      final id = binding.nodeId;
+      final relative = binding.relativePath;
+      _bindingPaths[id] = relative;
+      _directPaths =
+          _directPaths &&
+          id.length == relative.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(relative, 5);
+      if (_directPaths && !_isDirectChild(relative, prefix)) {
+        (externalBindings ??= []).add(binding);
+      }
+    }
+    if (_directPaths) {
+      for (final entry in rows) {
+        final relative = entry.relativePath;
+        if (!_isDirectChild(relative, prefix) ||
+            entryByPath.containsKey(relative)) {
+          _directPaths = false;
+          break;
+        }
+        entryByPath[relative] = entry;
+        final id = _nodeId(relative);
+        if (_bindingPaths[id] == relative) entryByNodeId[id] = entry;
+      }
+    }
+    if (!_directPaths) {
+      _rebuildEntryIndexes();
+      return true;
+    }
+
+    // Canonical changed bindings owned by the replaced directory have
+    // already been resolved in child order (or remain latent). Only
+    // external bindings need the legacy final resolution pass.
+    if (externalBindings != null) {
+      for (final binding in externalBindings) {
+        final entry = entryByPath[binding.relativePath];
+        if (entry == null) {
+          entryByNodeId.remove(binding.nodeId);
+        } else {
+          entryByNodeId[binding.nodeId] = entry;
+        }
+      }
+    }
+    return true;
   }
 
   /// This runs only after the bounded sparse planner declined the delta.
