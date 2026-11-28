@@ -30,6 +30,8 @@ class DirectoryTreeController extends ChangeNotifier {
   /// * [autoExpandVisibleRoot]: If true, ensures the root node is expanded so children are visible immediately.
   /// * [lazyLookupIndexes]: For immutable snapshots, defer path/entry-ID lookup
   ///   indexes until their first use. Node-ID navigation does not require them.
+  /// * [incrementalStateRetention]: Use complete graph deltas in [rebuild]
+  ///   to retain expansion/selection membership when their state is tracked.
   DirectoryTreeController({
     required TreeData data,
     ExpansionController? expansions,
@@ -39,11 +41,15 @@ class DirectoryTreeController extends ChangeNotifier {
     this.autoExpandVisibleRoot = true,
     this.lazyLookupIndexes = false,
     this.immutableVisibleRows = false,
-  })  : _data = data,
+    bool trackExpansionChanges = false,
+    bool incrementalStateRetention = false,
+  })  : _incrementalStateRetention = incrementalStateRetention,
+        _data = data,
         _ownsExpansions = expansions == null,
         _ownsSelection = selection == null,
         expansions = expansions ??
             ExpansionController(
+              trackChanges: trackExpansionChanges,
               initiallyExpanded: _initialExpandedIds(
                 data,
                 includeVisibleRoot: autoExpandVisibleRoot,
@@ -151,6 +157,11 @@ class DirectoryTreeController extends ChangeNotifier {
   Map<String, String>? _idByVirtualPath;
   Map<String, String>? _idByEntryId;
   bool _suppressBubble = false;
+  final bool _incrementalStateRetention;
+  TreeData? _retainedStateData;
+  ExpansionChangeView? _retainedExpansion;
+  int? _retainedSelectionRevision;
+
   void _relaySelection() {
     if (_suppressBubble) return;
     notifyListeners();
@@ -167,11 +178,18 @@ class DirectoryTreeController extends ChangeNotifier {
   ///   longer exist in [next] are silently dropped.
   /// * If [reseedFromCore] is true, the UI state is reset to match the `isExpanded`
   ///   and `isSelected` flags defined in the [next] data model itself.
+  ///
+  /// [changedNodeIds] is optional, and must include every added, removed
+  /// or replaced node ID since the controller's previous graph. Null means
+  /// unknown/full replacement. The incremental retention option uses it
+  /// only with a validated prior membership and tracked state revisions.
   void rebuild(
     TreeData next, {
     bool tryPreserveState = true,
     bool reseedFromCore = false,
+    Set<String>? changedNodeIds,
   }) {
+    final previous = _data;
     _data = next;
     // Invalidate before sub-controller listeners can look up the new data.
     // The two indexes are independent; an entry-ID query does not allocate
@@ -188,9 +206,16 @@ class DirectoryTreeController extends ChangeNotifier {
     _suppressBubble = true;
     try {
       if (tryPreserveState) {
-        expansions.retainWhere(exists);
-        selection.retainWhere(exists);
+        if (_incrementalStateRetention) {
+          _retainState(previous, next, changedNodeIds, exists);
+        } else {
+          expansions.retainWhere(exists);
+          selection.retainWhere(exists);
+        }
       } else {
+        _retainedStateData = null;
+        _retainedExpansion = null;
+        _retainedSelectionRevision = null;
         expansions.collapseAll();
         selection.clear();
       }
@@ -221,6 +246,67 @@ class DirectoryTreeController extends ChangeNotifier {
     _recomputeVisible();
     if (!lazyLookupIndexes) _rebuildVirtualIndex();
     notifyListeners();
+  }
+
+  void _retainState(
+    TreeData previous,
+    TreeData next,
+    Set<String>? changed,
+    bool Function(String) exists,
+  ) {
+    final reuse = changed != null && identical(_retainedStateData, previous);
+    final priorExpansion = _retainedExpansion;
+    final priorSelection = _retainedSelectionRevision;
+    // Any failed/reentrant retention must not leave a usable old baseline.
+    _retainedStateData = null;
+    _retainedExpansion = null;
+    _retainedSelectionRevision = null;
+
+    expansions.performBatch(() {
+      final current = expansions.expandedIds;
+      final touched =
+          reuse && priorExpansion != null && current is ExpansionChangeView
+              ? current.changesSince(priorExpansion)
+              : null;
+      if (touched == null) {
+        expansions.retainWhere(exists);
+      } else {
+        void removeMissing(String id) {
+          if (expansions.isExpanded(id) && !exists(id)) {
+            expansions.setExpanded(id, false);
+          }
+        }
+
+        for (final id in changed!) {
+          removeMissing(id);
+        }
+        // A direct expansion mutation can introduce an arbitrary ID even
+        // when it never appeared in either graph.
+        for (final id in touched) {
+          removeMissing(id);
+        }
+      }
+      // Capture before deferred listeners run; their subsequent mutations
+      // must be included in the next revision delta.
+      final retained = expansions.expandedIds;
+      _retainedExpansion = retained is ExpansionChangeView ? retained : null;
+    });
+
+    selection.performBatch(() {
+      final revision = selection.membershipRevision;
+      if (reuse && revision != null && revision == priorSelection) {
+        final removed = <String>[
+          for (final id in changed)
+            if (selection.isSelected(id) && !exists(id)) id,
+        ];
+        if (removed.isNotEmpty) selection.removeAll(removed);
+      } else {
+        // A changed/externally owned selection may contain arbitrary IDs.
+        selection.retainWhere(exists);
+      }
+      _retainedSelectionRevision = selection.membershipRevision;
+    });
+    if (identical(_data, next)) _retainedStateData = next;
   }
 
   /// Expands all ancestor folders required to make the target node visible.

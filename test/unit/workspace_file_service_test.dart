@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/shared/infra/git/git_explorer_status.dart';
@@ -485,6 +486,22 @@ void main() {
 
       expect(identical(result, entries), isTrue);
       expect(identical(result.single, entry), isTrue);
+    });
+
+    test('empty Git status snapshot does not read any listing entry', () {
+      final entries = _CountedListing([
+        _workspaceEntry(
+          'main.dart',
+          gitStatus: native.WorkspaceFileGitStatus.modified,
+        ),
+      ]);
+      final result = service.applyGitStatusSnapshot(
+        entries,
+        const GitExplorerStatusSnapshot.empty(),
+      );
+      expect(result, same(entries));
+      expect(entries.reads, 0);
+      expect(result.single.gitStatus, native.WorkspaceFileGitStatus.modified);
     });
 
     test('reuses entries whose git status is already applied', () {
@@ -1304,3 +1321,25 @@ class const _EditorWrite({
   required final int tabSize,
   required final native.WorkspaceTextEncoding encoding,
 });
+
+final class _CountedListing extends ListBase<native.WorkspaceFileEntry> {
+  _CountedListing(this._entries);
+  final List<native.WorkspaceFileEntry> _entries;
+  int reads = 0;
+
+  @override
+  int get length => _entries.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('Immutable listing');
+
+  @override
+  native.WorkspaceFileEntry operator [](int index) {
+    reads++;
+    return _entries[index];
+  }
+
+  @override
+  void operator []=(int index, native.WorkspaceFileEntry value) =>
+      throw UnsupportedError('Immutable listing');
+}

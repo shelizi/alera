@@ -57,8 +57,42 @@ final class WorkspaceExplorerNodeSnapshots<V extends Object> {
   void clear() => replace(const []);
 
   void replace(Iterable<MapEntry<String, V>> entries) {
-    // The backing map is created here and never mutated after publication.
-    _base = UnmodifiableMapView(Map<String, V>.fromEntries(entries));
+    _replaceBase(Map<String, V>.fromEntries(entries));
+  }
+
+  /// Apply a native delta in remove-before-add order. On an empty,
+  /// unpublished/full-invalidated graph, install the initial nodes directly
+  /// as the compact base rather than filling and compacting the overlay.
+  void applyDelta<T>(
+    Iterable<String> removedKeys,
+    Iterable<T> changedValues, {
+    required String Function(T) keyOf,
+    required V Function(T) valueOf,
+    bool compactInitial = true,
+  }) {
+    if (compactInitial &&
+        _base.isEmpty &&
+        _changes.isEmpty &&
+        _pendingChangedKeys == null) {
+      // There are no existing keys to remove. Preserve a no-op snapshot.
+      if (changedValues.isNotEmpty) {
+        _replaceBase({
+          for (final value in changedValues) keyOf(value): valueOf(value),
+        });
+      }
+      return;
+    }
+    for (final key in removedKeys) {
+      remove(key);
+    }
+    for (final value in changedValues) {
+      put(keyOf(value), valueOf(value));
+    }
+  }
+
+  void _replaceBase(Map<String, V> owned) {
+    // This backing map was allocated here and is never mutated again.
+    _base = UnmodifiableMapView(owned);
     _changes.clear();
     _removedBaseKeys.clear();
     _appendedKeys.clear();

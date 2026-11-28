@@ -18,12 +18,20 @@ class SelectionController extends ChangeNotifier {
   /// * [state]: Optional initial state snapshot.
   SelectionController(
       {SelectionMode mode = SelectionMode.single, SelectionSet? state})
-      : _state = state ?? SelectionSet(mode: mode) {
+      : _ownsState = state == null,
+        _state = state ?? SelectionSet(mode: mode) {
     // Ensure injected state follows the requested mode.
     _state.mode = mode;
   }
 
   final SelectionSet _state;
+  final bool _ownsState;
+  int _revision = 0;
+
+  /// Membership revision, including changes inside a deferred batch.
+  /// Null for externally owned state, which may change without notification.
+  int? get membershipRevision => _ownsState ? _revision : null;
+
   bool _batching = false;
   bool _dirty = false;
 
@@ -33,7 +41,10 @@ class SelectionController extends ChangeNotifier {
   /// * [SelectionMode.multiple]: Allows multiple items to be selected.
   SelectionMode get mode => _state.mode;
 
-  set mode(SelectionMode value) => _state.mode = value;
+  set mode(SelectionMode value) {
+    _state.mode = value;
+    _revision++;
+  }
 
   /// Returns true if [id] is in the currently selected set.
   bool isSelected(String id) => _state.isSelected(id);
@@ -128,6 +139,7 @@ class SelectionController extends ChangeNotifier {
   }
 
   void _emitChange() {
+    _revision++;
     if (_batching) {
       _dirty = true;
     } else {

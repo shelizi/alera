@@ -1,3 +1,4 @@
+import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_controller_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_projection_index.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
@@ -111,6 +112,176 @@ void _expectControllerParity(
 }
 
 void main() {
+  test('bulk unique selection preserves order, notifications, filtering and anchor', () {
+    final fixture = _Fixture(8, 10);
+    final baseline = fixture.controller();
+    final next = fixture.controller();
+    addTearDown(() {
+      baseline.dispose();
+      baseline.selection.dispose();
+      next.dispose();
+      next.selection.dispose();
+    });
+    fixture.restoreBatched(baseline);
+    fixture.restoreBatched(next);
+    final rows = next.visibleNodes;
+    final included = rows.indexed
+        .where((entry) => entry.$1 % 3 != 0)
+        .map((entry) => entry.$2);
+    final ids = included.map((row) => row.id).toList();
+    var baselineNotifications = 0;
+    var nextNotifications = 0;
+    baseline.selection.addListener(() => baselineNotifications++);
+    next.selection.addListener(() => nextNotifications++);
+    for (final controller in [baseline, next]) {
+      controller.selection.selectOnly(rows.last.id);
+    }
+    for (var i = 0; i < 3; i++) {
+      final a = selectAllWorkspaceExplorerNodes(baseline, included.toList());
+      final b = selectAllWorkspaceExplorerNodes(
+        next,
+        included,
+        uniqueIds: true,
+      );
+      expect(a, ids.first);
+      expect(b, a);
+      expect(next.selection.selectedIds.toList(), ids);
+      expect(
+        next.selection.selectedIds.toList(),
+        baseline.selection.selectedIds.toList(),
+      );
+      expect(nextNotifications, baselineNotifications);
+      expect(next.visibleNodes, same(rows));
+    }
+    final notifications = nextNotifications;
+    expect(
+      selectAllWorkspaceExplorerNodes(
+        next,
+        const <tree.VisibleNode>[],
+        uniqueIds: true,
+      ),
+      isNull,
+    );
+    expect(next.selection.selectedIds.toList(), ids);
+    expect(nextNotifications, notifications);
+  });
+
+  test(
+    'bulk selection retains duplicate toggles and single selection fallback',
+    () {
+      final fixture = _Fixture(3, 3);
+      final controller = fixture.controller();
+      addTearDown(() {
+        controller.dispose();
+        controller.selection.dispose();
+      });
+      fixture.restoreBatched(controller);
+      final rows = controller.visibleNodes;
+      final duplicates = [
+        rows[0],
+        rows[1],
+        rows[0],
+        rows[2],
+        rows[1],
+        rows[3],
+        rows[0],
+      ];
+      expect(
+        selectAllWorkspaceExplorerNodes(controller, duplicates),
+        rows.first.id,
+      );
+      expect(controller.selection.selectedIds.toList(), [
+        rows[2].id,
+        rows[3].id,
+        rows[0].id,
+      ]);
+      controller.selection.mode = tree.SelectionMode.single;
+      final unique = rows.take(4);
+      expect(
+        selectAllWorkspaceExplorerNodes(controller, unique, uniqueIds: true),
+        rows.first.id,
+      );
+      expect(controller.selection.selectedIds, {rows[3].id});
+    },
+  );
+
+  test(
+    'benchmark streamed bulk Explorer selection',
+    () {
+      for (final shape in [(2000, 20), (10000, 4)]) {
+        final (folders, files) = shape;
+        final fixture = _Fixture(folders, files);
+        final controller = tree.DirectoryTreeController(
+          data: fixture.data,
+          selection: tree.SelectionController(mode: tree.SelectionMode.multi),
+          flattenStrategy: WorkspaceExplorerFlattenStrategy(),
+          lazyLookupIndexes: true,
+          immutableVisibleRows: true,
+          trackExpansionChanges: true,
+          incrementalStateRetention: true,
+        );
+        try {
+          fixture.restoreBatched(controller);
+          final visible = controller.visibleNodes;
+          expect(visible, isA<tree.IndexedVisibleRows>());
+          bool isBound(tree.VisibleNode row) =>
+              fixture.index.entryByNodeId.containsKey(row.id);
+          final expected = visible.where(isBound).map((row) => row.id).toList();
+          int run(bool bulk) {
+            final watch = Stopwatch();
+            var elapsed = 0;
+            for (var i = 0; i < 24; i++) {
+              watch
+                ..reset()
+                ..start();
+              final first = bulk
+                  ? selectAllWorkspaceExplorerNodes(
+                      controller,
+                      visible.where(isBound),
+                      uniqueIds: true,
+                    )
+                  : selectAllWorkspaceExplorerNodes(
+                      controller,
+                      visible.where(isBound).toList(growable: false),
+                    );
+              watch.stop();
+              elapsed += watch.elapsedMicroseconds;
+              expect(first, expected.first);
+              final actual = controller.selection.selectedIds;
+              expect(actual.length, expected.length);
+              expect(actual.first, expected.first);
+              expect(actual.last, expected.last);
+            }
+            expect(controller.selection.selectedIds.toList(), expected);
+            expect(controller.visibleNodes, same(visible));
+            return elapsed;
+          }
+
+          run(false);
+          run(true);
+          final before = <int>[];
+          final after = <int>[];
+          for (var i = 0; i < 7; i++) {
+            for (final bulk in i.isEven ? [false, true] : [true, false]) {
+              (bulk ? after : before).add(run(bulk));
+            }
+          }
+          before.sort();
+          after.sort();
+          // ignore: avoid_print
+          print(
+            'Streamed bulk selection folders=$folders selected=${expected.length} repeats=24 before=${before[3] / 1000} after=${after[3] / 1000} speedup=${before[3] / after[3]}',
+          );
+        } finally {
+          controller.dispose();
+          controller.selection.dispose();
+        }
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   test(
     'restore expands all saved folders with one visible-list recomputation',
     () {

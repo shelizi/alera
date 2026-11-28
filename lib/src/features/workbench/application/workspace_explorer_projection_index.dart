@@ -4,13 +4,54 @@ import 'package:alera/src/rust/api/workspace_files.dart' as native;
 /// structure and bindings; only direct, uniquely owned directory children
 /// are patched incrementally. Consumers must not mutate the exposed maps.
 final class WorkspaceExplorerProjectionIndex {
+  WorkspaceExplorerProjectionIndex({
+    this.sparseMetadata = true,
+    this.sparseStructure = true,
+    this.compactInitial = true,
+  });
+
+  static const _maxStructuralEdits = 64;
+
+  /// Patch same-order canonical directories without rebuilding their maps.
+  final bool sparseMetadata;
+
+  /// Also patch bounded ordered insertions and deletions.
+  final bool sparseStructure;
+
+  /// Build an initially empty direct index without a second path set
+  /// or a redundant binding-resolution pass.
+  final bool compactInitial;
+
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
   final entryByNodeId = <String, native.WorkspaceFileEntry>{};
   final _bindingPaths = <String, String>{};
   bool _directPaths = true;
 
+  Set<String>? _loadedDirectoryPaths;
+
+  /// Watch registration depends on directory membership, not entry
+  /// metadata or the order of a directory's children. Publish one
+  /// immutable key snapshot until a directory actually enters or leaves.
+  Set<String> get loadedDirectoryPaths => _loadedDirectoryPaths ??=
+      Set<String>.unmodifiable(childrenByDirectory.keys);
+
+  void _putDirectory(String path, List<native.WorkspaceFileEntry> children) {
+    if (_loadedDirectoryPaths != null &&
+        !childrenByDirectory.containsKey(path)) {
+      _loadedDirectoryPaths = null;
+    }
+    childrenByDirectory[path] = children;
+  }
+
+  void _removeDirectory(String path) {
+    if (childrenByDirectory.remove(path) != null) {
+      _loadedDirectoryPaths = null;
+    }
+  }
+
   void clear() {
+    if (childrenByDirectory.isNotEmpty) _loadedDirectoryPaths = null;
     childrenByDirectory.clear();
     entryByPath.clear();
     entryByNodeId.clear();
@@ -21,7 +62,7 @@ final class WorkspaceExplorerProjectionIndex {
   void replace(native.WorkspaceExplorerTreeProjection projection) {
     clear();
     for (final directory in projection.directories) {
-      childrenByDirectory[directory.relativePath] = directory.children;
+      _putDirectory(directory.relativePath, directory.children);
       _directPaths = _directPaths && _isDirectDirectory(directory);
     }
     for (final binding in projection.entryBindings) {
@@ -32,6 +73,19 @@ final class WorkspaceExplorerProjectionIndex {
   }
 
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
+    if (compactInitial &&
+        _directPaths &&
+        childrenByDirectory.isEmpty &&
+        entryByPath.isEmpty &&
+        entryByNodeId.isEmpty &&
+        _bindingPaths.isEmpty &&
+        delta.removedDirectoryPaths.isEmpty &&
+        delta.removedBindingNodeIds.isEmpty &&
+        delta.changedDirectories.isNotEmpty &&
+        _trySeedDirectIndex(delta)) {
+      return;
+    }
+    if (sparseMetadata && _directPaths && _tryApplySparse(delta)) return;
     final affectedDirectories = <String>{
       ...delta.removedDirectoryPaths,
       for (final directory in delta.changedDirectories) directory.relativePath,
@@ -57,10 +111,10 @@ final class WorkspaceExplorerProjectionIndex {
     }
 
     for (final path in delta.removedDirectoryPaths) {
-      childrenByDirectory.remove(path);
+      _removeDirectory(path);
     }
     for (final directory in delta.changedDirectories) {
-      childrenByDirectory[directory.relativePath] = directory.children;
+      _putDirectory(directory.relativePath, directory.children);
     }
     for (final id in delta.removedBindingNodeIds) {
       _bindingPaths.remove(id);
@@ -95,6 +149,230 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// The empty graph has no old paths or bindings to reconcile.
+  /// Keep the usual directory/child insertion order, and leave missing
+  /// bindings unresolved until a later directory arrives. A malformed
+  /// candidate is discarded synchronously before the legacy path runs.
+  bool _trySeedDirectIndex(native.WorkspaceExplorerProjectionDelta delta) {
+    for (final binding in delta.changedBindings) {
+      if (!_isDirectBinding(binding)) {
+        clear();
+        return false;
+      }
+      _bindingPaths[binding.nodeId] = binding.relativePath;
+    }
+
+    for (final directory in delta.changedDirectories) {
+      final path = directory.relativePath;
+      if (childrenByDirectory.containsKey(path) ||
+          !_isCanonicalDirectoryPath(path)) {
+        clear();
+        return false;
+      }
+      _putDirectory(path, directory.children);
+      final prefix = path.isEmpty ? '' : '$path/';
+      for (final entry in directory.children) {
+        final relative = entry.relativePath;
+        // Direct ownership makes the final path map itself a uniqueness
+        // check; no temporary set of every child path is needed.
+        if (!_isDirectChild(relative, prefix) ||
+            entryByPath.containsKey(relative)) {
+          clear();
+          return false;
+        }
+        entryByPath[relative] = entry;
+        final id = _nodeId(relative);
+        if (_bindingPaths[id] == relative) {
+          entryByNodeId[id] = entry;
+        }
+      }
+    }
+    // Every resolved binding was encountered in the ordered child walk.
+    // Bindings for absent entries stay in _bindingPaths, not entryByNodeId.
+    return true;
+  }
+
+  /// Prove every affected directory before touching any live index. A
+  /// retained ordered run inherits the already validated direct ownership;
+  /// only inserted paths need new ownership and uniqueness checks.
+  bool _tryApplySparse(native.WorkspaceExplorerProjectionDelta delta) {
+    if ((delta.changedDirectories.isEmpty &&
+            delta.removedDirectoryPaths.isEmpty) ||
+        (!sparseStructure && delta.removedDirectoryPaths.isNotEmpty) ||
+        !delta.changedBindings.every(_isDirectBinding)) {
+      return false;
+    }
+    final seen = <String>{};
+    final patches = <_DirectoryEntryPatch>[];
+    for (final path in delta.removedDirectoryPaths) {
+      if (!seen.add(path)) return false;
+      final previous = childrenByDirectory[path];
+      if (previous == null) continue;
+      if (previous.length > _maxStructuralEdits) return false;
+      patches.add(
+        _DirectoryEntryPatch(path, null, const [], [
+          for (final row in previous) row.relativePath,
+        ]),
+      );
+    }
+    for (final directory in delta.changedDirectories) {
+      final path = directory.relativePath;
+      if (!seen.add(path)) return false;
+      final previous = childrenByDirectory[path];
+      final current = directory.children;
+      if (identical(previous, current)) continue;
+      final patch =
+          (previous == null ? null : _planSameOrder(path, previous, current)) ??
+          (sparseStructure ? _planStructural(directory, previous) : null);
+      if (patch == null) return false;
+      if (!identical(patch.children, previous)) patches.add(patch);
+    }
+
+    // Remove old paths before adding new ones, including directory
+    // removals. Binding changes remain authoritative even when a path
+    // disappears temporarily or is bound without a directory change.
+    for (final patch in patches) {
+      for (final path in patch.removed) {
+        entryByPath.remove(path);
+        entryByNodeId.remove(_nodeId(path));
+      }
+    }
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      entryByNodeId.remove(id);
+    }
+    for (final binding in delta.changedBindings) {
+      _bindingPaths[binding.nodeId] = binding.relativePath;
+    }
+    for (final patch in patches) {
+      final children = patch.children;
+      if (children == null) {
+        _removeDirectory(patch.path);
+      } else {
+        _putDirectory(patch.path, children);
+      }
+      for (final entry in patch.changed) {
+        final path = entry.relativePath;
+        entryByPath[path] = entry;
+        final id = _nodeId(path);
+        if (_bindingPaths[id] == path) {
+          entryByNodeId[id] = entry;
+        }
+      }
+    }
+    for (final binding in delta.changedBindings) {
+      final entry = entryByPath[binding.relativePath];
+      if (entry == null) {
+        entryByNodeId.remove(binding.nodeId);
+      } else {
+        entryByNodeId[binding.nodeId] = entry;
+      }
+    }
+    return true;
+  }
+
+  static _DirectoryEntryPatch? _planSameOrder(
+    String path,
+    List<native.WorkspaceFileEntry> previous,
+    List<native.WorkspaceFileEntry> current,
+  ) {
+    if (previous.length != current.length) return null;
+    List<native.WorkspaceFileEntry>? reconciled;
+    final changed = <native.WorkspaceFileEntry>[];
+    for (var i = 0; i < current.length; i++) {
+      final old = previous[i];
+      final next = current[i];
+      if (old.relativePath != next.relativePath) return null;
+      // Generated value equality covers every native entry field.
+      if (old == next) continue;
+      reconciled ??= List<native.WorkspaceFileEntry>.of(previous);
+      reconciled[i] = next;
+      changed.add(next);
+    }
+    return _DirectoryEntryPatch(
+      path,
+      reconciled ?? previous,
+      changed,
+      const [],
+    );
+  }
+
+  /// Match the new list against ordered runs of old paths and bounded
+  /// insertions/deletions. Canonical global ownership makes an existing
+  /// path an old child or a malformed/reordered entry, never a new one.
+  /// No per-directory full membership map or full sort is needed.
+  _DirectoryEntryPatch? _planStructural(
+    native.WorkspaceExplorerDirectoryChildren directory,
+    List<native.WorkspaceFileEntry>? previous,
+  ) {
+    final path = directory.relativePath;
+    final current = directory.children;
+    if (previous == null) {
+      if (current.length > _maxStructuralEdits ||
+          !_isDirectDirectory(directory)) {
+        return null;
+      }
+      return _DirectoryEntryPatch(path, current, current, const []);
+    }
+    if ((current.length - previous.length).abs() > _maxStructuralEdits) {
+      return null;
+    }
+    final prefix = path.isEmpty ? '' : '$path/';
+    final removed = <String>[];
+    final changed = <native.WorkspaceFileEntry>[];
+    final inserted = <String>{};
+    final reconciled = <native.WorkspaceFileEntry>[];
+    var i = 0;
+    var j = 0;
+    var edits = 0;
+    while (j < current.length) {
+      final next = current[j];
+      final id = next.relativePath;
+      if (i < previous.length && previous[i].relativePath == id) {
+        final old = previous[i++];
+        if (old == next) {
+          reconciled.add(old);
+        } else {
+          reconciled.add(next);
+          changed.add(next);
+        }
+        j++;
+        continue;
+      }
+      if (entryByPath.containsKey(id)) {
+        // An existing child must appear later in the retained order.
+        // Search only within the remaining edit budget; reordered or
+        // duplicate old paths must use the conservative original path.
+        var at = i + 1;
+        final limit = i + _maxStructuralEdits - edits;
+        while (at < previous.length &&
+            at <= limit &&
+            previous[at].relativePath != id) {
+          at++;
+        }
+        if (at >= previous.length || at > limit) return null;
+        while (i < at) {
+          removed.add(previous[i++].relativePath);
+          edits++;
+        }
+        continue;
+      }
+      if (++edits > _maxStructuralEdits ||
+          !_isDirectChild(id, prefix) ||
+          !inserted.add(id)) {
+        return null;
+      }
+      changed.add(next);
+      reconciled.add(next);
+      j++;
+    }
+    if (edits + previous.length - i > _maxStructuralEdits) return null;
+    while (i < previous.length) {
+      removed.add(previous[i++].relativePath);
+    }
+    return _DirectoryEntryPatch(path, reconciled, changed, removed);
   }
 
   /// Resolve only requested paths in the canonical index. For arbitrary
@@ -160,26 +438,42 @@ final class WorkspaceExplorerProjectionIndex {
     native.WorkspaceExplorerDirectoryChildren directory,
   ) {
     final path = directory.relativePath;
-    if (path.isNotEmpty &&
-        path
-            .split('/')
-            .any((part) => part.isEmpty || part == '.' || part == '..')) {
-      return false;
-    }
+    if (!_isCanonicalDirectoryPath(path)) return false;
     final prefix = path.isEmpty ? '' : '$path/';
     final seen = <String>{};
     for (final entry in directory.children) {
       final relative = entry.relativePath;
-      if (!relative.startsWith(prefix)) return false;
-      final name = relative.substring(prefix.length);
-      if (name.isEmpty ||
-          name == '.' ||
-          name == '..' ||
-          name.contains('/') ||
-          !seen.add(relative)) {
+      if (!_isDirectChild(relative, prefix) || !seen.add(relative)) {
         return false;
       }
     }
     return true;
   }
+
+  static bool _isCanonicalDirectoryPath(String path) =>
+      path.isEmpty ||
+      !path
+          .split('/')
+          .any((part) => part.isEmpty || part == '.' || part == '..');
+
+  static bool _isDirectChild(String relative, String prefix) {
+    if (!relative.startsWith(prefix)) return false;
+    final start = prefix.length;
+    final length = relative.length - start;
+    return length > 0 &&
+        relative.indexOf('/', start) < 0 &&
+        !(length == 1 && relative.endsWith('.')) &&
+        !(length == 2 && relative.endsWith('..'));
+  }
+}
+
+/// A verified directory replacement or removal, with only its changed
+/// and deleted entries. Earlier published lists are never mutated.
+final class _DirectoryEntryPatch {
+  _DirectoryEntryPatch(this.path, this.children, this.changed, this.removed);
+
+  final String path;
+  final List<native.WorkspaceFileEntry>? children;
+  final List<native.WorkspaceFileEntry> changed;
+  final List<String> removed;
 }

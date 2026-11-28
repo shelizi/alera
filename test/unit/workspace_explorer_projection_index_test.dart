@@ -1,5 +1,11 @@
 import 'package:alera/src/features/workbench/application/workspace_explorer_projection_index.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_node_snapshots.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_explorer.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
+import 'package:alera/src/shared/infra/git/git_explorer_status.dart';
+import 'package:flutter_directory_tree/flutter_directory_tree.dart' as tree;
 import 'package:flutter_test/flutter_test.dart';
 
 native.WorkspaceFileEntry entry(
@@ -105,10 +111,7 @@ final class FullIndex {
       for (final path in sortedPaths)
         for (final row in directories[path]!) row.relativePath: row,
     };
-    byId = {
-      for (final id in sortedIds)
-        if (byPath[bindings[id]] case final row?) id: row,
-    };
+    byId = {for (final id in sortedIds) id: ?byPath[bindings[id]]};
   }
 }
 
@@ -123,6 +126,537 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 }
 
 void main() {
+  test(
+    'compact initial index preserves order, missing bindings and late entries',
+    () {
+      final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
+      final next = WorkspaceExplorerProjectionIndex();
+      final oracle = FullIndex(projection([]));
+      final first = delta(
+        changed: [
+          children('z', [
+            entry('z/last'),
+            entry('z/first'),
+            entry('z/unbound'),
+          ]),
+          children('', [
+            entry('z', directory: true),
+            entry('a', directory: true),
+          ]),
+          children('a', [entry('a/file')]),
+        ],
+        bindings: [
+          binding('a/file'),
+          binding('z/first'),
+          binding('z'),
+          binding('z/last'),
+          binding('z/first'),
+          binding('missing/file'),
+          binding('a'),
+        ],
+      );
+      final empty = next.loadedDirectoryPaths;
+      final updates = [
+        first,
+        delta(
+          changed: [
+            children('missing', [entry('missing/file')]),
+          ],
+        ),
+        delta(
+          bindings: [binding('z/unbound')],
+          removedBindings: ['path:z/first'],
+        ),
+        delta(
+          changed: [
+            children('z', [entry('z/last', revision: 2), entry('z/unbound')]),
+          ],
+          removedBindings: ['path:z/first'],
+        ),
+        delta(removed: ['missing']),
+        delta(
+          changed: [
+            children('missing', [entry('missing/file', revision: 2)]),
+          ],
+        ),
+        delta(bindings: [binding('z/last', id: 'alias')]),
+      ];
+      for (final update in updates) {
+        old.apply(update);
+        next.apply(update);
+        oracle.apply(update);
+        expectParity(next, oracle);
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+        for (final path in next.entryByPath.keys) {
+          expect(next.entryByPath[path], same(old.entryByPath[path]));
+        }
+      }
+      expect(empty, isEmpty);
+      expect(next.loadedDirectoryPaths, {'', 'z', 'a', 'missing'});
+      expect(next.entryByNodeId['path:missing/file']!.size, BigInt.from(2));
+      expect(next.boundNodeIdsForPaths({'z/last'}).toList(), [
+        'alias',
+        'path:z/last',
+      ]);
+      next.clear();
+      old.clear();
+      final snapshot = next.loadedDirectoryPaths;
+      final emptyRoot = delta(changed: [children('', [])]);
+      next.apply(emptyRoot);
+      old.apply(emptyRoot);
+      expect(snapshot, isEmpty);
+      expect(next.loadedDirectoryPaths, {''});
+      expect(next.entryByPath, isEmpty);
+      expect(next.loadedDirectoryPaths, old.loadedDirectoryPaths);
+    },
+  );
+
+  test('compact initial index rejects malformed or overlapping candidates', () {
+    final invalid = [
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+          children('a', [
+            entry('a/duplicate'),
+            entry('a/duplicate', revision: 2),
+          ]),
+        ],
+        bindings: [binding('root.txt'), binding('a/duplicate')],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt'), entry('a/file', revision: 2)]),
+          children('a', [entry('a/file', revision: 3)]),
+        ],
+        bindings: [binding('root.txt'), binding('a/file')],
+      ),
+      delta(
+        changed: [
+          children('a', [entry('a/old')]),
+          children('a', [entry('a/new')]),
+        ],
+        bindings: [binding('a/old'), binding('a/new')],
+      ),
+      delta(
+        changed: [
+          children('a/..', [entry('a/../file')]),
+        ],
+        bindings: [binding('a/../file')],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+        ],
+        bindings: [
+          binding('root.txt'),
+          binding('root.txt', id: 'custom'),
+        ],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+        ],
+        removed: [''],
+        bindings: [binding('root.txt')],
+      ),
+      delta(
+        changed: [
+          children('', [entry('root.txt')]),
+        ],
+        removedBindings: ['path:root.txt'],
+        bindings: [binding('root.txt')],
+      ),
+    ];
+    for (final initial in invalid) {
+      final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
+      final next = WorkspaceExplorerProjectionIndex();
+      final oracle = FullIndex(projection([]));
+      final retained = next.loadedDirectoryPaths;
+      for (final update in [
+        initial,
+        delta(
+          changed: [
+            children('later', [entry('later/file')]),
+          ],
+          bindings: [binding('later/file')],
+        ),
+        delta(removed: ['a', 'a/..', 'later']),
+      ]) {
+        old.apply(update);
+        next.apply(update);
+        oracle.apply(update);
+        expectParity(next, oracle);
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+      }
+      expect(retained, isEmpty);
+    }
+  });
+
+  test('compact initial index does not discard existing latent bindings', () {
+    final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
+    final next = WorkspaceExplorerProjectionIndex();
+    final oracle = FullIndex(projection([]));
+    for (final update in [
+      delta(bindings: [binding('late/file')]),
+      delta(
+        changed: [
+          children('late', [entry('late/file')]),
+        ],
+      ),
+      delta(removed: ['late']),
+      delta(
+        changed: [
+          children('late', [entry('late/file', revision: 2)]),
+        ],
+      ),
+    ]) {
+      old.apply(update);
+      next.apply(update);
+      oracle.apply(update);
+      expectParity(next, oracle);
+      expect(next.entryByNodeId.keys.toList(), old.entryByNodeId.keys.toList());
+    }
+    expect(next.entryByNodeId['path:late/file']!.size, BigInt.from(2));
+  });
+
+  test(
+    'benchmark compact initial Explorer entry index',
+    () {
+      for (final (folders, files) in [(1, 40000), (2000, 20)]) {
+        final dirs = folders == 1
+            ? [
+                children('', [
+                  for (var i = 0; i < files; i++) entry('file-$i'),
+                ]),
+              ]
+            : [
+                children('', [
+                  for (var i = 0; i < folders; i++)
+                    entry('dir-$i', directory: true),
+                ]),
+                for (var i = 0; i < folders; i++)
+                  children('dir-$i', [
+                    for (var j = 0; j < files; j++) entry('dir-$i/file-$j'),
+                  ]),
+              ];
+        final bindings = [
+          for (final dir in dirs)
+            for (final row in dir.children) binding(row.relativePath),
+        ]..sort((a, b) => a.nodeId.compareTo(b.nodeId));
+        final initial = delta(changed: dirs, bindings: bindings);
+        final expectedPaths = [
+          for (final dir in dirs)
+            for (final row in dir.children) row.relativePath,
+        ];
+        final expectedIds = expectedPaths.map((p) => 'path:$p').toList();
+        final expectedEntries = {
+          for (final dir in dirs)
+            for (final row in dir.children) row.relativePath: row,
+        };
+        int run(bool compact) {
+          final index = WorkspaceExplorerProjectionIndex(
+            compactInitial: compact,
+          );
+          final clock = Stopwatch()..start();
+          index.apply(initial);
+          final watched = index.loadedDirectoryPaths;
+          clock.stop();
+          expect(watched.length, dirs.length);
+          expect(index.entryByPath.keys.toList(), expectedPaths);
+          expect(index.entryByNodeId.keys.toList(), expectedIds);
+          expect(
+            expectedPaths.every(
+              (p) =>
+                  identical(index.entryByPath[p], expectedEntries[p]) &&
+                  identical(index.entryByNodeId['path:$p'], expectedEntries[p]),
+            ),
+            isTrue,
+          );
+          return clock.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 7; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Initial entry index folders=$folders files=${folders * files} entries=${bindings.length} before=${before[3] / 1000} after=${after[3] / 1000} speedup=${before[3] / after[3]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
+    'profile decoded directory updates through tree publication',
+    () async {
+      final service = WorkspaceFileService();
+      addTearDown(service.dispose);
+      const root = 'workspace-root';
+      String id(String path) => 'path:$path';
+      tree.TreeNode node(
+        native.WorkspaceFileEntry row,
+        String parent, {
+        List<String> childIds = const [],
+      }) => tree.TreeNode(
+        id: id(row.relativePath),
+        name: row.name,
+        type: row.kind == native.WorkspaceFileKind.directory
+            ? tree.NodeType.folder
+            : tree.NodeType.file,
+        parentId: parent,
+        virtualPath: '/${row.relativePath}',
+        entryId: id(row.relativePath),
+        childIds: childIds,
+      );
+      final clean = GitExplorerStatusSnapshot({});
+      for (final shape in [(2000, 20, 120), (1, 40000, 12)]) {
+        final (folders, files, batches) = shape;
+        final paths = [for (var i = 0; i < folders; i++) 'dir-$i'];
+        final initial = projection([
+          children('', [
+            for (final path in paths) entry(path, directory: true),
+          ]),
+          for (final path in paths)
+            children(path, [
+              for (var i = 0; i < files; i++) entry('$path/file-$i'),
+            ]),
+        ]);
+        final seed = <String, tree.TreeNode>{
+          root: tree.TreeNode(
+            id: root,
+            name: root,
+            type: tree.NodeType.root,
+            parentId: '',
+            virtualPath: '/',
+            childIds: paths.map(id).toList(),
+            isExpanded: true,
+          ),
+          for (final dir in initial.directories.skip(1)) ...{
+            id(dir.relativePath): node(
+              entry(dir.relativePath, directory: true),
+              root,
+              childIds: dir.children.map((r) => id(r.relativePath)).toList(),
+            ),
+            for (final row in dir.children)
+              id(row.relativePath): node(row, id(dir.relativePath)),
+          },
+        };
+        final current = {
+          for (final dir in initial.directories) dir.relativePath: dir.children,
+        };
+        final updates =
+            <
+              ({
+                native.WorkspaceExplorerProjectionDelta delta,
+                String? removed,
+                native.WorkspaceFileEntry? inserted,
+              })
+            >[];
+        final oracle = FullIndex(initial);
+        for (var i = 0; i < batches; i++) {
+          final path = paths[i % folders];
+          final before = current[path]!;
+          final old = before.first;
+          final structural = i % 4 == 3;
+          final changed = i % 4 != 0;
+          final first = structural
+              ? entry('$path/renamed-$i', revision: i + 2)
+              : changed
+              ? entry(old.relativePath, revision: i + 2)
+              : old;
+          final next = [
+            first,
+            for (final row in before.skip(1))
+              entry(row.relativePath, revision: row.size.toInt()),
+          ];
+          final update = delta(
+            changed: [children(path, next)],
+            bindings: structural ? [binding(first.relativePath)] : const [],
+            removedBindings: structural ? [id(old.relativePath)] : const [],
+          );
+          updates.add((
+            delta: update,
+            removed: structural ? old.relativePath : null,
+            inserted: structural ? first : null,
+          ));
+          current[path] = next;
+          oracle.apply(update);
+        }
+        Map<String, int> run(bool cached) {
+          final index = WorkspaceExplorerProjectionIndex()..replace(initial);
+          final store = WorkspaceExplorerNodeSnapshots<tree.TreeNode>()
+            ..replace(seed.entries);
+          final flatten = WorkspaceExplorerFlattenStrategy();
+          tree.TreeData data() {
+            final result = tree.TreeData(
+              nodes: store.snapshot(),
+              rootId: root,
+              visibleRootId: root,
+              omitContainerRowAtRoot: true,
+            );
+            flatten.prepareUpdate(result, store.takeChangedKeys());
+            return result;
+          }
+
+          final controller = tree.DirectoryTreeController(
+            data: data(),
+            flattenStrategy: flatten,
+            immutableVisibleRows: true,
+            lazyLookupIndexes: true,
+          );
+          controller.expansions.expandAll(paths.map(id));
+          final times = <String, int>{};
+          T measure<T>(String name, T Function() work) {
+            final watch = Stopwatch()..start();
+            final result = work();
+            watch.stop();
+            times.update(
+              name,
+              (value) => value + watch.elapsedMicroseconds,
+              ifAbsent: () => watch.elapsedMicroseconds,
+            );
+            return result;
+          }
+
+          var watched = cached
+              ? index.loadedDirectoryPaths
+              : index.childrenByDirectory.keys.toSet();
+          try {
+            for (final update in updates) {
+              final dir = update.delta.changedDirectories.single;
+              final rows = measure('git_overlay', () {
+                if (cached) {
+                  return service.applyGitStatusSnapshot(dir.children, clean);
+                }
+                // Previous clean-status overlay performs one lookup per row.
+                for (var i = 0; i < dir.children.length; i++) {
+                  if (clean.statusFor(dir.children[i].relativePath) != null) {
+                    throw StateError('Expected an empty Git snapshot');
+                  }
+                }
+                return dir.children;
+              });
+              final unchanged = measure(
+                'no_op_compare',
+                () => workspaceExplorerDirectoryChildrenUnchanged(
+                  index.childrenByDirectory[dir.relativePath],
+                  rows,
+                ),
+              );
+              if (!unchanged) {
+                measure('entry_projection', () => index.apply(update.delta));
+              }
+              measure('watch_membership', () {
+                final desired = cached
+                    ? index.loadedDirectoryPaths
+                    : index.childrenByDirectory.keys.toSet();
+                if (!identical(watched, desired)) {
+                  if (watched.length != desired.length ||
+                      !watched.containsAll(desired)) {
+                    throw StateError('Fixture changes directory membership');
+                  }
+                  watched = desired;
+                }
+              });
+              if (!unchanged && update.inserted != null) {
+                measure('tree_publication', () {
+                  final inserted = update.inserted!;
+                  store.remove(id(update.removed!));
+                  store.put(
+                    id(inserted.relativePath),
+                    node(inserted, id(dir.relativePath)),
+                  );
+                  store.put(
+                    id(dir.relativePath),
+                    node(
+                      entry(dir.relativePath, directory: true),
+                      root,
+                      childIds: dir.children
+                          .map((r) => id(r.relativePath))
+                          .toList(),
+                    ),
+                  );
+                  controller.rebuild(data());
+                });
+              }
+            }
+            expectParity(index, oracle);
+            expect(controller.visibleNodes.map((r) => r.id), [
+              for (final path in paths) ...[
+                id(path),
+                for (final row in current[path]!) id(row.relativePath),
+              ],
+            ]);
+            return times;
+          } finally {
+            controller.dispose();
+          }
+        }
+
+        run(false);
+        run(true);
+        final before = <Map<String, int>>[];
+        final after = <Map<String, int>>[];
+        for (var i = 0; i < 7; i++) {
+          for (final cached in i.isEven ? [false, true] : [true, false]) {
+            (cached ? after : before).add(run(cached));
+          }
+        }
+        double median(Iterable<int> values) {
+          final sorted = values.toList()..sort();
+          return sorted[sorted.length ~/ 2] / 1000;
+        }
+
+        for (final stage in before.first.keys) {
+          final old = median(before.map((s) => s[stage]!));
+          final next = median(after.map((s) => s[stage]!));
+          // ignore: avoid_print
+          print(
+            'Decoded pipeline folders=$folders stage=$stage before_ms=$old after_ms=$next',
+          );
+        }
+        final old = median(
+          before.map((s) => s.values.fold(0, (a, b) => a + b)),
+        );
+        final next = median(
+          after.map((s) => s.values.fold(0, (a, b) => a + b)),
+        );
+        // ignore: avoid_print
+        print(
+          'Decoded pipeline folders=$folders files=${folders * files} batches=$batches before_ms=$old after_ms=$next speedup=${old / next}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
   test(
     'structural and metadata deltas preserve untouched entry identities',
     () {
@@ -336,4 +870,659 @@ void main() {
       expectParity(actual, expected);
     }
   });
+
+  test('same-order metadata retains equal entry objects and authoritative bindings', () {
+    final initialRows = [for (var i = 0; i < 6000; i++) entry('a/file-$i')];
+    final initial = projection(
+      [
+        children('', [
+          entry('a', directory: true),
+          entry('b', directory: true),
+        ]),
+        children('a', initialRows),
+        children('b', [entry('b/stable')]),
+      ],
+      bindings: [
+        binding('a'),
+        binding('b'),
+        binding('b/stable'),
+        for (var i = 0; i < initialRows.length; i++)
+          if (i != 3) binding(initialRows[i].relativePath),
+      ],
+    );
+    final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+    final expected = FullIndex(initial);
+    final oldList = actual.childrenByDirectory['a']!;
+    final stable = actual.entryByPath['a/file-5999']!;
+    final nextRows = [
+      for (var i = 0; i < initialRows.length; i++)
+        entry('a/file-$i', revision: i == 2 || i == 3 ? 2 : 1),
+    ];
+    final change = delta(
+      changed: [children('a', nextRows)],
+      bindings: [binding('a/file-3')],
+      removedBindings: ['path:a/file-2'],
+    );
+    actual.apply(change);
+    expected.apply(change);
+    expectParity(actual, expected);
+    expect(actual.entryByPath['a/file-5999'], same(stable));
+    expect(actual.childrenByDirectory['a']![5999], same(stable));
+    expect(actual.entryByNodeId['path:a/file-5999'], same(stable));
+    expect(actual.entryByPath['a/file-2'], same(nextRows[2]));
+    expect(actual.entryByNodeId['path:a/file-2'], isNull);
+    expect(actual.entryByNodeId['path:a/file-3'], same(nextRows[3]));
+    expect(oldList[2], same(initialRows[2]));
+    expect(oldList[2].size, BigInt.one);
+    final reconciled = actual.childrenByDirectory['a']!;
+    final noop = delta(
+      changed: [
+        children('a', [
+          for (var i = 0; i < nextRows.length; i++)
+            entry('a/file-$i', revision: i == 2 || i == 3 ? 2 : 1),
+        ]),
+      ],
+      bindings: [binding('a/file-2')],
+    );
+    actual.apply(noop);
+    expected.apply(noop);
+    expectParity(actual, expected);
+    expect(actual.childrenByDirectory['a'], same(reconciled));
+    expect(actual.entryByNodeId['path:a/file-2'], same(nextRows[2]));
+    expect(
+      actual.snapshots().firstWhere((d) => d.relativePath == 'a').children,
+      same(reconciled),
+    );
+  });
+
+  test('same-order metadata compares every native entry field', () {
+    final original = entry('file');
+    native.WorkspaceFileEntry variant(int field) => native.WorkspaceFileEntry(
+      relativePath: original.relativePath,
+      name: field == 0 ? 'new name' : original.name,
+      kind: field == 1 ? native.WorkspaceFileKind.directory : original.kind,
+      size: field == 2 ? BigInt.from(99) : original.size,
+      modifiedMillis: field == 3 ? 99 : original.modifiedMillis,
+      contentToken: field == 4 ? 'changed-token' : original.contentToken,
+      isIgnored: field == 5,
+      isHidden: field == 6,
+      isSymlink: field == 7,
+      isProtected: field == 8,
+      hasChildrenHint: field == 9,
+      gitStatus: field == 10 ? native.WorkspaceFileGitStatus.modified : null,
+    );
+    final initial = projection([
+      children('', [original]),
+    ]);
+    final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+    final expected = FullIndex(initial);
+    for (var field = 0; field <= 10; field++) {
+      final next = variant(field);
+      final update = delta(
+        changed: [
+          children('', [next]),
+        ],
+      );
+      actual.apply(update);
+      expected.apply(update);
+      expectParity(actual, expected);
+      expect(actual.entryByPath['file'], same(next), reason: 'field $field');
+      expect(actual.entryByNodeId['path:file'], same(next));
+      expect(actual.childrenByDirectory['']!.single, same(next));
+      final reset = delta(
+        changed: [
+          children('', [original]),
+        ],
+      );
+      actual.apply(reset);
+      expected.apply(reset);
+      expectParity(actual, expected);
+    }
+  });
+
+  test('sparse preflight retains parity for mixed or malformed deltas', () {
+    final initial = projection([
+      children('', [entry('a', directory: true), entry('b', directory: true)]),
+      children('a', [entry('a/file')]),
+      children('b', [entry('b/file'), entry('b/other')]),
+    ]);
+    final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+    final expected = FullIndex(initial);
+    final updates = [
+      delta(
+        changed: [
+          children('a', [entry('a/file', revision: 2)]),
+          children('b', [entry('b/other'), entry('b/file')]),
+        ],
+      ),
+      delta(
+        changed: [
+          children('a', [entry('a/file', revision: 3)]),
+          children('b', [entry('b/other'), entry('b/new')]),
+        ],
+        removedBindings: ['path:b/file'],
+        bindings: [binding('b/new')],
+      ),
+      delta(
+        changed: [
+          children('a', [entry('a/file', revision: 4)]),
+          children('a', [entry('a/file', revision: 5)]),
+        ],
+      ),
+      delta(
+        changed: [
+          children('a', [entry('a/file', revision: 6)]),
+          children('b', [entry('a/file', revision: 7), entry('b/new')]),
+        ],
+        bindings: [binding('a/file', id: 'alias')],
+      ),
+      delta(removed: ['b']),
+      delta(
+        changed: [
+          children('a', [entry('a/file', revision: 8)]),
+        ],
+      ),
+    ];
+    for (final update in updates) {
+      actual.apply(update);
+      expected.apply(update);
+      expectParity(actual, expected);
+    }
+    expect(actual.entryByNodeId['alias']!.size, BigInt.from(8));
+  });
+
+  test(
+    'benchmark sparse metadata projection index publications',
+    () {
+      const count = 40000;
+      const batches = 12;
+      final paths = [for (var i = 0; i < count; i++) 'large/file-$i'];
+      final initial = projection([
+        children('', [entry('large', directory: true)]),
+        children('large', [for (final path in paths) entry(path)]),
+      ]);
+      // Simulate fresh FRB-decoded objects for every entry in every native
+      // directory replacement. Preserve previous revisions except at the
+      // 24 paths edited in each batch. Build the input outside the timer.
+      final revisions = List<int>.filled(count, 1);
+      final updates = <native.WorkspaceExplorerProjectionDelta>[];
+      for (var batch = 0; batch < batches; batch++) {
+        for (var i = 0; i < 24; i++) {
+          revisions[(batch * 2719 + i * 977) % count] += 1;
+        }
+        updates.add(
+          delta(
+            changed: [
+              children('large', [
+                for (var i = 0; i < count; i++)
+                  entry(paths[i], revision: revisions[i]),
+              ]),
+            ],
+          ),
+        );
+      }
+      final expected = FullIndex(initial);
+      for (final update in updates) {
+        expected.apply(update);
+      }
+      final before = <int>[];
+      final after = <int>[];
+      int run(bool optimized) {
+        final actual = WorkspaceExplorerProjectionIndex(
+          sparseMetadata: optimized,
+        )..replace(initial);
+        final watch = Stopwatch()..start();
+        for (final update in updates) {
+          actual.apply(update);
+        }
+        watch.stop();
+        expectParity(actual, expected);
+        for (final path in paths) {
+          expect(
+            actual.entryByPath[path],
+            same(actual.entryByNodeId['path:$path']),
+          );
+        }
+        return watch.elapsedMicroseconds;
+      }
+
+      run(false);
+      run(true);
+      for (var sample = 0; sample < 7; sample++) {
+        for (final optimized in sample.isEven ? [false, true] : [true, false]) {
+          (optimized ? after : before).add(run(optimized));
+        }
+      }
+      before.sort();
+      after.sort();
+      // ignore: avoid_print
+      print(
+        'Sparse metadata projection entries=$count batches=$batches before_ms=${before[3] / 1000} after_ms=${after[3] / 1000} speedup=${before[3] / after[3]}',
+      );
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
+    'sparse structural delta retains unaffected entries across directory moves',
+    () {
+      final a = [for (var i = 0; i < 6000; i++) 'a/file-$i'];
+      final b = [for (var i = 0; i < 2000; i++) 'b/file-$i'];
+      final initial = projection([
+        children('', [
+          entry('a', directory: true),
+          entry('b', directory: true),
+          entry('retired', directory: true),
+        ]),
+        children('a', [for (final path in a) entry(path)]),
+        children('b', [for (final path in b) entry(path)]),
+        children('retired', [entry('retired/child')]),
+      ]);
+      final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final baseline = WorkspaceExplorerProjectionIndex(sparseStructure: false)
+        ..replace(initial);
+      final expected = FullIndex(initial);
+      final oldA = actual.childrenByDirectory['a']!;
+      final oldB = actual.childrenByDirectory['b']!;
+      final stableA = oldA.last;
+      final stableB = oldB.last;
+      final removed = a.removeAt(127);
+      final moved = a.removeAt(3000);
+      final back = b.removeAt(1000);
+      a.insert(10, 'a/renamed');
+      b.insert(700, 'b/moved');
+      a.insert(5000, 'a/from-b');
+      a.insert(3100, 'a/unbound');
+      final nextA = [
+        for (final path in a)
+          entry(path, revision: path == 'a/file-512' ? 2 : 1),
+      ];
+      final nextB = [for (final path in b) entry(path)];
+      final update = delta(
+        changed: [
+          children('b', nextB),
+          children('', [
+            entry('a', directory: true),
+            entry('b', directory: true),
+            entry('fresh', directory: true),
+          ]),
+          children('fresh', [entry('fresh/child')]),
+          children('a', nextA),
+        ],
+        removed: ['retired'],
+        bindings: [
+          binding('a/renamed'),
+          binding('b/moved'),
+          binding('a/from-b'),
+          binding('fresh'),
+          binding('fresh/child'),
+        ],
+        removedBindings: [
+          'path:$removed',
+          'path:$moved',
+          'path:$back',
+          'path:retired',
+        ],
+      );
+
+      void publish(native.WorkspaceExplorerProjectionDelta value) {
+        actual.apply(value);
+        baseline.apply(value);
+        expected.apply(value);
+        expectParity(actual, expected);
+        expectParity(baseline, expected);
+        for (final entry in actual.entryByNodeId.entries) {
+          expect(
+            entry.value,
+            same(actual.entryByPath[entry.value.relativePath]),
+          );
+        }
+      }
+
+      publish(update);
+      expect(actual.entryByPath[stableA.relativePath], same(stableA));
+      expect(
+        actual.entryByNodeId['path:${stableA.relativePath}'],
+        same(stableA),
+      );
+      expect(actual.childrenByDirectory['a']!.last, same(stableA));
+      expect(actual.childrenByDirectory['b']!.last, same(stableB));
+      expect(baseline.entryByPath[stableA.relativePath], isNot(same(stableA)));
+      expect(actual.entryByPath['a/file-512']!.size, BigInt.two);
+      expect(actual.entryByNodeId['path:a/unbound'], isNull);
+      expect(actual.entryByPath[removed], isNull);
+      expect(actual.entryByPath[moved], isNull);
+      expect(actual.entryByPath[back], isNull);
+      expect(actual.entryByNodeId['path:retired/child'], isNull);
+      expect(oldA.length, 6000);
+      expect(oldB.length, 2000);
+      expect(oldA[512].size, BigInt.one);
+
+      // Reinsert an old path after deletion, and restore a dangling
+      // authoritative binding when its directory returns.
+      a.insert(128, removed);
+      publish(
+        delta(
+          changed: [
+            children('a', [
+              for (final path in a)
+                entry(
+                  path,
+                  revision: path == removed || path == 'a/file-512' ? 2 : 1,
+                ),
+            ]),
+            children('', [
+              entry('a', directory: true),
+              entry('b', directory: true),
+              entry('fresh', directory: true),
+              entry('retired', directory: true),
+            ]),
+            children('retired', [entry('retired/child', revision: 3)]),
+          ],
+          bindings: [
+            binding(removed),
+            binding('a/unbound'),
+            binding('retired'),
+          ],
+        ),
+      );
+      expect(actual.entryByPath[stableA.relativePath], same(stableA));
+      expect(actual.entryByNodeId['path:$removed']!.size, BigInt.two);
+      expect(actual.entryByNodeId['path:a/unbound'], isNotNull);
+      expect(actual.entryByNodeId['path:retired/child']!.size, BigInt.from(3));
+    },
+  );
+
+  test('sparse structural bounds preserve parity at and beyond 64 edits', () {
+    final paths = [for (var i = 0; i < 2000; i++) 'file-$i'];
+    final initial = projection([
+      children('', [for (final path in paths) entry(path)]),
+    ]);
+    for (final count in [32, 33]) {
+      final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final expected = FullIndex(initial);
+      final stable = actual.entryByPath[paths.last]!;
+      final next = List<String>.of(paths);
+      final removed = <String>[];
+      final added = <String>[];
+      for (var i = 0; i < count; i++) {
+        removed.add(next.removeAt(100 + i * 7));
+        final id = 'new-$i';
+        added.add(id);
+        next.insert(20 + i * 3, id);
+      }
+      final update = delta(
+        changed: [
+          children('', [for (final path in next) entry(path)]),
+        ],
+        bindings: [for (final path in added) binding(path)],
+        removedBindings: [for (final path in removed) 'path:$path'],
+      );
+      actual.apply(update);
+      expected.apply(update);
+      expectParity(actual, expected);
+      expect(
+        identical(actual.entryByPath[paths.last], stable),
+        count == 32,
+        reason: 'structural budget includes both insertions and deletions',
+      );
+    }
+  });
+
+  test('sparse structural preflight rejects duplicates, bad ownership and reorders', () {
+    final initial = projection([
+      children('', [entry('a', directory: true), entry('b', directory: true)]),
+      children('a', [entry('a/first'), entry('a/middle'), entry('a/last')]),
+      children('b', [entry('b/file')]),
+    ]);
+    final invalidLists = [
+      ['a/first', 'a/new', 'a/new', 'a/middle', 'a/last'],
+      ['a/first', 'a/middle', 'a/first', 'a/last'],
+      ['a/middle', 'a/first', 'a/last'],
+      ['a/first', 'a/middle', 'b/file', 'a/last'],
+      ['a/first', 'a/middle', 'a/deeper/file', 'a/last'],
+      ['a/first', 'a/middle', 'a/.', 'a/last'],
+      ['a/first', 'a/middle', 'a/..', 'a/last'],
+    ];
+    for (final paths in invalidLists) {
+      final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final expected = FullIndex(initial);
+      final stable = actual.entryByPath['a/last']!;
+      final update = delta(
+        changed: [
+          children('b', [entry('b/file', revision: 2)]),
+          children('a', [for (final path in paths) entry(path)]),
+        ],
+      );
+      actual.apply(update);
+      expected.apply(update);
+      expectParity(actual, expected);
+      expect(
+        actual.entryByPath['a/last'],
+        isNot(same(stable)),
+        reason: paths.toString(),
+      );
+      expect(actual.entryByPath['b/file'], expected.byPath['b/file']);
+    }
+  });
+
+  test(
+    'sparse structural directory removal and replacement preserves precedence',
+    () {
+      final initial = projection([
+        children('', [
+          entry('a', directory: true),
+          entry('b', directory: true),
+        ]),
+        children('a', [entry('a/first'), entry('a/last')]),
+        children('b', [entry('b/file')]),
+      ]);
+      final actual = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final expected = FullIndex(initial);
+      final updates = [
+        delta(
+          removed: ['a'],
+          changed: [
+            children('a', [entry('a/last'), entry('a/replaced')]),
+          ],
+          bindings: [binding('a/replaced')],
+        ),
+        delta(removed: ['a', 'a', 'absent']),
+        delta(changed: [children('a', [])]),
+        delta(
+          changed: [
+            children('a', [entry('a/last', revision: 2)]),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [entry('a/last', revision: 3)]),
+            children('a', [entry('a/last', revision: 4)]),
+          ],
+        ),
+      ];
+      for (final update in updates) {
+        actual.apply(update);
+        expected.apply(update);
+        expectParity(actual, expected);
+      }
+      expect(actual.entryByNodeId['path:a/last']!.size, BigInt.from(4));
+    },
+  );
+
+  test(
+    'benchmark sparse structural and mixed projection index publications',
+    () {
+      const count = 40000;
+      const batches = 12;
+      final a = [for (var i = 0; i < 20000; i++) 'a/file-$i'];
+      final b = [for (var i = 0; i < 15000; i++) 'b/file-$i'];
+      final c = [for (var i = 0; i < 5000; i++) 'c/file-$i'];
+      final initial = projection([
+        children('', [
+          entry('a', directory: true),
+          entry('b', directory: true),
+          entry('c', directory: true),
+        ]),
+        children('a', [for (final path in a) entry(path)]),
+        children('b', [for (final path in b) entry(path)]),
+        children('c', [for (final path in c) entry(path)]),
+      ]);
+      final revisions = <String, int>{};
+      final updates = <native.WorkspaceExplorerProjectionDelta>[];
+      for (var batch = 0; batch < batches; batch++) {
+        final removed = [
+          a.removeAt(8000 + batch * 13),
+          a.removeAt(17000 - batch * 17),
+          b.removeAt(10000 + batch * 11),
+        ];
+        final added = ['a/renamed-$batch', 'b/moved-$batch', 'a/from-b-$batch'];
+        a.insert(150 + batch * 7, added[0]);
+        b.insert(6000 + batch * 13, added[1]);
+        a.insert(13000 + batch * 19, added[2]);
+        if (batch.isEven) {
+          final path = 'a/extra-$batch';
+          a.insert(1000 + batch * 3, path);
+          added.add(path);
+        } else {
+          removed.add(b.removeAt(2000 + batch * 7));
+        }
+        for (final paths in [a, b, c]) {
+          for (var i = 0; i < 8; i++) {
+            final path = paths[(batch * 2719 + i * 977) % paths.length];
+            revisions[path] = (revisions[path] ?? 1) + 1;
+          }
+        }
+        updates.add(
+          delta(
+            changed: [
+              children('a', [
+                for (final path in a)
+                  entry(path, revision: revisions[path] ?? 1),
+              ]),
+              children('b', [
+                for (final path in b)
+                  entry(path, revision: revisions[path] ?? 1),
+              ]),
+              children('c', [
+                for (final path in c)
+                  entry(path, revision: revisions[path] ?? 1),
+              ]),
+            ],
+            removedBindings: [for (final path in removed) 'path:$path'],
+            bindings: [for (final path in added) binding(path)],
+          ),
+        );
+      }
+      final expected = FullIndex(initial);
+      for (final update in updates) {
+        expected.apply(update);
+      }
+      final before = <int>[];
+      final after = <int>[];
+      int run(bool optimized) {
+        final actual = WorkspaceExplorerProjectionIndex(
+          sparseStructure: optimized,
+        )..replace(initial);
+        final watch = Stopwatch()..start();
+        for (final update in updates) {
+          actual.apply(update);
+        }
+        watch.stop();
+        expectParity(actual, expected);
+        expect(actual.entryByPath.length, count + 3);
+        for (final path in [...a, ...b, ...c]) {
+          expect(
+            actual.entryByPath[path],
+            same(actual.entryByNodeId['path:$path']),
+          );
+        }
+        return watch.elapsedMicroseconds;
+      }
+
+      run(false);
+      run(true);
+      for (var sample = 0; sample < 7; sample++) {
+        for (final optimized in sample.isEven ? [false, true] : [true, false]) {
+          (optimized ? after : before).add(run(optimized));
+        }
+      }
+      before.sort();
+      after.sort();
+      // ignore: avoid_print
+      print(
+        'Sparse mixed structural projection entries=$count batches=$batches before_ms=${before[3] / 1000} after_ms=${after[3] / 1000} speedup=${before[3] / after[3]}',
+      );
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
+    'watch membership snapshot changes only with loaded directory membership',
+    () {
+      for (final sparse in [false, true]) {
+        final initial = projection([
+          children('', [entry('a', directory: true)]),
+          children('a', [entry('a/first'), entry('a/last')]),
+        ]);
+        final actual = WorkspaceExplorerProjectionIndex(sparseMetadata: sparse)
+          ..replace(initial);
+        final first = actual.loadedDirectoryPaths;
+        expect(first, {'', 'a'});
+        expect(() => first.add('unexpected'), throwsUnsupportedError);
+        actual.apply(
+          delta(
+            changed: [
+              children('a', [entry('a/first', revision: 2), entry('a/last')]),
+            ],
+          ),
+        );
+        expect(actual.loadedDirectoryPaths, same(first));
+        actual.apply(
+          delta(
+            changed: [
+              children('a', [
+                entry('a/first', revision: 2),
+                entry('a/renamed'),
+              ]),
+            ],
+            bindings: [binding('a/renamed')],
+            removedBindings: ['path:a/last'],
+          ),
+        );
+        expect(actual.loadedDirectoryPaths, same(first));
+        actual.apply(
+          delta(removed: ['absent'], bindings: [binding('a/first')]),
+        );
+        expect(actual.loadedDirectoryPaths, same(first));
+        actual.apply(delta(changed: [children('empty', [])]));
+        final expanded = actual.loadedDirectoryPaths;
+        expect(expanded, {'', 'a', 'empty'});
+        expect(first, {'', 'a'});
+        expect(actual.loadedDirectoryPaths, same(expanded));
+        actual.apply(delta(removed: ['a']));
+        final removed = actual.loadedDirectoryPaths;
+        expect(removed, {'', 'empty'});
+        expect(expanded, {'', 'a', 'empty'});
+        // Noncanonical fallback must also invalidate on a new directory.
+        actual.apply(
+          delta(
+            changed: [
+              children('noncanonical', [entry('outside')]),
+            ],
+            bindings: [binding('outside', id: 'alias')],
+          ),
+        );
+        expect(actual.loadedDirectoryPaths, {'', 'empty', 'noncanonical'});
+        actual.clear();
+        final cleared = actual.loadedDirectoryPaths;
+        expect(cleared, isEmpty);
+        actual.replace(initial);
+        expect(actual.loadedDirectoryPaths, first);
+        expect(cleared, isEmpty);
+      }
+    },
+  );
 }

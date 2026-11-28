@@ -12,6 +12,165 @@ List<String> _visibleIds(DirectoryTreeController controller) =>
     controller.visibleNodes.map((n) => n.id).toList(growable: false);
 
 void main() {
+  test('incremental retention preserves membership and notification parity',
+      () {
+    final base = buildTestTreeData();
+    final controllers = [
+      for (final incremental in [false, true])
+        DirectoryTreeController(
+          data: base,
+          selection: SelectionController(mode: SelectionMode.multi),
+          lazyLookupIndexes: true,
+          trackExpansionChanges: true,
+          incrementalStateRetention: incremental,
+        ),
+    ];
+    addTearDown(() {
+      for (final c in controllers) {
+        c.dispose();
+        c.selection.dispose();
+      }
+    });
+    void parity() {
+      final a = controllers.first;
+      final b = controllers.last;
+      expect(b.expansions.expandedIds, a.expansions.expandedIds);
+      expect(
+          b.selection.selectedIds.toList(), a.selection.selectedIds.toList());
+      expect(_visibleIds(b), _visibleIds(a));
+    }
+
+    for (final c in controllers) {
+      c.expand('docs');
+      c.expand('pictures');
+      c.selection.addAll(['draft', 'pictures', 'readme', 'vacation']);
+      c.rebuild(base);
+    }
+    parity();
+    final nodes = Map<String, TreeNode>.of(base.nodes)
+      ..remove('pictures')
+      ..remove('vacation');
+    nodes['home'] = nodes['home']!.copyWith(childIds: ['docs', 'readme']);
+    final next = TreeData(
+      nodes: nodes,
+      rootId: base.rootId,
+      visibleRootId: base.visibleRootId,
+    );
+    for (final c in controllers) {
+      var notifications = 0;
+      void listener() => notifications++;
+      c.addListener(listener);
+      c.rebuild(next, changedNodeIds: {'home', 'pictures', 'vacation'});
+      c.removeListener(listener);
+      expect(notifications, 1);
+      expect(c.selection.selectedIds.toList(), ['draft', 'readme']);
+      expect(c.expansions.expandedIds, isNot(contains('pictures')));
+    }
+    parity();
+    for (final c in controllers) {
+      c.expansions.setExpanded('outside-graph', true);
+      c.selection.addAll(['outside-graph', 'notes']);
+      c.rebuild(next, changedNodeIds: {});
+      expect(c.expansions.expandedIds, isNot(contains('outside-graph')));
+      expect(c.selection.selectedIds, isNot(contains('outside-graph')));
+    }
+    parity();
+    for (final c in controllers) {
+      // Journal overflow cannot be treated as a complete sparse delta.
+      c.expansions.performBatch(() {
+        for (var i = 0; i < 520; i++) {
+          c.expansions.setExpanded('unknown-$i', true);
+        }
+      });
+      c.rebuild(next, changedNodeIds: {});
+      expect(c.expansions.expandedIds, everyElement(isIn(nodes.keys)));
+      c.rebuild(base, tryPreserveState: false, reseedFromCore: true);
+      expect(c.selection.selectedIds, isEmpty);
+      expect(c.expansions.isExpanded(base.visibleRootId), isTrue);
+    }
+    parity();
+    for (final c in controllers) {
+      c.expand('pictures');
+      c.selectOnly('vacation');
+      // Unknown full replacement must not reuse the previous baseline.
+      c.rebuild(next);
+    }
+    parity();
+    expect(controllers.last.selection.selectedIds, isEmpty);
+  });
+
+  test('incremental retention respects mutations inside deferred batches', () {
+    final base = buildTestTreeData();
+    final selection = SelectionController(mode: SelectionMode.multi);
+    final controller = DirectoryTreeController(
+      data: base,
+      selection: selection,
+      lazyLookupIndexes: true,
+      trackExpansionChanges: true,
+      incrementalStateRetention: true,
+    );
+    addTearDown(controller.dispose);
+    addTearDown(selection.dispose);
+    controller.rebuild(base);
+    selection.performBatch(() {
+      selection.addAll(['missing', 'notes']);
+      controller.rebuild(base, changedNodeIds: {});
+      expect(selection.selectedIds, {'notes'});
+      selection.addAll(['missing-again', 'draft']);
+    });
+    controller.rebuild(base, changedNodeIds: {});
+    expect(selection.selectedIds, {'notes', 'draft'});
+    controller.expansions.performBatch(() {
+      controller.expansions.setExpanded('missing', true);
+      controller.rebuild(base, changedNodeIds: {});
+      expect(controller.expansions.isExpanded('missing'), isFalse);
+      controller.expansions.setExpanded('missing-again', true);
+    });
+    controller.rebuild(base, changedNodeIds: {});
+    expect(controller.expansions.isExpanded('missing-again'), isFalse);
+  });
+
+  test('external selection state retains the full validation path', () {
+    final base = buildTestTreeData();
+    final state = SelectionSet(mode: SelectionMode.multi);
+    final selection =
+        SelectionController(mode: SelectionMode.multi, state: state);
+    final controller = DirectoryTreeController(
+      data: base,
+      selection: selection,
+      lazyLookupIndexes: true,
+      trackExpansionChanges: true,
+      incrementalStateRetention: true,
+    );
+    addTearDown(controller.dispose);
+    addTearDown(selection.dispose);
+    controller.rebuild(base);
+    expect(selection.membershipRevision, isNull);
+    state.addAll(['missing', 'notes']);
+    controller.rebuild(base, changedNodeIds: {});
+    expect(selection.selectedIds, {'notes'});
+  });
+
+  test('owned selection revision cannot be bypassed through selectedIds', () {
+    final selection = SelectionController(mode: SelectionMode.multi);
+    addTearDown(selection.dispose);
+    selection.addAll(['notes', 'draft']);
+    final revision = selection.membershipRevision;
+    final view = selection.selectedIds;
+    // A mutable copy is fine; mutation of the actual owned set is not.
+    try {
+      view.add('missing');
+    } on UnsupportedError {
+      // The upstream set exposes a read-only view.
+    }
+    expect(selection.isSelected('missing'), isFalse);
+    expect(selection.membershipRevision, revision);
+    selection.performBatch(() {
+      selection.removeAll(['draft']);
+      expect(selection.membershipRevision, isNot(revision));
+    });
+  });
+
   test('constructor seeds expansion hints from tree data', () {
     final tree = buildTestTreeData();
     final controller = DirectoryTreeController(data: tree);
