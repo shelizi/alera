@@ -125,6 +125,7 @@ impl ExplorerVisibility {
         })
     }
 
+    #[cfg(test)]
     fn filter_entry_chunk(&self, entries: &mut [DirectoryVisibilityEntry], workers: usize) {
         let serial = |visibility: &Self, entries: &mut [DirectoryVisibilityEntry]| {
             for row in entries {
@@ -187,6 +188,78 @@ impl ExplorerVisibility {
         }
     }
 
+    /// Retain idle libgit2 handles only within the caller's current
+    /// directory enumeration. Permits are still acquired for each batch,
+    /// and released by the worker before its handle is returned.
+    fn filter_entry_chunk_reusing(
+        &self,
+        entries: &mut [DirectoryVisibilityEntry],
+        workers: usize,
+        reused: &mut Vec<Self>,
+    ) {
+        let serial = |visibility: &Self, entries: &mut [DirectoryVisibilityEntry]| {
+            for row in entries {
+                row.visible = visibility.includes_entry(&row.entry, row.is_directory);
+            }
+        };
+        if workers <= 1 || entries.len() < MIN_PARALLEL_VISIBILITY_ROWS {
+            serial(self, entries);
+            return;
+        }
+        let requested = workers
+            .min(MAX_VISIBILITY_WORKERS)
+            .min(entries.len().div_ceil(64));
+        let mut independent = Vec::new();
+        for _ in 1..requested {
+            let Some(permit) = VisibilityWorkerPermit::try_claim() else {
+                break;
+            };
+            let Some(worker) = reused.pop().or_else(|| self.independent_worker()) else {
+                // If repository identity cannot be verified, preserve the
+                // original handle and policy for every row.
+                serial(self, entries);
+                return;
+            };
+            independent.push((permit, worker));
+        }
+        if independent.is_empty() {
+            serial(self, entries);
+            return;
+        }
+        let chunk_size = entries.len().div_ceil(independent.len() + 1);
+        let complete = std::thread::scope(|scope| {
+            let mut chunks = entries.chunks_mut(chunk_size);
+            let first = chunks.next().expect("nonempty visibility batch");
+            let mut handles = Vec::new();
+            let mut complete = true;
+            for ((permit, worker), chunk) in independent.into_iter().zip(chunks) {
+                match std::thread::Builder::new()
+                    .name("alera-gpui-visibility".into())
+                    .spawn_scoped(scope, move || {
+                        let _permit = permit;
+                        serial(&worker, chunk);
+                        worker
+                    }) {
+                    Ok(handle) => handles.push(handle),
+                    Err(_) => complete = false,
+                }
+            }
+            serial(self, first);
+            for handle in handles {
+                match handle.join() {
+                    Ok(worker) => reused.push(worker),
+                    Err(panic) => std::panic::resume_unwind(panic),
+                }
+            }
+            complete
+        });
+        if !complete {
+            // Thread creation failed. Recheck the complete batch serially
+            // rather than publishing an unchecked or partial result.
+            serial(self, entries);
+        }
+    }
+
     /// Enumerate every ordinary child, retaining read_dir/file_type errors,
     /// and emit visible rows in their original enumeration order. The
     /// expensive Git ignore checks use independent read-only libgit2
@@ -214,6 +287,57 @@ impl ExplorerVisibility {
     }
 
     fn visit_visible_directory_entries_with_workers(
+        &self,
+        directory: std::fs::ReadDir,
+        workers: usize,
+        mut visit: impl FnMut(std::fs::DirEntry, bool),
+    ) -> io::Result<()> {
+        if workers <= 1 || self.options.show_ignored || self.repository.is_none() {
+            for entry in directory {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+                    continue;
+                }
+                if self.includes_entry(&entry, kind.is_dir()) {
+                    visit(entry, kind.is_dir());
+                }
+            }
+            return Ok(());
+        }
+        let mut batch = Vec::new();
+        let mut reused = Vec::new();
+        let mut flush = |batch: &mut Vec<DirectoryVisibilityEntry>| {
+            self.filter_entry_chunk_reusing(batch, workers, &mut reused);
+            for row in batch.drain(..) {
+                if row.visible {
+                    visit(row.entry, row.is_directory);
+                }
+            }
+        };
+        for entry in directory {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
+                continue;
+            }
+            batch.push(DirectoryVisibilityEntry {
+                entry,
+                is_directory: kind.is_dir(),
+                visible: false,
+            });
+            if batch.len() == VISIBILITY_BATCH_SIZE {
+                flush(&mut batch);
+            }
+        }
+        if !batch.is_empty() {
+            flush(&mut batch);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn visit_directory_before_handle_reuse(
         &self,
         directory: std::fs::ReadDir,
         workers: usize,
@@ -305,6 +429,7 @@ impl ExplorerVisibility {
         }
 
         let mut batch = Vec::new();
+        let mut reused = Vec::new();
         loop {
             let budget = VISIBILITY_BATCH_SIZE
                 .min(*remaining_visits)
@@ -338,7 +463,7 @@ impl ExplorerVisibility {
                     visible: false,
                 });
             }
-            self.filter_entry_chunk(&mut batch, workers);
+            self.filter_entry_chunk_reusing(&mut batch, workers, &mut reused);
             for row in batch.drain(..) {
                 if !row.visible {
                     continue;
@@ -801,6 +926,198 @@ mod tests {
             if before.0.is_ok() {
                 assert_eq!(after.3, before.3, "publication order");
             }
+        }
+    }
+    #[test]
+    fn reused_worker_handles_preserve_fresh_directory_ignore_rules() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(fixture.path()).unwrap();
+        Repository::init(&root).unwrap();
+        let directory = root.join("src");
+        fs::create_dir(&directory).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        for i in 0..1400 {
+            let suffix = if i % 2 == 0 { "tmp" } else { "txt" };
+            fs::write(directory.join(format!("file-{i:05}.{suffix}")), "fixture").unwrap();
+        }
+        let options = ExplorerVisibilityOptions {
+            show_ignored: false,
+            show_hidden: true,
+        };
+        let visibility = ExplorerVisibility::new(&root, options);
+        let mut rows: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                DirectoryVisibilityEntry {
+                    entry,
+                    is_directory: false,
+                    visible: false,
+                }
+            })
+            .collect();
+        let mut reused = Vec::new();
+        for batch in rows.chunks_mut(VISIBILITY_BATCH_SIZE) {
+            visibility.filter_entry_chunk_reusing(batch, MAX_VISIBILITY_WORKERS, &mut reused);
+        }
+        assert!(reused.len() <= MAX_VISIBILITY_WORKERS - 1);
+        assert_eq!(rows.iter().filter(|row| row.visible).count(), 700);
+        // The scope belongs to this single enumeration; the next listing
+        // must obtain fresh independent handles even if the original
+        // ExplorerVisibility object itself remains alive.
+        drop(reused);
+        fs::write(root.join(".gitignore"), "*.txt\n!file-00001.txt\n").unwrap();
+        let before = visibility_paths(&visibility, &directory, 1);
+        let after = visibility_paths(&visibility, &directory, MAX_VISIBILITY_WORKERS);
+        assert_eq!(after, before);
+        assert_eq!(after.len(), 701);
+        assert!(after
+            .iter()
+            .any(|(path, _)| path.ends_with("file-00001.txt")));
+        assert!(!after
+            .iter()
+            .any(|(path, _)| path.ends_with("file-00003.txt")));
+    }
+    #[test]
+    #[ignore = "per-directory Git worker handle reuse benchmark"]
+    fn benchmark_reusing_git_worker_handles() {
+        use std::time::Instant;
+        let fixture = listing_fixture(6000);
+        let root = dunce::canonicalize(fixture.path()).unwrap();
+        let directory = root.join("one/two/three");
+        fs::create_dir_all(&directory).unwrap();
+        for row in fs::read_dir(&root).unwrap() {
+            let row = row.unwrap();
+            if row.file_type().unwrap().is_file() && row.file_name() != ".gitignore" {
+                fs::rename(row.path(), directory.join(row.file_name())).unwrap();
+            }
+        }
+        let options = ExplorerVisibilityOptions {
+            show_ignored: false,
+            show_hidden: true,
+        };
+        let mut rows: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let is_directory = entry.file_type().unwrap().is_dir();
+                DirectoryVisibilityEntry {
+                    entry,
+                    is_directory,
+                    visible: false,
+                }
+            })
+            .collect();
+        let visibility = ExplorerVisibility::new(&root, options);
+        visibility.filter_entry_chunk(&mut rows, 1);
+        let expected: Vec<_> = rows.iter().map(|row| row.visible).collect();
+        for size in [128, 512, 1024] {
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..7 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let visibility = ExplorerVisibility::new(&root, options);
+                    let start = Instant::now();
+                    let mut reused = Vec::new();
+                    for batch in rows.chunks_mut(size) {
+                        if optimized {
+                            visibility.filter_entry_chunk_reusing(batch, 4, &mut reused);
+                        } else {
+                            visibility.filter_entry_chunk(batch, 4);
+                        }
+                    }
+                    drop(reused);
+                    let elapsed = start.elapsed();
+                    assert_eq!(
+                        rows.iter().map(|row| row.visible).collect::<Vec<_>>(),
+                        expected
+                    );
+                    if optimized {
+                        after.push(elapsed);
+                    } else {
+                        before.push(elapsed);
+                    }
+                }
+            }
+            before.sort();
+            after.sort();
+            let before = before[before.len() / 2].as_secs_f64() * 1000.0;
+            let after = after[after.len() / 2].as_secs_f64() * 1000.0;
+            println!("reuse git handles rows={} batch={size} before_ms={before:.3} after_ms={after:.3} speedup={:.3}x", rows.len(), before/after);
+        }
+    }
+    #[test]
+    #[ignore = "filesystem visibility worker reuse benchmark"]
+    fn benchmark_directory_visibility_handle_reuse() {
+        use std::time::Instant;
+        let fixture = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(fixture.path()).unwrap();
+        Repository::init(&root).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        let directory = root.join("one/two/three");
+        fs::create_dir_all(&directory).unwrap();
+        for index in 0..6000 {
+            let suffix = if index % 5 == 0 { "tmp" } else { "txt" };
+            fs::write(
+                directory.join(format!("item-{index:05}.{suffix}")),
+                "fixture",
+            )
+            .unwrap();
+        }
+        for (show_ignored, show_hidden) in [(false, false), (false, true), (true, true)] {
+            let options = ExplorerVisibilityOptions {
+                show_ignored,
+                show_hidden,
+            };
+            let expected =
+                visibility_paths(&ExplorerVisibility::new(&root, options), &directory, 1);
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..7 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let visibility = ExplorerVisibility::new(&root, options);
+                    let mut actual = Vec::new();
+                    let start = Instant::now();
+                    if optimized {
+                        visibility
+                            .visit_visible_directory_entries_with_workers(
+                                fs::read_dir(&directory).unwrap(),
+                                4,
+                                |entry, kind| actual.push((entry.path(), kind)),
+                            )
+                            .unwrap();
+                    } else {
+                        visibility
+                            .visit_directory_before_handle_reuse(
+                                fs::read_dir(&directory).unwrap(),
+                                4,
+                                |entry, kind| actual.push((entry.path(), kind)),
+                            )
+                            .unwrap();
+                    }
+                    let elapsed = start.elapsed();
+                    actual.sort();
+                    assert_eq!(actual, expected);
+                    if optimized {
+                        after.push(elapsed);
+                    } else {
+                        before.push(elapsed);
+                    }
+                }
+            }
+            before.sort();
+            after.sort();
+            let before = before[before.len() / 2].as_secs_f64() * 1000.0;
+            let after = after[after.len() / 2].as_secs_f64() * 1000.0;
+            println!("directory handle reuse entries=6000 show_ignored={show_ignored} show_hidden={show_hidden} before_ms={before:.3} after_ms={after:.3} speedup={:.3}x", before/after);
         }
     }
     #[test]
