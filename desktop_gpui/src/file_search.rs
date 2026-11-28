@@ -13,6 +13,22 @@ use std::path::{Path, PathBuf};
 const MAX_INDEXED_FILES: usize = 30_000;
 const MAX_SCANNED_ENTRIES: usize = 75_000;
 const MAX_DEPTH: usize = 20;
+#[derive(Clone, Copy)]
+struct IndexScanLimits {
+    files: usize,
+    visits: usize,
+    depth: usize,
+}
+
+impl Default for IndexScanLimits {
+    fn default() -> Self {
+        Self {
+            files: MAX_INDEXED_FILES,
+            visits: MAX_SCANNED_ENTRIES,
+            depth: MAX_DEPTH,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct WorkspaceFileIndex {
@@ -107,6 +123,15 @@ impl WorkspaceFileIndex {
     }
 
     pub fn scan_with_options(root: &Path, options: ExplorerVisibilityOptions) -> io::Result<Self> {
+        Self::scan_with_limits(root, options, IndexScanLimits::default(), None)
+    }
+
+    fn scan_with_limits(
+        root: &Path,
+        options: ExplorerVisibilityOptions,
+        limits: IndexScanLimits,
+        workers: Option<usize>,
+    ) -> io::Result<Self> {
         let root = dunce::canonicalize(root)?;
         if !root.is_dir() {
             return Err(io::Error::new(
@@ -118,7 +143,8 @@ impl WorkspaceFileIndex {
         let mut stack = vec![(root.clone(), 0)];
         let mut files = Vec::new();
         let mut directories = Vec::new();
-        let mut visited = 0;
+        let workers = workers.unwrap_or_else(|| visibility.parallel_worker_count());
+        let mut remaining_visits = limits.visits;
         let mut truncated = false;
         while let Some((directory, depth)) = stack.pop() {
             let entries = match fs::read_dir(&directory) {
@@ -126,38 +152,22 @@ impl WorkspaceFileIndex {
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
                 Err(error) => return Err(error),
             };
-            for entry in entries {
-                let entry = entry?;
-                visited += 1;
-                if visited > MAX_SCANNED_ENTRIES {
-                    truncated = true;
-                    break;
-                }
-                let kind = entry.file_type()?;
-                // Never follow directory or file symlinks out of the workspace.
-                if kind.is_symlink() {
-                    continue;
-                }
-                if !kind.is_dir() && !kind.is_file() {
-                    continue;
-                }
-                let path = entry.path();
-                if !visibility.includes_entry_at_path(&entry, &path, kind.is_dir()) {
-                    continue;
-                }
-                if kind.is_dir() {
-                    directories.push(path.strip_prefix(&root).unwrap().to_path_buf());
-                }
-                if kind.is_dir() && depth < MAX_DEPTH {
-                    stack.push((path, depth + 1));
-                } else if kind.is_file() {
-                    files.push(path.strip_prefix(&root).unwrap().to_path_buf());
-                    if files.len() >= MAX_INDEXED_FILES {
-                        truncated = true;
-                        break;
+            truncated = visibility.visit_visible_index_entries(
+                entries,
+                workers,
+                &mut remaining_visits,
+                limits.files.saturating_sub(files.len()),
+                |path, is_directory| {
+                    if is_directory {
+                        directories.push(path.strip_prefix(&root).unwrap().to_path_buf());
+                        if depth < limits.depth {
+                            stack.push((path, depth + 1));
+                        }
+                    } else {
+                        files.push(path.strip_prefix(&root).unwrap().to_path_buf());
                     }
-                }
-            }
+                },
+            )?;
             if truncated {
                 break;
             }
@@ -387,6 +397,293 @@ mod tests {
         }
     }
 
+    impl WorkspaceFileIndex {
+        fn scan_before_parallel_visibility(
+            root: &Path,
+            options: ExplorerVisibilityOptions,
+            limits: IndexScanLimits,
+        ) -> io::Result<Self> {
+            let root = dunce::canonicalize(root)?;
+            if !root.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Not a workspace",
+                ));
+            }
+            let visibility = ExplorerVisibility::new(&root, options);
+            let mut stack = vec![(root.clone(), 0)];
+            let mut files = Vec::new();
+            let mut directories = Vec::new();
+            let mut visited = 0;
+            let mut truncated = false;
+            while let Some((directory, depth)) = stack.pop() {
+                let entries = match fs::read_dir(&directory) {
+                    Ok(entries) => entries,
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                    Err(error) => return Err(error),
+                };
+                for entry in entries {
+                    let entry = entry?;
+                    visited += 1;
+                    if visited > limits.visits {
+                        truncated = true;
+                        break;
+                    }
+                    let kind = entry.file_type()?;
+                    // Never follow directory or file symlinks out of the workspace.
+                    if kind.is_symlink() {
+                        continue;
+                    }
+                    if !kind.is_dir() && !kind.is_file() {
+                        continue;
+                    }
+                    let path = entry.path();
+                    if !visibility.includes_entry_at_path(&entry, &path, kind.is_dir()) {
+                        continue;
+                    }
+                    if kind.is_dir() {
+                        directories.push(path.strip_prefix(&root).unwrap().to_path_buf());
+                    }
+                    if kind.is_dir() && depth < limits.depth {
+                        stack.push((path, depth + 1));
+                    } else if kind.is_file() {
+                        files.push(path.strip_prefix(&root).unwrap().to_path_buf());
+                        if files.len() >= limits.files {
+                            truncated = true;
+                            break;
+                        }
+                    }
+                }
+                if truncated {
+                    break;
+                }
+            }
+            files.sort();
+            directories.sort();
+            Ok(Self {
+                root,
+                files: files
+                    .into_iter()
+                    .map(|path| IndexedSearchPath::new(path, false))
+                    .collect(),
+                directories: directories
+                    .into_iter()
+                    .map(|path| IndexedSearchPath::new(path, true))
+                    .collect(),
+                truncated,
+            })
+        }
+    }
+
+    fn scan_fixture(count: usize, many_directories: bool) -> tempfile::TempDir {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git2::Repository::init(root).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\nignored-dir/\n!keep.tmp\n").unwrap();
+        for name in ["src/deep", "ignored-dir", "node_modules", "other/deep/more"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join("nested.rs"), "fixture").unwrap();
+        }
+        fs::write(root.join("src/.gitignore"), "*.rs\n!keep.rs\n").unwrap();
+        fs::write(root.join("src/keep.rs"), "fixture").unwrap();
+        fs::write(root.join("src/keep.tmp"), "fixture").unwrap();
+        fs::write(root.join("src/\u{4e2d}\u{6587}.txt"), "fixture").unwrap();
+        let groups = if many_directories { 12 } else { 1 };
+        for group in 0..groups {
+            fs::create_dir_all(root.join(format!("src/deep/group-{group:02}"))).unwrap();
+        }
+        for index in 0..count {
+            let extension = match index % 5 {
+                0 => "tmp",
+                1 => "rs",
+                _ => "txt",
+            };
+            let path = root.join(format!(
+                "src/deep/group-{:02}/file-{index:05}.{extension}",
+                index % groups
+            ));
+            fs::write(path, "fixture").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("src"), root.join("alias")).unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .attributes(0x2)
+                .open(root.join("src/hidden.txt"))
+                .unwrap();
+        }
+        temp
+    }
+
+    fn assert_scan_parity(before: &WorkspaceFileIndex, after: &WorkspaceFileIndex) {
+        assert_eq!(before.root, after.root);
+        assert_eq!(before.truncated, after.truncated);
+        assert_eq!(
+            before
+                .files
+                .iter()
+                .map(|row| &row.relative)
+                .collect::<Vec<_>>(),
+            after
+                .files
+                .iter()
+                .map(|row| &row.relative)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            before
+                .directories
+                .iter()
+                .map(|row| &row.relative)
+                .collect::<Vec<_>>(),
+            after
+                .directories
+                .iter()
+                .map(|row| &row.relative)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn parallel_scan_matches_previous_index_order_and_limits() {
+        let root = scan_fixture(1450, true);
+        for show_ignored in [false, true] {
+            for show_hidden in [false, true] {
+                let options = ExplorerVisibilityOptions {
+                    show_ignored,
+                    show_hidden,
+                };
+                for limits in [
+                    IndexScanLimits {
+                        files: 1,
+                        visits: 75000,
+                        depth: 20,
+                    },
+                    IndexScanLimits {
+                        files: 129,
+                        visits: 75000,
+                        depth: 20,
+                    },
+                    IndexScanLimits {
+                        files: 300,
+                        visits: 127,
+                        depth: 20,
+                    },
+                    IndexScanLimits {
+                        files: 300,
+                        visits: 1024,
+                        depth: 20,
+                    },
+                    IndexScanLimits {
+                        files: 30000,
+                        visits: 75000,
+                        depth: 0,
+                    },
+                    IndexScanLimits {
+                        files: 30000,
+                        visits: 75000,
+                        depth: 2,
+                    },
+                    IndexScanLimits::default(),
+                ] {
+                    let before = WorkspaceFileIndex::scan_before_parallel_visibility(
+                        root.path(),
+                        options,
+                        limits,
+                    )
+                    .unwrap();
+                    let after =
+                        WorkspaceFileIndex::scan_with_limits(root.path(), options, limits, Some(4))
+                            .unwrap();
+                    assert_scan_parity(&before, &after);
+                    for query in ["file", "keep", "group", "\u{4e2d}\u{6587}", "ignored"] {
+                        assert_eq!(before.search(query, 60), after.search(query, 60));
+                        assert_eq!(
+                            before.search_explorer(query, 200),
+                            after.search_explorer(query, 200)
+                        );
+                    }
+                }
+            }
+        }
+        let options = ExplorerVisibilityOptions::default();
+        let previous = WorkspaceFileIndex::scan_with_options(root.path(), options).unwrap();
+        fs::write(root.path().join("src/.gitignore"), "*.txt\n!keep.txt\n").unwrap();
+        let after = WorkspaceFileIndex::scan_with_options(root.path(), options).unwrap();
+        let expected = WorkspaceFileIndex::scan_before_parallel_visibility(
+            root.path(),
+            options,
+            IndexScanLimits::default(),
+        )
+        .unwrap();
+        assert_scan_parity(&expected, &after);
+        assert_ne!(previous.total(), after.total());
+    }
+
+    #[test]
+    #[ignore = "actual GPUI file index filesystem benchmark"]
+    fn benchmark_parallel_workspace_file_index() {
+        use std::time::{Duration, Instant};
+        for (count, many_directories) in [(1500, false), (6000, false), (6000, true)] {
+            let root = scan_fixture(count, many_directories);
+            for (show_ignored, show_hidden) in [(false, false), (false, true), (true, true)] {
+                let options = ExplorerVisibilityOptions {
+                    show_ignored,
+                    show_hidden,
+                };
+                let limits = IndexScanLimits::default();
+                let expected = WorkspaceFileIndex::scan_before_parallel_visibility(
+                    root.path(),
+                    options,
+                    limits,
+                )
+                .unwrap();
+                assert_scan_parity(
+                    &expected,
+                    &WorkspaceFileIndex::scan_with_options(root.path(), options).unwrap(),
+                );
+                let mut before = Vec::new();
+                let mut after = Vec::new();
+                for round in 0..7 {
+                    for optimized in if round % 2 == 0 {
+                        [false, true]
+                    } else {
+                        [true, false]
+                    } {
+                        let start = Instant::now();
+                        let actual = if optimized {
+                            WorkspaceFileIndex::scan_with_options(root.path(), options)
+                        } else {
+                            WorkspaceFileIndex::scan_before_parallel_visibility(
+                                root.path(),
+                                options,
+                                limits,
+                            )
+                        }
+                        .unwrap();
+                        let elapsed = start.elapsed();
+                        assert_scan_parity(&expected, &actual);
+                        if optimized {
+                            after.push(elapsed);
+                        } else {
+                            before.push(elapsed);
+                        }
+                    }
+                }
+                fn median_ms(values: &mut [Duration]) -> f64 {
+                    values.sort();
+                    values[values.len() / 2].as_secs_f64() * 1000.0
+                }
+                let before = median_ms(&mut before);
+                let after = median_ms(&mut after);
+                println!("GPUI file index entries={count} distributed={many_directories} show_ignored={show_ignored} show_hidden={show_hidden} indexed={} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", expected.total(), before / after);
+            }
+        }
+    }
     fn synthetic_pair(count: usize) -> (LegacyIndex, WorkspaceFileIndex) {
         let root = PathBuf::from("fixture");
         let mut files = Vec::with_capacity(count);
