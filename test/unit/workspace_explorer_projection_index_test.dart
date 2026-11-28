@@ -127,6 +127,272 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 
 void main() {
   test(
+    'large appended directory resolves latent and new bindings in child order',
+    () {
+      final initial = projection(
+        [
+          children('', [
+            entry('a', directory: true),
+            entry('b', directory: true),
+          ]),
+          children('b', [entry('b/stable'), entry('b/unbound')]),
+        ],
+        bindings: [
+          binding('a'),
+          binding('b'),
+          binding('b/stable'),
+          binding('a/file-3'),
+        ],
+      );
+      final old = WorkspaceExplorerProjectionIndex(
+        compactAppendedDirectories: false,
+      )..replace(initial);
+      final next = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final oracle = FullIndex(initial);
+      final originalWatch = next.loadedDirectoryPaths;
+      final originalSibling = next.childrenByDirectory['b'];
+      final originalRow = next.entryByPath['b/stable'];
+      final rows = [for (var i = 0; i < 2000; i++) entry('a/file-$i')];
+      final updates = [
+        delta(
+          changed: [children('a', rows)],
+          bindings: [
+            for (final row in rows.reversed)
+              if (row.relativePath != 'a/file-3' &&
+                  row.relativePath != 'a/file-4')
+                binding(row.relativePath),
+            binding('a/file-7'),
+            binding('a/missing'),
+          ],
+        ),
+        delta(
+          bindings: [binding('a/file-4')],
+          removedBindings: ['path:a/file-7'],
+        ),
+        delta(
+          changed: [
+            children('a', [
+              for (final row in rows)
+                if (row.relativePath == 'a/file-3')
+                  entry(row.relativePath, revision: 2)
+                else
+                  row,
+              entry('a/missing'),
+            ]),
+          ],
+        ),
+        delta(removed: ['a']),
+        delta(changed: [children('a', rows)]),
+      ];
+      for (final update in updates) {
+        old.apply(update);
+        next.apply(update);
+        oracle.apply(update);
+        expectParity(next, oracle);
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+        expect(next.childrenByDirectory['b'], same(originalSibling));
+        expect(next.entryByPath['b/stable'], same(originalRow));
+      }
+      expect(originalWatch, {'', 'b'});
+      expect(next.loadedDirectoryPaths, {'', 'b', 'a'});
+      expect(next.entryByNodeId['path:a/file-3'], same(rows[3]));
+      expect(next.entryByNodeId['path:a/file-4'], same(rows[4]));
+      expect(next.entryByNodeId['path:a/file-7'], isNull);
+      expect(next.entryByNodeId['path:a/missing'], isNull);
+      expect(next.entryByNodeId['path:b/unbound'], isNull);
+    },
+  );
+
+  test(
+    'large appended directory falls back without losing existing index entries',
+    () {
+      final initial = projection(
+        [
+          children('', [
+            entry('a', directory: true),
+            entry('b', directory: true),
+          ]),
+          children('b', [entry('b/stable'), entry('b/unbound')]),
+        ],
+        bindings: [binding('a'), binding('b'), binding('b/stable')],
+      );
+      final rows = [for (var i = 0; i < 65; i++) entry('a/file-$i')];
+      final cases = [
+        delta(
+          changed: [
+            children('a', [...rows, entry('a/file-2', revision: 2)]),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...rows, entry('b/stable', revision: 9)]),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...rows, entry('a/nested/file')]),
+          ],
+        ),
+        delta(
+          changed: [
+            children('a', [...rows, entry('a/..')]),
+          ],
+        ),
+        delta(
+          changed: [children('a', rows)],
+          bindings: [binding('b/unbound'), binding('a/file-0')],
+        ),
+        delta(
+          changed: [children('a', rows)],
+          bindings: [binding('a/file-0', id: 'alias')],
+        ),
+        delta(
+          changed: [children('a', rows)],
+          removedBindings: ['path:b/stable'],
+        ),
+        delta(changed: [children('a', rows)], removed: ['b']),
+        delta(
+          changed: [
+            children('a', rows),
+            children('b', [entry('b/changed')]),
+          ],
+        ),
+        delta(changed: [children('a', rows.take(64).toList())]),
+        delta(
+          changed: [
+            children('a/..', [
+              for (var i = 0; i < 65; i++) entry('a/../file-$i'),
+            ]),
+          ],
+        ),
+      ];
+      for (final initialUpdate in cases) {
+        final old = WorkspaceExplorerProjectionIndex(
+          compactAppendedDirectories: false,
+        )..replace(initial);
+        final next = WorkspaceExplorerProjectionIndex()..replace(initial);
+        final oracle = FullIndex(initial);
+        final watch = next.loadedDirectoryPaths;
+        for (final update in [
+          initialUpdate,
+          delta(bindings: [binding('a/file-1'), binding('b/unbound')]),
+          delta(removed: ['a', 'a/..']),
+        ]) {
+          old.apply(update);
+          next.apply(update);
+          oracle.apply(update);
+          expectParity(next, oracle);
+          expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+          expect(
+            next.entryByNodeId.keys.toList(),
+            old.entryByNodeId.keys.toList(),
+          );
+          expect(
+            next.childrenByDirectory.keys.toList(),
+            old.childrenByDirectory.keys.toList(),
+          );
+        }
+        expect(watch, {'', 'b'});
+      }
+    },
+  );
+
+  test(
+    'benchmark compact appended Explorer directory index',
+    () {
+      for (final (folders, files) in [(1, 40000), (16, 2500), (200, 200)]) {
+        final paths = [for (var i = 0; i < folders; i++) 'dir-$i'];
+        final initial = projection([
+          children('', [
+            for (final path in paths) entry(path, directory: true),
+            entry('stable', directory: true),
+          ]),
+          children('stable', [
+            for (var i = 0; i < 1000; i++) entry('stable/file-$i'),
+          ]),
+        ]);
+        final updates = [
+          for (final path in paths)
+            delta(
+              changed: [
+                children(path, [
+                  for (var i = 0; i < files; i++) entry('$path/file-$i'),
+                ]),
+              ],
+              bindings: [
+                for (var i = 0; i < files; i++) binding('$path/file-$i'),
+              ]..sort((a, b) => a.nodeId.compareTo(b.nodeId)),
+            ),
+        ];
+        final expected = <String, native.WorkspaceFileEntry>{
+          for (final dir in initial.directories)
+            for (final row in dir.children) row.relativePath: row,
+          for (final update in updates)
+            for (final row in update.changedDirectories.single.children)
+              row.relativePath: row,
+        };
+        final expectedPaths = expected.keys.toList();
+        final expectedIds = [
+          ...FullIndex(initial).byId.keys,
+          for (final update in updates)
+            for (final row in update.changedDirectories.single.children)
+              'path:${row.relativePath}',
+        ];
+        int run(bool compact) {
+          final index = WorkspaceExplorerProjectionIndex(
+            compactAppendedDirectories: compact,
+          )..replace(initial);
+          final watch = Stopwatch()..start();
+          for (final update in updates) {
+            index.apply(update);
+            // Mirror the watcher registration membership publication.
+            index.loadedDirectoryPaths;
+          }
+          watch.stop();
+          expect(index.entryByPath.keys.toList(), expectedPaths);
+          expect(index.entryByNodeId.keys.toList(), expectedIds);
+          expect(
+            expectedPaths.every(
+              (p) =>
+                  identical(index.entryByPath[p], expected[p]) &&
+                  identical(index.entryByNodeId['path:$p'], expected[p]),
+            ),
+            isTrue,
+          );
+          expect(index.loadedDirectoryPaths.length, folders + 2);
+          return watch.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 7; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Appended entry index folders=$folders files=${folders * files} before=${before[3] / 1000} after=${after[3] / 1000} speedup=${before[3] / after[3]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
     'compact initial index preserves order, missing bindings and late entries',
     () {
       final old = WorkspaceExplorerProjectionIndex(compactInitial: false);
