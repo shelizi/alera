@@ -1,7 +1,9 @@
 //! Lazy, read-only workspace tree for the native GPUI Explorer.
 //! The UI owns selection; this model owns expansion and safe visible rows.
 use crate::explorer_visibility::{ExplorerVisibility, ExplorerVisibilityOptions};
+#[cfg(test)]
 use alera_core::workspace_files::desktop_listing::sort_desktop_directory_entries;
+use alera_core::workspace_files::desktop_listing::sort_desktop_directory_prefix;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -228,7 +230,15 @@ impl WorkspaceTree {
             };
             entries.push((name, kind.is_dir(), original));
         }
-        sort_desktop_directory_entries(&mut entries, |entry| (entry.0.as_str(), entry.1));
+        // Every direct child consumes at least one visible row. Descendants
+        // of expanded children can only reduce this remaining budget, so
+        // no row beyond this stable sorted prefix can ever be displayed.
+        let remaining = MAX_TREE_ROWS.saturating_sub(rows.len());
+        if sort_desktop_directory_prefix(&mut entries, remaining, |entry| {
+            (entry.0.as_str(), entry.1)
+        }) {
+            *truncated = true;
+        }
         for (name, is_directory, original) in entries {
             if rows.len() >= MAX_TREE_ROWS {
                 *truncated = true;
@@ -312,6 +322,70 @@ mod tests {
         }
     }
 
+    impl WorkspaceTree {
+        fn load_children_before_prefix_selection(
+            &self,
+            relative: &Path,
+            depth: usize,
+            rows: &mut Vec<TreeRow>,
+            truncated: &mut bool,
+        ) -> io::Result<()> {
+            if depth >= MAX_TREE_DEPTH {
+                *truncated = true;
+                return Ok(());
+            }
+            let mut entries = Vec::new();
+            let directory = match fs::read_dir(self.root.join(relative)) {
+                Ok(directory) => directory,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            for entry in directory {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                    continue;
+                }
+                if !self.visibility.includes_entry(&entry, kind.is_dir()) {
+                    continue;
+                }
+                // Defer relative path construction until the sorted row is
+                // actually visible. Preserve the OS filename on the unlikely
+                // non-Unicode fallback, while reusing the common UTF-8 name.
+                let (name, original) = match entry.file_name().into_string() {
+                    Ok(name) => (name, None),
+                    Err(original) => (original.to_string_lossy().into_owned(), Some(original)),
+                };
+                entries.push((name, kind.is_dir(), original));
+            }
+            sort_desktop_directory_entries(&mut entries, |entry| (entry.0.as_str(), entry.1));
+            for (name, is_directory, original) in entries {
+                if rows.len() >= MAX_TREE_ROWS {
+                    *truncated = true;
+                    break;
+                }
+                let path = relative.join(
+                    original
+                        .as_deref()
+                        .unwrap_or_else(|| std::ffi::OsStr::new(&name)),
+                );
+                let expanded = is_directory && self.expanded.contains(&path);
+                let recurse = expanded.then(|| path.clone());
+                rows.push(TreeRow {
+                    relative_path: path,
+                    name,
+                    depth,
+                    is_directory,
+                    expanded,
+                });
+                if let Some(path) = recurse {
+                    self.load_children_before_prefix_selection(&path, depth + 1, rows, truncated)?;
+                }
+            }
+            Ok(())
+        }
+    }
+
     fn wide_tree_fixture(count: usize) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join(".gitignore"), "*.tmp\n").unwrap();
@@ -387,6 +461,118 @@ mod tests {
         );
     }
 
+    fn listing_with_prefix_policy(tree: &WorkspaceTree, optimized: bool) -> (Vec<TreeRow>, bool) {
+        let mut rows = Vec::new();
+        let mut truncated = false;
+        if optimized {
+            tree.load_children(Path::new(""), 0, &mut rows, &mut truncated)
+                .unwrap();
+        } else {
+            tree.load_children_before_prefix_selection(Path::new(""), 0, &mut rows, &mut truncated)
+                .unwrap();
+        }
+        (rows, truncated)
+    }
+
+    #[test]
+    fn prefix_selection_matches_recursive_tree_at_row_budget_boundaries() {
+        let root = wide_tree_fixture(MAX_TREE_ROWS * 2 + 157);
+        let mut tree = WorkspaceTree::new_with_options(
+            root.path(),
+            ExplorerVisibilityOptions {
+                show_ignored: true,
+                show_hidden: true,
+            },
+        )
+        .unwrap();
+        tree.reveal_directory(Path::new("src/deep/visible/a-subdirectory"))
+            .unwrap();
+        for show_ignored in [true, false] {
+            tree.set_visibility_options(ExplorerVisibilityOptions {
+                show_ignored,
+                show_hidden: true,
+            })
+            .unwrap();
+            let expected = listing_with_prefix_policy(&tree, false);
+            assert_eq!(listing_with_prefix_policy(&tree, true), expected);
+            assert_eq!(tree.rows(), expected.0);
+            assert!(tree.truncated());
+            assert_eq!(tree.rows().len(), MAX_TREE_ROWS);
+            assert!(tree.rows().iter().any(|row| row.name == "中文.rs"));
+            for used in [0, MAX_TREE_ROWS - 1, MAX_TREE_ROWS] {
+                let dummy = TreeRow {
+                    name: "placeholder".to_owned(),
+                    relative_path: PathBuf::from("placeholder"),
+                    depth: 0,
+                    is_directory: false,
+                    expanded: false,
+                };
+                let mut expected_rows = vec![dummy.clone(); used];
+                let mut actual_rows = expected_rows.clone();
+                let mut expected_truncated = false;
+                let mut actual_truncated = false;
+                let path = Path::new("src/deep/visible");
+                tree.load_children_before_prefix_selection(
+                    path,
+                    0,
+                    &mut expected_rows,
+                    &mut expected_truncated,
+                )
+                .unwrap();
+                tree.load_children(path, 0, &mut actual_rows, &mut actual_truncated)
+                    .unwrap();
+                assert_eq!(actual_rows, expected_rows, "used={used}");
+                assert_eq!(actual_truncated, expected_truncated, "used={used}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "GPUI bounded prefix filesystem benchmark"]
+    fn benchmark_bounded_workspace_tree_prefix() {
+        use std::time::{Duration, Instant};
+        for count in [12000, 40000] {
+            let root = wide_tree_fixture(count);
+            let mut tree = WorkspaceTree::new_with_options(
+                root.path(),
+                ExplorerVisibilityOptions {
+                    show_ignored: true,
+                    show_hidden: true,
+                },
+            )
+            .unwrap();
+            tree.reveal_directory(Path::new("src/deep/visible/a-subdirectory"))
+                .unwrap();
+            let expected = listing_with_prefix_policy(&tree, false);
+            assert_eq!(listing_with_prefix_policy(&tree, true), expected);
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..9 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let start = Instant::now();
+                    let actual = listing_with_prefix_policy(&tree, optimized);
+                    let elapsed = start.elapsed();
+                    assert_eq!(actual, expected);
+                    if optimized {
+                        after.push(elapsed);
+                    } else {
+                        before.push(elapsed);
+                    }
+                }
+            }
+            fn median_ms(values: &mut [Duration]) -> f64 {
+                values.sort();
+                values[values.len() / 2].as_secs_f64() * 1000.0
+            }
+            let before = median_ms(&mut before);
+            let after = median_ms(&mut after);
+            println!("GPUI prefix entries={count} rows={} truncated={} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", expected.0.len(), expected.1, before / after);
+        }
+    }
     #[test]
     #[ignore = "wide GPUI filesystem tree benchmark"]
     fn benchmark_deferred_workspace_tree_paths() {

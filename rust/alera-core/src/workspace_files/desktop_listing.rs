@@ -15,25 +15,7 @@ pub fn sort_desktop_directory_entries<T>(entries: &mut [T], key: impl Fn(&T) -> 
         return;
     }
 
-    // Borrow the original name and already-lowercase ASCII names rather
-    // than allocating two owned strings per entry. The original position
-    // explicitly breaks exact ties, so the indirect sort is stable.
-    let mut keys: Vec<_> = entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            let (name, is_directory) = key(entry);
-            let lower = if name
-                .bytes()
-                .all(|byte| byte.is_ascii() && !byte.is_ascii_uppercase())
-            {
-                std::borrow::Cow::Borrowed(name)
-            } else {
-                std::borrow::Cow::Owned(name.to_lowercase())
-            };
-            (!is_directory, lower, name, index)
-        })
-        .collect();
+    let mut keys = borrowed_desktop_sort_keys(entries, key);
     keys.sort_unstable();
 
     // Convert the sorted borrowed keys into a destination permutation
@@ -49,6 +31,95 @@ pub fn sort_desktop_directory_entries<T>(entries: &mut [T], key: impl Fn(&T) -> 
             destination.swap(index, target);
         }
     }
+}
+
+type DesktopSortKey<'a> = (bool, std::borrow::Cow<'a, str>, &'a str, usize);
+
+fn borrowed_desktop_sort_keys<T>(
+    entries: &[T],
+    key: impl Fn(&T) -> (&str, bool),
+) -> Vec<DesktopSortKey<'_>> {
+    // Borrow the original name and already-lowercase ASCII names rather
+    // than allocating two owned strings per entry. The original position
+    // explicitly breaks exact ties, so the indirect sort is stable.
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let (name, is_directory) = key(entry);
+            let lower = if name
+                .bytes()
+                .all(|byte| byte.is_ascii() && !byte.is_ascii_uppercase())
+            {
+                std::borrow::Cow::Borrowed(name)
+            } else {
+                std::borrow::Cow::Owned(name.to_lowercase())
+            };
+            (!is_directory, lower, name, index)
+        })
+        .collect()
+}
+
+/// Keep exactly the first `limit` entries of the stable desktop ordering.
+/// Returns whether any entries were omitted. Full sorting is retained for
+/// small or nearly-complete listings; wide truncated listings only order
+/// the selected prefix after an O(n) partition.
+pub fn sort_desktop_directory_prefix<T>(
+    entries: &mut Vec<T>,
+    limit: usize,
+    key: impl Fn(&T) -> (&str, bool),
+) -> bool {
+    if limit >= entries.len() {
+        sort_desktop_directory_entries(entries, key);
+        return false;
+    }
+    if limit == 0 {
+        entries.clear();
+        return true;
+    }
+    if entries.len() < 128 || limit > entries.len() / 2 {
+        sort_desktop_directory_entries(entries, key);
+        entries.truncate(limit);
+        return true;
+    }
+
+    let mut keys = borrowed_desktop_sort_keys(entries, key);
+    if keys.is_sorted() {
+        drop(keys);
+        entries.truncate(limit);
+        return true;
+    }
+    // An exactly descending key sequence already has the desired prefix
+    // at its end. The original index excludes descending ties, so reversing
+    // only the selected tail cannot disturb stable equal-name ordering.
+    if keys.windows(2).all(|pair| pair[0] > pair[1]) {
+        drop(keys);
+        let omitted = entries.len() - limit;
+        drop(entries.drain(..omitted));
+        entries.reverse();
+        return true;
+    }
+    // Original index is the final tie-breaker, so selection cannot split
+    // equal-name rows differently from the stable full sort.
+    keys.select_nth_unstable(limit);
+    keys.truncate(limit);
+    keys.sort_unstable();
+
+    // Selected rows have a unique destination in 0..limit. Omitted rows
+    // need no destination; each swap installs one selected row exactly.
+    let mut destination = vec![usize::MAX; entries.len()];
+    for (position, (_, _, _, original)) in keys.into_iter().enumerate() {
+        destination[original] = position;
+    }
+    for index in 0..destination.len() {
+        while destination[index] != usize::MAX && destination[index] != index {
+            let target = destination[index];
+            entries.swap(index, target);
+            destination.swap(index, target);
+        }
+    }
+    entries.truncate(limit);
+    true
 }
 
 /// Reuse Windows enumeration metadata only for ordinary non-reparse files.
@@ -228,6 +299,115 @@ mod tests {
         }
     }
 
+    #[test]
+    fn desktop_prefix_matches_stable_full_sort_at_all_limits() {
+        for count in [0, 1, 2, 127, 128, 129, 1024, 4096] {
+            for shape in 0..7 {
+                let rows = sort_fixture(count, shape);
+                let mut full = rows.clone();
+                sort_rows_before_borrowing(&mut full);
+                for limit in [
+                    0,
+                    1,
+                    3,
+                    127,
+                    count / 4,
+                    count / 2,
+                    count.saturating_sub(1),
+                    count,
+                    count + 1,
+                ] {
+                    let mut actual = rows.clone();
+                    let truncated = sort_desktop_directory_prefix(&mut actual, limit, |row| {
+                        (&row.name, row.directory)
+                    });
+                    assert_eq!(
+                        truncated,
+                        count > limit,
+                        "count={count} shape={shape} limit={limit}"
+                    );
+                    assert_eq!(
+                        actual,
+                        full[..count.min(limit)],
+                        "count={count} shape={shape} limit={limit}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "shared desktop prefix selection performance benchmark"]
+    fn benchmark_desktop_prefix_selection() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+        for (count, limit) in [
+            (4000, 500),
+            (8000, 4000),
+            (12000, 4000),
+            (40000, 4000),
+            (40000, 512),
+        ] {
+            for (shape, label) in [
+                (0, "lowercase"),
+                (1, "uppercase"),
+                (2, "mixed"),
+                (3, "unicode"),
+                (4, "ties"),
+                (5, "sorted"),
+                (6, "reverse"),
+            ] {
+                let fixture = sort_fixture(count, shape);
+                let mut expected = fixture.clone();
+                sort_desktop_directory_entries(&mut expected, |row| (&row.name, row.directory));
+                expected.truncate(limit);
+                let measure = |optimized| {
+                    let mut rows = fixture.clone();
+                    let start = Instant::now();
+                    if optimized {
+                        assert!(sort_desktop_directory_prefix(
+                            black_box(&mut rows),
+                            limit,
+                            |row| (&row.name, row.directory)
+                        ));
+                    } else {
+                        sort_desktop_directory_entries(black_box(&mut rows), |row| {
+                            (&row.name, row.directory)
+                        });
+                        rows.truncate(limit);
+                    }
+                    let elapsed = start.elapsed();
+                    assert_eq!(rows, expected);
+                    elapsed
+                };
+                measure(false);
+                measure(true);
+                let mut before = Vec::new();
+                let mut after = Vec::new();
+                for round in 0..9 {
+                    for optimized in if round % 2 == 0 {
+                        [false, true]
+                    } else {
+                        [true, false]
+                    } {
+                        let elapsed = measure(optimized);
+                        if optimized {
+                            after.push(elapsed);
+                        } else {
+                            before.push(elapsed);
+                        }
+                    }
+                }
+                fn median_ms(values: &mut [Duration]) -> f64 {
+                    values.sort();
+                    values[values.len() / 2].as_secs_f64() * 1000.0
+                }
+                let before = median_ms(&mut before);
+                let after = median_ms(&mut after);
+                println!("desktop prefix rows={count} limit={limit} shape={label} before_ms={before:.4} after_ms={after:.4} speedup={:.3}x", before/after);
+            }
+        }
+    }
     #[test]
     #[ignore = "shared desktop sort performance benchmark"]
     fn benchmark_borrowed_desktop_sort_keys() {
