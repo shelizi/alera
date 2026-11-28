@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 const MAX_INDEXED_FILES: usize = 30_000;
@@ -37,6 +38,7 @@ pub struct WorkspaceFileIndex {
     root: PathBuf,
     files: Vec<IndexedSearchPath>,
     directories: Vec<IndexedSearchPath>,
+    parent_names: Box<[String]>,
     pub truncated: bool,
 }
 
@@ -48,35 +50,60 @@ struct IndexedSearchPath {
     path: String,
     name: String,
     depth: usize,
-    parent_names: Box<[String]>,
+    parent_names: Range<usize>,
+}
+
+/// Store parent components once per adjacent sibling run in an immutable
+/// index-local arena. Ranges remain valid after moving or cloning the index.
+/// Use the original OS path for exclusions, not the normalized search
+/// string (literal backslashes on Unix are not directory separators).
+fn build_indexed_files(
+    paths: impl IntoIterator<Item = PathBuf>,
+) -> (Vec<IndexedSearchPath>, Box<[String]>) {
+    let paths = paths.into_iter();
+    let mut rows: Vec<IndexedSearchPath> = Vec::with_capacity(paths.size_hint().0);
+    let mut names = Vec::new();
+    for relative in paths {
+        let parent = relative.parent();
+        let range =
+            if parent.is_none_or(|parent| parent.as_os_str().is_empty()) {
+                0..0
+            } else if let Some(previous) = rows.last().filter(|previous| {
+                previous.relative.parent().map(Path::as_os_str) == parent.map(Path::as_os_str)
+            }) {
+                previous.parent_names.clone()
+            } else {
+                let start = names.len();
+                names.extend(parent.into_iter().flat_map(Path::components).filter_map(
+                    |component| match component {
+                        std::path::Component::Normal(name) => {
+                            Some(name.to_string_lossy().to_lowercase())
+                        }
+                        _ => None,
+                    },
+                ));
+                start..names.len()
+            };
+        rows.push(IndexedSearchPath::new(relative, range));
+    }
+    (rows, names.into_boxed_slice())
+}
+
+fn build_indexed_directories(paths: impl IntoIterator<Item = PathBuf>) -> Vec<IndexedSearchPath> {
+    paths
+        .into_iter()
+        .map(|relative| IndexedSearchPath::new(relative, 0..0))
+        .collect()
 }
 
 impl IndexedSearchPath {
-    fn new(relative: PathBuf, is_directory: bool) -> Self {
+    fn new(relative: PathBuf, parent_names: Range<usize>) -> Self {
         let path = relative.to_string_lossy().replace('\\', "/").to_lowercase();
         let name = relative
             .file_name()
             .map(|name| name.to_string_lossy().to_lowercase())
             .unwrap_or_default();
         let depth = path.matches('/').count();
-        // Preserve actual path components for exclusions, rather than
-        // splitting the normalized search string (literal backslashes on Unix).
-        // Directories only participate in Explorer search.
-        let parent_names = if is_directory {
-            Box::new([]) as Box<[String]>
-        } else {
-            relative
-                .parent()
-                .into_iter()
-                .flat_map(Path::components)
-                .filter_map(|component| match component {
-                    std::path::Component::Normal(name) => {
-                        Some(name.to_string_lossy().to_lowercase())
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
         Self {
             relative,
             path,
@@ -106,8 +133,8 @@ impl IndexedSearchPath {
         Some(score)
     }
 
-    fn excluded(&self, excluded: &HashSet<String>) -> bool {
-        self.parent_names
+    fn excluded(&self, parent_names: &[String], excluded: &HashSet<String>) -> bool {
+        parent_names[self.parent_names.clone()]
             .iter()
             .any(|name| excluded.contains(name) || matches!(name.as_str(), ".git" | ".hg" | ".svn"))
     }
@@ -120,6 +147,22 @@ pub struct ExplorerSearchHit {
 }
 
 impl WorkspaceFileIndex {
+    fn from_paths(
+        root: PathBuf,
+        files: impl IntoIterator<Item = PathBuf>,
+        directories: impl IntoIterator<Item = PathBuf>,
+        truncated: bool,
+    ) -> Self {
+        let (files, parent_names) = build_indexed_files(files);
+        Self {
+            root,
+            files,
+            directories: build_indexed_directories(directories),
+            parent_names,
+            truncated,
+        }
+    }
+
     pub fn scan(root: &Path) -> io::Result<Self> {
         Self::scan_with_options(root, ExplorerVisibilityOptions::default())
     }
@@ -187,18 +230,7 @@ impl WorkspaceFileIndex {
         }
         files.sort();
         directories.sort();
-        Ok(Self {
-            root,
-            files: files
-                .into_iter()
-                .map(|path| IndexedSearchPath::new(path, false))
-                .collect(),
-            directories: directories
-                .into_iter()
-                .map(|path| IndexedSearchPath::new(path, true))
-                .collect(),
-            truncated,
-        })
+        Ok(Self::from_paths(root, files, directories, truncated))
     }
 
     pub fn root(&self) -> &Path {
@@ -240,7 +272,7 @@ impl WorkspaceFileIndex {
             .collect();
         let mut matches = TopMatches::new(limit);
         for entry in &self.files {
-            if entry.excluded(&excluded) {
+            if entry.excluded(&self.parent_names, &excluded) {
                 continue;
             }
             if let Some(score) = entry.score(&words) {
@@ -295,6 +327,190 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn estimated_index_payload<'a>(
+        entries: impl Iterator<Item = &'a IndexedSearchPath>,
+        names: &[String],
+    ) -> usize {
+        entries
+            .map(|entry| {
+                std::mem::size_of::<IndexedSearchPath>() - std::mem::size_of::<PathBuf>()
+                    + entry.path.capacity()
+                    + entry.name.capacity()
+            })
+            .sum::<usize>()
+            + names.len() * std::mem::size_of::<String>()
+            + names.iter().map(String::capacity).sum::<usize>()
+    }
+
+    #[derive(Debug, Clone)]
+    struct UnsharedSearchPath {
+        relative: PathBuf,
+        path: String,
+        name: String,
+        depth: usize,
+        parent_names: Box<[String]>,
+    }
+
+    impl UnsharedSearchPath {
+        fn new(relative: PathBuf, is_directory: bool) -> Self {
+            let path = relative.to_string_lossy().replace('\\', "/").to_lowercase();
+            let name = relative
+                .file_name()
+                .map(|name| name.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let depth = path.matches('/').count();
+            // Preserve actual path components for exclusions, rather than
+            // splitting the normalized search string (literal backslashes on Unix).
+            // Directories only participate in Explorer search.
+            let parent_names = if is_directory {
+                Box::new([]) as Box<[String]>
+            } else {
+                relative
+                    .parent()
+                    .into_iter()
+                    .flat_map(Path::components)
+                    .filter_map(|component| match component {
+                        std::path::Component::Normal(name) => {
+                            Some(name.to_string_lossy().to_lowercase())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            };
+            Self {
+                relative,
+                path,
+                name,
+                depth,
+                parent_names,
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_paths_share_only_equal_os_parent_components() {
+        let paths = vec![
+            PathBuf::from("Root.TXT"),
+            PathBuf::from("SRC/\u{039f}\u{03a3}/one.rs"),
+            PathBuf::from("SRC/\u{039f}\u{03a3}/two.rs"),
+            PathBuf::from("SRC/Other/three.rs"),
+            PathBuf::from("SRC/\u{039f}\u{03a3}/four.rs"),
+            PathBuf::from(".GIT/info/private.txt"),
+            PathBuf::from("SRC/../Leaf/item.rs"),
+            PathBuf::from("item.txt"),
+        ];
+        let (actual, names) = build_indexed_files(paths.iter().cloned());
+        assert!(actual[0].parent_names.is_empty());
+        assert_eq!(actual[1].parent_names, actual[2].parent_names);
+        assert_ne!(actual[2].parent_names, actual[3].parent_names);
+        assert_ne!(actual[2].parent_names, actual[4].parent_names);
+        for (path, entry) in paths.iter().zip(&actual) {
+            let expected = UnsharedSearchPath::new(path.clone(), false);
+            assert_eq!(entry.relative, expected.relative);
+            assert_eq!(entry.path, expected.path);
+            assert_eq!(entry.name, expected.name);
+            assert_eq!(entry.depth, expected.depth);
+            assert_eq!(
+                &names[entry.parent_names.clone()],
+                expected.parent_names.as_ref()
+            );
+        }
+        let directory_entries = build_indexed_directories(paths);
+        assert!(directory_entries
+            .iter()
+            .all(|entry| entry.parent_names.is_empty()));
+    }
+
+    #[test]
+    #[ignore = "GPUI indexed path construction and payload benchmark"]
+    fn benchmark_shared_index_parent_names() {
+        use std::time::{Duration, Instant};
+        for (label, group_size, depth) in [
+            ("wide", 30000, 5),
+            ("grouped", 50, 5),
+            ("sparse", 1, 5),
+            ("root", 30000, 0),
+        ] {
+            let count = 30000;
+            let mut paths = Vec::with_capacity(count);
+            for i in 0..count {
+                let mut path = PathBuf::new();
+                if depth > 0 {
+                    path.push(format!("group-{:05}", i / group_size));
+                    for component in 1..depth {
+                        path.push(format!("Component-{component}-\u{039f}\u{03a3}"));
+                    }
+                }
+                path.push(format!("File-{i:05}.rs"));
+                paths.push(path);
+            }
+            paths.sort();
+            let before_rows: Vec<_> = paths
+                .iter()
+                .cloned()
+                .map(|path| UnsharedSearchPath::new(path, false))
+                .collect();
+            let (after_rows, names) = build_indexed_files(paths.iter().cloned());
+            for (old, new) in before_rows.iter().zip(&after_rows) {
+                assert_eq!(new.relative, old.relative);
+                assert_eq!(new.path, old.path);
+                assert_eq!(new.name, old.name);
+                assert_eq!(new.depth, old.depth);
+                assert_eq!(&names[new.parent_names.clone()], old.parent_names.as_ref());
+            }
+            let old_payload: usize = before_rows
+                .iter()
+                .map(|entry| {
+                    std::mem::size_of::<UnsharedSearchPath>() - std::mem::size_of::<PathBuf>()
+                        + entry.path.capacity()
+                        + entry.name.capacity()
+                        + entry.parent_names.len() * std::mem::size_of::<String>()
+                        + entry
+                            .parent_names
+                            .iter()
+                            .map(String::capacity)
+                            .sum::<usize>()
+                })
+                .sum();
+            let new_payload = estimated_index_payload(after_rows.iter(), &names);
+            drop(before_rows);
+            drop(after_rows);
+            drop(names);
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..9 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let start = Instant::now();
+                    if optimized {
+                        let (actual, names) = build_indexed_files(paths.iter().cloned());
+                        after.push(start.elapsed());
+                        assert_eq!(actual.len(), count);
+                        std::hint::black_box((&actual, &names));
+                    } else {
+                        let actual: Vec<_> = paths
+                            .iter()
+                            .cloned()
+                            .map(|path| UnsharedSearchPath::new(path, false))
+                            .collect();
+                        before.push(start.elapsed());
+                        assert_eq!(actual.len(), count);
+                        std::hint::black_box(&actual);
+                    }
+                }
+            }
+            fn median(values: &mut [Duration]) -> f64 {
+                values.sort();
+                values[values.len() / 2].as_secs_f64() * 1000.0
+            }
+            let before = median(&mut before);
+            let after = median(&mut after);
+            println!("shared index {label} rows={count} before_ms={before:.3} after_ms={after:.3} speedup={:.3}x old_payload={old_payload} new_payload={new_payload}",before/after);
+        }
+    }
     // Test oracle: the pre-optimization search methods on the original
     // raw PathBuf index. Keep scores, sort and exclusion rules independent.
     struct LegacyIndex {
@@ -473,18 +689,7 @@ mod tests {
             }
             files.sort();
             directories.sort();
-            Ok(Self {
-                root,
-                files: files
-                    .into_iter()
-                    .map(|path| IndexedSearchPath::new(path, false))
-                    .collect(),
-                directories: directories
-                    .into_iter()
-                    .map(|path| IndexedSearchPath::new(path, true))
-                    .collect(),
-                truncated,
-            })
+            Ok(Self::from_paths(root, files, directories, truncated))
         }
     }
 
@@ -846,20 +1051,12 @@ mod tests {
         files.sort();
         directories.sort();
         directories.dedup();
-        let index = WorkspaceFileIndex {
-            root: root.clone(),
-            files: files
-                .iter()
-                .cloned()
-                .map(|path| IndexedSearchPath::new(path, false))
-                .collect(),
-            directories: directories
-                .iter()
-                .cloned()
-                .map(|path| IndexedSearchPath::new(path, true))
-                .collect(),
-            truncated: false,
-        };
+        let index = WorkspaceFileIndex::from_paths(
+            root.clone(),
+            files.iter().cloned(),
+            directories.iter().cloned(),
+            false,
+        );
         let legacy = LegacyIndex {
             root,
             files,
@@ -915,16 +1112,8 @@ mod tests {
             PathBuf::from("literal\\generated/find.rs"),
             PathBuf::from("generated/find.rs"),
         ];
-        let index = WorkspaceFileIndex {
-            root: root.clone(),
-            files: files
-                .iter()
-                .cloned()
-                .map(|path| IndexedSearchPath::new(path, false))
-                .collect(),
-            directories: Vec::new(),
-            truncated: false,
-        };
+        let index =
+            WorkspaceFileIndex::from_paths(root.clone(), files.iter().cloned(), Vec::new(), false);
         let legacy = LegacyIndex {
             root,
             files,
@@ -1028,38 +1217,17 @@ mod tests {
         let mut construction = Vec::new();
         for _ in 0..7 {
             let started = Instant::now();
-            let files: Vec<_> = legacy
-                .files
-                .iter()
-                .cloned()
-                .map(|path| IndexedSearchPath::new(path, false))
-                .collect();
-            let dirs: Vec<_> = legacy
-                .directories
-                .iter()
-                .cloned()
-                .map(|path| IndexedSearchPath::new(path, true))
-                .collect();
+            let (files, names) = build_indexed_files(legacy.files.iter().cloned());
+            let dirs = build_indexed_directories(legacy.directories.iter().cloned());
             construction.push(started.elapsed());
+            std::hint::black_box(&names);
             assert_eq!(files.len(), index.files.len());
             assert_eq!(dirs.len(), index.directories.len());
         }
-        let payload_bytes: usize = index
-            .files
-            .iter()
-            .chain(&index.directories)
-            .map(|entry| {
-                std::mem::size_of::<IndexedSearchPath>() - std::mem::size_of::<PathBuf>()
-                    + entry.path.capacity()
-                    + entry.name.capacity()
-                    + entry.parent_names.len() * std::mem::size_of::<String>()
-                    + entry
-                        .parent_names
-                        .iter()
-                        .map(String::capacity)
-                        .sum::<usize>()
-            })
-            .sum();
+        let payload_bytes = estimated_index_payload(
+            index.files.iter().chain(&index.directories),
+            &index.parent_names,
+        );
         println!(
             "GPUI cached index construction_ms={:.3} estimated_extra_payload_bytes={payload_bytes}",
             median(&mut construction)
