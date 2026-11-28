@@ -1085,12 +1085,59 @@ fn is_protected_child_path(path: &Path) -> bool {
         .is_some_and(|name| PROTECTED_NAMES.contains(&name))
 }
 
+// One canonical parent per listing. The optimized path is read-only and
+// requires an exact OS-string parent match; unusual spellings and entries
+// from a different parent retain the full existing relative-path checks.
+struct ListingRelativePrefix<'a> {
+    directory: &'a Path,
+    prefix: String,
+    protected: bool,
+}
+
+impl<'a> ListingRelativePrefix<'a> {
+    fn new(root: &Path, directory: &'a Path) -> Result<Self, WorkspaceFileError> {
+        let mut prefix = relative_string(root, directory)?;
+        let protected = is_protected_relative_path(&prefix);
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        Ok(Self {
+            directory,
+            prefix,
+            protected,
+        })
+    }
+}
+
+fn listing_relative_path(
+    root: &Path,
+    path: &Path,
+    name: &str,
+    prefix: Option<&ListingRelativePrefix<'_>>,
+) -> Result<Option<String>, WorkspaceFileError> {
+    if let Some(prefix) = prefix {
+        if path
+            .parent()
+            .is_some_and(|parent| parent.as_os_str() == prefix.directory.as_os_str())
+        {
+            if prefix.protected || is_protected_relative_path(name) {
+                return Ok(None);
+            }
+            let mut relative = String::with_capacity(prefix.prefix.len() + name.len());
+            relative.push_str(&prefix.prefix);
+            relative.push_str(name);
+            return Ok(Some(relative));
+        }
+    }
+    let relative = relative_string(root, path)?;
+    Ok((!is_protected_relative_path(&relative)).then_some(relative))
+}
 fn entry_for_path(
     root: &Path,
     path: &Path,
     hide_ignored: bool,
 ) -> Result<Option<WorkspaceFileEntry>, WorkspaceFileError> {
-    entry_for_path_filtered(root, path, hide_ignored, false, None)
+    entry_for_path_filtered(root, path, hide_ignored, false, None, None)
 }
 
 fn entry_for_path_filtered(
@@ -1099,6 +1146,7 @@ fn entry_for_path_filtered(
     hide_ignored: bool,
     hide_hidden: bool,
     enumerated_metadata: Option<fs::Metadata>,
+    listing_prefix: Option<&ListingRelativePrefix<'_>>,
 ) -> Result<Option<WorkspaceFileEntry>, WorkspaceFileError> {
     let metadata = match enumerated_metadata {
         Some(metadata) => metadata,
@@ -1115,10 +1163,9 @@ fn entry_for_path_filtered(
     if hide_hidden && is_hidden {
         return Ok(None);
     }
-    let relative_path = relative_string(root, path)?;
-    if is_protected_relative_path(&relative_path) {
+    let Some(relative_path) = listing_relative_path(root, path, &name, listing_prefix)? else {
         return Ok(None);
-    }
+    };
     let file_type = metadata.file_type();
     let is_symlink = file_type.is_symlink();
     let kind = if is_symlink {
@@ -1457,6 +1504,140 @@ mod tests {
             let before = median_ms(&mut before);
             let after = median_ms(&mut after);
             println!("relative paths: depth={depth} rows={COUNT} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", before / after);
+        }
+    }
+    #[test]
+    fn listing_prefix_preserves_relative_paths_and_protected_ancestors() {
+        let root = PathBuf::from("workspace");
+        for parent in [
+            "",
+            "a/b/c",
+            ".git/objects",
+            "a/.hg/store",
+            "a/.svn",
+            "a/.GIT",
+            "a/\u{4e2d}\u{6587}",
+        ] {
+            let directory = if parent.is_empty() {
+                root.clone()
+            } else {
+                root.join(parent)
+            };
+            let prefix = ListingRelativePrefix::new(&root, &directory).unwrap();
+            let mut paths = vec![
+                directory.join("file.txt"),
+                directory.join(".git"),
+                directory.join(".svn"),
+                directory.join("space \u{1f680}.txt"),
+                directory.join("a\\b.txt"),
+                directory.join("nested/file.txt"),
+                directory.join("../elsewhere/file.txt"),
+                root.join("other/file.txt"),
+                PathBuf::from("workspace-other/file.txt"),
+            ];
+            #[cfg(unix)]
+            {
+                use std::os::unix::ffi::OsStringExt;
+                paths.push(directory.join(std::ffi::OsString::from_vec(vec![b'x', 0xff, b'y'])));
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::ffi::OsStringExt;
+                paths.push(directory.join(std::ffi::OsString::from_wide(&[0x78, 0xd800, 0x79])));
+            }
+            for path in paths {
+                let name = path.file_name().unwrap().to_string_lossy();
+                let expected = listing_relative_path(&root, &path, &name, None);
+                let actual = listing_relative_path(&root, &path, &name, Some(&prefix));
+                match (expected, actual) {
+                    (Ok(expected), Ok(actual)) => assert_eq!(actual, expected, "{path:?}"),
+                    (Err(expected), Err(actual)) => {
+                        assert_eq!(actual.kind, expected.kind);
+                        assert_eq!(actual.context, expected.context);
+                    }
+                    (expected, actual) => {
+                        panic!("mismatch for {path:?}: {expected:?} vs {actual:?}")
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "directory prefix conversion performance benchmark"]
+    fn benchmark_listing_relative_prefix() {
+        use std::hint::black_box;
+        use std::time::{Duration, Instant};
+        let root = std::env::current_dir().unwrap().join("workspace");
+        const COUNT: usize = 40_000;
+        for depth in [0, 3, 8] {
+            let mut directory = root.clone();
+            for level in 0..depth {
+                directory.push(format!("directory-{level}"));
+            }
+            let prefix = ListingRelativePrefix::new(&root, &directory).unwrap();
+            let paths: Vec<_> = (0..COUNT)
+                .map(|index| {
+                    let name = if index % 7 == 0 {
+                        format!("unicode-\u{4e2d}\u{6587}-{index:05}.rs")
+                    } else {
+                        format!("file-{index:05}.txt")
+                    };
+                    let path = directory.join(&name);
+                    (path, name)
+                })
+                .collect();
+            for (path, name) in &paths {
+                assert_eq!(
+                    listing_relative_path(&root, path, name, None).unwrap(),
+                    listing_relative_path(&root, path, name, Some(&prefix)).unwrap(),
+                );
+            }
+            let measure = |optimized| {
+                let start = Instant::now();
+                for _ in 0..4 {
+                    for (path, name) in &paths {
+                        let result = listing_relative_path(
+                            black_box(&root),
+                            black_box(path),
+                            black_box(name),
+                            if optimized {
+                                Some(black_box(&prefix))
+                            } else {
+                                None
+                            },
+                        )
+                        .unwrap();
+                        black_box(result);
+                    }
+                }
+                start.elapsed()
+            };
+            measure(false);
+            measure(true);
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..9 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let elapsed = measure(optimized);
+                    if optimized {
+                        after.push(elapsed);
+                    } else {
+                        before.push(elapsed);
+                    }
+                }
+            }
+            fn median_ms(values: &mut [Duration]) -> f64 {
+                values.sort();
+                values[values.len() / 2].as_secs_f64() * 250.0
+            }
+            let before = median_ms(&mut before);
+            let after = median_ms(&mut after);
+            println!("listing prefix: depth={depth} rows={COUNT} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", before / after);
         }
     }
     #[test]
