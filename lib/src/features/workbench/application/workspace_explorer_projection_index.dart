@@ -11,6 +11,7 @@ final class WorkspaceExplorerProjectionIndex {
     this.compactAppendedDirectories = true,
     this.compactReplacement = true,
     this.compactBindingDeltas = true,
+    this.compactBulkRemoval = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -33,6 +34,9 @@ final class WorkspaceExplorerProjectionIndex {
 
   /// Resolve binding-only changes in one pass without constructing node IDs.
   final bool compactBindingDeltas;
+
+  /// Retain the small surviving indexes during large directory removals.
+  final bool compactBulkRemoval;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -192,7 +196,10 @@ final class WorkspaceExplorerProjectionIndex {
         delta.changedDirectories.every(_isDirectDirectory) &&
         delta.changedBindings.every(_isDirectBinding);
 
-    if (_directPaths) {
+    if (_directPaths &&
+        !(compactBulkRemoval &&
+            delta.removedDirectoryPaths.isNotEmpty &&
+            _tryPruneAffectedDirectories(affectedDirectories))) {
       // Remove all old rows before adding new rows, regardless of delta order.
       for (final path in affectedDirectories) {
         for (final entry
@@ -243,6 +250,51 @@ final class WorkspaceExplorerProjectionIndex {
         entryByNodeId[binding.nodeId] = entry;
       }
     }
+  }
+
+  /// This runs only after the bounded sparse planner declined the delta.
+  /// When most entries disappear, retaining the few unaffected rows avoids
+  /// per-removed-entry map deletion and temporary canonical node IDs.
+  /// Existing index iteration order is observable, so keep it even if the
+  /// surviving directories were loaded in a different order.
+  bool _tryPruneAffectedDirectories(Set<String> affected) {
+    var removedRows = 0;
+    for (final path in affected) {
+      removedRows += childrenByDirectory[path]?.length ?? 0;
+    }
+    final total = entryByPath.length;
+    if (removedRows <= _maxStructuralEdits || removedRows * 10 < total * 9) {
+      return false;
+    }
+    if (removedRows == total) {
+      entryByPath.clear();
+      entryByNodeId.clear();
+      return true;
+    }
+
+    final survivors = <String>{
+      for (final directory in childrenByDirectory.entries)
+        if (!affected.contains(directory.key))
+          for (final entry in directory.value) entry.relativePath,
+    };
+    final retainedPaths = <String, native.WorkspaceFileEntry>{
+      for (final entry in entryByPath.entries)
+        if (survivors.contains(entry.key)) entry.key: entry.value,
+    };
+    final retainedNodes = <String, native.WorkspaceFileEntry>{
+      for (final entry in entryByNodeId.entries)
+        if (survivors.contains(entry.value.relativePath))
+          entry.key: entry.value,
+    };
+    entryByPath
+      ..clear()
+      ..addAll(retainedPaths);
+    entryByNodeId
+      ..clear()
+      ..addAll(retainedNodes);
+    // Keep all latent bindings. Explicit binding removals/additions and
+    // replacement directory entries are reconciled by the caller.
+    return true;
   }
 
   /// Without directory changes, each canonical binding can be resolved

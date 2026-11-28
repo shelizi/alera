@@ -126,6 +126,219 @@ void expectParity(WorkspaceExplorerProjectionIndex actual, FullIndex expected) {
 }
 
 void main() {
+  test('compact bulk removal preserves survivor order and latent bindings', () {
+    final removed = [for (var i = 0; i < 400; i++) entry('a/file-$i')];
+    final nested = [for (var i = 0; i < 200; i++) entry('a/nested/file-$i')];
+    final stable = [for (var i = 0; i < 20; i++) entry('z/file-$i')];
+    final initial = projection(
+      [
+        children('z', stable),
+        children('', [
+          entry('z', directory: true),
+          entry('a', directory: true),
+        ]),
+        children('a/nested', nested),
+        children('a', [entry('a/nested', directory: true), ...removed]),
+      ],
+      bindings: [
+        binding('z'),
+        binding('a'),
+        binding('a/nested'),
+        for (final row in [...removed, ...nested, ...stable])
+          if (!row.relativePath.endsWith('-3')) binding(row.relativePath),
+        binding('a/latent'),
+      ],
+    );
+    final firstCases = [
+      delta(
+        removed: ['a/nested', 'a', 'missing', 'a'],
+        removedBindings: [
+          'path:a/file-0',
+          'path:a/nested/file-0',
+          'path:z/file-0',
+          'path:a/file-0',
+          'unknown',
+        ],
+      ),
+      delta(
+        removed: ['a', 'a/nested'],
+        changed: [
+          children('', [
+            entry('z', directory: true),
+            entry('new', directory: true),
+          ]),
+          children('new', [entry('new/file')]),
+        ],
+        bindings: [binding('new'), binding('new/file'), binding('z/file-3')],
+        removedBindings: ['path:a', 'path:a/nested', 'path:a/file-0'],
+      ),
+      delta(
+        removed: ['', 'a', 'a/nested', 'z'],
+        removedBindings: ['path:a/file-0', 'path:z/file-0'],
+      ),
+      delta(
+        removed: ['a', 'a/nested'],
+        changed: [
+          children('a', [entry('a/file-1', revision: 2), entry('a/latent')]),
+        ],
+        bindings: [binding('a/file-3'), binding('a/latent')],
+      ),
+      delta(
+        removed: ['a', 'a/nested'],
+        bindings: [binding('z/file-1', id: 'alias')],
+      ),
+      delta(removed: ['z']),
+      delta(removed: ['unknown', 'unknown']),
+    ];
+    for (final first in firstCases) {
+      final old = WorkspaceExplorerProjectionIndex(compactBulkRemoval: false)
+        ..replace(initial);
+      final next = WorkspaceExplorerProjectionIndex()..replace(initial);
+      final oracle = FullIndex(initial);
+      final oldWatch = next.loadedDirectoryPaths;
+      final originalStable = next.childrenByDirectory['z'];
+      void compare() {
+        expectParity(next, oracle);
+        expect(next.entryByPath.keys.toList(), old.entryByPath.keys.toList());
+        expect(
+          next.entryByNodeId.keys.toList(),
+          old.entryByNodeId.keys.toList(),
+        );
+        expect(
+          next.childrenByDirectory.keys.toList(),
+          old.childrenByDirectory.keys.toList(),
+        );
+        expect(next.loadedDirectoryPaths, old.loadedDirectoryPaths);
+        expect(
+          next.boundNodeIdsForPaths({
+            'z/file-1',
+            'a/file-1',
+            'a/latent',
+          }).toList(),
+          old.boundNodeIdsForPaths({
+            'z/file-1',
+            'a/file-1',
+            'a/latent',
+          }).toList(),
+        );
+        for (final path in next.entryByPath.keys) {
+          expect(next.entryByPath[path], same(old.entryByPath[path]));
+        }
+      }
+
+      old.apply(first);
+      next.apply(first);
+      oracle.apply(first);
+      compare();
+      expect(oldWatch, {'', 'a', 'a/nested', 'z'});
+      if (!first.removedDirectoryPaths.contains('z')) {
+        expect(next.childrenByDirectory['z'], same(originalStable));
+      }
+      for (final update in [
+        delta(
+          changed: [
+            children('a', [
+              entry('a/nested', directory: true),
+              ...removed,
+              entry('a/latent'),
+            ]),
+            children('a/nested', nested),
+          ],
+        ),
+        delta(bindings: [binding('a/file-0'), binding('a/file-3')]),
+        delta(removed: ['a', 'a/nested']),
+      ]) {
+        old.apply(update);
+        next.apply(update);
+        oracle.apply(update);
+        compare();
+      }
+    }
+  });
+
+  test(
+    'benchmark compact Explorer bulk directory removal',
+    () {
+      final folders = [for (var i = 0; i < 200; i++) 'dir-$i'];
+      final dirs = [
+        children('', [for (final p in folders) entry(p, directory: true)]),
+        for (final p in folders)
+          children(p, [for (var i = 0; i < 200; i++) entry('$p/file-$i')]),
+      ];
+      final initial = projection(dirs);
+      for (final (count, replaceRoot, removeBindings) in [
+        (200, true, true),
+        (198, true, true),
+        (180, true, true),
+        (160, false, false),
+        (20, false, true),
+      ]) {
+        final removed = folders.take(count).toSet();
+        final update = delta(
+          removed: removed.toList(),
+          changed: [
+            if (replaceRoot)
+              children('', [
+                for (final p in folders.skip(count)) entry(p, directory: true),
+              ]),
+          ],
+          removedBindings: [
+            if (removeBindings)
+              for (final dir in dirs)
+                if (removed.contains(dir.relativePath))
+                  for (final row in dir.children) 'path:${row.relativePath}',
+            if (replaceRoot)
+              for (final path in removed) 'path:$path',
+          ],
+        );
+        final oracle = FullIndex(initial)..apply(update);
+        final baseline =
+            WorkspaceExplorerProjectionIndex(compactBulkRemoval: false)
+              ..replace(initial)
+              ..apply(update);
+        final expectedPaths = baseline.entryByPath.keys.toList();
+        final expectedIds = baseline.entryByNodeId.keys.toList();
+        int run(bool compact) {
+          final index = WorkspaceExplorerProjectionIndex(
+            compactBulkRemoval: compact,
+          )..replace(initial);
+          final watch = Stopwatch()..start();
+          index.apply(update);
+          watch.stop();
+          expect(index.entryByPath.keys.toList(), expectedPaths);
+          expect(index.entryByNodeId.keys.toList(), expectedIds);
+          expect(index.entryByPath.length, oracle.byPath.length);
+          expect(
+            expectedIds.every(
+              (id) => identical(index.entryByNodeId[id], oracle.byId[id]),
+            ),
+            isTrue,
+          );
+          return watch.elapsedMicroseconds;
+        }
+
+        run(false);
+        run(true);
+        final before = <int>[];
+        final after = <int>[];
+        for (var i = 0; i < 9; i++) {
+          for (final compact in i.isEven ? [false, true] : [true, false]) {
+            (compact ? after : before).add(run(compact));
+          }
+        }
+        before.sort();
+        after.sort();
+        // ignore: avoid_print
+        print(
+          'Bulk removal directories=$count root=$replaceRoot bindings=$removeBindings '
+          'before=${before[4] / 1000} after=${after[4] / 1000} '
+          'speedup=${before[4] / after[4]}',
+        );
+      }
+    },
+    skip: !const bool.fromEnvironment('ALERA_EXPLORER_BENCHMARK'),
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
   test('compact binding deltas preserve order, aliases and latent entries', () {
     final rows = [for (var i = 0; i < 2000; i++) entry('a/file-$i')];
     final initial = projection(
