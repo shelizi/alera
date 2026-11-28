@@ -60,17 +60,27 @@ impl ExplorerVisibility {
 
     /// Enumeration fast path, retaining the GPUI-specific visibility policy.
     pub fn includes_entry(&self, entry: &std::fs::DirEntry, is_directory: bool) -> bool {
-        let path = entry.path();
-        self.includes_with_hidden(&path, is_directory, |name| {
+        self.includes_entry_at_path(entry, &entry.path(), is_directory)
+    }
+
+    /// The caller supplies the path from this same DirEntry so subsequent
+    /// indexing can reuse it rather than asking the OS string for it again.
+    pub(crate) fn includes_entry_at_path(
+        &self,
+        entry: &std::fs::DirEntry,
+        path: &Path,
+        is_directory: bool,
+    ) -> bool {
+        self.includes_with_hidden(path, is_directory, |name| {
             #[cfg(windows)]
             if !is_directory {
                 use alera_core::workspace_files::desktop_listing::reusable_desktop_enumeration_metadata;
                 use std::os::windows::fs::MetadataExt;
-                if let Some(metadata) = reusable_desktop_enumeration_metadata(&path, || entry.metadata().ok()) {
+                if let Some(metadata) = reusable_desktop_enumeration_metadata(path, || entry.metadata().ok()) {
                     return metadata.file_attributes() & 0x2 != 0;
                 }
             }
-            is_hidden(&path, name)
+            is_hidden(path, name)
         })
     }
 

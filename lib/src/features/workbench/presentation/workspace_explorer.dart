@@ -21,6 +21,7 @@ import 'package:alera/src/features/external_editor/domain/external_editor_launch
 import 'package:alera/src/features/external_editor/domain/external_editor_spec.dart';
 import 'package:alera/src/features/external_editor/presentation/external_editor_menu_entries.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_controller_state.dart';
+import 'package:alera/src/features/workbench/application/workspace_explorer_directory_read_batch.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_git_snapshot_refresh.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_node_snapshots.dart';
@@ -181,6 +182,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
         debounce: const Duration(seconds: 2),
         maxWait: const Duration(seconds: 5),
       );
+  final _directoryReadBatch = WorkspaceExplorerDirectoryReadBatch();
   Set<String>? _lastSyncedWatchedDirectories;
   late final WorkspaceFileService _workspaceFiles;
   late final EditorSessionRegistry _editorSessions;
@@ -788,30 +790,37 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     }
   }
 
-  Future<void> _loadDirectory(String relativePath) async {
-    final projectionGeneration = _nativeProjectionGeneration;
-    final workspacePath = widget.workspace.path;
-    final rawChildren = await _workspaceFiles.listChildren(
-      workspacePath: workspacePath,
+  Future<void> _loadDirectory(String relativePath) {
+    final key = (
+      generation: _nativeProjectionGeneration,
+      workspacePath: widget.workspace.path,
       relativePath: relativePath,
       hideIgnored: widget.mode == WorkspaceExplorerMode.hideIgnored,
       hideHidden:
           defaultTargetPlatform == TargetPlatform.windows &&
           !widget.showHiddenFiles,
     );
-    // A worktree switch or a mode refresh may retire this directory read
-    // before the native file listing arrives. Never attach its rows to a
-    // newer Explorer projection, even if the relative folder name matches.
-    if (!mounted ||
-        projectionGeneration != _nativeProjectionGeneration ||
-        workspacePath != widget.workspace.path) {
-      return;
-    }
-    final children = _workspaceFiles.applyGitStatusSnapshot(
-      rawChildren,
-      _gitStatusSnapshot,
-    );
-    await _replaceDirectoryChildren(relativePath, children);
+    bool isCurrent() =>
+        mounted &&
+        key.generation == _nativeProjectionGeneration &&
+        key.workspacePath == widget.workspace.path;
+    return _directoryReadBatch.request(key, () async {
+      if (!isCurrent()) return;
+      final rawChildren = await _workspaceFiles.listChildren(
+        workspacePath: key.workspacePath,
+        relativePath: key.relativePath,
+        hideIgnored: key.hideIgnored,
+        hideHidden: key.hideHidden,
+      );
+      // A worktree switch or mode refresh may retire this listing. Never
+      // attach its rows to a newer projection, even for the same path.
+      if (!isCurrent()) return;
+      await _replaceDirectoryChildren(
+        key.relativePath,
+        rawChildren,
+        _gitStatusSnapshot,
+      );
+    });
   }
 
   Future<void> _refreshGitStatusSnapshot() =>

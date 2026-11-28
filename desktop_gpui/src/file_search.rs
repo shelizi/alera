@@ -138,18 +138,20 @@ impl WorkspaceFileIndex {
                 if kind.is_symlink() {
                     continue;
                 }
-                if (!kind.is_dir() && !kind.is_file())
-                    || !visibility.includes_entry(&entry, kind.is_dir())
-                {
+                if !kind.is_dir() && !kind.is_file() {
+                    continue;
+                }
+                let path = entry.path();
+                if !visibility.includes_entry_at_path(&entry, &path, kind.is_dir()) {
                     continue;
                 }
                 if kind.is_dir() {
-                    directories.push(entry.path().strip_prefix(&root).unwrap().to_path_buf());
+                    directories.push(path.strip_prefix(&root).unwrap().to_path_buf());
                 }
                 if kind.is_dir() && depth < MAX_DEPTH {
-                    stack.push((entry.path(), depth + 1));
+                    stack.push((path, depth + 1));
                 } else if kind.is_file() {
-                    files.push(entry.path().strip_prefix(&root).unwrap().to_path_buf());
+                    files.push(path.strip_prefix(&root).unwrap().to_path_buf());
                     if files.len() >= MAX_INDEXED_FILES {
                         truncated = true;
                         break;

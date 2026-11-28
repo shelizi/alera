@@ -8,6 +8,12 @@ final class WorkspaceExplorerProjectionIndex {
     this.sparseMetadata = true,
     this.sparseStructure = true,
     this.compactInitial = true,
+    this.compactAppendedDirectories = true,
+    this.compactReplacement = true,
+    this.compactBindingDeltas = true,
+    this.compactBulkRemoval = true,
+    this.compactDirectoryReplacement = true,
+    this.compactBatchReplacement = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -21,6 +27,24 @@ final class WorkspaceExplorerProjectionIndex {
   /// Build an initially empty direct index without a second path set
   /// or a redundant binding-resolution pass.
   final bool compactInitial;
+
+  /// Load a new large direct directory without redundant binding resolution.
+  final bool compactAppendedDirectories;
+
+  /// Fuse full projection validation with its ordered index rebuild.
+  final bool compactReplacement;
+
+  /// Resolve binding-only changes in one pass without constructing node IDs.
+  final bool compactBindingDeltas;
+
+  /// Retain the small surviving indexes during large directory removals.
+  final bool compactBulkRemoval;
+
+  /// Fuse validation and reindexing for large existing directory replacements.
+  final bool compactDirectoryReplacement;
+
+  /// Fuse validation and indexing when several directory changes arrive together.
+  final bool compactBatchReplacement;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -61,6 +85,7 @@ final class WorkspaceExplorerProjectionIndex {
 
   void replace(native.WorkspaceExplorerTreeProjection projection) {
     clear();
+    if (compactReplacement && _tryReplaceCompact(projection)) return;
     for (final directory in projection.directories) {
       _putDirectory(directory.relativePath, directory.children);
       _directPaths = _directPaths && _isDirectDirectory(directory);
@@ -72,7 +97,79 @@ final class WorkspaceExplorerProjectionIndex {
     _rebuildEntryIndexes();
   }
 
+  /// Preserve the legacy directory insertion order and sorted path/node
+  /// index order. Duplicate directory payloads require the original
+  /// validation of even the overwritten directories.
+  bool _tryReplaceCompact(native.WorkspaceExplorerTreeProjection projection) {
+    for (final directory in projection.directories) {
+      final path = directory.relativePath;
+      if (childrenByDirectory.containsKey(path)) {
+        clear();
+        return false;
+      }
+      _putDirectory(path, directory.children);
+    }
+
+    var sortedBindings = true;
+    String? previousId;
+    for (final binding in projection.entryBindings) {
+      final id = binding.nodeId;
+      final path = binding.relativePath;
+      if (sortedBindings &&
+          previousId != null &&
+          previousId.compareTo(id) > 0) {
+        sortedBindings = false;
+      }
+      previousId = id;
+      _bindingPaths[id] = path;
+      _directPaths =
+          _directPaths &&
+          id.length == path.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(path, 5);
+    }
+
+    final paths = childrenByDirectory.keys.toList()..sort();
+    for (final path in paths) {
+      _directPaths = _directPaths && _isCanonicalDirectoryPath(path);
+      final prefix = path.isEmpty ? '' : '$path/';
+      for (final entry in childrenByDirectory[path]!) {
+        final relative = entry.relativePath;
+        // Reuse the final map as the uniqueness check. Noncanonical
+        // input still has the same sorted-directory last-wins behavior.
+        _directPaths =
+            _directPaths &&
+            _isDirectChild(relative, prefix) &&
+            !entryByPath.containsKey(relative);
+        entryByPath[relative] = entry;
+      }
+    }
+
+    if (sortedBindings) {
+      // Native normally provides sorted binding IDs. The insertion order
+      // already matches the legacy sorted result, including duplicates.
+      for (final binding in _bindingPaths.entries) {
+        final entry = entryByPath[binding.value];
+        if (entry != null) entryByNodeId[binding.key] = entry;
+      }
+    } else {
+      final ids = _bindingPaths.keys.toList()..sort();
+      for (final id in ids) {
+        final entry = entryByPath[_bindingPaths[id]];
+        if (entry != null) entryByNodeId[id] = entry;
+      }
+    }
+    return true;
+  }
+
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
+    if (compactBindingDeltas &&
+        _directPaths &&
+        delta.changedDirectories.isEmpty &&
+        delta.removedDirectoryPaths.isEmpty) {
+      _applyBindingDelta(delta);
+      return;
+    }
     if (compactInitial &&
         _directPaths &&
         childrenByDirectory.isEmpty &&
@@ -85,11 +182,34 @@ final class WorkspaceExplorerProjectionIndex {
         _trySeedDirectIndex(delta)) {
       return;
     }
+    if (compactAppendedDirectories &&
+        childrenByDirectory.isNotEmpty &&
+        _directPaths &&
+        delta.changedDirectories.length == 1 &&
+        delta.removedDirectoryPaths.isEmpty &&
+        delta.removedBindingNodeIds.isEmpty &&
+        _tryAppendDirectDirectory(delta)) {
+      return;
+    }
     if (sparseMetadata && _directPaths && _tryApplySparse(delta)) return;
+    if (compactDirectoryReplacement &&
+        _directPaths &&
+        delta.changedDirectories.length == 1 &&
+        delta.removedDirectoryPaths.isEmpty &&
+        _tryReplaceLoadedDirectory(delta)) {
+      return;
+    }
     final affectedDirectories = <String>{
       ...delta.removedDirectoryPaths,
       for (final directory in delta.changedDirectories) directory.relativePath,
     };
+    if (compactBatchReplacement &&
+        _directPaths &&
+        affectedDirectories.length > 1 &&
+        delta.changedDirectories.isNotEmpty &&
+        _tryReplaceDirectoryBatch(delta, affectedDirectories)) {
+      return;
+    }
     // A noncanonical payload can contain overlapping directory children or
     // arbitrary binding IDs. Retain the full-rebuild policy for the rest of
     // this generation, until a complete projection proves the invariant again.
@@ -98,7 +218,10 @@ final class WorkspaceExplorerProjectionIndex {
         delta.changedDirectories.every(_isDirectDirectory) &&
         delta.changedBindings.every(_isDirectBinding);
 
-    if (_directPaths) {
+    if (_directPaths &&
+        !(compactBulkRemoval &&
+            delta.removedDirectoryPaths.isNotEmpty &&
+            _tryPruneAffectedDirectories(affectedDirectories))) {
       // Remove all old rows before adding new rows, regardless of delta order.
       for (final path in affectedDirectories) {
         for (final entry
@@ -151,6 +274,267 @@ final class WorkspaceExplorerProjectionIndex {
     }
   }
 
+  /// The sparse planner declined a batch. The final index is also the
+  /// uniqueness check; do not validate all replacement rows in a separate
+  /// pass or resolve their bindings twice.
+  bool _tryReplaceDirectoryBatch(
+    native.WorkspaceExplorerProjectionDelta delta,
+    Set<String> affected,
+  ) {
+    // Benchmarks only justify this extra planning for multiple wide,
+    // already-loaded replacements. Pure appends, small directories and
+    // subtree removals keep the previously optimized general paths.
+    if (delta.removedDirectoryPaths.isNotEmpty) return false;
+    var wideReplacements = 0;
+    for (final directory in delta.changedDirectories) {
+      if (directory.children.length >= 1024 &&
+          (childrenByDirectory[directory.relativePath]?.length ?? 0) >= 1024 &&
+          ++wideReplacements == 2) {
+        break;
+      }
+    }
+    if (wideReplacements < 2) return false;
+
+    final changedPaths = <String>{};
+    var oldRows = 0;
+    for (final directory in delta.changedDirectories) {
+      final path = directory.relativePath;
+      if (!changedPaths.add(path) || !_isCanonicalDirectoryPath(path)) {
+        return false;
+      }
+      oldRows += childrenByDirectory[path]?.length ?? 0;
+    }
+
+    final allRowsAffected = oldRows == entryByPath.length;
+    if (allRowsAffected) {
+      entryByPath.clear();
+      entryByNodeId.clear();
+    } else if (!compactBulkRemoval || !_tryPruneAffectedDirectories(affected)) {
+      for (final path in affected) {
+        for (final entry
+            in childrenByDirectory[path] ??
+                const <native.WorkspaceFileEntry>[]) {
+          entryByPath.remove(entry.relativePath);
+          entryByNodeId.remove(_nodeId(entry.relativePath));
+        }
+      }
+    }
+
+    for (final directory in delta.changedDirectories) {
+      _putDirectory(directory.relativePath, directory.children);
+    }
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      if (!allRowsAffected) entryByNodeId.remove(id);
+    }
+
+    // Only surviving rows can resolve external bindings before the
+    // replacements are installed. Defer publishing them until after the
+    // affected rows so the original binding insertion order is preserved.
+    List<MapEntry<String, native.WorkspaceFileEntry>>? externalBindings;
+    for (final binding in delta.changedBindings) {
+      final id = binding.nodeId;
+      final relative = binding.relativePath;
+      _bindingPaths[id] = relative;
+      _directPaths =
+          _directPaths &&
+          id.length == relative.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(relative, 5);
+      if (_directPaths && !allRowsAffected) {
+        final entry = entryByPath[relative];
+        if (entry != null) {
+          (externalBindings ??= []).add(MapEntry(id, entry));
+        }
+      }
+    }
+
+    if (_directPaths) {
+      for (final path in affected) {
+        final rows = childrenByDirectory[path];
+        if (rows == null) continue;
+        final prefix = path.isEmpty ? '' : '$path/';
+        for (final entry in rows) {
+          final relative = entry.relativePath;
+          if (!_isDirectChild(relative, prefix) ||
+              entryByPath.containsKey(relative)) {
+            _directPaths = false;
+            break;
+          }
+          entryByPath[relative] = entry;
+          final id = _nodeId(relative);
+          if (_bindingPaths[id] == relative) entryByNodeId[id] = entry;
+        }
+        if (!_directPaths) break;
+      }
+    }
+    if (!_directPaths) {
+      _rebuildEntryIndexes();
+      return true;
+    }
+    if (externalBindings != null) {
+      for (final binding in externalBindings) {
+        entryByNodeId[binding.key] = binding.value;
+      }
+    }
+    return true;
+  }
+
+  /// The sparse planner has declined a single large directory replacement.
+  /// Reuse the final path map to prove uniqueness while building it. If a
+  /// malformed row or binding is encountered, rebuild from the already
+  /// updated authoritative directory/binding maps in the original order.
+  bool _tryReplaceLoadedDirectory(
+    native.WorkspaceExplorerProjectionDelta delta,
+  ) {
+    final directory = delta.changedDirectories.single;
+    final path = directory.relativePath;
+    final previous = childrenByDirectory[path];
+    final rows = directory.children;
+    if (previous == null ||
+        (previous.length <= _maxStructuralEdits &&
+            rows.length <= _maxStructuralEdits)) {
+      return false;
+    }
+
+    final allRowsAffected = previous.length == entryByPath.length;
+    if (allRowsAffected) {
+      entryByPath.clear();
+      entryByNodeId.clear();
+    } else if (!compactBulkRemoval || !_tryPruneAffectedDirectories({path})) {
+      for (final entry in previous) {
+        entryByPath.remove(entry.relativePath);
+        entryByNodeId.remove(_nodeId(entry.relativePath));
+      }
+    }
+    _putDirectory(path, rows);
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      if (!allRowsAffected) entryByNodeId.remove(id);
+    }
+
+    final prefix = path.isEmpty ? '' : '$path/';
+    List<native.WorkspaceExplorerEntryBinding>? externalBindings;
+    for (final binding in delta.changedBindings) {
+      final id = binding.nodeId;
+      final relative = binding.relativePath;
+      _bindingPaths[id] = relative;
+      _directPaths =
+          _directPaths &&
+          id.length == relative.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(relative, 5);
+      if (_directPaths && !_isDirectChild(relative, prefix)) {
+        (externalBindings ??= []).add(binding);
+      }
+    }
+    if (_directPaths) {
+      for (final entry in rows) {
+        final relative = entry.relativePath;
+        if (!_isDirectChild(relative, prefix) ||
+            entryByPath.containsKey(relative)) {
+          _directPaths = false;
+          break;
+        }
+        entryByPath[relative] = entry;
+        final id = _nodeId(relative);
+        if (_bindingPaths[id] == relative) entryByNodeId[id] = entry;
+      }
+    }
+    if (!_directPaths) {
+      _rebuildEntryIndexes();
+      return true;
+    }
+
+    // Canonical changed bindings owned by the replaced directory have
+    // already been resolved in child order (or remain latent). Only
+    // external bindings need the legacy final resolution pass.
+    if (externalBindings != null) {
+      for (final binding in externalBindings) {
+        final entry = entryByPath[binding.relativePath];
+        if (entry == null) {
+          entryByNodeId.remove(binding.nodeId);
+        } else {
+          entryByNodeId[binding.nodeId] = entry;
+        }
+      }
+    }
+    return true;
+  }
+
+  /// This runs only after the bounded sparse planner declined the delta.
+  /// When most entries disappear, retaining the few unaffected rows avoids
+  /// per-removed-entry map deletion and temporary canonical node IDs.
+  /// Existing index iteration order is observable, so keep it even if the
+  /// surviving directories were loaded in a different order.
+  bool _tryPruneAffectedDirectories(Set<String> affected) {
+    var removedRows = 0;
+    for (final path in affected) {
+      removedRows += childrenByDirectory[path]?.length ?? 0;
+    }
+    final total = entryByPath.length;
+    if (removedRows <= _maxStructuralEdits || removedRows * 10 < total * 9) {
+      return false;
+    }
+    if (removedRows == total) {
+      entryByPath.clear();
+      entryByNodeId.clear();
+      return true;
+    }
+
+    final survivors = <String>{
+      for (final directory in childrenByDirectory.entries)
+        if (!affected.contains(directory.key))
+          for (final entry in directory.value) entry.relativePath,
+    };
+    final retainedPaths = <String, native.WorkspaceFileEntry>{
+      for (final entry in entryByPath.entries)
+        if (survivors.contains(entry.key)) entry.key: entry.value,
+    };
+    final retainedNodes = <String, native.WorkspaceFileEntry>{
+      for (final entry in entryByNodeId.entries)
+        if (survivors.contains(entry.value.relativePath))
+          entry.key: entry.value,
+    };
+    entryByPath
+      ..clear()
+      ..addAll(retainedPaths);
+    entryByNodeId
+      ..clear()
+      ..addAll(retainedNodes);
+    // Keep all latent bindings. Explicit binding removals/additions and
+    // replacement directory entries are reconciled by the caller.
+    return true;
+  }
+
+  /// Without directory changes, each canonical binding can be resolved
+  /// immediately. A noncanonical ID invalidates the direct-path invariant
+  /// for the whole generation and restores the original sorted rebuild.
+  void _applyBindingDelta(native.WorkspaceExplorerProjectionDelta delta) {
+    for (final id in delta.removedBindingNodeIds) {
+      _bindingPaths.remove(id);
+      entryByNodeId.remove(id);
+    }
+    for (final binding in delta.changedBindings) {
+      final id = binding.nodeId;
+      final path = binding.relativePath;
+      _bindingPaths[id] = path;
+      _directPaths =
+          _directPaths &&
+          id.length == path.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(path, 5);
+      if (!_directPaths) continue;
+      final entry = entryByPath[path];
+      if (entry == null) {
+        entryByNodeId.remove(id);
+      } else {
+        entryByNodeId[id] = entry;
+      }
+    }
+    if (!_directPaths) _rebuildEntryIndexes();
+  }
+
   /// The empty graph has no old paths or bindings to reconcile.
   /// Keep the usual directory/child insertion order, and leave missing
   /// bindings unresolved until a later directory arrives. A malformed
@@ -191,6 +575,67 @@ final class WorkspaceExplorerProjectionIndex {
     }
     // Every resolved binding was encountered in the ordered child walk.
     // Bindings for absent entries stay in _bindingPaths, not entryByNodeId.
+    return true;
+  }
+
+  /// New, previously unloaded directories have no existing child entries.
+  /// Restrict the fast path to large direct directories whose changed
+  /// bindings belong entirely to that directory. Other deltas, including
+  /// cross-directory links and removals, retain the general reconciliation.
+  bool _tryAppendDirectDirectory(
+    native.WorkspaceExplorerProjectionDelta delta,
+  ) {
+    final directory = delta.changedDirectories.single;
+    final path = directory.relativePath;
+    final rows = directory.children;
+    if (rows.length <= _maxStructuralEdits ||
+        childrenByDirectory.containsKey(path) ||
+        !_isCanonicalDirectoryPath(path)) {
+      return false;
+    }
+    final prefix = path.isEmpty ? '' : '$path/';
+    for (final binding in delta.changedBindings) {
+      final relative = binding.relativePath;
+      // Check the canonical ID without allocating another path string.
+      final id = binding.nodeId;
+      if (id.length != relative.length + 5 ||
+          !id.startsWith('path:') ||
+          !id.startsWith(relative, 5) ||
+          !_isDirectChild(relative, prefix)) {
+        return false;
+      }
+    }
+
+    // The live path map is also the uniqueness check. Until validation
+    // succeeds, only the newly inserted prefix is changed. A rejected
+    // candidate removes exactly those entries before the fallback runs.
+    for (var i = 0; i < rows.length; i++) {
+      final entry = rows[i];
+      final relative = entry.relativePath;
+      if (!_isDirectChild(relative, prefix) ||
+          entryByPath.containsKey(relative)) {
+        for (var j = 0; j < i; j++) {
+          entryByPath.remove(rows[j].relativePath);
+        }
+        return false;
+      }
+      entryByPath[relative] = entry;
+    }
+
+    _putDirectory(path, rows);
+    for (final binding in delta.changedBindings) {
+      _bindingPaths[binding.nodeId] = binding.relativePath;
+    }
+    // Both newly delivered and previously latent bindings are resolved
+    // in the original child order. Changed bindings outside that order
+    // cannot resolve to existing rows, so no second pass is needed.
+    for (final entry in rows) {
+      final relative = entry.relativePath;
+      final id = _nodeId(relative);
+      if (_bindingPaths[id] == relative) {
+        entryByNodeId[id] = entry;
+      }
+    }
     return true;
   }
 

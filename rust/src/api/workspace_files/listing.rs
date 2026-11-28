@@ -13,8 +13,9 @@ use alera_core::workspace_files::desktop_listing::sort_desktop_directory_entries
 use ignore::WalkBuilder;
 
 use super::{
-    entry_for_path_filtered, is_protected_child_path, resolve_existing, workspace_root,
-    WorkspaceFileEntry, WorkspaceFileError, WorkspaceFileErrorKind, WorkspaceFileKind,
+    entry_for_path_filtered, is_protected_child_name, is_protected_child_path, resolve_existing,
+    workspace_root, ListingRelativePrefix, WorkspaceFileEntry, WorkspaceFileError,
+    WorkspaceFileErrorKind, WorkspaceFileKind,
 };
 
 const LISTABLE_DESCENDANT_MAX_DEPTH: usize = 32;
@@ -83,8 +84,10 @@ fn list_workspace_children_with_policy(
         read_dir_children(&directory, reuse_enumerated_metadata)?
     };
 
+    let prefix = ListingRelativePrefix::new(&root, &directory).ok();
     let mut entries = collect_listing_entries(
         &root,
+        prefix.as_ref(),
         children,
         hide_ignored,
         hide_hidden,
@@ -103,6 +106,7 @@ fn list_workspace_children_with_policy(
 
 fn collect_listing_entries(
     root: &Path,
+    prefix: Option<&ListingRelativePrefix<'_>>,
     children: Vec<ListingChild>,
     hide_ignored: bool,
     hide_hidden: bool,
@@ -113,7 +117,7 @@ fn collect_listing_entries(
         // Preserve the same metadata, ignore and bounded descendant checks.
         // An unreadable child must not blank the whole directory.
         let (path, metadata) = child.into_parts();
-        entry_for_path_filtered(root, &path, hide_ignored, hide_hidden, metadata)
+        entry_for_path_filtered(root, &path, hide_ignored, hide_hidden, metadata, prefix)
             .ok()
             .flatten()
     };
@@ -343,7 +347,7 @@ pub(super) fn has_unprotected_child(directory: &Path) -> Result<bool, WorkspaceF
     {
         let entry = result
             .map_err(|error| WorkspaceFileError::from_io(error, directory.to_string_lossy()))?;
-        if !is_protected_child_path(&entry.path()) {
+        if !is_protected_child_name(&entry.file_name()) {
             return Ok(true);
         }
     }
@@ -667,14 +671,151 @@ mod tests {
         assert!(budget.try_claim().is_some());
     }
 
+    fn list_prefix_policy(
+        root: &Path,
+        directory: &Path,
+        hide_ignored: bool,
+        hide_hidden: bool,
+        parallel: bool,
+        use_prefix: bool,
+    ) -> Vec<WorkspaceFileEntry> {
+        let children = if hide_ignored {
+            ignored_aware_children(directory, true).unwrap()
+        } else {
+            read_dir_children(directory, true).unwrap()
+        };
+        let prefix = ListingRelativePrefix::new(root, directory).unwrap();
+        let mut rows = collect_listing_entries(
+            root,
+            use_prefix.then_some(&prefix),
+            children,
+            hide_ignored,
+            hide_hidden,
+            parallel,
+            &DIRECTORY_PROBE_BUDGET,
+        );
+        sort_entries(&mut rows);
+        rows
+    }
+
+    #[test]
+    fn listing_prefix_matches_full_paths_in_real_directory_modes() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace_root(&workspace_path(&workspace)).unwrap();
+        git2::Repository::init(&root).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        let directory = root.join("a/b/\u{4e2d}\u{6587}");
+        fs::create_dir_all(&directory).unwrap();
+        for name in [
+            "Alpha.txt",
+            "a.txt",
+            "ignored.tmp",
+            ".hidden",
+            "space name.txt",
+            "\u{1f680}.rs",
+        ] {
+            fs::write(directory.join(name), name).unwrap();
+        }
+        for i in 0..40 {
+            let child = directory.join(format!("dir-{i}"));
+            fs::create_dir(&child).unwrap();
+            if i % 3 != 0 {
+                let file = if i % 3 == 1 {
+                    "visible.txt"
+                } else {
+                    "ignored.tmp"
+                };
+                fs::write(child.join(file), "fixture").unwrap();
+            }
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(directory.join("Alpha.txt"), directory.join("alias.txt"))
+                .unwrap();
+        }
+        for parent in [&root, &directory, &root.join(".git")] {
+            for hide_ignored in [false, true] {
+                for hide_hidden in [false, true] {
+                    for parallel in [false, true] {
+                        assert_eq!(
+                            list_prefix_policy(&root, parent, hide_ignored, hide_hidden, parallel, false),
+                            list_prefix_policy(&root, parent, hide_ignored, hide_hidden, parallel, true),
+                            "parent={parent:?} ignored={hide_ignored} hidden={hide_hidden} parallel={parallel}",
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "real directory listing prefix performance benchmark"]
+    fn benchmark_workspace_listing_relative_prefix() {
+        use std::time::{Duration, Instant};
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace_root(&workspace_path(&workspace)).unwrap();
+        let directory = root.join("one/two/three/four/five/six");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        for i in 0..4000 {
+            let name = if i % 5 == 0 {
+                format!("cache-{i:05}.tmp")
+            } else {
+                format!("file-{i:05}.txt")
+            };
+            fs::write(directory.join(name), "fixture").unwrap();
+        }
+        for hide_ignored in [false, true] {
+            let expected = list_prefix_policy(&root, &directory, hide_ignored, false, false, false);
+            assert_eq!(
+                expected,
+                list_prefix_policy(&root, &directory, hide_ignored, false, false, true)
+            );
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for round in 0..9 {
+                for optimized in if round % 2 == 0 {
+                    [false, true]
+                } else {
+                    [true, false]
+                } {
+                    let start = Instant::now();
+                    let actual = list_prefix_policy(
+                        &root,
+                        &directory,
+                        hide_ignored,
+                        false,
+                        false,
+                        optimized,
+                    );
+                    let elapsed = start.elapsed();
+                    assert_eq!(actual, expected);
+                    if optimized {
+                        after.push(elapsed);
+                    } else {
+                        before.push(elapsed);
+                    }
+                }
+            }
+            fn median_ms(values: &mut [Duration]) -> f64 {
+                values.sort();
+                values[values.len() / 2].as_secs_f64() * 1000.0
+            }
+            let before = median_ms(&mut before);
+            let after = median_ms(&mut after);
+            println!("filesystem prefix listing: hide_ignored={hide_ignored} rows={} before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", expected.len(), before / after);
+        }
+    }
     #[test]
     fn saturated_probe_budget_falls_back_to_complete_serial_listing() {
         let workspace = directory_heavy_fixture(32);
         let root = workspace_root(&workspace_path(&workspace)).unwrap();
         let budget = ProbeWorkerBudget::new(3);
         let _permits: Vec<_> = (0..3).map(|_| budget.try_claim().unwrap()).collect();
+        let prefix = ListingRelativePrefix::new(&root, &root).unwrap();
         let mut rows = collect_listing_entries(
             &root,
+            Some(&prefix),
             ignored_aware_children(&root, true).unwrap(),
             true,
             false,
@@ -917,6 +1058,109 @@ mod tests {
         }
     }
 
+    fn has_unprotected_child_before_filename(directory: &Path) -> Result<bool, WorkspaceFileError> {
+        for result in fs::read_dir(directory)
+            .map_err(|error| WorkspaceFileError::from_io(error, directory.to_string_lossy()))?
+        {
+            let entry = result
+                .map_err(|error| WorkspaceFileError::from_io(error, directory.to_string_lossy()))?;
+            if !is_protected_child_path(&entry.path()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[test]
+    fn child_filename_probe_preserves_empty_protected_and_error_behavior() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("one/two/three");
+        fs::create_dir_all(&directory).unwrap();
+        for name in [".git", ".hg", ".svn"] {
+            fs::create_dir(directory.join(name)).unwrap();
+        }
+        assert!(!has_unprotected_child(&directory).unwrap());
+        assert_eq!(
+            has_unprotected_child(&directory).unwrap(),
+            has_unprotected_child_before_filename(&directory).unwrap()
+        );
+        for name in ["ordinary.txt", "\u{4e2d}\u{6587}.rs", ".hidden"] {
+            let path = directory.join(name);
+            fs::write(&path, "fixture").unwrap();
+            assert!(has_unprotected_child(&directory).unwrap());
+            assert_eq!(
+                has_unprotected_child(&directory).unwrap(),
+                has_unprotected_child_before_filename(&directory).unwrap()
+            );
+            fs::remove_file(path).unwrap();
+        }
+        let missing = directory.join("missing");
+        let before = has_unprotected_child_before_filename(&missing).unwrap_err();
+        let after = has_unprotected_child(&missing).unwrap_err();
+        assert_eq!(after.kind, before.kind);
+        assert_eq!(after.context, before.context);
+    }
+
+    #[test]
+    #[ignore = "directory child existence filesystem benchmark"]
+    fn benchmark_child_filename_probe() {
+        use std::time::{Duration, Instant};
+        let root = tempfile::tempdir().unwrap();
+        let parent = root.path().join("one/two/three/four/five/six");
+        fs::create_dir_all(&parent).unwrap();
+        let paths: Vec<_> = (0..1000)
+            .map(|index| {
+                let dir = parent.join(format!("directory-{index:04}"));
+                fs::create_dir(&dir).unwrap();
+                fs::create_dir(dir.join(".git")).unwrap();
+                if index % 2 == 0 {
+                    fs::write(dir.join("file.txt"), "fixture").unwrap();
+                }
+                dir
+            })
+            .collect();
+        let measure = |optimized| {
+            let start = Instant::now();
+            let mut found = 0;
+            for path in &paths {
+                let exists = if optimized {
+                    has_unprotected_child(path)
+                } else {
+                    has_unprotected_child_before_filename(path)
+                }
+                .unwrap();
+                found += usize::from(exists);
+            }
+            let elapsed = start.elapsed();
+            assert_eq!(found, 500);
+            elapsed
+        };
+        measure(false);
+        measure(true);
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for round in 0..9 {
+            for optimized in if round % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            } {
+                let elapsed = measure(optimized);
+                if optimized {
+                    after.push(elapsed);
+                } else {
+                    before.push(elapsed);
+                }
+            }
+        }
+        fn median_ms(values: &mut [Duration]) -> f64 {
+            values.sort();
+            values[values.len() / 2].as_secs_f64() * 1000.0
+        }
+        let before = median_ms(&mut before);
+        let after = median_ms(&mut after);
+        println!("child filename probe dirs=1000 before_ms={before:.3} after_ms={after:.3} speedup={:.2}x", before / after);
+    }
     #[test]
     fn listable_walk_skips_reopening_intermediate_directories() {
         let workspace = tempfile::tempdir().expect("tempdir");

@@ -15,6 +15,10 @@ void _registerWorkspaceExplorerGitSnapshotTests() {
         .where((call) => call.method == 'explorerStatusSnapshot')
         .length;
     final baseline = calls();
+    int reads() => service.listChildrenCalls
+        .where((call) => call.relativePath == 'src')
+        .length;
+    final readBaseline = reads();
     final first = Completer<void>();
     final trailing = Completer<void>();
     addTearDown(() {
@@ -36,6 +40,7 @@ void _registerWorkspaceExplorerGitSnapshotTests() {
     first.complete();
     await tester.pumpAndSettle();
     expect(calls(), baseline + 2);
+    expect(reads(), readBaseline + 1);
     expect(find.text('A'), findsNothing);
     git.gitExplorerStatusSnapshot = GitExplorerStatusSnapshot({
       'src/main.dart': GitExplorerStatus.added,
@@ -43,6 +48,9 @@ void _registerWorkspaceExplorerGitSnapshotTests() {
     trailing.complete();
     await tester.pumpAndSettle();
     expect(calls(), baseline + 2);
+    // The three trailing menu requests all resume from the same fresh Git
+    // scan. Share their not-yet-dispatched directory read and projection.
+    expect(reads(), readBaseline + 2);
     expect(find.text('A'), findsOneWidget);
   });
 

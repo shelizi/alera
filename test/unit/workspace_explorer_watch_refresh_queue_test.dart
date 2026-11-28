@@ -7,6 +7,151 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const debounce = Duration(milliseconds: 120);
 
+  test('overdue trailing refresh merges a storm without new timers', () {
+    fakeAsync((clock) {
+      final read = Completer<void>();
+      final batches = <List<String>>[];
+      var timerCreations = 0;
+      Zone.current
+          .fork(
+            specification: ZoneSpecification(
+              createTimer: (self, parent, zone, duration, callback) {
+                timerCreations++;
+                return parent.createTimer(zone, duration, callback);
+              },
+            ),
+          )
+          .run(() {
+            final queue = WorkspaceExplorerWatchRefreshQueue(
+              refresh: (paths) {
+                batches.add(paths);
+                return batches.length == 1 ? read.future : Future<void>.value();
+              },
+              debounce: debounce,
+              maxWait: const Duration(milliseconds: 750),
+            );
+
+            queue.enqueue(const ['src'], immediate: true);
+            queue.enqueue(const ['lib', 'lib']);
+            expect(timerCreations, 2);
+            clock.elapse(debounce);
+            expect(clock.nonPeriodicTimerCount, 0);
+            final before = timerCreations;
+            for (var i = 0; i < 2048; i++) {
+              queue.enqueue(['lib', 'dir-${i % 8}', 'lib']);
+            }
+            expect(timerCreations, before);
+            expect(clock.nonPeriodicTimerCount, 0);
+            clock.elapse(const Duration(seconds: 1));
+            expect(batches, [
+              ['src'],
+            ]);
+
+            read.complete();
+            clock.flushMicrotasks();
+            expect(batches, [
+              ['src'],
+              ['lib', for (var i = 0; i < 8; i++) 'dir-$i'],
+            ]);
+            expect(clock.nonPeriodicTimerCount, 0);
+
+            // A fresh batch after draining must still obey its quiet period.
+            queue.enqueue(const ['after']);
+            clock.elapse(debounce - const Duration(milliseconds: 1));
+            expect(batches, hasLength(2));
+            clock.elapse(const Duration(milliseconds: 1));
+            clock.flushMicrotasks();
+            expect(batches.last, ['after']);
+            queue.dispose();
+          });
+    });
+  });
+
+  test('max-wait expiry and urgent recovery retire trailing timers', () {
+    for (final immediate in [false, true]) {
+      fakeAsync((clock) {
+        final read = Completer<void>();
+        final batches = <List<String>>[];
+        final queue = WorkspaceExplorerWatchRefreshQueue(
+          refresh: (paths) {
+            batches.add(paths);
+            return batches.length == 1 ? read.future : Future<void>.value();
+          },
+          debounce: debounce,
+          maxWait: const Duration(milliseconds: 250),
+        );
+        queue.enqueue(const ['active'], immediate: true);
+        queue.enqueue(const ['first']);
+        for (var i = 0; i < 3; i++) {
+          clock.elapse(const Duration(milliseconds: 60));
+          queue.enqueue(['dir-$i']);
+        }
+        if (immediate) {
+          queue.enqueue(const ['recovery'], immediate: true);
+        } else {
+          clock.elapse(const Duration(milliseconds: 70));
+        }
+        expect(clock.nonPeriodicTimerCount, 0);
+        queue.enqueue(const ['last', 'first']);
+        expect(clock.nonPeriodicTimerCount, 0);
+        read.complete();
+        clock.flushMicrotasks();
+        expect(batches, [
+          ['active'],
+          [
+            'first',
+            'dir-0',
+            'dir-1',
+            'dir-2',
+            if (immediate) 'recovery',
+            'last',
+          ],
+        ]);
+        queue.dispose();
+      });
+    }
+  });
+
+  test('overdue retired batch cannot block next workspace after failure', () {
+    fakeAsync((clock) {
+      final oldRead = Completer<void>();
+      final newRead = Completer<void>();
+      final batches = <List<String>>[];
+      final queue = WorkspaceExplorerWatchRefreshQueue(
+        refresh: (paths) {
+          batches.add(paths);
+          if (paths.contains('old')) return oldRead.future;
+          if (paths.contains('new')) return newRead.future;
+          return Future<void>.value();
+        },
+      );
+      queue.enqueue(const ['old'], immediate: true);
+      queue.enqueue(const ['old-pending']);
+      clock.elapse(debounce);
+      expect(clock.nonPeriodicTimerCount, 0);
+      queue.clear();
+      queue.enqueue(const ['new'], immediate: true);
+      queue.enqueue(const ['new-pending']);
+      expect(clock.nonPeriodicTimerCount, 2);
+      oldRead.completeError(StateError('retired'));
+      clock.flushMicrotasks();
+      expect(batches, [
+        ['old'],
+        ['new'],
+      ]);
+      clock.elapse(debounce);
+      expect(clock.nonPeriodicTimerCount, 0);
+      newRead.completeError(StateError('failed'));
+      clock.flushMicrotasks();
+      expect(batches, [
+        ['old'],
+        ['new'],
+        ['new-pending'],
+      ]);
+      queue.dispose();
+    });
+  });
+
   test('coalesces file storms and deduplicates directories', () {
     fakeAsync((clock) {
       final batches = <List<String>>[];
