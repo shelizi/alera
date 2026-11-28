@@ -1,7 +1,9 @@
 //! Bounded, read-only project-wide file discovery for native Quick Open.
 //! No project files are read or modified while indexing. Open-time canonical
 //! containment still belongs to WorkbenchModel::open_path.
-use crate::explorer_visibility::{ExplorerVisibility, ExplorerVisibilityOptions};
+use crate::explorer_visibility::{
+    ExplorerVisibility, ExplorerVisibilityOptions, MIN_PARALLEL_INDEX_ROWS,
+};
 use alera_core::workspace_files::top_matches::TopMatches;
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -132,6 +134,16 @@ impl WorkspaceFileIndex {
         limits: IndexScanLimits,
         workers: Option<usize>,
     ) -> io::Result<Self> {
+        Self::scan_with_threshold(root, options, limits, workers, MIN_PARALLEL_INDEX_ROWS)
+    }
+
+    fn scan_with_threshold(
+        root: &Path,
+        options: ExplorerVisibilityOptions,
+        limits: IndexScanLimits,
+        workers: Option<usize>,
+        minimum: usize,
+    ) -> io::Result<Self> {
         let root = dunce::canonicalize(root)?;
         if !root.is_dir() {
             return Err(io::Error::new(
@@ -157,6 +169,7 @@ impl WorkspaceFileIndex {
                 workers,
                 &mut remaining_visits,
                 limits.files.saturating_sub(files.len()),
+                minimum,
                 |path, is_directory| {
                     if is_directory {
                         directories.push(path.strip_prefix(&root).unwrap().to_path_buf());
@@ -624,6 +637,125 @@ mod tests {
         assert_ne!(previous.total(), after.total());
     }
 
+    fn small_directory_fixture(groups: usize, rows: usize, nested: bool) -> tempfile::TempDir {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git2::Repository::init(root).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\n!keep.tmp\n").unwrap();
+        let parent = if nested {
+            root.join("src/one/two/three")
+        } else {
+            root.join("src")
+        };
+        fs::create_dir_all(&parent).unwrap();
+        for group in 0..groups {
+            let directory = parent.join(format!("group-{group:03}"));
+            fs::create_dir(&directory).unwrap();
+            for i in 0..rows {
+                let ext = if i % 5 == 0 { "tmp" } else { "txt" };
+                fs::write(directory.join(format!("file-{i:04}.{ext}")), "fixture").unwrap();
+            }
+        }
+        temp
+    }
+
+    #[test]
+    fn small_directory_index_threshold_preserves_dfs_and_cap_results() {
+        let root = small_directory_fixture(12, 65, true);
+        for show_ignored in [false, true] {
+            for show_hidden in [false, true] {
+                let options = ExplorerVisibilityOptions {
+                    show_ignored,
+                    show_hidden,
+                };
+                for (files, visits, depth) in [
+                    (31, 75000, 20),
+                    (32, 75000, 20),
+                    (33, 75000, 20),
+                    (64, 75000, 20),
+                    (127, 75000, 20),
+                    (30000, 31, 20),
+                    (30000, 32, 20),
+                    (30000, 128, 20),
+                    (30000, 75000, 3),
+                    (30000, 75000, 20),
+                ] {
+                    let limits = IndexScanLimits {
+                        files,
+                        visits,
+                        depth,
+                    };
+                    let expected = WorkspaceFileIndex::scan_with_threshold(
+                        root.path(),
+                        options,
+                        limits,
+                        Some(4),
+                        128,
+                    )
+                    .unwrap();
+                    let actual =
+                        WorkspaceFileIndex::scan_with_limits(root.path(), options, limits, Some(4))
+                            .unwrap();
+                    assert_scan_parity(&expected, &actual);
+                    let serial = WorkspaceFileIndex::scan_before_parallel_visibility(
+                        root.path(),
+                        options,
+                        limits,
+                    )
+                    .unwrap();
+                    assert_scan_parity(&serial, &actual);
+                }
+            }
+        }
+    }
+    #[test]
+    #[ignore = "small directory parallel threshold benchmark"]
+    fn benchmark_small_directory_parallel_threshold() {
+        use std::time::Instant;
+        for (groups, rows, nested) in [
+            (32, 16, false),
+            (32, 32, true),
+            (24, 64, true),
+            (16, 96, true),
+            (12, 127, true),
+            (6, 512, true),
+        ] {
+            let root = small_directory_fixture(groups, rows, nested);
+            let options = ExplorerVisibilityOptions {
+                show_ignored: false,
+                show_hidden: true,
+            };
+            let limits = IndexScanLimits::default();
+            let expected =
+                WorkspaceFileIndex::scan_with_threshold(root.path(), options, limits, Some(4), 128)
+                    .unwrap();
+            let thresholds = [128, 64, 32];
+            let mut timings = [Vec::new(), Vec::new(), Vec::new()];
+            for round in 0..5 {
+                for offset in 0..3 {
+                    let i = (round + offset) % 3;
+                    let start = Instant::now();
+                    let actual = WorkspaceFileIndex::scan_with_threshold(
+                        root.path(),
+                        options,
+                        limits,
+                        Some(4),
+                        thresholds[i],
+                    )
+                    .unwrap();
+                    let elapsed = start.elapsed();
+                    assert_scan_parity(&expected, &actual);
+                    timings[i].push(elapsed);
+                }
+            }
+            let mut medians = [0.0; 3];
+            for (i, values) in timings.iter_mut().enumerate() {
+                values.sort();
+                medians[i] = values[values.len() / 2].as_secs_f64() * 1000.0;
+            }
+            println!("small dirs groups={groups} rows={rows} nested={nested} indexed={} threshold128={:.3} threshold64={:.3} threshold32={:.3}", expected.total(), medians[0], medians[1], medians[2]);
+        }
+    }
     #[test]
     #[ignore = "actual GPUI file index filesystem benchmark"]
     fn benchmark_parallel_workspace_file_index() {
