@@ -196,14 +196,21 @@ impl ExplorerVisibility {
         directory: std::fs::ReadDir,
         visit: impl FnMut(std::fs::DirEntry, bool),
     ) -> io::Result<()> {
-        let workers = if !self.options.show_ignored && self.repository.is_some() {
+        self.visit_visible_directory_entries_with_workers(
+            directory,
+            self.parallel_worker_count(),
+            visit,
+        )
+    }
+
+    pub(crate) fn parallel_worker_count(&self) -> usize {
+        if !self.options.show_ignored && self.repository.is_some() {
             std::thread::available_parallelism()
                 .map(|count| count.get().min(MAX_VISIBILITY_WORKERS))
                 .unwrap_or(1)
         } else {
             1
-        };
-        self.visit_visible_directory_entries_with_workers(directory, workers, visit)
+        }
     }
 
     fn visit_visible_directory_entries_with_workers(
@@ -253,6 +260,101 @@ impl ExplorerVisibility {
             flush(&mut batch);
         }
         Ok(())
+    }
+
+    /// Indexing has two additional stopping conditions: raw entries visited
+    /// and visible files retained. Size each batch by both remaining budgets
+    /// so it never reads or probes an entry after the file limit is reached.
+    /// As in the serial indexer, probe one iterator item at the visit limit
+    /// to distinguish exact exhaustion from truncation (or an iterator error).
+    pub(crate) fn visit_visible_index_entries(
+        &self,
+        mut entries: impl Iterator<Item = io::Result<std::fs::DirEntry>>,
+        workers: usize,
+        remaining_visits: &mut usize,
+        mut remaining_files: usize,
+        mut visit: impl FnMut(PathBuf, bool),
+    ) -> io::Result<bool> {
+        if remaining_files == 0 {
+            return Ok(true);
+        }
+        if workers <= 1 || self.options.show_ignored || self.repository.is_none() {
+            for entry in entries {
+                let entry = entry?;
+                if *remaining_visits == 0 {
+                    return Ok(true);
+                }
+                *remaining_visits -= 1;
+                let kind = entry.file_type()?;
+                if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                    continue;
+                }
+                let path = entry.path();
+                if !self.includes_entry_at_path(&entry, &path, kind.is_dir()) {
+                    continue;
+                }
+                visit(path, kind.is_dir());
+                if kind.is_file() {
+                    remaining_files -= 1;
+                    if remaining_files == 0 {
+                        return Ok(true);
+                    }
+                }
+            }
+            return Ok(false);
+        }
+
+        let mut batch = Vec::new();
+        loop {
+            let budget = VISIBILITY_BATCH_SIZE
+                .min(*remaining_visits)
+                .min(remaining_files);
+            if budget == 0 {
+                // File exhaustion is checked immediately after publication.
+                // Here only the raw visit budget can be exhausted.
+                return match entries.next() {
+                    Some(entry) => {
+                        entry?;
+                        Ok(true)
+                    }
+                    None => Ok(false),
+                };
+            }
+            let mut exhausted = false;
+            for _ in 0..budget {
+                let Some(entry) = entries.next() else {
+                    exhausted = true;
+                    break;
+                };
+                let entry = entry?;
+                *remaining_visits -= 1;
+                let kind = entry.file_type()?;
+                if kind.is_symlink() || (!kind.is_dir() && !kind.is_file()) {
+                    continue;
+                }
+                batch.push(DirectoryVisibilityEntry {
+                    entry,
+                    is_directory: kind.is_dir(),
+                    visible: false,
+                });
+            }
+            self.filter_entry_chunk(&mut batch, workers);
+            for row in batch.drain(..) {
+                if !row.visible {
+                    continue;
+                }
+                visit(row.entry.path(), row.is_directory);
+                if !row.is_directory {
+                    remaining_files -= 1;
+                    if remaining_files == 0 {
+                        return Ok(true);
+                    }
+                }
+            }
+            if exhausted {
+                return Ok(false);
+            }
+        }
     }
     fn includes_with_hidden(
         &self,
@@ -608,6 +710,98 @@ mod tests {
         let after = visibility_paths(&visibility, &directory, MAX_VISIBILITY_WORKERS);
         assert_eq!(after, visibility_paths(&visibility, &directory, 1));
         assert_ne!(before, after);
+    }
+    #[test]
+    fn parallel_index_batches_preserve_exact_read_and_file_budgets() {
+        let temp = tempfile::tempdir().unwrap();
+        Repository::init(temp.path()).unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let directory = root.join("data");
+        fs::create_dir(&directory).unwrap();
+        fs::write(root.join(".gitignore"), "*.tmp\n").unwrap();
+        for i in 0..1300 {
+            let extension = if i % 4 == 0 { "tmp" } else { "txt" };
+            fs::write(
+                directory.join(format!("file-{i:05}.{extension}")),
+                "fixture",
+            )
+            .unwrap();
+        }
+        let visibility = ExplorerVisibility::new(
+            &root,
+            ExplorerVisibilityOptions {
+                show_ignored: false,
+                show_hidden: true,
+            },
+        );
+        let run = |workers, visits, files, injected_error: Option<usize>| {
+            let mut entries: Vec<_> = fs::read_dir(&directory)
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            entries.sort_by_key(|entry| entry.file_name());
+            let reads = std::cell::Cell::new(0);
+            let entries = entries.into_iter().enumerate().map(|(index, entry)| {
+                reads.set(reads.get() + 1);
+                if Some(index) == injected_error {
+                    Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "injected iterator error",
+                    ))
+                } else {
+                    Ok(entry)
+                }
+            });
+            let mut remaining = visits;
+            let mut paths = Vec::new();
+            let result = visibility.visit_visible_index_entries(
+                entries,
+                workers,
+                &mut remaining,
+                files,
+                |path, is_dir| {
+                    paths.push((path, is_dir));
+                },
+            );
+            (
+                result.map_err(|error| error.kind()),
+                reads.get(),
+                remaining,
+                paths,
+            )
+        };
+        for (visits, files, error) in [
+            (0, 100, None),
+            (0, 100, Some(0)),
+            (1, 100, None),
+            (127, 1000, None),
+            (128, 1000, None),
+            (1024, 2000, None),
+            (1300, 2000, None),
+            (1301, 2000, None),
+            (2000, 1, None),
+            (2000, 128, None),
+            (2000, 512, None),
+            (2000, 975, None),
+            (2000, 976, None),
+            (2000, 100, Some(200)),
+            (128, 2000, Some(128)),
+            (2000, 2000, Some(1100)),
+        ] {
+            let before = run(1, visits, files, error);
+            let after = run(4, visits, files, error);
+            assert_eq!(
+                after.0, before.0,
+                "visits={visits} files={files} error={error:?}"
+            );
+            assert_eq!(after.1, before.1, "raw iterator reads");
+            assert_eq!(after.2, before.2, "remaining visit budget");
+            // An iterator error aborts the whole index. No partial index
+            // escapes, so only successful results need row parity.
+            if before.0.is_ok() {
+                assert_eq!(after.3, before.3, "publication order");
+            }
+        }
     }
     #[test]
     #[ignore = "parallel git ignore benchmark"]
