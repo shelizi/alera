@@ -9,6 +9,7 @@ final class WorkspaceExplorerProjectionIndex {
     this.sparseStructure = true,
     this.compactInitial = true,
     this.compactAppendedDirectories = true,
+    this.compactReplacement = true,
   });
 
   static const _maxStructuralEdits = 64;
@@ -25,6 +26,9 @@ final class WorkspaceExplorerProjectionIndex {
 
   /// Load a new large direct directory without redundant binding resolution.
   final bool compactAppendedDirectories;
+
+  /// Fuse full projection validation with its ordered index rebuild.
+  final bool compactReplacement;
 
   final childrenByDirectory = <String, List<native.WorkspaceFileEntry>>{};
   final entryByPath = <String, native.WorkspaceFileEntry>{};
@@ -65,6 +69,7 @@ final class WorkspaceExplorerProjectionIndex {
 
   void replace(native.WorkspaceExplorerTreeProjection projection) {
     clear();
+    if (compactReplacement && _tryReplaceCompact(projection)) return;
     for (final directory in projection.directories) {
       _putDirectory(directory.relativePath, directory.children);
       _directPaths = _directPaths && _isDirectDirectory(directory);
@@ -74,6 +79,71 @@ final class WorkspaceExplorerProjectionIndex {
       _directPaths = _directPaths && _isDirectBinding(binding);
     }
     _rebuildEntryIndexes();
+  }
+
+  /// Preserve the legacy directory insertion order and sorted path/node
+  /// index order. Duplicate directory payloads require the original
+  /// validation of even the overwritten directories.
+  bool _tryReplaceCompact(native.WorkspaceExplorerTreeProjection projection) {
+    for (final directory in projection.directories) {
+      final path = directory.relativePath;
+      if (childrenByDirectory.containsKey(path)) {
+        clear();
+        return false;
+      }
+      _putDirectory(path, directory.children);
+    }
+
+    var sortedBindings = true;
+    String? previousId;
+    for (final binding in projection.entryBindings) {
+      final id = binding.nodeId;
+      final path = binding.relativePath;
+      if (sortedBindings &&
+          previousId != null &&
+          previousId.compareTo(id) > 0) {
+        sortedBindings = false;
+      }
+      previousId = id;
+      _bindingPaths[id] = path;
+      _directPaths =
+          _directPaths &&
+          id.length == path.length + 5 &&
+          id.startsWith('path:') &&
+          id.startsWith(path, 5);
+    }
+
+    final paths = childrenByDirectory.keys.toList()..sort();
+    for (final path in paths) {
+      _directPaths = _directPaths && _isCanonicalDirectoryPath(path);
+      final prefix = path.isEmpty ? '' : '$path/';
+      for (final entry in childrenByDirectory[path]!) {
+        final relative = entry.relativePath;
+        // Reuse the final map as the uniqueness check. Noncanonical
+        // input still has the same sorted-directory last-wins behavior.
+        _directPaths =
+            _directPaths &&
+            _isDirectChild(relative, prefix) &&
+            !entryByPath.containsKey(relative);
+        entryByPath[relative] = entry;
+      }
+    }
+
+    if (sortedBindings) {
+      // Native normally provides sorted binding IDs. The insertion order
+      // already matches the legacy sorted result, including duplicates.
+      for (final binding in _bindingPaths.entries) {
+        final entry = entryByPath[binding.value];
+        if (entry != null) entryByNodeId[binding.key] = entry;
+      }
+    } else {
+      final ids = _bindingPaths.keys.toList()..sort();
+      for (final id in ids) {
+        final entry = entryByPath[_bindingPaths[id]];
+        if (entry != null) entryByNodeId[id] = entry;
+      }
+    }
+    return true;
   }
 
   void apply(native.WorkspaceExplorerProjectionDelta delta) {
