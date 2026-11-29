@@ -101,6 +101,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminal_search_and_composer_controls_translate() {
+        for source in [
+            "Search Terminal",
+            "Terminal Composer",
+            "Type a prompt",
+            "Refresh Search",
+            "Previous Match",
+            "Next Match",
+            "Rows searched",
+            "Matches shown",
+            "Sending prompt to Host",
+            "Prompt delivered to terminal",
+            "Prompt delivery unconfirmed; check terminal before retrying",
+            "I checked the terminal; allow another send",
+            "Clear Draft",
+        ] {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+    }
+
+    #[test]
     fn command_palette_uses_localized_descriptions_and_controls() {
         let controls = [
             "Command Palette",

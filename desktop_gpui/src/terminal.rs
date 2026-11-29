@@ -1013,6 +1013,16 @@ pub fn terminal_clipboard_shortcut(
     }
 }
 
+/// Composer text is staged locally, then submitted as one observed Host
+/// request with deferred Enter. Never permit embedded escape/control
+/// sequences to break the paste frame; its total encoded size is bounded.
+pub fn terminal_composer_payload(text: &str, bracketed: bool) -> Option<String> {
+    if text.trim().is_empty() || text.chars().any(|ch| ch.is_control() && !matches!(ch, '\r' | '\n' | '\t')) {
+        return None;
+    }
+    terminal_clipboard_payload(text, bracketed)
+}
+
 /// Respect Alacritty's live BRACKETED_PASTE mode, keep PTY clipboard input
 /// bounded by the existing 4 KiB Host write limit, and reject NUL bytes.
 pub fn terminal_clipboard_payload(text: &str, bracketed: bool) -> Option<String> {
@@ -3597,6 +3607,23 @@ impl TerminalDock {
             }
         }
         closed
+    }
+}
+
+#[cfg(test)]
+mod composer_payload_tests {
+    use super::terminal_composer_payload;
+
+    #[test]
+    fn composer_preserves_multiline_unicode_and_live_bracketed_mode() {
+        assert_eq!(terminal_composer_payload("中文\nhello", false).unwrap(), "中文\nhello");
+        assert_eq!(terminal_composer_payload("中文\nhello", true).unwrap(), "\x1b[200~中文\nhello\x1b[201~");
+        assert!(terminal_composer_payload(&"a".repeat(4096), false).is_some());
+        assert!(terminal_composer_payload(&"a".repeat(4084), true).is_some());
+        assert!(terminal_composer_payload(&"a".repeat(4085), true).is_none());
+        for invalid in ["", " \n ", "\0", "x\x1b[201~", "x\x03"] {
+            assert!(terminal_composer_payload(invalid, true).is_none());
+        }
     }
 }
 

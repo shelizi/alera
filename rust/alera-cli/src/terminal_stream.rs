@@ -228,13 +228,20 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
             field(payload, "workspaceId", 256)?;
             field(payload, "tabId", 256)?;
             field(payload, "viewLeaseId", 128)?;
-            if !(payload.get("cols").and_then(Value::as_u64).is_some_and(|n| (20..=512).contains(&n))
-                && payload.get("rows").and_then(Value::as_u64).is_some_and(|n| (5..=200).contains(&n))) {
+            if !(payload
+                .get("cols")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| (20..=512).contains(&n))
+                && payload
+                    .get("rows")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|n| (5..=200).contains(&n)))
+            {
                 return Err(anyhow!("invalid observed terminal viewport"));
             }
             (StreamCommandKind::Resize, "terminal.resizeObserved")
         }
-        "write" => {
+        "write" | "submit" => {
             field(payload, "workspaceId", 256)?;
             field(payload, "tabId", 256)?;
             field(payload, "viewLeaseId", 128)?;
@@ -248,13 +255,29 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
             if bytes.is_empty() || bytes.len() > MAX_INPUT_BYTES {
                 return Err(anyhow!("terminal input must be between 1 and 4096 bytes"));
             }
+            if name == "submit" {
+                let text = std::str::from_utf8(&bytes).context("composed prompt is not UTF-8")?;
+                // The UI supplies exactly the same bracketed paste frame as Classic.
+                // Reject embedded controls, including injected end-of-paste escapes.
+                let body = text
+                    .strip_prefix("\x1b[200~")
+                    .and_then(|text| text.strip_suffix("\x1b[201~"))
+                    .unwrap_or(text);
+                if body.trim().is_empty()
+                    || body
+                        .chars()
+                        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+                {
+                    return Err(anyhow!("invalid composed prompt"));
+                }
+            }
             (StreamCommandKind::Write, "terminal.writeObserved")
         }
         _ => return Err(anyhow!("terminal stream command not allowed")),
     };
     // Project only the narrowly authorized fields into the Host request.
-    // Do not forward arbitrary Native JSON flags such as deferredEnter,
-    // bracketedPaste, launch, or administrative mutation options.
+    // Never forward arbitrary flags. Only the explicit submit command may
+    // request the existing Host-owned atomic paste + deferred Enter.
     let sanitized_payload = match kind {
         StreamCommandKind::Observe => json!({
             "sessionId": session_id,
@@ -282,7 +305,7 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
             "tabId": field(payload, "tabId", 256)?,
             "viewLeaseId": field(payload, "viewLeaseId", 128)?,
             "dataBase64": payload.get("dataBase64"),
-            "deferredEnter": false,
+            "deferredEnter": name == "submit",
             "bracketedPaste": false,
         }),
     };
@@ -473,6 +496,42 @@ mod tests {
     }
 
     #[test]
+    fn composed_submit_uses_existing_observed_write_with_host_deferred_enter() {
+        let mut packet = json!({"id":10, "type":"submit", "payload":{
+            "sessionId":"pty-1", "workspaceId":"ws-1", "tabId":"tab-1", "viewLeaseId":"lease-1",
+            "dataBase64":STANDARD.encode("\x1b[200~中文\nhello\x1b[201~"),
+            "deferredEnter":false, "bracketedPaste":true, "launch":"ignored"
+        }});
+        let command = parse_command(&packet).unwrap();
+        assert_eq!(command.host_verb, "terminal.writeObserved");
+        assert_eq!(command.payload["deferredEnter"], true);
+        assert_eq!(command.payload["bracketedPaste"], false);
+        assert_eq!(
+            command.payload["dataBase64"],
+            packet["payload"]["dataBase64"]
+        );
+        assert!(command.payload.get("launch").is_none());
+        packet["type"] = json!("write");
+        assert_eq!(
+            parse_command(&packet).unwrap().payload["deferredEnter"],
+            false
+        );
+        packet["type"] = json!("submit");
+        for invalid in [
+            b" ".as_slice(),
+            b"\x00",
+            b"\x1b[200~hi\x1b[201~\r\x1b[201~",
+            b"\xff",
+        ] {
+            packet["payload"]["dataBase64"] = json!(STANDARD.encode(invalid));
+            assert!(parse_command(&packet).is_err());
+        }
+        packet["payload"]["dataBase64"] = json!(STANDARD.encode("valid"));
+        packet["payload"]["viewLeaseId"] = json!("");
+        assert!(parse_command(&packet).is_err());
+    }
+
+    #[test]
     fn observed_resize_requires_a_bounded_lease_scoped_viewport() {
         let valid = json!({"id": 9, "type": "resizeObserved", "payload": {
             "sessionId":"pty-1", "workspaceId":"ws-1", "tabId":"tab-1", "viewLeaseId":"lease-1",
@@ -483,9 +542,15 @@ mod tests {
         assert_eq!(command.host_verb, "terminal.resizeObserved");
         assert_eq!(command.payload.as_object().unwrap().len(), 6);
         for (key, bad) in [
-            ("viewLeaseId", json!("")), ("tabId", json!(null)), ("workspaceId", json!("bad\nowner")),
-            ("cols", json!(65556)), ("rows", json!(4)), ("cols", json!(-1)), ("rows", json!(1.5)),
-            ("cols", json!("120")), ("rows", json!(201)),
+            ("viewLeaseId", json!("")),
+            ("tabId", json!(null)),
+            ("workspaceId", json!("bad\nowner")),
+            ("cols", json!(65556)),
+            ("rows", json!(4)),
+            ("cols", json!(-1)),
+            ("rows", json!(1.5)),
+            ("cols", json!("120")),
+            ("rows", json!(201)),
         ] {
             let mut value = valid.clone();
             value["payload"][key] = bad;

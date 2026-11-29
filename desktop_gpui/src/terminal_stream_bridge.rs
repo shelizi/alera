@@ -162,6 +162,11 @@ pub enum StreamViewUpdate {
     AgentPresenceChanged {
         changes: Option<Vec<AgentPresenceChange>>,
     },
+    ComposerReceipt {
+        request_id: u64,
+        identity: StreamSessionIdentity,
+        accepted: bool,
+    },
     ViewportResize {
         request_id: u64,
         identity: StreamSessionIdentity,
@@ -225,6 +230,7 @@ pub enum StreamEvent {
 struct StreamSubscriptions {
     pending: HashMap<u64, StreamSessionIdentity>,
     pending_resizes: HashMap<u64, PendingObservedResize>,
+    pending_composers: HashMap<u64, StreamSessionIdentity>,
     active: HashMap<String, StreamSessionIdentity>,
     rejected: HashSet<String>,
     buffered: HashMap<String, Vec<Vec<u8>>>,
@@ -255,6 +261,16 @@ impl StreamSubscriptions {
                 payload,
                 error,
             } => {
+                if let Some(identity) = self.pending_composers.remove(&request_id) {
+                    let accepted = ok
+                        && payload.is_object()
+                        && self.active.get(&identity.session_id) == Some(&identity);
+                    return vec![StreamViewUpdate::ComposerReceipt {
+                        request_id,
+                        identity,
+                        accepted,
+                    }];
+                }
                 if let Some(resize) = self.pending_resizes.remove(&request_id) {
                     let outcome =
                         if self.active.get(&resize.identity.session_id) == Some(&resize.identity) {
@@ -798,6 +814,10 @@ impl NativeTerminalStreamBridge {
         }
     }
 
+    pub fn stream_epoch(&self) -> &str {
+        &self.lease_prefix
+    }
+
     pub fn is_observing(&self, session_id: &str, workspace_id: &str, tab_id: &str) -> bool {
         self.subscriptions.active(session_id, workspace_id, tab_id)
     }
@@ -822,6 +842,36 @@ impl NativeTerminalStreamBridge {
         self.requests
             .try_send(observed_write_request(id, &identity, bytes))
             .is_ok()
+    }
+
+    /// Explicit Composer submission, separate from raw key writes. The
+    /// private CLI is the only component allowed to select deferred Enter.
+    pub fn submit_observed(
+        &mut self,
+        session_id: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        bytes: &[u8],
+    ) -> Option<u64> {
+        let identity = self.subscriptions.active.get(session_id)?.clone();
+        if !identity.same_host_tab(session_id, workspace_id, tab_id)
+            || bytes.is_empty()
+            || bytes.len() > 4096
+            || self.subscriptions.pending_composers.len() >= 8
+            || self
+                .subscriptions
+                .pending_composers
+                .values()
+                .any(|pending| pending == &identity)
+        {
+            return None;
+        }
+        let id = self.next_request_id();
+        let mut request = observed_write_request(id, &identity, bytes);
+        request["type"] = json!("submit");
+        self.requests.try_send(request).ok()?;
+        self.subscriptions.pending_composers.insert(id, identity);
+        Some(id)
     }
 
     /// One request in flight per lease, bounded by the existing private IPC
@@ -1255,6 +1305,65 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    #[test]
+    fn composer_receipts_only_complete_the_original_observed_request() {
+        let identity = StreamSessionIdentity {
+            session_id: "pty-1".into(),
+            workspace_id: "ws-1".into(),
+            tab_id: "tab-1".into(),
+            lease_id: "lease-1".into(),
+        };
+        let mut subscriptions = StreamSubscriptions::default();
+        subscriptions
+            .active
+            .insert(identity.session_id.clone(), identity.clone());
+        for (request_id, ok, payload, expected) in [
+            (20, true, json!({}), true),
+            (21, false, json!({}), false),
+            (22, true, json!(null), false),
+        ] {
+            subscriptions
+                .pending_composers
+                .insert(request_id, identity.clone());
+            let updates = subscriptions.process(StreamEvent::Response {
+                request_id,
+                ok,
+                payload,
+                error: None,
+            });
+            assert!(
+                matches!(updates.as_slice(), [StreamViewUpdate::ComposerReceipt {
+                request_id: actual, identity: original, accepted,
+            }] if *actual == request_id && original == &identity && *accepted == expected)
+            );
+            assert!(subscriptions.pending_composers.is_empty());
+            assert!(subscriptions.active("pty-1", "ws-1", "tab-1"));
+        }
+        subscriptions.pending_composers.insert(23, identity.clone());
+        subscriptions.active.get_mut("pty-1").unwrap().lease_id = "recycled".into();
+        let updates = subscriptions.process(StreamEvent::Response {
+            request_id: 23,
+            ok: true,
+            payload: json!({}),
+            error: None,
+        });
+        assert!(matches!(
+            updates.as_slice(),
+            [StreamViewUpdate::ComposerReceipt {
+                accepted: false,
+                ..
+            }]
+        ));
+        assert!(subscriptions
+            .process(StreamEvent::Response {
+                request_id: 23,
+                ok: true,
+                payload: json!({}),
+                error: None,
+            })
+            .is_empty());
     }
 
     #[test]

@@ -36,7 +36,8 @@ use std::time::{Duration, Instant};
 
 #[path = "editor_find_ui.rs"]
 mod editor_find_ui;
-use editor_find_ui::{EditorFindUi, ShowFind};
+use editor_find_ui::EditorFindUi;
+pub(super) use editor_find_ui::ShowFind;
 
 const EDITOR_LINE_HEIGHT: f32 = 19.0;
 // Match the Flutter desktop's neutral theme rather than the old blue-tinted

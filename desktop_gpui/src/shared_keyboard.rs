@@ -151,7 +151,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+F"],
         mac: &["Mod+F"],
         allow_in_terminal: true,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "toggleTerminalComposer",
@@ -162,7 +162,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+Shift+Enter"],
         mac: &["Mod+Shift+Enter"],
         allow_in_terminal: true,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "replaceInFiles",

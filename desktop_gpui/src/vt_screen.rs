@@ -6,6 +6,7 @@
 //! preview cannot create, attach, resize or control the Host by itself.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::terminal_theme::TerminalTheme;
 use alacritty_terminal::event::VoidListener;
@@ -249,6 +250,67 @@ impl Dimensions for PreviewDimensions {
     }
 }
 
+/// Search offsets use the current Alacritty grid coordinate (negative for
+/// history), not a flattened transcript or ANSI byte offset. A screen revision
+/// fences all coordinates across scrollback trimming, resize and replay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalSearchHit {
+    pub line: i32,
+    pub range: Range<usize>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TerminalSearchResults {
+    pub revision: u64,
+    pub hits: Vec<TerminalSearchHit>,
+    pub scanned_rows: usize,
+    pub total_rows: usize,
+    pub total_matches: usize,
+}
+
+// Bound work per query even for custom 200k-line scrollback settings. The UI
+// reports the searched range; it never labels a partial search as exhaustive.
+pub const TERMINAL_SEARCH_MAX_ROWS: usize = DEFAULT_SCROLLBACK_LINES + 200;
+pub const TERMINAL_SEARCH_MAX_HITS: usize = 4_096;
+
+fn next_search_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Fold Unicode while retaining original byte boundaries, including characters
+/// such as capital dotted I whose lowercase expansion changes byte length.
+fn literal_match_ranges(text: &str, needle: &str, folded_needle: &str) -> Vec<Range<usize>> {
+    if needle.is_empty() || folded_needle.is_empty() {
+        return Vec::new();
+    }
+    if text.is_ascii() && needle.is_ascii() {
+        return text
+            .to_ascii_lowercase()
+            .match_indices(folded_needle)
+            .map(|(start, matched)| start..start + matched.len())
+            .collect();
+    }
+    let mut folded = String::with_capacity(text.len());
+    let mut boundaries = Vec::with_capacity(text.chars().count() + 1);
+    for (index, ch) in text.char_indices() {
+        boundaries.push((folded.len(), index));
+        folded.extend(ch.to_lowercase());
+    }
+    boundaries.push((folded.len(), text.len()));
+    folded
+        .match_indices(folded_needle)
+        .filter_map(|(start, matched)| {
+            let end = start + matched.len();
+            let first = boundaries
+                .partition_point(|(folded, _)| *folded <= start)
+                .saturating_sub(1);
+            let last = boundaries.partition_point(|(folded, _)| *folded < end);
+            Some(boundaries.get(first)?.1..boundaries.get(last)?.1)
+        })
+        .collect()
+}
+
 /// GPUI-compatible screen facade over the Alacritty grid and VTE processor.
 ///
 /// This layer materializes visible RGB spans but never owns or starts PTYs.
@@ -259,6 +321,7 @@ pub struct VtScreen {
     cols: u16,
     scrollback_lines: usize,
     resize_probe: ConptyResizeProbe,
+    search_revision: u64,
 }
 
 impl std::fmt::Debug for VtScreen {
@@ -304,10 +367,14 @@ impl VtScreen {
             cols,
             scrollback_lines,
             resize_probe: ConptyResizeProbe::default(),
+            search_revision: next_search_revision(),
         }
     }
 
     pub fn feed(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.search_revision = next_search_revision();
+        }
         let bytes = text.as_bytes();
         let mut start = 0;
         for (offset, byte) in bytes.iter().copied().enumerate() {
@@ -340,6 +407,7 @@ impl VtScreen {
             return;
         }
         self.scrollback_lines = lines;
+        self.search_revision = next_search_revision();
         self.terminal.set_options(Config {
             scrolling_history: lines,
             osc52: Osc52::Disabled,
@@ -377,6 +445,100 @@ impl VtScreen {
         let before = self.scrollback_offset();
         self.terminal.scroll_display(Scroll::Bottom);
         self.scrollback_offset() != before
+    }
+
+    pub fn search_revision(&self) -> u64 {
+        self.search_revision
+    }
+
+    pub fn search_row_text(&self, line: i32) -> Option<String> {
+        let history = self.scrollback_available() as i32;
+        if line < -history || line >= i32::from(self.rows) {
+            return None;
+        }
+        let grid = self.terminal.grid();
+        let mut text = String::with_capacity(usize::from(self.cols));
+        for col in 0..self.cols {
+            let cell = &grid[Line(line)][Column(usize::from(col))];
+            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                continue;
+            }
+            if cell.flags.contains(Flags::HIDDEN) {
+                text.push(' ');
+            } else {
+                text.push(cell.c);
+                if let Some(marks) = cell.zerowidth() {
+                    text.extend(marks.iter().copied());
+                }
+            }
+        }
+        text.truncate(text.trim_end_matches(' ').len());
+        Some(text)
+    }
+
+    /// Literal, case-insensitive, non-overlapping matches on rendered grid
+    /// rows, including the active screen (alternate screen has no history).
+    pub fn search_literal(&self, query: &str) -> TerminalSearchResults {
+        let history = self.scrollback_available();
+        let total_rows = history + usize::from(self.rows);
+        let mut result = TerminalSearchResults {
+            revision: self.search_revision,
+            total_rows,
+            ..Default::default()
+        };
+        if query.is_empty() || query.len() > 512 {
+            return result;
+        }
+        let folded = query.to_lowercase();
+        let start = i32::from(self.rows) - total_rows.min(TERMINAL_SEARCH_MAX_ROWS) as i32;
+        // Newest rows first ensures capped results include the live end.
+        for line in (start..i32::from(self.rows)).rev() {
+            result.scanned_rows += 1;
+            let Some(text) = self.search_row_text(line) else {
+                continue;
+            };
+            for range in literal_match_ranges(&text, query, &folded)
+                .into_iter()
+                .rev()
+            {
+                result.total_matches += 1;
+                if result.hits.len() < TERMINAL_SEARCH_MAX_HITS {
+                    result.hits.push(TerminalSearchHit { line, range });
+                }
+            }
+        }
+        result.hits.reverse();
+        result
+    }
+
+    /// Jump only while the search still describes this exact buffer revision.
+    /// The selected row is centered where possible; never scroll a TUI's
+    /// alternate screen. Its on-screen matches are already visible.
+    pub fn reveal_search_hit(&mut self, revision: u64, hit: &TerminalSearchHit) -> bool {
+        if revision != self.search_revision
+            || self
+                .search_row_text(hit.line)
+                .is_none_or(|text| text.get(hit.range.clone()).is_none())
+        {
+            return false;
+        }
+        if !self.alternate_screen() {
+            let desired =
+                (i32::from(self.rows) / 2 - hit.line).clamp(0, self.scrollback_available() as i32);
+            self.terminal
+                .scroll_display(Scroll::Delta(desired - self.scrollback_offset() as i32));
+        }
+        true
+    }
+
+    pub fn visible_search_row(&self, revision: u64, hit: &TerminalSearchHit) -> Option<usize> {
+        if revision != self.search_revision {
+            return None;
+        }
+        let row = hit.line + self.scrollback_offset() as i32;
+        (0..i32::from(self.rows))
+            .contains(&row)
+            .then_some(row as usize)
     }
 
     /// Visible text snapshot only. Escape and OSC control sequences cannot
@@ -476,6 +638,9 @@ impl VtScreen {
 
     /// Local preview size only. Never assert to Host that it was resized.
     pub fn set_preview_size(&mut self, rows: u16, cols: u16) {
+        if self.rows != rows.clamp(5, 200) || self.cols != cols.clamp(20, 512) {
+            self.search_revision = next_search_revision();
+        }
         let rows = rows.clamp(5, 200);
         let cols = cols.clamp(20, 512);
         if self.rows != rows || self.cols != cols {
@@ -486,6 +651,78 @@ impl VtScreen {
             self.rows = rows;
             self.cols = cols;
         }
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn search_retained_grid_unicode_literal_and_live_rows() {
+        let mut screen = VtScreen::new(5, 32);
+        screen.feed(
+            "FIRST [ABC]\r\n\x1b[31m中文 İtem\x1b[0m\r\nabc [abc]\r\nfour\r\nfive\r\nsix\r\nseven",
+        );
+        let result = screen.search_literal("[abc]");
+        assert_eq!(result.total_matches, 2);
+        assert_eq!(result.hits.len(), 2);
+        assert!(result.hits[0].line < 0);
+        let first = &result.hits[0];
+        assert_eq!(
+            &screen.search_row_text(first.line).unwrap()[first.range.clone()],
+            "[ABC]"
+        );
+        assert!(screen.reveal_search_hit(result.revision, first));
+        assert!(screen.visible_search_row(result.revision, first).is_some());
+        let unicode = screen.search_literal("中文");
+        assert_eq!(unicode.hits.len(), 1);
+        let hit = &unicode.hits[0];
+        assert_eq!(
+            &screen.search_row_text(hit.line).unwrap()[hit.range.clone()],
+            "中文"
+        );
+        let dotted = screen.search_literal("i");
+        assert!(dotted
+            .hits
+            .iter()
+            .any(|hit| &screen.search_row_text(hit.line).unwrap()[hit.range.clone()] == "İ"));
+        let previous = result.revision;
+        screen.feed("\r\nnew");
+        assert!(!screen.reveal_search_hit(previous, first));
+        assert!(screen.visible_search_row(previous, first).is_none());
+    }
+
+    #[test]
+    fn search_never_reuses_coordinates_after_reset_resize_or_alternate_screen() {
+        let mut screen = VtScreen::new(5, 32);
+        screen.feed("old history");
+        let old = screen.search_literal("old");
+        screen.feed("\x1b[?1049hnew TUI");
+        assert_eq!(screen.search_literal("old").total_matches, 0);
+        let tui = screen.search_literal("TUI");
+        assert!(screen.reveal_search_hit(tui.revision, &tui.hits[0]));
+        assert_eq!(screen.scrollback_offset(), 0);
+        screen.reset();
+        assert!(!screen.reveal_search_hit(old.revision, &old.hits[0]));
+        screen.feed("new");
+        let before_resize = screen.search_literal("new");
+        screen.set_preview_size(8, 40);
+        assert!(!screen.reveal_search_hit(before_resize.revision, &before_resize.hits[0]));
+    }
+
+    #[test]
+    fn search_caps_hits_reports_total_and_excludes_hidden_text() {
+        let mut screen = VtScreen::with_scrollback(5, 20, 20_000);
+        let line = "aaaaaaaaaaaaaaaaaaaa\r\n";
+        screen.feed(&line.repeat(TERMINAL_SEARCH_MAX_ROWS + 20));
+        let result = screen.search_literal("a");
+        assert_eq!(result.scanned_rows, TERMINAL_SEARCH_MAX_ROWS);
+        assert!(result.total_rows > result.scanned_rows);
+        assert_eq!(result.hits.len(), TERMINAL_SEARCH_MAX_HITS);
+        assert!(result.total_matches > result.hits.len());
+        screen.feed("\x1b[8mSECRET\x1b[0m");
+        assert_eq!(screen.search_literal("SECRET").total_matches, 0);
     }
 }
 

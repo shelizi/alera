@@ -1,0 +1,106 @@
+_version: 2
+"Search Terminal":
+  en: "Search Terminal"
+  zh-TW: "搜尋終端機"
+  zh-CN: "搜索终端机"
+  ja: "ターミナルを検索"
+"Terminal Composer":
+  en: "Terminal Composer"
+  zh-TW: "終端機輸入編輯器"
+  zh-CN: "终端机输入编辑器"
+  ja: "ターミナルコンポーザー"
+"Search the active terminal scrollback.":
+  en: "Search the active terminal scrollback."
+  zh-TW: "搜尋目前終端機的歷史內容。"
+  zh-CN: "搜索当前终端机的历史内容。"
+  ja: "アクティブなターミナルのスクロールバックを検索します。"
+"Show or hide the prompt composer for the active terminal.":
+  en: "Show or hide the prompt composer for the active terminal."
+  zh-TW: "顯示或隱藏目前終端機的提示詞編輯器。"
+  zh-CN: "显示或隐藏当前终端机的提示词编辑器。"
+  ja: "アクティブなターミナルのプロンプトコンポーザーを表示または非表示にします。"
+"Type a prompt":
+  en: "Type a prompt"
+  zh-TW: "輸入提示詞"
+  zh-CN: "输入提示词"
+  ja: "プロンプトを入力"
+"Refresh Search":
+  en: "Refresh Search"
+  zh-TW: "重新搜尋"
+  zh-CN: "重新搜索"
+  ja: "検索を更新"
+"Previous Match":
+  en: "Previous Match"
+  zh-TW: "上一個符合項目"
+  zh-CN: "上一个匹配项"
+  ja: "前の一致項目"
+"Next Match":
+  en: "Next Match"
+  zh-TW: "下一個符合項目"
+  zh-CN: "下一个匹配项"
+  ja: "次の一致項目"
+"No results":
+  en: "No results"
+  zh-TW: "沒有結果"
+  zh-CN: "没有结果"
+  ja: "結果なし"
+"Terminal output changed; refresh search":
+  en: "Terminal output changed; refresh search"
+  zh-TW: "終端機輸出已變更，請重新搜尋"
+  zh-CN: "终端机输出已更改，请重新搜索"
+  ja: "ターミナルの出力が変わりました。検索を更新してください"
+"Rows searched":
+  en: "Rows searched"
+  zh-TW: "已搜尋列數"
+  zh-CN: "已搜索行数"
+  ja: "検索した行数"
+"Matches shown":
+  en: "Matches shown"
+  zh-TW: "顯示符合項目"
+  zh-CN: "显示匹配项"
+  ja: "表示する一致項目"
+"Prompt not sent: check connection, input queue and 4 KiB limit":
+  en: "Prompt not sent: check connection, input queue and 4 KiB limit"
+  zh-TW: "提示詞未送出：請確認連線、輸入佇列及 4 KiB 上限"
+  zh-CN: "提示词未发送：请确认连接、输入队列及 4 KiB 上限"
+  ja: "プロンプト未送信：接続、入力キュー、4 KiB 制限を確認してください"
+"Sending prompt to Host":
+  en: "Sending prompt to Host"
+  zh-TW: "正在向 Host 傳送提示詞"
+  zh-CN: "正在向 Host 发送提示词"
+  ja: "Host にプロンプトを送信中"
+"Prompt delivery unconfirmed; check terminal before retrying":
+  en: "Prompt delivery unconfirmed; check terminal before retrying"
+  zh-TW: "提示詞傳送未確認，請檢查終端機後再試"
+  zh-CN: "提示词发送未确认，请检查终端机后重试"
+  ja: "送信結果を確認できません。再試行前にターミナルを確認してください"
+"Prompt delivered to terminal":
+  en: "Prompt delivered to terminal"
+  zh-TW: "提示詞已傳送至終端機"
+  zh-CN: "提示词已发送至终端机"
+  ja: "プロンプトをターミナルに送信しました"
+"I checked the terminal; allow another send":
+  en: "I checked the terminal; allow another send"
+  zh-TW: "已確認終端機，允許再次傳送"
+  zh-CN: "已确认终端机，允许再次发送"
+  ja: "ターミナルを確認しました。再送信を許可"
+"Enter to send; Shift+Enter for newline":
+  en: "Enter to send; Shift+Enter for newline"
+  zh-TW: "Enter 傳送；Shift+Enter 換行"
+  zh-CN: "Enter 发送；Shift+Enter 换行"
+  ja: "Enter で送信、Shift+Enter で改行"
+"Clear Draft":
+  en: "Clear Draft"
+  zh-TW: "清除草稿"
+  zh-CN: "清除草稿"
+  ja: "下書きを消去"
+"Send or clear terminal composer drafts before switching workspaces":
+  en: "Send or clear terminal composer drafts before switching workspaces"
+  zh-TW: "切換工作區前，請先傳送或清除終端機草稿"
+  zh-CN: "切换工作区前，请先发送或清除终端机草稿"
+  ja: "ワークスペースを切り替える前に、ターミナルの下書きを送信または消去してください"
+"Send":
+  en: "Send"
+  zh-TW: "傳送"
+  zh-CN: "发送"
+  ja: "送信"

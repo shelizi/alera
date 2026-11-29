@@ -21,6 +21,8 @@ fn managed_action(id: &str) -> Option<Box<dyn Action>> {
         "addProject" => Box::new(AddWorkbenchProject),
         "createWorkspace" => Box::new(CreateWorkbenchWorkspace),
         "openWorkspaceInZed" => Box::new(OpenWorkspaceExternalEditor),
+        "findInTerminal" => Box::new(FindInTerminal),
+        "toggleTerminalComposer" => Box::new(ToggleTerminalComposer),
         "openQuickOpen" => Box::new(ToggleFileSearch),
         "toggleSidebar" => Box::new(ToggleProjectsSidebar),
         "navigateBack" => Box::new(NavigateWorkspaceBack),
@@ -69,9 +71,13 @@ fn binding_context(def: &ClassicShortcut, terminal_first: bool, keys: &str) -> S
     let mut context = match def.id {
         "saveFile" => "AleraGpuiEditor".to_owned(),
         "reloadDocument" | "findReferences" => "AleraGpuiEditor && !!AleraGpuiWorkbench".to_owned(),
+        "findInTerminal" | "toggleTerminalComposer" => "!!AleraGpuiWorkbench && (!!AleraGpuiTerminalRaw || !!AleraGpuiTerminalInput || !!AleraGpuiTerminalTool)".to_owned(),
         _ => "!!AleraGpuiWorkbench".to_owned(),
     };
     context.push_str(" && !AleraGpuiCommandPalette");
+    if !matches!(def.id, "findInTerminal" | "toggleTerminalComposer") {
+        context.push_str(" && !AleraGpuiTerminalTool");
+    }
     // Preserve the scoped Explorer New Folder action on its existing chord.
     // An unrelated custom New Workspace chord remains usable in Explorer.
     if def.id == "createWorkspace" && workspace_folder_key(keys) {
@@ -131,6 +137,12 @@ fn native_only_conflict(id: &str, chord: &Chord, cx: &App) -> bool {
         if id == "createWorkspace"
             && workspace_folder_key(&wanted)
             && binding.action().as_any().is::<ExplorerNewFolder>()
+        {
+            return false;
+        }
+        if id == "findInTerminal"
+            && matches!(wanted.as_str(), "ctrl-f" | "cmd-f")
+            && binding.action().as_any().is::<editor_ui::ShowFind>()
         {
             return false;
         }
@@ -669,6 +681,38 @@ mod tests {
         let custom =
             KeyBindingContextPredicate::parse(&binding_context(def, true, "ctrl-f8")).unwrap();
         assert!(custom.depth_of(&[workspace, explorer]).is_some());
+    }
+
+    #[test]
+    fn terminal_tools_do_not_shadow_editor_find_or_send_workbench_shortcuts_from_drafts() {
+        let root = gpui::KeyContext::parse("AleraGpuiWorkbench").unwrap();
+        let raw = gpui::KeyContext::parse("AleraGpuiTerminalRaw").unwrap();
+        let ime = gpui::KeyContext::parse("AleraGpuiTerminalInput").unwrap();
+        let editor = gpui::KeyContext::parse("AleraGpuiEditorSurface").unwrap();
+        let tool = gpui::KeyContext::parse("AleraGpuiTerminalTool").unwrap();
+        for id in ["findInTerminal", "toggleTerminalComposer"] {
+            let predicate = KeyBindingContextPredicate::parse(&binding_context(
+                definition(id).unwrap(),
+                true,
+                "ctrl-f",
+            ))
+            .unwrap();
+            assert!(predicate
+                .depth_of(&[root.clone(), raw.clone(), ime.clone()])
+                .is_some());
+            assert!(predicate.depth_of(&[root.clone(), tool.clone()]).is_some());
+            assert!(predicate
+                .depth_of(&[root.clone(), editor.clone()])
+                .is_none());
+            assert!(predicate.depth_of(&[root.clone()]).is_none());
+        }
+        let close = KeyBindingContextPredicate::parse(&binding_context(
+            definition("closeTab").unwrap(),
+            false,
+            "ctrl-w",
+        ))
+        .unwrap();
+        assert!(close.depth_of(&[root, tool]).is_none());
     }
 
     #[test]

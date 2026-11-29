@@ -35,6 +35,7 @@ mod native_ui_theme;
 mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
+mod native_terminal_tools_ui;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
@@ -238,6 +239,8 @@ actions!(
         AddWorkbenchProject,
         CreateWorkbenchWorkspace,
         OpenWorkspaceExternalEditor,
+        FindInTerminal,
+        ToggleTerminalComposer,
         ToggleProjectsSidebar,
         NavigateWorkspaceBack,
         NavigateWorkspaceForward,
@@ -1406,6 +1409,9 @@ struct Workbench {
     terminals: TerminalDock,
     terminal_panes: TerminalPaneLayout,
     terminal_input: Entity<QuickOpenInput>,
+    terminal_tool: Option<native_terminal_tools_ui::NativeTerminalTool>,
+    terminal_tool_ticket: u64,
+    composer_drafts: Vec<native_terminal_tools_ui::NativeComposerDraft>,
     secondary_terminal_input: Entity<QuickOpenInput>,
     terminal_keyboard_focus: gpui::FocusHandle,
     secondary_terminal_keyboard_focus: gpui::FocusHandle,
@@ -7297,6 +7303,11 @@ impl Workbench {
     }
 
     fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, cx: &mut Context<Self>) {
+        if self.has_live_composer_drafts(cx) && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
+            self.model.set_status(tr(self.settings_menu_locale, "Send or clear terminal composer drafts before switching workspaces"));
+            cx.notify();
+            return;
+        }
         // Detached Editors retain their workspace's live draft owner.
         if self.detached_editor_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
             self.model.set_status(tr(self.settings_menu_locale, "Return the detached editor before switching workspaces"));
@@ -7620,6 +7631,8 @@ impl Workbench {
         // Terminal preview tabs are local UI state, never PTY owners. Drop
         // them on workspace changes to prevent cross-project output leakage.
         // Existing Host sessions remain alive and under Host ownership.
+        self.terminal_tool = None;
+        self.composer_drafts.clear();
         self.terminals = TerminalDock::for_workspace(self.workspace_generation);
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
@@ -12515,6 +12528,7 @@ impl Workbench {
                 // stale leases before reopening. Merely adding/reordering
                 // tabs must NOT replay every other Agent's history.
                 self.detached_resize_stream_lost();
+                self.composer_stream_lost(cx);
                 self.terminal_stream = None;
                 self.terminals.invalidate_stream_observers();
                 self.terminal_stream_retry.recovered(Instant::now());
@@ -12694,6 +12708,10 @@ impl Workbench {
                         self.refresh_terminals(cx);
                     }
                 }
+                StreamViewUpdate::ComposerReceipt { request_id, identity, accepted } => {
+                    self.apply_composer_receipt(request_id, &identity, accepted, cx);
+                    repaint = true;
+                }
                 StreamViewUpdate::ViewportResize { request_id, identity, outcome } => {
                     repaint |= self.apply_detached_viewport_receipt(request_id, &identity, outcome);
                 }
@@ -12720,6 +12738,7 @@ impl Workbench {
         if disconnected {
             self.agent_notification_delivery.on_host_reconnected();
             self.detached_resize_stream_lost();
+            self.composer_stream_lost(cx);
             self.terminal_stream = None;
             self.terminals.invalidate_stream_observers();
             self.terminal_stream_retry.failed(Instant::now());
@@ -13536,6 +13555,8 @@ impl Render for Workbench {
         };
         let current_primary_host =
             primary_terminal_index.and_then(|index| self.terminals.context_target_at(index));
+        let terminal_search_primary_row = self.terminal_search_highlight_row(PaneSlot::Primary);
+        let terminal_search_secondary_row = self.terminal_search_highlight_row(PaneSlot::Secondary);
         let terminal_selected_rows = current_primary_host
             .as_ref()
             .zip(primary_terminal)
@@ -14266,6 +14287,8 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::add_project_shortcut))
             .on_action(cx.listener(Self::create_workspace_shortcut))
             .on_action(cx.listener(Self::open_workspace_external_editor_shortcut))
+            .on_action(cx.listener(Self::find_terminal_shortcut))
+            .on_action(cx.listener(Self::composer_terminal_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceForward, window, cx| view.navigate_workspace_shortcut(true, window, cx)))
@@ -16943,6 +16966,7 @@ impl Render for Workbench {
                                                     })),
                                             ),
                                     )
+                                    .child(self.render_terminal_tool_buttons(PaneSlot::Primary, cx))
                                     .child(
                                         icon_button("native-terminal-history-up-primary", UiIcon::ChevronUp,
                                             tr(self.settings_menu_locale, "Scroll terminal history up one page (Shift+PageUp)"), false)
@@ -17084,6 +17108,7 @@ impl Render for Workbench {
                                                                 }
                                                             })
                                                     })
+                                                    .child(self.render_terminal_tool_buttons(PaneSlot::Secondary, cx))
                                                     .child(
                                                         icon_button("native-terminal-history-up-secondary", UiIcon::ChevronUp,
                                                             tr(self.settings_menu_locale, "Scroll second-pane terminal history up (Shift+PageUp)"), false)
@@ -17222,6 +17247,7 @@ impl Render for Workbench {
                                             .child(
                                         div()
                                             .id("mixed-primary-pane")
+                                            .relative()
                                             .flex_1()
                                             .min_w_0()
                                             .min_h_0()
@@ -17363,7 +17389,7 @@ impl Render for Workbench {
                                                 .child(terminal_input.clone()))
                                             .children(terminal_screen_rows.into_iter().enumerate().map(
                                                 |(row_index, row)| {
-                                                    let selected = terminal_selected_rows.get(row_index).copied().unwrap_or(false);
+                                                    let selected = terminal_selected_rows.get(row_index).copied().unwrap_or(false) || terminal_search_primary_row == Some(row_index);
                                                     div()
                                                         .id(("terminal-colored-row", row_index))
                                                         .whitespace_nowrap()
@@ -17574,12 +17600,14 @@ impl Render for Workbench {
                                             ),
                                     )
                                     .into_any_element()
-                            }),
+                            })
+                            .children(self.render_terminal_tool(PaneSlot::Primary, cx)),
                                             )
                                     )
                                     .child(if let Some((_, preview)) = mixed_secondary_preview {
                                         div()
                                             .id("mixed-secondary-pane")
+                                            .relative()
                                             .flex_1()
                                             .min_w_0()
                                             .min_h_0()
@@ -17704,6 +17732,7 @@ impl Render for Workbench {
                                                                 }
                                                             })
                                                     })
+                                                    .child(self.render_terminal_tool_buttons(PaneSlot::Secondary, cx))
                                                     .child(
                                                         icon_button("native-terminal-history-up-secondary", UiIcon::ChevronUp,
                                                             tr(self.settings_menu_locale, "Scroll second-pane terminal history up (Shift+PageUp)"), false)
@@ -17822,7 +17851,7 @@ impl Render for Workbench {
                                                             .flex_col()
                                                             .whitespace_nowrap()
                                                             .children(rows.into_iter().enumerate().map(|(index, row)| {
-                                                                let selected = terminal_secondary_selected_rows.get(index).copied().unwrap_or(false);
+                                                                let selected = terminal_secondary_selected_rows.get(index).copied().unwrap_or(false) || terminal_search_secondary_row == Some(index);
                                                                 div()
                                                                     .id(("mixed-secondary-colored-row", index))
                                                                     .whitespace_nowrap()
@@ -17882,6 +17911,7 @@ impl Render for Workbench {
                                                     })
                                                     .into_any_element()
                                             })
+                                            .children(self.render_terminal_tool(PaneSlot::Secondary, cx))
                                             .into_any_element()
                                     } else {
                                         div().h(px(0.0)).into_any_element()
@@ -19828,6 +19858,9 @@ fn main() {
                             },
                             terminal_panes: TerminalPaneLayout::default(),
                             terminal_input,
+                            terminal_tool: None,
+                            terminal_tool_ticket: 0,
+                            composer_drafts: Vec::new(),
                             secondary_terminal_input,
                             terminal_keyboard_focus: cx.focus_handle(),
                             secondary_terminal_keyboard_focus: cx.focus_handle(),

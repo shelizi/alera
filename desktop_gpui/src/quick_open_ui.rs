@@ -169,6 +169,28 @@ pub fn bind_quick_open_keys(cx: &mut App) {
         KeyBinding::new("ctrl-v", QueryPaste, Some("AleraGpuiProfileMultiline")),
         KeyBinding::new("cmd-v", QueryPaste, Some("AleraGpuiProfileMultiline")),
         KeyBinding::new("enter", QueryNewline, Some("AleraGpuiProfileMultiline")),
+        KeyBinding::new(
+            "backspace",
+            QueryBackspace,
+            Some("AleraGpuiTerminalComposerInput"),
+        ),
+        KeyBinding::new(
+            "ctrl-a",
+            QuerySelectAll,
+            Some("AleraGpuiTerminalComposerInput"),
+        ),
+        KeyBinding::new(
+            "cmd-a",
+            QuerySelectAll,
+            Some("AleraGpuiTerminalComposerInput"),
+        ),
+        KeyBinding::new("ctrl-v", QueryPaste, Some("AleraGpuiTerminalComposerInput")),
+        KeyBinding::new("cmd-v", QueryPaste, Some("AleraGpuiTerminalComposerInput")),
+        KeyBinding::new(
+            "shift-enter",
+            QueryNewline,
+            Some("AleraGpuiTerminalComposerInput"),
+        ),
     ]);
 }
 
@@ -178,6 +200,7 @@ pub struct QuickOpenInput {
     placeholder: String,
     terminal_mode: bool,
     multiline_mode: bool,
+    composer_mode: bool,
     max_input_bytes: usize,
     selection: Range<usize>,
     marked: Option<Range<usize>>,
@@ -197,6 +220,7 @@ impl QuickOpenInput {
             placeholder: placeholder.into(),
             terminal_mode: false,
             multiline_mode: false,
+            composer_mode: false,
             max_input_bytes: 512,
             selection: 0..0,
             marked: None,
@@ -236,6 +260,16 @@ impl QuickOpenInput {
             Self::with_placeholder("Custom Prompt (up to 8 KiB, Enter for newline)…", cx);
         input.multiline_mode = true;
         input.max_input_bytes = 8192;
+        input
+    }
+
+    /// Composer Enter is an explicit parent submit action. Shift+Enter
+    /// edits the local draft and never uses the raw terminal IME sink.
+    pub fn terminal_composer(placeholder: impl Into<String>, cx: &mut Context<Self>) -> Self {
+        let mut input = Self::with_placeholder(placeholder, cx);
+        input.multiline_mode = true;
+        input.composer_mode = true;
+        input.max_input_bytes = 4096;
         input
     }
 
@@ -620,7 +654,9 @@ impl Render for QuickOpenInput {
         let placeholder = self.text.is_empty();
         div()
             .id(("quick-open-query", cx.entity().entity_id()))
-            .key_context(if self.multiline_mode {
+            .key_context(if self.composer_mode {
+                "AleraGpuiTerminalComposerInput"
+            } else if self.multiline_mode {
                 "AleraGpuiProfileMultiline"
             } else {
                 "AleraGpuiQuickOpen"
@@ -855,7 +891,16 @@ mod tests {
             None
         );
         assert_eq!(
-            plain_query_key_insert("enter", Some("\r"), false, false, false, false, false, false),
+            plain_query_key_insert(
+                "enter",
+                Some("\r"),
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+            ),
             None
         );
         assert_eq!(
