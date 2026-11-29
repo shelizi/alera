@@ -7,6 +7,7 @@ use crate::explorer_visibility::{
 use alera_core::workspace_files::top_matches::TopMatches;
 use std::cmp::Reverse;
 use std::collections::HashSet;
+use std::ffi::OsStr;
 
 use std::fs;
 use std::io;
@@ -40,7 +41,7 @@ pub struct WorkspaceFileIndex {
     root: PathBuf,
     files: Vec<IndexedSearchPath>,
     directories: Vec<IndexedSearchPath>,
-    parent_names: Box<[String]>,
+    parent_names: ParentNameArena,
     quick_open_memo: Arc<Mutex<Option<SearchMemo>>>,
     explorer_memo: Arc<Mutex<Option<SearchMemo>>>,
     pub truncated: bool,
@@ -56,6 +57,7 @@ struct SearchMemo {
     limit: usize,
     results: Vec<ExplorerSearchHit>,
     candidates: Option<SearchCandidates>,
+    parent_states: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -105,54 +107,164 @@ struct IndexedSearchPath {
     path_end: usize,
     byte_mask: u64,
     depth: usize,
-    parent_names: Range<usize>,
+    parent_group: usize,
 }
 
-/// Store parent components once per adjacent sibling run in an immutable
-/// index-local arena. Ranges remain valid after moving or cloning the index.
-/// Use the original OS path for exclusions, not the normalized search
-/// string (literal backslashes on Unix are not directory separators).
+/// Adjacent files with the same OS parent share one descriptor. Ordinary
+/// ASCII parents borrow their already-normalized path prefix; exceptional
+/// parents retain the original OS-component normalization.
+#[derive(Debug, Clone)]
+enum ParentGroup {
+    Empty,
+    PathPrefix(usize),
+    Stored(Range<usize>),
+}
+
+#[derive(Debug, Clone)]
+struct ParentNameArena {
+    groups: Box<[ParentGroup]>,
+    values: Box<[String]>,
+}
+
+fn normal_parent_components(parent: Option<&Path>) -> impl Iterator<Item = &OsStr> {
+    parent
+        .into_iter()
+        .flat_map(Path::components)
+        .filter_map(|component| match component {
+            std::path::Component::Normal(name) => Some(name),
+            _ => None,
+        })
+}
+
+fn prefix_parent_names(prefix: &str) -> impl Iterator<Item = &str> {
+    prefix
+        .split('/')
+        .filter(|name| !matches!(*name, "" | "." | ".."))
+}
+
+/// A relative ASCII parent has byte-stable lowercase normalization. On Unix,
+/// a literal backslash belongs to a component, not a path separator. Windows
+/// prefixes (including drive-relative paths) also need original components.
+fn normalized_parent_prefix(parent: &Path) -> Option<usize> {
+    let raw = parent.to_str()?;
+    if !raw.is_ascii()
+        || parent.has_root()
+        || matches!(
+            parent.components().next(),
+            Some(std::path::Component::Prefix(_))
+        )
+        || (cfg!(unix) && raw.contains('\\'))
+    {
+        return None;
+    }
+    Some(raw.len())
+}
+
 fn build_indexed_files(
     paths: impl IntoIterator<Item = PathBuf>,
-) -> (Vec<IndexedSearchPath>, Box<[String]>) {
+) -> (Vec<IndexedSearchPath>, ParentNameArena) {
     let paths = paths.into_iter();
     let mut rows: Vec<IndexedSearchPath> = Vec::with_capacity(paths.size_hint().0);
-    let mut names = Vec::new();
+    let mut groups = vec![ParentGroup::Empty];
+    let mut values = Vec::new();
     for relative in paths {
         let parent = relative.parent();
-        let range =
-            if parent.is_none_or(|parent| parent.as_os_str().is_empty()) {
-                0..0
-            } else if let Some(previous) = rows.last().filter(|previous| {
-                previous.relative.parent().map(Path::as_os_str) == parent.map(Path::as_os_str)
-            }) {
-                previous.parent_names.clone()
+        let group = if parent.is_none_or(|parent| parent.as_os_str().is_empty()) {
+            0
+        } else if let Some(previous) = rows.last().filter(|previous| {
+            previous.relative.parent().map(Path::as_os_str) == parent.map(Path::as_os_str)
+        }) {
+            previous.parent_group
+        } else {
+            let parent = parent.unwrap();
+            let group = if let Some(end) = normalized_parent_prefix(parent) {
+                ParentGroup::PathPrefix(end)
             } else {
-                let start = names.len();
-                names.extend(parent.into_iter().flat_map(Path::components).filter_map(
-                    |component| match component {
-                        std::path::Component::Normal(name) => {
-                            Some(name.to_string_lossy().to_lowercase())
-                        }
-                        _ => None,
-                    },
-                ));
-                start..names.len()
+                let start = values.len();
+                values.extend(
+                    normal_parent_components(Some(parent))
+                        .map(|name| name.to_string_lossy().to_lowercase()),
+                );
+                ParentGroup::Stored(start..values.len())
             };
-        rows.push(IndexedSearchPath::new(relative, range));
+            let id = groups.len();
+            groups.push(group);
+            id
+        };
+        rows.push(IndexedSearchPath::new(relative, group));
     }
-    (rows, names.into_boxed_slice())
+    (
+        rows,
+        ParentNameArena {
+            groups: groups.into_boxed_slice(),
+            values: values.into_boxed_slice(),
+        },
+    )
+}
+
+struct ParentExclusions<'a> {
+    arena: &'a ParentNameArena,
+    excluded: &'a HashSet<String>,
+    states: &'a mut Vec<u8>,
+    last: (usize, bool),
+}
+
+impl<'a> ParentExclusions<'a> {
+    fn new(
+        arena: &'a ParentNameArena,
+        excluded: &'a HashSet<String>,
+        states: &'a mut Vec<u8>,
+    ) -> Self {
+        Self {
+            arena,
+            excluded,
+            states,
+            last: (0, false),
+        }
+    }
+
+    fn excludes(&mut self, entry: &IndexedSearchPath) -> bool {
+        let id = entry.parent_group;
+        if id == 0 {
+            return false;
+        }
+        if id == self.last.0 {
+            return self.last.1;
+        }
+        if self.states.is_empty() {
+            self.states.resize(self.arena.groups.len(), 0);
+        }
+        let state = &mut self.states[id];
+        if *state != 0 {
+            self.last = (id, *state == 2);
+            return self.last.1;
+        }
+        let excluded =
+            |name: &str| self.excluded.contains(name) || matches!(name, ".git" | ".hg" | ".svn");
+        let result = match &self.arena.groups[id] {
+            ParentGroup::Empty => false,
+            ParentGroup::PathPrefix(end) => {
+                prefix_parent_names(&entry.search_path()[..*end]).any(excluded)
+            }
+            ParentGroup::Stored(range) => self.arena.values[range.clone()]
+                .iter()
+                .any(|name| excluded(name)),
+        };
+        *state = if result { 2 } else { 1 };
+        self.last = (id, result);
+        result
+    }
 }
 
 fn build_indexed_directories(paths: impl IntoIterator<Item = PathBuf>) -> Vec<IndexedSearchPath> {
     paths
         .into_iter()
-        .map(|relative| IndexedSearchPath::new(relative, 0..0))
+        .map(|relative| IndexedSearchPath::new(relative, 0))
         .collect()
 }
 
 impl IndexedSearchPath {
-    fn new(relative: PathBuf, parent_names: Range<usize>) -> Self {
+    fn new(relative: PathBuf, parent_group: usize) -> Self {
         let raw = relative.to_string_lossy();
         let raw_name = relative.file_name().map(|name| name.to_string_lossy());
         let mut path = raw.replace('\\', "/");
@@ -182,7 +294,7 @@ impl IndexedSearchPath {
             path_end,
             byte_mask,
             depth,
-            parent_names,
+            parent_group,
         }
     }
 
@@ -218,12 +330,6 @@ impl IndexedSearchPath {
             };
         }
         Some(score)
-    }
-
-    fn excluded(&self, parent_names: &[String], excluded: &HashSet<String>) -> bool {
-        parent_names[self.parent_names.clone()]
-            .iter()
-            .any(|name| excluded.contains(name) || matches!(name.as_str(), ".git" | ".hg" | ".svn"))
     }
 }
 
@@ -388,7 +494,18 @@ impl WorkspaceFileIndex {
         // every old word remains a word or a prefix of a new word. Unicode
         // context-sensitive case changes, deletion, edits and exclusions
         // that fail this check take the complete scan path.
-        let previous = memo.take();
+        let mut previous = memo.take();
+        // Parent-group decisions depend only on the exclusions, not the query.
+        // Reuse them across unrelated searches and edits for this index.
+        let mut parent_states = if !EXPLORER {
+            previous
+                .as_mut()
+                .filter(|previous| previous.exclusions == exclusions)
+                .map(|previous| std::mem::take(&mut previous.parent_states))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let prior_candidates = previous.as_ref().and_then(|previous| {
             (previous.exclusions == exclusions && query.starts_with(&previous.query))
                 .then_some(previous.candidates.as_ref())
@@ -407,9 +524,12 @@ impl WorkspaceFileIndex {
         let mut candidates = (!query.is_empty() && cacheable && row_count <= MAX_SCANNED_ENTRIES)
             .then(|| SearchCandidates::new(row_count));
         let mut matches = TopMatches::new(limit);
+        let mut parent_exclusions =
+            ParentExclusions::new(&self.parent_names, &excluded, &mut parent_states);
+        let narrowed = prior_candidates.filter(|set| set.count <= row_count / 2);
         let mut visit = |id: usize, entry: &'a IndexedSearchPath, is_directory: bool| {
             if !entry.matches_mask(required)
-                || (!EXPLORER && entry.excluded(&self.parent_names, &excluded))
+                || (!EXPLORER && narrowed.is_none() && parent_exclusions.excludes(entry))
             {
                 return;
             }
@@ -421,7 +541,7 @@ impl WorkspaceFileIndex {
             }
         };
         // Contiguous full scans are cheaper than indirect visits for dense sets.
-        if let Some(prior) = prior_candidates.filter(|set| set.count <= row_count / 2) {
+        if let Some(prior) = narrowed {
             for id in prior.ids() {
                 if id < directory_count {
                     visit(id, &self.directories[id], true);
@@ -454,6 +574,7 @@ impl WorkspaceFileIndex {
                 limit,
                 results: results.clone(),
                 candidates,
+                parent_states,
             });
         }
         results
@@ -500,9 +621,24 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn parent_names_for_test<'a>(
+        arena: &'a ParentNameArena,
+        entry: &'a IndexedSearchPath,
+    ) -> Vec<&'a str> {
+        match &arena.groups[entry.parent_group] {
+            ParentGroup::Empty => Vec::new(),
+            ParentGroup::PathPrefix(end) => {
+                prefix_parent_names(&entry.search_path()[..*end]).collect()
+            }
+            ParentGroup::Stored(range) => arena.values[range.clone()]
+                .iter()
+                .map(String::as_str)
+                .collect(),
+        }
+    }
     fn estimated_index_payload<'a>(
         entries: impl Iterator<Item = &'a IndexedSearchPath>,
-        names: &[String],
+        names: &ParentNameArena,
     ) -> usize {
         entries
             .map(|entry| {
@@ -510,8 +646,9 @@ mod tests {
                     + entry.path.capacity()
             })
             .sum::<usize>()
-            + names.len() * std::mem::size_of::<String>()
-            + names.iter().map(String::capacity).sum::<usize>()
+            + names.groups.len() * std::mem::size_of::<ParentGroup>()
+            + names.values.len() * std::mem::size_of::<String>()
+            + names.values.iter().map(String::capacity).sum::<usize>()
     }
 
     #[derive(Debug, Clone)]
@@ -560,6 +697,149 @@ mod tests {
     }
 
     #[test]
+    fn normalized_parent_prefix_and_fallback_match_os_components() {
+        let mut paths: Vec<PathBuf> = [
+            "Root.TXT",
+            "SRC/Generated/find.rs",
+            "SRC/Generated/second.rs",
+            "SRC//./Generated/find.rs",
+            "SRC/../Leaf/find.rs",
+            "SRC/.git/info/find.rs",
+            "SRC/.HG/info/find.rs",
+            "SRC/.SVN/info/find.rs",
+            "SRC/\u{039f}\u{03a3}/find.rs",
+            "SRC/\u{0130}tem/find.rs",
+            "SRC/中文/find.rs",
+            "src/ascii/\u{039f}\u{03a3}.txt",
+            "literal\\generated/find.rs",
+            "/absolute/Generated/find.rs",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        #[cfg(windows)]
+        paths.extend([
+            PathBuf::from(r"C:Generated\find.rs"),
+            PathBuf::from(r"C:\Generated\find.rs"),
+            PathBuf::from(r"\\server\share\Generated\find.rs"),
+            PathBuf::from(r"\\?\C:\Generated\find.rs"),
+        ]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            paths.push(PathBuf::from(std::ffi::OsString::from_vec(
+                b"bad-\xff/find.rs".to_vec(),
+            )));
+            paths.push(PathBuf::from(std::ffi::OsString::from_vec(
+                b"SRC/Generated/bad-\xff.rs".to_vec(),
+            )));
+        }
+        let (rows, arena) = build_indexed_files(paths.iter().cloned());
+        assert!(matches!(
+            arena.groups[rows[1].parent_group],
+            ParentGroup::PathPrefix(_)
+        ));
+        assert!(matches!(
+            arena.groups[rows[8].parent_group],
+            ParentGroup::Stored(_)
+        ));
+        for (path, entry) in paths.iter().zip(&rows) {
+            let oracle = UnsharedSearchPath::new(path.clone(), false);
+            assert_eq!(
+                parent_names_for_test(&arena, entry),
+                oracle
+                    .parent_names
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+                "{path:?}"
+            );
+        }
+        let root = PathBuf::from("fixture");
+        let oracle = LegacyIndex {
+            root: root.clone(),
+            files: paths.clone(),
+            directories: Vec::new(),
+        };
+        let index = WorkspaceFileIndex::from_paths(root, paths, [], false);
+        for names in [
+            vec!["generated".to_owned()],
+            vec!["\u{039f}\u{03a3}".to_owned(), "leaf".to_owned()],
+            vec!["literal\\generated".to_owned(), "\u{0130}tem".to_owned()],
+            vec!["src".to_owned(), "C:".to_owned()],
+            Vec::new(),
+        ] {
+            for query in ["", "find", "find.rs", "second", "find", "中文", "root", ""] {
+                assert_eq!(
+                    index.search_with_exclusions(query, 60, &names),
+                    oracle.search_with_exclusions(query, 60, &names),
+                    "{query:?} {names:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn parent_exclusion_memo_survives_unrelated_queries_and_resets_with_settings() {
+        let root = PathBuf::from("fixture");
+        let files = [
+            "src/alpha.rs",
+            "src/bravo.rs",
+            "Generated/alpha.rs",
+            "Generated/bravo.rs",
+            ".git/alpha.rs",
+        ];
+        let index =
+            WorkspaceFileIndex::from_paths(root.clone(), files.map(PathBuf::from), [], false);
+        let excluded = ["generated".to_owned()];
+        assert_eq!(
+            index.search_with_exclusions("alpha.rs", 60, &excluded),
+            vec![root.join("src/alpha.rs")]
+        );
+        let states = index
+            .quick_open_memo
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .parent_states
+            .clone();
+        assert!(states.contains(&1));
+        assert!(states.contains(&2));
+        assert_eq!(
+            index.search_with_exclusions("bravo.rs", 60, &excluded),
+            vec![root.join("src/bravo.rs")]
+        );
+        assert_eq!(
+            index
+                .quick_open_memo
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .parent_states,
+            states
+        );
+        assert_eq!(
+            index.search_with_exclusions("bravo.rs", 60, &["src".to_owned()]),
+            vec![root.join("Generated/bravo.rs")]
+        );
+        assert_eq!(
+            index.search_with_exclusions("alpha.rs", 60, &[]),
+            vec![root.join("Generated/alpha.rs"), root.join("src/alpha.rs")]
+        );
+        assert_eq!(index.search_explorer("alpha.rs", 200).len(), 3);
+        assert!(index
+            .explorer_memo
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .parent_states
+            .is_empty());
+    }
+
+    #[test]
     fn indexed_paths_share_only_equal_os_parent_components() {
         let paths = vec![
             PathBuf::from("Root.TXT"),
@@ -572,10 +852,10 @@ mod tests {
             PathBuf::from("item.txt"),
         ];
         let (actual, names) = build_indexed_files(paths.iter().cloned());
-        assert!(actual[0].parent_names.is_empty());
-        assert_eq!(actual[1].parent_names, actual[2].parent_names);
-        assert_ne!(actual[2].parent_names, actual[3].parent_names);
-        assert_ne!(actual[2].parent_names, actual[4].parent_names);
+        assert!(actual[0].parent_group == 0);
+        assert_eq!(actual[1].parent_group, actual[2].parent_group);
+        assert_ne!(actual[2].parent_group, actual[3].parent_group);
+        assert_ne!(actual[2].parent_group, actual[4].parent_group);
         for (path, entry) in paths.iter().zip(&actual) {
             let expected = UnsharedSearchPath::new(path.clone(), false);
             assert_eq!(entry.relative, expected.relative);
@@ -583,14 +863,18 @@ mod tests {
             assert_eq!(entry.name(), expected.name);
             assert_eq!(entry.depth, expected.depth);
             assert_eq!(
-                &names[entry.parent_names.clone()],
-                expected.parent_names.as_ref()
+                parent_names_for_test(&names, entry),
+                expected
+                    .parent_names
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
             );
         }
         let directory_entries = build_indexed_directories(paths);
         assert!(directory_entries
             .iter()
-            .all(|entry| entry.parent_names.is_empty()));
+            .all(|entry| entry.parent_group == 0));
     }
 
     #[test]
@@ -628,7 +912,13 @@ mod tests {
                 assert_eq!(new.search_path(), old.path);
                 assert_eq!(new.name(), old.name);
                 assert_eq!(new.depth, old.depth);
-                assert_eq!(&names[new.parent_names.clone()], old.parent_names.as_ref());
+                assert_eq!(
+                    parent_names_for_test(&names, new),
+                    old.parent_names
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                );
             }
             let old_payload: usize = before_rows
                 .iter()
@@ -706,7 +996,7 @@ mod tests {
         for raw in paths {
             let path = PathBuf::from(raw);
             let expected = UnsharedSearchPath::new(path.clone(), false);
-            let row = IndexedSearchPath::new(path, 0..0);
+            let row = IndexedSearchPath::new(path, 0);
             assert_eq!(row.search_path(), expected.path, "{raw}");
             assert_eq!(row.name(), expected.name, "{raw}");
             assert_eq!(row.depth, expected.depth, "{raw}");
