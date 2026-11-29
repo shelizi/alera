@@ -1,0 +1,228 @@
+//! Classic default workbench shortcuts route through the same owners as clicks.
+use super::*;
+
+pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 38] {
+    [
+        KeyBinding::new("ctrl-,", OpenWorkbenchSettings, None),
+        KeyBinding::new("cmd-,", OpenWorkbenchSettings, None),
+        KeyBinding::new("ctrl-b", ToggleProjectsSidebar, None),
+        KeyBinding::new("cmd-b", ToggleProjectsSidebar, None),
+        KeyBinding::new("alt-left", NavigateWorkspaceBack, None),
+        KeyBinding::new("cmd-[", NavigateWorkspaceBack, None),
+        KeyBinding::new("alt-right", NavigateWorkspaceForward, None),
+        KeyBinding::new("cmd-]", NavigateWorkspaceForward, None),
+        KeyBinding::new("ctrl-tab", NextMixedTab, None),
+        KeyBinding::new("cmd-shift-]", NextMixedTab, None),
+        KeyBinding::new("cmd-alt-right", NextMixedTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousMixedTab, None),
+        KeyBinding::new("cmd-shift-[", PreviousMixedTab, None),
+        KeyBinding::new("cmd-alt-left", PreviousMixedTab, None),
+        KeyBinding::new("ctrl-w", CloseMixedTab, None),
+        KeyBinding::new("cmd-w", CloseMixedTab, None),
+        KeyBinding::new("ctrl-t", NewWorkbenchTerminal, None),
+        KeyBinding::new("cmd-t", NewWorkbenchTerminal, None),
+        KeyBinding::new("ctrl-alt-b", ToggleAgentDashboard, None),
+        KeyBinding::new("cmd-alt-b", ToggleAgentDashboard, None),
+        KeyBinding::new("ctrl-1", SelectMixedTab1, None),
+        KeyBinding::new("cmd-1", SelectMixedTab1, None),
+        KeyBinding::new("ctrl-2", SelectMixedTab2, None),
+        KeyBinding::new("cmd-2", SelectMixedTab2, None),
+        KeyBinding::new("ctrl-3", SelectMixedTab3, None),
+        KeyBinding::new("cmd-3", SelectMixedTab3, None),
+        KeyBinding::new("ctrl-4", SelectMixedTab4, None),
+        KeyBinding::new("cmd-4", SelectMixedTab4, None),
+        KeyBinding::new("ctrl-5", SelectMixedTab5, None),
+        KeyBinding::new("cmd-5", SelectMixedTab5, None),
+        KeyBinding::new("ctrl-6", SelectMixedTab6, None),
+        KeyBinding::new("cmd-6", SelectMixedTab6, None),
+        KeyBinding::new("ctrl-7", SelectMixedTab7, None),
+        KeyBinding::new("cmd-7", SelectMixedTab7, None),
+        KeyBinding::new("ctrl-8", SelectMixedTab8, None),
+        KeyBinding::new("cmd-8", SelectMixedTab8, None),
+        KeyBinding::new("ctrl-9", SelectMixedTab9, None),
+        KeyBinding::new("cmd-9", SelectMixedTab9, None),
+    ]
+}
+
+impl Workbench {
+    fn workbench_shortcut_ready(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        !window.has_active_dialog(cx)
+            && self.settings_section.is_none()
+            && self.quick_open.is_none()
+            && self.explorer_action.is_none()
+            && !self.sidebar_options_modal_open
+            && self.global_agent_inspector.is_none()
+    }
+
+    pub(super) fn open_settings_shortcut(
+        &mut self,
+        _: &OpenWorkbenchSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) {
+            return;
+        }
+        if let Err(code) = self.show_native_settings_section("application", cx) {
+            self.model
+                .set_status(format!("Native settings unavailable: {code}"));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_projects_sidebar_collapsed(
+        &mut self,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.projects_sidebar_collapsed != collapsed {
+            self.projects_sidebar_collapsed = collapsed;
+            self.save_sidebar_layout(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn toggle_projects_sidebar_shortcut(
+        &mut self,
+        _: &ToggleProjectsSidebar,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workbench_shortcut_ready(window, cx) {
+            self.set_projects_sidebar_collapsed(!self.projects_sidebar_collapsed, cx);
+        }
+    }
+
+    pub(super) fn navigate_workspace_shortcut(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workbench_shortcut_ready(window, cx) {
+            self.navigate_sidebar_history(forward, cx);
+        }
+    }
+
+    pub(super) fn select_mixed_tab_shortcut(
+        &mut self,
+        shortcut: TabShortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) {
+            return;
+        }
+        if let Some(target) = self.mixed_panes.shortcut_target(shortcut).cloned() {
+            self.focus_mixed_tab(&target, window, cx);
+        }
+    }
+
+    pub(super) fn close_mixed_tab_shortcut(
+        &mut self,
+        _: &CloseMixedTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) || self.global_agent_maximized {
+            return;
+        }
+        let pane = self.mixed_panes.focused_pane();
+        if pane == PaneSlot::Primary {
+            // Follow the primary viewport's render priority. A transient
+            // preview must never close the hidden Editor or Host tab.
+            if self.center_git_conflict_visible() {
+                self.close_center_git_conflict(cx);
+                return;
+            }
+            let mixed_git_view = matches!(
+                self.mixed_panes.active_in(pane),
+                Some(
+                    WorkbenchTabIdentity::GitHistory
+                        | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitConflictCompare(_)
+                )
+            );
+            if !mixed_git_view {
+                if self.git_original_active {
+                    if let Some(instance) = self.git_original_tabs.active().map(|tab| tab.instance)
+                    {
+                        self.close_git_original_tab(instance, cx);
+                        return;
+                    }
+                }
+                if self.center_git_diff_is_current() {
+                    self.close_center_git_diff(cx);
+                    return;
+                }
+                if self.explorer_preview_active || self.mixed_tabs.entries().is_empty() {
+                    if let Some(index) = self.model.active_tab() {
+                        self.close_legacy_preview_tab(index, cx);
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(target) = self.mixed_panes.active_in(pane).cloned() {
+            self.request_close_mixed_tab(&target, window, cx);
+        }
+    }
+
+    pub(super) fn close_legacy_preview_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.model.close_tab(index);
+        if self.model.tabs().is_empty() {
+            self.explorer_preview_active = false;
+        }
+        self.persist_session();
+        cx.notify();
+    }
+
+    pub(super) fn new_terminal_shortcut(
+        &mut self,
+        _: &NewWorkbenchTerminal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) {
+            return;
+        }
+        let pane = self.mixed_panes.focused_pane();
+        if let Some(target) =
+            PaneAttachGuard::capture(self.workspace_generation, pane, &self.mixed_panes)
+        {
+            self.create_host_terminal_in_pane(target, cx);
+        }
+    }
+
+    pub(super) fn toggle_dashboard_shortcut(
+        &mut self,
+        _: &ToggleAgentDashboard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) {
+            return;
+        }
+        if self.global_agent_maximized && !self.global_agent_history_open {
+            self.return_from_agent_dashboard(cx);
+        } else {
+            self.open_global_agent_dashboard(cx);
+        }
+    }
+
+    pub(super) fn return_from_agent_dashboard(&mut self, cx: &mut Context<Self>) {
+        self.global_agent_maximized = false;
+        self.global_agent_history_open = false;
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classic_workbench_key_bindings_construct() {
+        assert_eq!(classic_workbench_key_bindings().len(), 38);
+    }
+}

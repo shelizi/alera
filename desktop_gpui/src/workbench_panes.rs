@@ -40,6 +40,15 @@ pub fn primary_pinned_row_visible(
     )
 }
 
+/// Classic tab navigation follows the focused pane's logical strip order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabShortcut {
+    Next,
+    Previous,
+    /// 1-8 select an ordinal tab; 9 always selects the last tab.
+    Number(u8),
+}
+
 /// Which of the two workbench panes a tab strip belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PaneSlot {
@@ -317,6 +326,31 @@ impl WorkbenchPaneLayout {
             PaneSlot::Primary => self.primary.as_slice(),
             PaneSlot::Secondary => self.secondary.as_slice(),
         }
+    }
+
+    /// Resolve a keyboard target without altering pane allocation or tab owners.
+    pub fn shortcut_target(&self, shortcut: TabShortcut) -> Option<&WorkbenchTabIdentity> {
+        let tabs = self.tabs_in(self.focused);
+        let index = match shortcut {
+            TabShortcut::Number(9) => tabs.len().checked_sub(1)?,
+            TabShortcut::Number(number @ 1..=8) => usize::from(number - 1),
+            TabShortcut::Number(_) => return None,
+            TabShortcut::Next | TabShortcut::Previous => {
+                if tabs.len() < 2 {
+                    return None;
+                }
+                let current = self
+                    .active_in(self.focused)
+                    .and_then(|active| tabs.iter().position(|tab| tab == active))
+                    .unwrap_or(0);
+                match shortcut {
+                    TabShortcut::Next => (current + 1) % tabs.len(),
+                    TabShortcut::Previous => (current + tabs.len() - 1) % tabs.len(),
+                    TabShortcut::Number(_) => unreachable!(),
+                }
+            }
+        };
+        tabs.get(index)
     }
 
     /// Visual tab metadata follows this pane's independent order; no
@@ -1192,6 +1226,54 @@ mod tests {
         assert_eq!(panes.active_in(PaneSlot::Primary), None);
         assert_eq!(panes.active_in(PaneSlot::Secondary), None);
         assert_eq!(panes.focused_pane(), PaneSlot::Primary);
+    }
+
+    #[test]
+    fn classic_tab_shortcuts_wrap_and_stay_in_the_focused_mixed_pane() {
+        let a = editor(1, 1);
+        let b = host("pty-1");
+        let c = WorkbenchTabIdentity::GitHistory;
+        let d = editor(1, 2);
+        let e = host("pty-2");
+        let mut panes = WorkbenchPaneLayout::new();
+        assert_eq!(panes.shortcut_target(TabShortcut::Next), None);
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(9)), None);
+        panes.reconcile(&[a.clone(), b.clone(), c.clone(), d.clone(), e.clone()]);
+        assert!(panes.activate(&b));
+        assert_eq!(panes.shortcut_target(TabShortcut::Next), Some(&c));
+        assert_eq!(panes.shortcut_target(TabShortcut::Previous), Some(&a));
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(2)), Some(&b));
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(8)), None);
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(9)), Some(&e));
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(0)), None);
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(10)), None);
+        assert!(panes.activate(&e));
+        assert_eq!(panes.shortcut_target(TabShortcut::Next), Some(&a));
+        assert!(panes.activate(&a));
+        assert_eq!(panes.shortcut_target(TabShortcut::Previous), Some(&e));
+        assert!(panes.move_to(&d, PaneSlot::Secondary));
+        assert!(panes.move_to(&e, PaneSlot::Secondary));
+        panes.activate(&d);
+        assert_eq!(panes.focused_pane(), PaneSlot::Secondary);
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(1)), Some(&d));
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(9)), Some(&e));
+        assert_eq!(panes.shortcut_target(TabShortcut::Previous), Some(&e));
+        panes.activate(&e);
+        assert_eq!(panes.shortcut_target(TabShortcut::Next), Some(&d));
+        assert!(panes.activate(&a));
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(9)), Some(&c));
+        assert_unique(&panes);
+    }
+
+    #[test]
+    fn classic_tab_cycle_does_not_change_a_single_tab_pane() {
+        let a = editor(1, 1);
+        let mut panes = WorkbenchPaneLayout::new();
+        panes.reconcile(&[a.clone()]);
+        assert_eq!(panes.shortcut_target(TabShortcut::Next), None);
+        assert_eq!(panes.shortcut_target(TabShortcut::Previous), None);
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(1)), Some(&a));
+        assert_eq!(panes.shortcut_target(TabShortcut::Number(9)), Some(&a));
     }
 
     #[test]

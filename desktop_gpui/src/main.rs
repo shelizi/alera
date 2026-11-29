@@ -27,6 +27,7 @@ mod native_shared_settings_ui;
 mod native_text_references;
 mod native_ui_icons;
 mod native_ui_theme;
+mod native_workbench_shortcuts;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
@@ -167,7 +168,7 @@ use alera_gpui_desktop::workbench_layout_store::{
     SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX, WORKBENCH_LAYOUT_VERSION,
 };
 use alera_gpui_desktop::workbench_panes::{
-    primary_pinned_row_visible, PaneAttachGuard, PaneAxis, PaneSlot, WorkbenchPaneLayout,
+    primary_pinned_row_visible, PaneAttachGuard, PaneAxis, PaneSlot, TabShortcut, WorkbenchPaneLayout,
 };
 use alera_gpui_desktop::workbench_tabs::{
     WorkbenchTab, WorkbenchTabIdentity, WorkbenchTabKind, WorkbenchTabs,
@@ -221,6 +222,24 @@ fn classic_brand_logo() -> Arc<gpui::Image> {
 actions!(
     alera_gpui_workbench,
     [
+        OpenWorkbenchSettings,
+        ToggleProjectsSidebar,
+        NavigateWorkspaceBack,
+        NavigateWorkspaceForward,
+        NextMixedTab,
+        PreviousMixedTab,
+        CloseMixedTab,
+        NewWorkbenchTerminal,
+        ToggleAgentDashboard,
+        SelectMixedTab1,
+        SelectMixedTab2,
+        SelectMixedTab3,
+        SelectMixedTab4,
+        SelectMixedTab5,
+        SelectMixedTab6,
+        SelectMixedTab7,
+        SelectMixedTab8,
+        SelectMixedTab9,
         ToggleFileSearch,
         ToggleContentSearch,
         OpenGlobalAgentHistory,
@@ -5593,6 +5612,7 @@ impl Workbench {
 
     fn focus_git_original_tab(&mut self, instance: u64, cx: &mut Context<Self>) {
         if self.git_original_tabs.activate(instance) {
+            self.mixed_panes.focus_pane(PaneSlot::Primary);
             self.global_agent_maximized = false;
             self.global_agent_history_open = false;
             self.git_original_active = true;
@@ -13973,6 +13993,24 @@ impl Render for Workbench {
                     cx.notify();
                 }
             }))
+            .on_action(cx.listener(Self::open_settings_shortcut))
+            .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
+            .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
+            .on_action(cx.listener(|view, _: &NavigateWorkspaceForward, window, cx| view.navigate_workspace_shortcut(true, window, cx)))
+            .on_action(cx.listener(|view, _: &NextMixedTab, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Next, window, cx)))
+            .on_action(cx.listener(|view, _: &PreviousMixedTab, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Previous, window, cx)))
+            .on_action(cx.listener(Self::close_mixed_tab_shortcut))
+            .on_action(cx.listener(Self::new_terminal_shortcut))
+            .on_action(cx.listener(Self::toggle_dashboard_shortcut))
+            .on_action(cx.listener(|view, _: &SelectMixedTab1, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(1), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab2, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(2), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab3, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(3), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab4, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(4), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab5, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(5), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab6, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(6), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab7, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(7), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab8, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(8), window, cx)))
+            .on_action(cx.listener(|view, _: &SelectMixedTab9, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(9), window, cx)))
             .on_action(cx.listener(Self::toggle_file_search_action))
             .on_action(cx.listener(Self::toggle_content_search_action))
             .on_action(cx.listener(Self::open_global_agent_history_action))
@@ -16380,9 +16418,7 @@ impl Render for Workbench {
                                                 .text_color(rgb(MUTED))
                                                 .child("← Workspace")
                                                 .on_click(cx.listener(|view, _, _, cx| {
-                                                    view.global_agent_maximized = false;
-                                                    view.global_agent_history_open = false;
-                                                    cx.notify();
+                                                    view.return_from_agent_dashboard(cx);
                                                 })),
                                         ),
                                 )
@@ -16564,6 +16600,7 @@ impl Render for Workbench {
                                                                         this.click_explorer_file(&path, true, window, cx);
                                                                     }
                                                                 } else {
+                                                                    this.mixed_panes.focus_pane(PaneSlot::Primary);
                                                                     this.explorer_preview_active = true;
                                                                     this.global_agent_maximized = false;
                                                                     this.global_agent_history_open = false;
@@ -16577,12 +16614,7 @@ impl Render for Workbench {
                                                     .child(
                                                         tab_close_button(("file-tab-close", index), tr(self.settings_menu_locale, "Close preview"))
                                                             .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.model.close_tab(index);
-                                                                if this.model.tabs().is_empty() {
-                                                                    this.explorer_preview_active = false;
-                                                                }
-                                                                this.persist_session();
-                                                                cx.notify();
+                                                                this.close_legacy_preview_tab(index, cx);
                                                             })),
                                                     )
                                             }))
@@ -17597,9 +17629,7 @@ impl Render for Workbench {
                                     .child(icon_button(
                                         "projects-sidebar-collapse", UiIcon::PanelLeft, "Collapse Sidebar", false,
                                     ).on_click(cx.listener(|this, _, _, cx| {
-                                        this.projects_sidebar_collapsed = true;
-                                        this.save_sidebar_layout(cx);
-                                        cx.notify();
+                                        this.set_projects_sidebar_collapsed(true, cx);
                                     }))),
                             )
                             .child(
@@ -18452,9 +18482,7 @@ impl Render for Workbench {
                                     .child(icon_button(
                                         "projects-sidebar-expand", UiIcon::PanelLeft, "Expand Sidebar", false,
                                     ).on_click(cx.listener(|this, _, _, cx| {
-                                        this.projects_sidebar_collapsed = false;
-                                        this.save_sidebar_layout(cx);
-                                        cx.notify();
+                                        this.set_projects_sidebar_collapsed(false, cx);
                                     }))),
                             )
                             .child(icon_button(
@@ -18693,6 +18721,7 @@ fn main() {
             trace_native_startup(startup_started, "fonts_and_theme_loaded");
             bind_editor_keys(cx);
             bind_quick_open_keys(cx);
+            cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());
             cx.bind_keys([
                 KeyBinding::new("ctrl-p", ToggleFileSearch, None),
                 KeyBinding::new("cmd-p", ToggleFileSearch, None),

@@ -389,7 +389,7 @@ impl Workbench {
         }
     }
 
-    fn close_center_git_conflict(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_center_git_conflict(&mut self, cx: &mut Context<Self>) {
         self.center_git_conflict_request = self.center_git_conflict_request.wrapping_add(1);
         self.center_git_conflict = None;
         cx.notify();

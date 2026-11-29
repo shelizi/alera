@@ -131,14 +131,8 @@ pub fn bind_editor_keys(cx: &mut App) {
         KeyBinding::new("cmd-c", Copy, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-x", Cut, Some("AleraGpuiEditor")),
         KeyBinding::new("cmd-x", Cut, Some("AleraGpuiEditor")),
-        KeyBinding::new("ctrl-tab", NextEditorTab, Some("AleraGpuiEditor")),
-        KeyBinding::new("ctrl-shift-tab", PreviousEditorTab, Some("AleraGpuiEditor")),
-        KeyBinding::new("cmd-alt-right", NextEditorTab, Some("AleraGpuiEditor")),
-        KeyBinding::new("cmd-alt-left", PreviousEditorTab, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-n", NewUntitledTab, Some("AleraGpuiEditor")),
         KeyBinding::new("cmd-n", NewUntitledTab, Some("AleraGpuiEditor")),
-        KeyBinding::new("ctrl-w", CloseCurrentEditorTab, Some("AleraGpuiEditor")),
-        KeyBinding::new("cmd-w", CloseCurrentEditorTab, Some("AleraGpuiEditor")),
     ]);
 }
 
