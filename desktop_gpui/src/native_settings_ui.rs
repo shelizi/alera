@@ -2605,6 +2605,8 @@ impl Workbench {
                     let is_default = default_profile.as_deref() == Some(id.as_str());
                     let selection_id = id.clone();
                     let name_for_edit = profile.name.clone();
+                    let brand = alera_core::agent_descriptor::canonical_agent_id(&profile.agent_type)
+                        .unwrap_or(profile.agent_type.as_str());
                     let move_up_id = id.clone();
                     let move_down_id = id.clone();
                     div()
@@ -2618,10 +2620,16 @@ impl Workbench {
                         .child(
                             div()
                                 .id(("native-profile-select", index))
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .gap_2()
                                 .cursor_pointer()
                                 .text_sm()
                                 .text_color(rgb(if selected { TEXT } else { MUTED }))
-                                .child(format!("{} {label}", if selected { "●" } else { "○" }))
+                                .child(native_agent_quota_ui::quota_provider_icon(brand, 16.0))
+                                .child(div().min_w_0().truncate().child(format!("{} {label}", if selected { "●" } else { "○" })))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if view.agent_profile_mutation_busy {
                                         view.agent_profile_mutation_status =

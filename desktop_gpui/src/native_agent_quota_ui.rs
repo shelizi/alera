@@ -311,9 +311,10 @@ mod quota_ui_tests {
         // The Classic-compatible + menu only lists installed Agents.
         // Managed Profiles retain the same provider artwork in Runtime / Agents.
         assert!(!popup.contains("Host Agent Profiles"));
-        let workbench = include_str!("main.rs");
-        assert!(workbench.contains("agent-profile-row"));
-        assert!(workbench.contains("native_agent_quota_ui::quota_provider_icon(&brand, 16.0)"));
+        let settings = include_str!("native_settings_ui.rs");
+        assert!(settings.contains(".id((\"native-profile-row\", index))"));
+        assert!(settings.contains("canonical_agent_id(&profile.agent_type)"));
+        assert!(settings.contains("native_agent_quota_ui::quota_provider_icon(brand, 16.0)"));
         assert!(popup.contains("PopupMenuItem::new(label).icon(Icon::default().data(svg))"));
         assert!(popup.contains("PopupMenuItem::element"));
         // GPUI Kit inserts a blank xsmall icon in ElementItem rows:
