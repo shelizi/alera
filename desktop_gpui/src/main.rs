@@ -18,6 +18,7 @@ mod native_history_sync_ui;
 mod native_host_pins_ui;
 mod native_host_title_ui;
 mod native_external_terminal_ui;
+mod native_detached_terminal_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
@@ -755,6 +756,7 @@ enum MixedContextAction {
     ChangeTitle,
     GenerateTitle,
     OpenExternalTerminal,
+    DetachWindow,
     SplitRight,
     SplitDown,
     ReloadDocument,
@@ -1187,6 +1189,8 @@ struct Workbench {
     startup_preview_restore_pending: bool,
     mixed_layout_read_only: bool,
     mixed_tab_context: Option<WorkbenchTabIdentity>,
+    detached_host_window: Option<native_detached_terminal_ui::DetachedHostWindow>,
+    detached_host_ticket: u64,
     runtime_bridge: Option<RuntimeCliBridge>,
     runtime_status: String,
     runtime_loading: bool,
@@ -7265,6 +7269,13 @@ impl Workbench {
     }
 
     fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, cx: &mut Context<Self>) {
+        // A single shared TerminalDock belongs to this workspace. Return
+        // its detached window before replacing the workspace generation.
+        if self.detached_host_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
+            self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before switching workspaces"));
+            cx.notify();
+            return;
+        }
         if self.worktree_busy
             || self.mcp_workspace_create_busy
             || self.terminal_create_flow.is_creating()
@@ -9367,6 +9378,9 @@ impl Workbench {
         target: &PaneAttachGuard,
         cx: &mut Context<Self>,
     ) -> Option<WorkbenchTabIdentity> {
+        if self.focus_detached_host_triple(&expected.handle, &expected.workspace_id, &expected.tab_id, cx) {
+            return None;
+        }
         if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
             self.terminals.status = "Pane closed or moved; reopen its New Tab menu".into();
             cx.notify();
@@ -9471,6 +9485,11 @@ impl Workbench {
     /// Explicit tab close is a Host mutation, not a preview detach. Keep both
     /// sidebar and Tab visible until the Host acknowledges the exact target.
     fn close_verified_host_tab(&mut self, target: TerminalTabContextTarget, cx: &mut Context<Self>) {
+        if self.host_tab_is_detached(&target) {
+            self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before closing its tab"));
+            cx.notify();
+            return;
+        }
         let key = (target.handle.clone(), target.workspace_id().to_owned(), target.tab_id().to_owned());
         if self.host_tab_closing.contains(&key) { return; }
         if self.terminals.session_list_is_stale() {
@@ -9521,6 +9540,13 @@ impl Workbench {
     }
 
     fn select_terminal(&mut self, handle: String, cx: &mut Context<Self>) {
+        if let Some(target) = self.detached_host_window.as_ref()
+            .filter(|entry| entry.placement.target.handle == handle)
+            .map(|entry| entry.placement.target.clone()) {
+            if self.focus_detached_host_triple(&handle, target.workspace_id(), target.tab_id(), cx) {
+                return;
+            }
+        }
         if self.terminals.open(&handle) {
             self.active_git_compare_tab = None;
             self.explorer_preview_active = false;
@@ -9537,6 +9563,9 @@ impl Workbench {
     /// Native terminal content routes keys and committed IME text directly to
     /// the Host PTY; no always-visible proxy command input is needed.
     fn resize_terminal(&mut self, cols: u16, rows: u16, cx: &mut Context<Self>) {
+        if self.terminals.active_tab.is_some_and(|index| self.detached_index() == Some(index)) {
+            return;
+        }
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.terminals.status = "Host CLI unavailable for Resize".into();
             cx.notify();
@@ -9613,7 +9642,8 @@ impl Workbench {
             return;
         };
         for change in self.terminal_auto_resize.take_ready(Instant::now()) {
-            if !self.terminals.context_target_is_live(&change.target)
+            if self.host_tab_is_detached(&change.target)
+                || !self.terminals.context_target_is_live(&change.target)
                 || !self
                     .terminals
                     .tabs
@@ -9634,6 +9664,7 @@ impl Workbench {
                 }).await;
                 view.update(cx, |view, cx| {
                     if view.workspace_generation != generation
+                        || view.host_tab_is_detached(&target)
                         || !view.terminals.context_target_is_live(&target)
                         || !view.terminal_auto_resize.can_apply_response(&requested)
                     {
@@ -9673,7 +9704,7 @@ impl Workbench {
     /// A mixed split owns one terminal surface per Pane; never choose the
     /// globally focused TerminalDock tab for a copy/selection in the other Pane.
     fn terminal_index_in_pane(&self, pane: PaneSlot) -> Option<usize> {
-        if self.mixed_panes.has_secondary() {
+        if self.mixed_panes.has_secondary() || self.detached_host_window.is_some() {
             self.mixed_panes.active_in(pane).and_then(|id| match id {
                 WorkbenchTabIdentity::Host(target) => self.terminals.index_for_context(target),
                 _ => None,
@@ -9839,7 +9870,7 @@ impl Workbench {
         else {
             return false;
         };
-        if !self.terminals.context_target_is_live(&target) {
+        if self.host_tab_is_detached(&target) || !self.terminals.context_target_is_live(&target) {
             return false;
         }
         if encoded.is_empty() {
@@ -10098,7 +10129,7 @@ impl Workbench {
         if !tab.running
             || !active_target
                 .as_ref()
-                .is_some_and(|target| self.terminals.context_target_is_live(target))
+                .is_some_and(|target| !self.host_tab_is_detached(target) && self.terminals.context_target_is_live(target))
             || self.terminal_key_queue_target.as_ref() != active_target.as_ref()
         {
             self.terminal_key_queue.clear();
@@ -11071,6 +11102,7 @@ impl Workbench {
     /// Project both original state owners into one stable, mixed-order tab
     /// strip. The original editor buffers and Host PTYs remain authoritative.
     fn sync_mixed_tabs(&mut self, cx: &mut Context<Self>) {
+        self.normalize_docked_terminal_selection();
         let mut observed = Vec::new();
         let mut preferred = None;
         // A stale Host inventory may retain the last VT preview, but must
@@ -11080,6 +11112,9 @@ impl Workbench {
             let Some(target) = self.terminals.context_target_at(index) else {
                 continue;
             };
+            if self.host_tab_is_detached(&target) {
+                continue;
+            }
             let title = self.host_title_snapshot(&target)
                 .and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&tab.title).to_owned();
             let identity = WorkbenchTabIdentity::Host(target);
@@ -11344,7 +11379,7 @@ impl Workbench {
     fn mixed_tab_is_current(&self, id: &WorkbenchTabIdentity, cx: &App) -> bool {
         match id {
             WorkbenchTabIdentity::Host(target) => {
-                self.terminals.index_for_context(target).is_some()
+                !self.host_tab_is_detached(target) && self.terminals.index_for_context(target).is_some()
             }
             WorkbenchTabIdentity::GitHistory => self.git_history_tab_open,
             WorkbenchTabIdentity::GitFileCompare(instance) => {
@@ -11369,6 +11404,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let WorkbenchTabIdentity::Host(target) = id {
+            if self.host_tab_is_detached(target) {
+                self.focus_detached_host_triple(&target.handle, target.workspace_id(), target.tab_id(), cx);
+                return;
+            }
+        }
         if !self.mixed_tab_is_current(id, cx) {
             self.mixed_tab_context = None;
             cx.notify();
@@ -11532,6 +11573,12 @@ impl Workbench {
         confirmed_discard: bool,
         cx: &mut Context<Self>,
     ) {
+        if let WorkbenchTabIdentity::Host(target) = id {
+            if self.host_tab_is_detached(target) {
+                self.focus_detached_host_triple(&target.handle, target.workspace_id(), target.tab_id(), cx);
+                return;
+            }
+        }
         if !self.mixed_tab_is_current(id, cx) {
             self.mixed_tab_context = None;
             cx.notify();
@@ -11709,6 +11756,10 @@ impl Workbench {
             return;
         }
         match action {
+            MixedContextAction::DetachWindow => {
+                self.request_detach_host_tab(&id, window, cx);
+                return;
+            }
             MixedContextAction::OpenExternalTerminal => {
                 self.request_open_external_terminal(&id, cx);
                 return;
@@ -11821,6 +11872,13 @@ impl Workbench {
     }
 
     fn toggle_terminal_split(&mut self, cx: &mut Context<Self>) {
+        if self.detached_host_window.is_some() {
+            // The legacy Terminal-only split chooses arbitrary Dock entries.
+            // Mixed Workbench splits already exclude detached identities.
+            self.model.set_status(tr(self.settings_menu_locale, "Return the detached terminal before using the legacy Terminal split"));
+            cx.notify();
+            return;
+        }
         if self.terminal_panes.secondary.is_some() {
             self.terminal_panes.close_secondary();
             self.terminals.status =
@@ -11837,6 +11895,9 @@ impl Workbench {
     }
 
     fn switch_terminal_split_focus(&mut self, cx: &mut Context<Self>) {
+        if self.detached_host_window.is_some() {
+            return;
+        }
         if self.terminal_panes.switch_focus(&mut self.terminals) {
             self.terminal_key_queue.clear();
             self.terminal_key_queue_target = None;
@@ -12180,6 +12241,15 @@ impl Workbench {
             return;
         }
 
+        if self.focus_detached_host_triple(&notice.session_id, &notice.workspace_id, &notice.tab_id, cx) {
+            self.agent_navigation.cancel();
+            self.global_agent_maximized = false;
+            if source == AgentNavigationSource::History {
+                self.global_agent_history_open = false;
+            }
+            cx.notify();
+            return;
+        }
         let current_workspace =
             select_registered_host_workspace(self.model.root(), &self.mcp_host_workspaces).ok();
         if current_workspace.as_deref() != Some(notice.workspace_id.as_str()) {
@@ -12360,6 +12430,15 @@ impl Workbench {
                     tab.workspace_id.clone(),
                     tab.tab_id.clone(),
                 ));
+            }
+        }
+        // A detached viewport uses the same existing observed stream as the
+        // main workbench. Keep its PTY subscribed without a second decoder.
+        if let Some(index) = self.detached_index() {
+            if let Some(tab) = self.terminals.tabs.get(index).filter(|tab| tab.running) {
+                if !visible.iter().any(|(id, _, _)| id == &tab.handle) {
+                    visible.push((tab.handle.clone(), tab.workspace_id.clone(), tab.tab_id.clone()));
+                }
             }
         }
         // Even when a newly restarted Host temporarily reports zero live
@@ -13275,7 +13354,7 @@ impl Render for Workbench {
         // The primary pane renders its own Host identity, even when the
         // second pane currently owns keyboard focus. The global TerminalDock
         // selection alone cannot identify two simultaneous pane contents.
-        let primary_terminal_index = if mixed_has_secondary {
+        let primary_terminal_index = if mixed_has_secondary || self.detached_host_window.is_some() {
             self.mixed_panes
                 .active_in(PaneSlot::Primary)
                 .and_then(|identity| match identity {
@@ -13288,6 +13367,7 @@ impl Render for Workbench {
         } else {
             self.terminals.active_tab
         };
+        let primary_terminal_index = primary_terminal_index.filter(|index| self.detached_index() != Some(*index));
         let primary_terminal =
             primary_terminal_index.and_then(|index| self.terminals.tabs.get(index));
         let terminal_output = primary_terminal
@@ -13299,6 +13379,7 @@ impl Render for Workbench {
         let terminal_secondary_output = self
             .terminal_panes
             .secondary_index(&self.terminals)
+            .filter(|index| self.detached_index() != Some(*index))
             .and_then(|index| self.terminals.tabs.get(index))
             .map(|tab| {
                 (
@@ -19338,6 +19419,8 @@ fn main() {
                             startup_preview_restore_pending: false,
                             mixed_layout_read_only: false,
                             mixed_tab_context: None,
+                            detached_host_window: None,
+                            detached_host_ticket: 0,
                             runtime_bridge,
                             runtime_status,
                             runtime_loading: false,

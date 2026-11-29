@@ -256,3 +256,83 @@ _version: 2
   zh-TW: "無法開啟外部終端機，請確認 Host Session 與已安裝的終端機"
   zh-CN: "无法打开外部终端，请确认 Host Session 与已安装的终端"
   ja: "外部ターミナルを開けません。Host セッションとインストール済みのターミナルを確認してください"
+"Move to New Window":
+  en: "Move to New Window"
+  zh-TW: "移至新視窗"
+  zh-CN: "移至新窗口"
+  ja: "新しいウィンドウへ移動"
+"Move to Main Window":
+  en: "Move to Main Window"
+  zh-TW: "移回主視窗"
+  zh-CN: "移回主窗口"
+  ja: "メインウィンドウに戻す"
+"Detached Terminal":
+  en: "Detached Terminal"
+  zh-TW: "獨立終端機"
+  zh-CN: "独立终端"
+  ja: "独立ターミナル"
+"Terminal moved to a new window":
+  en: "Terminal moved to a new window"
+  zh-TW: "終端機已移至新視窗"
+  zh-CN: "终端已移至新窗口"
+  ja: "ターミナルを新しいウィンドウに移動しました"
+"Terminal returned to main window":
+  en: "Terminal returned to main window"
+  zh-TW: "終端機已移回主視窗"
+  zh-CN: "终端已移回主窗口"
+  ja: "ターミナルをメインウィンドウに戻しました"
+"Return the detached terminal before closing the main window":
+  en: "Return the detached terminal before closing the main window"
+  zh-TW: "請先將獨立終端機移回主視窗，再關閉主視窗"
+  zh-CN: "请先将独立终端移回主窗口，再关闭主窗口"
+  ja: "メインウィンドウを閉じる前にターミナルを戻してください"
+"Return the detached terminal before switching workspaces":
+  en: "Return the detached terminal before switching workspaces"
+  zh-TW: "請先將獨立終端機移回主視窗，再切換工作區"
+  zh-CN: "请先将独立终端移回主窗口，再切换工作区"
+  ja: "ワークスペースを切り替える前にターミナルを戻してください"
+"Return the detached terminal before closing its tab":
+  en: "Return the detached terminal before closing its tab"
+  zh-TW: "請先將獨立終端機移回主視窗，再關閉分頁"
+  zh-CN: "请先将独立终端移回主窗口，再关闭标签页"
+  ja: "タブを閉じる前にターミナルを戻してください"
+"Detached terminal unavailable; return existing window or finish input first":
+  en: "Detached terminal unavailable; return existing window or finish input first"
+  zh-TW: "暫時無法移出終端機，請先移回已有獨立視窗或完成輸入"
+  zh-CN: "暂时无法移出终端，请先移回已有独立窗口或完成输入"
+  ja: "既存のウィンドウを戻すか入力を完了してから移動してください"
+"Could not open detached window; original tab kept":
+  en: "Could not open detached window; original tab kept"
+  zh-TW: "無法開啟獨立視窗，已保留原有分頁"
+  zh-CN: "无法打开独立窗口，已保留原有标签页"
+  ja: "独立ウィンドウを開けませんでした。元のタブを保持しました"
+"Detached terminal input not sent; wait for Host connection":
+  en: "Detached terminal input not sent; wait for Host connection"
+  zh-TW: "獨立終端機輸入未送出，請確認 Host 連線"
+  zh-CN: "独立终端输入未发送，请确认 Host 连接"
+  ja: "入力を送信できませんでした。Host の接続を確認してください"
+"Waiting for original Host terminal stream":
+  en: "Waiting for original Host terminal stream"
+  zh-TW: "等待原有 Host 終端機連線"
+  zh-CN: "等待原有 Host 终端连接"
+  ja: "元の Host ターミナルの接続を待っています"
+"Original Terminal is no longer available":
+  en: "Original Terminal is no longer available"
+  zh-TW: "原有終端機已無法使用"
+  zh-CN: "原有终端已无法使用"
+  ja: "元のターミナルは利用できません"
+"Copy terminal screen":
+  en: "Copy terminal screen"
+  zh-TW: "複製終端機畫面"
+  zh-CN: "复制终端画面"
+  ja: "ターミナル画面をコピー"
+"Finish composing before returning the detached terminal":
+  en: "Finish composing before returning the detached terminal"
+  zh-TW: "請先完成注音／輸入法組字，再移回主視窗"
+  zh-CN: "请先完成输入法组字，再移回主窗口"
+  ja: "入力中の変換を確定してからメインウィンドウに戻してください"
+"Return the detached terminal before using the legacy Terminal split":
+  en: "Return the detached terminal before using the legacy Terminal split"
+  zh-TW: "請先移回獨立終端機，再使用舊版終端機分割"
+  zh-CN: "请先移回独立终端，再使用旧版终端分割"
+  ja: "旧式のターミナル分割を使用する前に独立ターミナルを戻してください"
