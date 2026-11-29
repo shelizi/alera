@@ -1,11 +1,15 @@
 //! Classic default workbench shortcuts route through the same owners as clicks.
 use super::*;
 
-pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 41] {
+pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 45] {
     [
         KeyBinding::new("f5", ReloadWorkbenchDocument, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-shift-w", CloseWorkbenchSplit, None),
         KeyBinding::new("cmd-shift-w", CloseWorkbenchSplit, None),
+        KeyBinding::new("ctrl-shift-d", SplitWorkbenchRight, None),
+        KeyBinding::new("cmd-d", SplitWorkbenchRight, None),
+        KeyBinding::new("ctrl-alt-d", SplitWorkbenchDown, None),
+        KeyBinding::new("cmd-shift-d", SplitWorkbenchDown, None),
         KeyBinding::new("ctrl-,", OpenWorkbenchSettings, None),
         KeyBinding::new("cmd-,", OpenWorkbenchSettings, None),
         KeyBinding::new("ctrl-b", ToggleProjectsSidebar, None),
@@ -48,7 +52,11 @@ pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 41] {
 }
 
 impl Workbench {
-    fn workbench_shortcut_ready(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn workbench_shortcut_ready(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         !window.has_active_dialog(cx)
             && self.settings_section.is_none()
             && self.quick_open.is_none()
@@ -79,6 +87,84 @@ impl Workbench {
         }
     }
 
+    pub(super) fn split_input_handoff_ready(&self, cx: &App) -> bool {
+        !self.terminal_key_sending
+            && self.terminal_key_queue.is_empty()
+            && !self.terminal_input.read(cx).composing()
+            && !self.secondary_terminal_input.read(cx).composing()
+            && self
+                .all_editor_owners()
+                .all(|editor| editor.read(cx).can_receive_tab())
+    }
+
+    pub(super) fn can_request_directional_split(
+        &self,
+        origin: &WorkbenchTabIdentity,
+        cx: &App,
+    ) -> bool {
+        !self.mixed_panes.has_secondary()
+            && self.mixed_panes.tabs_in(PaneSlot::Primary).contains(origin)
+            && self.mixed_tab_is_current(origin, cx)
+            && self.mixed_layout_restore.is_none()
+            && self.terminal_panes.secondary.is_none()
+            && self.detached_host_window.is_none()
+            && !self.terminal_create_flow.is_active()
+            && !self.agent_launch_busy
+            && !self.worktree_busy
+            && !self.mcp_workspace_create_busy
+            && self.terminals.tabs.len() < alera_gpui_desktop::terminal::MAX_OPEN_TABS
+            && self.split_input_handoff_ready(cx)
+    }
+
+    pub(super) fn request_directional_split(
+        &mut self,
+        origin: &WorkbenchTabIdentity,
+        direction: PaneDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx)
+            || self.global_agent_maximized
+            || !self.can_request_directional_split(origin, cx)
+        {
+            self.model
+                .set_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
+            cx.notify();
+            return;
+        }
+        let Some(target) = PaneAttachGuard::capture_split(
+            self.workspace_generation,
+            origin,
+            direction,
+            &self.mixed_panes,
+        ) else {
+            return;
+        };
+        self.create_host_terminal_targeted(target, None, Some(window.window_handle()), cx);
+    }
+
+    pub(super) fn directional_split_shortcut(
+        &mut self,
+        direction: PaneDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) || self.global_agent_maximized {
+            return;
+        }
+        if let Some(origin) = self
+            .mixed_panes
+            .active_in(self.mixed_panes.focused_pane())
+            .cloned()
+        {
+            self.request_directional_split(&origin, direction, window, cx);
+        } else {
+            self.model
+                .set_status(tr(self.settings_menu_locale, "Open a tab to split"));
+            cx.notify();
+        }
+    }
+
     pub(super) fn close_split_shortcut(
         &mut self,
         _: &CloseWorkbenchSplit,
@@ -97,6 +183,19 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if !self.mixed_panes.has_secondary() {
+            if self.terminal_create_pane.as_ref().is_some_and(|pending| {
+                pending.target.is_new_split()
+                    && pending
+                        .target
+                        .still_valid(self.workspace_generation, &self.mixed_panes)
+            }) {
+                self.mixed_panes.invalidate_split_reservations();
+                self.model.set_status(tr(
+                    self.settings_menu_locale,
+                    "Split placement canceled; any created terminal remains available",
+                ));
+                cx.notify();
+            }
             return;
         }
         let active = self
@@ -280,6 +379,6 @@ mod tests {
 
     #[test]
     fn classic_workbench_key_bindings_construct() {
-        assert_eq!(classic_workbench_key_bindings().len(), 41);
+        assert_eq!(classic_workbench_key_bindings().len(), 45);
     }
 }

@@ -185,6 +185,29 @@ impl Workbench {
                 .upgrade()
                 .map(|entity| entity.read(cx).settings_menu_locale)
                 .unwrap_or_else(|| UiLocale::from_preference("system"));
+            // The Classic pane menu creates a new plain Terminal in the
+            // selected direction, exactly like the tab context menu.
+            if let (Some(origin), Some(entity)) = (active.clone(), owner.upgrade()) {
+                let view = entity.read(cx);
+                let enabled = view.can_request_directional_split(&origin, cx);
+                let generation = view.workspace_generation;
+                for (direction, label) in [
+                    (PaneDirection::Right, "Split Right"), (PaneDirection::Down, "Split Down"),
+                    (PaneDirection::Left, "Split Left"), (PaneDirection::Up, "Split Up"),
+                ] {
+                    let owner = owner.clone();
+                    let origin = origin.clone();
+                    menu = menu.item(PopupMenuItem::new(tr(locale, label)).disabled(!enabled)
+                        .on_click(move |_, window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                if view.workspace_generation == generation {
+                                    view.request_directional_split(&origin, direction, window, cx);
+                                }
+                            });
+                        }));
+                }
+                menu = menu.separator();
+            }
             let file_owner = owner.clone();
             let pane = if active_in_secondary {
                 PaneSlot::Secondary
@@ -301,7 +324,8 @@ impl Workbench {
             }
             if let Some(active) = active.clone() {
                 let split_owner = owner.clone();
-                let label = if active_in_secondary {
+                let reverse = owner.upgrade().is_some_and(|entity| entity.read(cx).mixed_panes.secondary_first());
+                let label = if active_in_secondary != reverse {
                     "Move tab to first pane"
                 } else {
                     "Move tab to second pane"
@@ -439,7 +463,7 @@ impl Workbench {
             let pinned = view.mixed_tabs.is_pinned(&identity);
             let file = view.mixed_editor_file(&identity, cx);
             let title_generation = view.agent_title_for_tab(&identity).cloned();
-            let can_split = view.mixed_panes.can_split_tab(&identity);
+            let can_split = view.can_request_directional_split(&identity, cx);
             let close_others = !view
                 .mixed_panes
                 .close_unpinned_candidates(&identity, false, view.mixed_tabs.pinned())
@@ -457,6 +481,8 @@ impl Workbench {
                 vec![
                     (MixedContextAction::SplitRight, "Split Right", can_split),
                     (MixedContextAction::SplitDown, "Split Down", can_split),
+                    (MixedContextAction::SplitLeft, "Split Left", can_split),
+                    (MixedContextAction::SplitUp, "Split Up", can_split),
                 ],
                 vec![(
                     MixedContextAction::TogglePin,
@@ -525,9 +551,9 @@ impl Workbench {
                 (MixedContextAction::MoveLeft, "Move left", move_left),
                 (MixedContextAction::MoveRight, "Move right", move_right),
                 if secondary {
-                    (MixedContextAction::FirstPane, "Move to first pane", true)
+                    (MixedContextAction::FirstPane, if view.mixed_panes.secondary_first() { "Move to second pane" } else { "Move to first pane" }, true)
                 } else {
-                    (MixedContextAction::SecondPane, "Move to second pane", true)
+                    (MixedContextAction::SecondPane, if view.mixed_panes.secondary_first() { "Move to first pane" } else { "Move to second pane" }, true)
                 },
             ]);
             for (index, group) in groups.into_iter().enumerate() {

@@ -80,6 +80,42 @@ pub fn usable_workbench_height(
         .max(0.0)
 }
 
+/// Both stacked panes own their chrome. Divide the available shell
+/// rectangle first, then subtract each pane's own header/toolbar. Reversing
+/// visual order must not change the geometry of either logical owner.
+pub fn mixed_pane_content_heights(
+    window_height: f32,
+    stacked_split: bool,
+    primary_pinned_row: bool,
+    secondary_pinned_row: bool,
+    editor_toolbar_visible: bool,
+) -> (f32, f32) {
+    if !stacked_split {
+        let height =
+            usable_workbench_height(window_height, primary_pinned_row, editor_toolbar_visible);
+        return (height, height);
+    }
+    if !window_height.is_finite() {
+        return (0.0, 0.0);
+    }
+    let allocated =
+        (window_height - TOP_BAR_HEIGHT - STATUS_BAR_HEIGHT - TERMINAL_VIEWPORT_BORDER_SLACK)
+            .max(0.0)
+            / 2.0;
+    let primary = (allocated
+        - TAB_STRIP_HEIGHT * (1.0 + f32::from(primary_pinned_row))
+        - if editor_toolbar_visible {
+            EDITOR_TOOLBAR_HEIGHT
+        } else {
+            0.0
+        })
+    .max(0.0);
+    (
+        primary,
+        secondary_terminal_render_height(allocated, true, secondary_pinned_row),
+    )
+}
+
 /// In a side-by-side split both Tab strips sit above the panes. In a
 /// stacked split the secondary pane owns an additional 44px (or 88px)
 /// header inside its half of the content region.
@@ -278,7 +314,10 @@ mod tests {
         assert!(tab.contains("TAB_ATTENTION_DOT_SIZE"));
         assert!(!tab.contains("Spinner::new()"));
         assert!(tab.contains(".tooltip(agent_type, locale)"));
-        assert!(tab.contains("tab_tooltip_title = agent_tooltip.clone()"));
+        // The title generation feature now includes both the actual tab
+        // title and its live Agent tooltip, plus optional job feedback.
+        assert!(tab.contains("tab_tooltip_title = agent_tooltip.as_ref().map("));
+        assert!(tab.contains("tab_tooltip_title.clone()"));
         let sidebar = main
             .split_once(r#".id("project-worktree-header")"#)
             .unwrap()
@@ -329,7 +368,9 @@ mod tests {
         // Classic Lucide stroke paths rather than showing a plain clock.
         assert!(native.contains("UiIcon::History => return None"));
         assert!(native.contains("CLASSIC_HISTORY_SVG"));
-        assert!(native.contains(".data(CLASSIC_HISTORY_SVG)"));
+        // History and PinOff share the embedded-SVG render branch.
+        assert!(native.contains("UiIcon::History => Some(CLASSIC_HISTORY_SVG)"));
+        assert!(native.contains(".data(svg)"));
         assert!(native.contains("M12 7v5l4 2"));
     }
 
@@ -482,7 +523,9 @@ mod tests {
         // No extra Host-session or Profile-selection step belongs to +.
         // A saved recovery action is allowed only while the Host is unavailable.
         assert!(compact.contains("ifsaved{"));
-        assert!(menu.contains("view.terminals.session_list_is_stale() || view.terminals.sessions.is_empty()"));
+        assert!(menu.contains(
+            "view.terminals.session_list_is_stale() || view.terminals.sessions.is_empty()"
+        ));
         for advanced in [
             "Attach running Host session",
             "Host Agent Profiles",
@@ -909,8 +952,26 @@ mod tests {
             .split_once(".child(if mixed_split_horizontal {")
             .unwrap()
             .0;
-        assert!(secondary.contains(".when(mixed_split_horizontal, |pane| pane.border_l_1())"));
-        assert!(secondary.contains(".when(!mixed_split_horizontal, |pane| pane.border_t_1())"));
+        for (condition, seam) in [
+            (
+                "mixed_split_horizontal && !mixed_secondary_first",
+                "border_l_1",
+            ),
+            (
+                "mixed_split_horizontal && mixed_secondary_first",
+                "border_r_1",
+            ),
+            (
+                "!mixed_split_horizontal && !mixed_secondary_first",
+                "border_t_1",
+            ),
+            (
+                "!mixed_split_horizontal && mixed_secondary_first",
+                "border_b_1",
+            ),
+        ] {
+            assert!(secondary.contains(&format!(".when({condition}, |pane| pane.{seam}())")));
+        }
         let vt = source
             .split_once(r#".id("mixed-secondary-content")"#)
             .unwrap()
@@ -1033,7 +1094,64 @@ mod tests {
         assert!(!source.contains("native-original-conversation-"));
         assert!(!source.contains("inline_original"));
         assert!(source.contains("primary_width,\n            primary_height,"));
-        assert!(source.contains("secondary_terminal_render_height(primary_height, split_height, secondary_two_rows)"));
+        assert!(source.contains(
+            "let (primary_height, secondary_workbench_height) = mixed_pane_content_heights("
+        ));
+    }
+
+    #[test]
+    fn stacked_panes_subtract_their_own_chrome_after_equal_allocation() {
+        // 800 - 52 top - 30 status - 2 seam = 716; each gets 358.
+        assert_eq!(
+            mixed_pane_content_heights(800.0, true, false, false, false),
+            (314.0, 314.0)
+        );
+        assert_eq!(
+            mixed_pane_content_heights(800.0, true, true, false, true),
+            (241.0, 314.0)
+        );
+        assert_eq!(
+            mixed_pane_content_heights(800.0, true, false, true, false),
+            (314.0, 270.0)
+        );
+        assert_eq!(
+            mixed_pane_content_heights(800.0, false, true, true, false),
+            (628.0, 628.0)
+        );
+        assert_eq!(
+            mixed_pane_content_heights(20.0, true, true, true, true),
+            (0.0, 0.0)
+        );
+        assert_eq!(
+            mixed_pane_content_heights(f32::NAN, true, false, false, false),
+            (0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn reverse_pane_order_keeps_header_and_content_in_the_same_physical_pane() {
+        let source = include_str!("main.rs");
+        let chrome = source
+            .split_once("let primary_chrome =")
+            .unwrap()
+            .1
+            .split_once("let (shared_chrome, stacked_primary_chrome)")
+            .unwrap()
+            .0;
+        assert!(chrome.contains(r#".id("mixed-pane-aligned-headers")"#));
+        assert!(chrome.contains("mixed_secondary_first, |header| header.flex_row_reverse()"));
+        let body = source.split_once(r#".id("mixed-pane-layout")"#).unwrap().1;
+        assert!(body.contains("pane.flex_row_reverse()"));
+        assert!(body.contains("pane.flex_col_reverse()"));
+        let primary = body
+            .split_once(r#".id("mixed-primary-pane-wrapper")"#)
+            .unwrap()
+            .1
+            .split_once(r#".id("mixed-secondary-pane")"#)
+            .unwrap()
+            .0;
+        assert!(primary.contains(".children(stacked_primary_chrome)"));
+        assert!(primary.contains(r#".id("mixed-primary-pane")"#));
     }
 
     #[test]

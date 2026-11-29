@@ -161,7 +161,7 @@ use alera_gpui_desktop::terminal_stream_bridge::{
 use alera_gpui_desktop::visual_tokens::{
     clamp_context_sidebar_width, clamp_projects_sidebar_width,
     inner_secondary_terminal_render_height, primary_inner_terminal_render_size,
-    secondary_terminal_render_height, usable_workbench_height, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
+    mixed_pane_content_heights, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
     AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT, ELEVATED, MUTED, PANEL,
     PROJECTS_COLLAPSED_WIDTH, RESIZE_CHROME, SECTION_HEADER_HEIGHT, SIDEBAR_RESIZE_HANDLE_WIDTH,
     STATUS_BAR_HEIGHT, TAB_ATTENTION_DOT_SIZE, TAB_CHIP_HORIZONTAL_PADDING, TAB_STRIP_HEIGHT,
@@ -173,7 +173,7 @@ use alera_gpui_desktop::workbench_layout_store::{
     SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX, WORKBENCH_LAYOUT_VERSION,
 };
 use alera_gpui_desktop::workbench_panes::{
-    primary_pinned_row_visible, PaneAttachGuard, PaneAxis, PaneSlot, TabShortcut, WorkbenchPaneLayout,
+    primary_pinned_row_visible, PaneAttachGuard, PaneAxis, PaneDirection, PaneSlot, TabShortcut, WorkbenchPaneLayout,
 };
 use alera_gpui_desktop::workbench_tabs::{
     WorkbenchTab, WorkbenchTabIdentity, WorkbenchTabKind, WorkbenchTabs,
@@ -229,6 +229,8 @@ actions!(
     [
         ReloadWorkbenchDocument,
         CloseWorkbenchSplit,
+        SplitWorkbenchRight,
+        SplitWorkbenchDown,
         OpenWorkbenchSettings,
         ToggleProjectsSidebar,
         NavigateWorkspaceBack,
@@ -760,6 +762,8 @@ enum MixedContextAction {
     DetachWindow,
     SplitRight,
     SplitDown,
+    SplitLeft,
+    SplitUp,
     ReloadDocument,
     OpenDefaultApplication,
     RevealFile,
@@ -852,6 +856,7 @@ struct PendingTerminalPane {
     request_id: u64,
     target: PaneAttachGuard,
     expected_agent_id: Option<String>,
+    split_focus_window: Option<gpui::AnyWindowHandle>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8929,7 +8934,7 @@ impl Workbench {
     }
 
     fn create_host_terminal_in_pane(&mut self, target: PaneAttachGuard, cx: &mut Context<Self>) {
-        self.create_host_terminal_targeted(target, None, cx);
+        self.create_host_terminal_targeted(target, None, None, cx);
     }
 
     fn create_host_agent_in_pane(
@@ -8938,13 +8943,14 @@ impl Workbench {
         agent_id: String,
         cx: &mut Context<Self>,
     ) {
-        self.create_host_terminal_targeted(target, Some(agent_id), cx);
+        self.create_host_terminal_targeted(target, Some(agent_id), None, cx);
     }
 
     fn create_host_terminal_targeted(
         &mut self,
         target: PaneAttachGuard,
         agent_id: Option<String>,
+        split_focus_window: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
         if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
@@ -9027,6 +9033,7 @@ impl Workbench {
             request_id,
             target,
             expected_agent_id: agent_id.clone(),
+            split_focus_window,
         });
         self.terminals.status = if is_agent {
             "Checking registered Host workspace before launching Agent…"
@@ -9062,7 +9069,9 @@ impl Workbench {
                             // Never auto-attach a stale response.
                             return;
                         }
-                        view.center_view = CenterView::Terminal;
+                        if !view.terminal_create_pane.as_ref().is_some_and(|pending| pending.target.is_new_split()) {
+                            view.center_view = CenterView::Terminal;
+                        }
                         view.terminals.status = if is_agent {
                             "Host Agent started; confirming session identity (30s limit)…"
                         } else {
@@ -9300,6 +9309,28 @@ impl Workbench {
                                     ).is_none() {
                                         view.terminals.status =
                                             "Host terminal created but Native attach was refused; use the registered Workspace or the New Tab recovery menu".into();
+                                    } else if let Some(window) = pending.split_focus_window {
+                                        // The create flow already verified the exact new
+                                        // Host triple. Focus only its still-current view,
+                                        // after releasing the parent entity lease.
+                                        if let Some(id) = view.mixed_panes.active_in(PaneSlot::Secondary).cloned() {
+                                            let generation = view.workspace_generation;
+                                            let owner = cx.entity().downgrade();
+                                            cx.defer(move |cx| {
+                                                let _ = window.update(cx, |_, window, cx| {
+                                                    let _ = owner.update(cx, |view, cx| {
+                                                        if view.workspace_generation == generation
+                                                            && view.mixed_panes.focused_pane() == PaneSlot::Secondary
+                                                            && view.mixed_panes.active_in(PaneSlot::Secondary) == Some(&id)
+                                                            && view.mixed_tab_is_current(&id, cx)
+                                                            && view.workbench_shortcut_ready(window, cx)
+                                                            && !view.global_agent_maximized {
+                                                            view.focus_mixed_tab(&id, window, cx);
+                                                        }
+                                                    });
+                                                });
+                                            });
+                                        }
                                     } else if let Some(agent_id) = pending.expected_agent_id.as_deref() {
                                         // Host PTY input can be ready before
                                         // the provider Hook reports an Agent.
@@ -9434,6 +9465,23 @@ impl Workbench {
             cx.notify();
             return None;
         }
+        // A split reserves a new sibling, not a move of the clicked tab.
+        // Never steal the active input owner during a pending composition
+        // or drop queued raw input to finish an asynchronous placement.
+        if target.is_new_split() && (!self.split_input_handoff_ready(cx)
+            || self.settings_section.is_some()
+            || self.quick_open.is_some()
+            || self.explorer_action.is_some()
+            || self.sidebar_options_modal_open
+            || self.global_agent_inspector.is_some()
+            || self.global_agent_maximized
+            || self.terminal_panes.secondary.is_some()
+            || self.detached_host_window.is_some()) {
+            self.terminals.status = "Host terminal created; finish current input before placing it manually".into();
+            cx.notify();
+            return None;
+        }
+        let previous_primary = self.mixed_panes.active_in(PaneSlot::Primary).cloned();
         self.select_terminal(expected.handle.clone(), cx);
         let active_is_expected = self.terminals.active().is_some_and(|tab| {
             tab.handle == expected.handle
@@ -9463,7 +9511,9 @@ impl Workbench {
         }
         let identity = WorkbenchTabIdentity::Host(active);
         let pane = target.pane();
-        let positioned = if self.mixed_panes.tabs_in(pane).contains(&identity) {
+        let positioned = if target.is_new_split() {
+            target.place_new_split(self.workspace_generation, &identity, previous_primary.as_ref(), &mut self.mixed_panes)
+        } else if self.mixed_panes.tabs_in(pane).contains(&identity) {
             self.mixed_panes.activate(&identity);
             true
         } else {
@@ -9484,7 +9534,7 @@ impl Workbench {
         self.refresh_host_tab_pins(cx);
         self.terminals.status = format!(
             "Attached Host session in {} pane",
-            if pane == PaneSlot::Secondary {
+            if (pane == PaneSlot::Secondary) != self.mixed_panes.secondary_first() {
                 "second"
             } else {
                 "first"
@@ -10476,6 +10526,7 @@ impl Workbench {
             } else {
                 SavedWorkbenchAxis::Vertical
             },
+            secondary_first: self.mixed_panes.secondary_first(),
             focused_pane: if self.mixed_panes.focused_pane() == PaneSlot::Primary {
                 SavedWorkbenchPane::Primary
             } else {
@@ -10863,6 +10914,8 @@ impl Workbench {
         if !saved.split_enabled {
             self.unsplit_mixed_panes(cx);
         } else {
+            // Apply visual order after the actual sibling has been restored.
+            self.mixed_panes.set_secondary_first(saved.secondary_first);
             // Restore each pane's active Host (when it is still authenticated)
             // before the saved focused pane. No Host is created or attached.
             for (slot, wanted) in [
@@ -11828,18 +11881,16 @@ impl Workbench {
                 self.run_mixed_tab_file_action(&id, action, window, cx);
                 return;
             }
-            MixedContextAction::SplitRight | MixedContextAction::SplitDown => {
-                if !self.mixed_panes.can_split_tab(&id) {
-                    self.model.set_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
-                    cx.notify();
-                    return;
-                }
-                let axis = if action == MixedContextAction::SplitRight { PaneAxis::Horizontal } else { PaneAxis::Vertical };
-                if self.transfer_editor_to_pane(&id, PaneSlot::Secondary, cx) {
-                    self.mixed_panes.set_axis(axis);
-                    self.focus_mixed_tab(&id, window, cx);
-                    self.refresh_terminal_split_output(cx);
-                }
+            MixedContextAction::SplitRight | MixedContextAction::SplitDown
+            | MixedContextAction::SplitLeft | MixedContextAction::SplitUp => {
+                let direction = match action {
+                    MixedContextAction::SplitRight => PaneDirection::Right,
+                    MixedContextAction::SplitDown => PaneDirection::Down,
+                    MixedContextAction::SplitLeft => PaneDirection::Left,
+                    MixedContextAction::SplitUp => PaneDirection::Up,
+                    _ => unreachable!(),
+                };
+                self.request_directional_split(&id, direction, window, cx);
             }
             MixedContextAction::Focus => self.focus_mixed_tab(&id, window, cx),
             MixedContextAction::TogglePin => match &id {
@@ -13015,6 +13066,7 @@ impl Render for Workbench {
                 .collect()
         };
         let mixed_split_horizontal = self.mixed_panes.axis() == PaneAxis::Horizontal;
+        let mixed_secondary_first = self.mixed_panes.secondary_first();
         let mixed_secondary_identity = self.mixed_panes.active_in(PaneSlot::Secondary).cloned();
         let mixed_secondary_host = mixed_secondary_identity.as_ref().and_then(|id| match id {
             WorkbenchTabIdentity::Host(target) => Some(target.clone()),
@@ -13526,20 +13578,21 @@ impl Render for Workbench {
         };
         let content_width =
             (f32::from(viewport.width) - projects_width - context_width - RESIZE_CHROME).max(0.0);
-        let content_height = usable_workbench_height(
-            f32::from(viewport.height),
-            shared_pinned_row,
-            show_editor_toolbar
-                && !native_center_git_diff_ui::should_show_center_git_diff_view(
-                    git_original_is_active,
-                    self.center_git_diff_is_current(),
-                )
-                && !self.center_git_conflict_visible(),
-        );
         let split_width = mixed_has_secondary && mixed_split_horizontal;
         let split_height = mixed_has_secondary && !mixed_split_horizontal;
         let primary_width = content_width / if split_width { 2.0 } else { 1.0 };
-        let primary_height = content_height / if split_height { 2.0 } else { 1.0 };
+        let show_center_git_diff = native_center_git_diff_ui::should_show_center_git_diff_view(
+            git_original_is_active,
+            self.center_git_diff_is_current(),
+        );
+        let show_center_git_conflict = self.center_git_conflict_visible();
+        let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
+            && compare_in_primary.is_none() && conflict_in_primary.is_none()
+            && !show_center_git_diff && !show_center_git_conflict;
+        let (primary_height, secondary_workbench_height) = mixed_pane_content_heights(
+            f32::from(viewport.height), split_height, shared_pinned_row, secondary_two_rows,
+            editor_toolbar_visible,
+        );
         // The inner Terminal split further reduces the primary VT viewport.
         // Reuse these *visible* dimensions for both PTY rows and the Windows
         // IME cursor anchor; otherwise a candidate popup can cross the seam.
@@ -13549,8 +13602,6 @@ impl Render for Workbench {
             terminal_split_exists,
             terminal_split_horizontal,
         );
-        let secondary_workbench_height =
-            secondary_terminal_render_height(primary_height, split_height, secondary_two_rows);
         // Keep Windows Zhuyin candidate popups beside the visible VT cursor.
         // The 1px GPUI TextInput still captures composition; only its local
         // visual anchor moves, without altering Host PTY geometry.
@@ -14137,11 +14188,6 @@ impl Render for Workbench {
                 .clone()
                 .unwrap_or_else(|| "Git status not loaded".into())
         };
-        let show_center_git_diff = native_center_git_diff_ui::should_show_center_git_diff_view(
-            git_original_is_active,
-            self.center_git_diff_is_current(),
-        );
-        let show_center_git_conflict = self.center_git_conflict_visible();
 
         div()
             .size_full()
@@ -14194,6 +14240,8 @@ impl Render for Workbench {
             }))
             .on_action(cx.listener(Self::reload_document_shortcut))
             .on_action(cx.listener(Self::close_split_shortcut))
+            .on_action(cx.listener(|view, _: &SplitWorkbenchRight, window, cx| view.directional_split_shortcut(PaneDirection::Right, window, cx)))
+            .on_action(cx.listener(|view, _: &SplitWorkbenchDown, window, cx| view.directional_split_shortcut(PaneDirection::Down, window, cx)))
             .on_action(cx.listener(Self::open_settings_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
@@ -16626,18 +16674,17 @@ impl Render for Workbench {
                                 .child(native_global_agents_ui::panel(self, cx))
                                 .into_any_element()
                         } else {
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
+                        // Stacked panes carry their own tab chrome, so reverse
+                        // visual order moves the header together with its content.
+                        let primary_chrome = div()
                             .flex()
                             .flex_col()
-                            // One header layout owns both split Pane Tab bars.  The secondary
-                            // pane no longer starts a whole Tab-row below the primary.
+                            .flex_shrink_0()
                             .child(
                                 div()
                                     .id("mixed-pane-aligned-headers")
                                     .flex()
+                                    .when(mixed_split_horizontal && mixed_secondary_first, |header| header.flex_row_reverse())
                                     .min_w_0()
                                     .child(
                                         div()
@@ -16909,7 +16956,8 @@ impl Render for Workbench {
                                             .min_w_0()
                                             .flex()
                                             .flex_col()
-                                            .border_l_1()
+                                            .when(!mixed_secondary_first, |header| header.border_l_1())
+                                            .when(mixed_secondary_first, |header| header.border_r_1())
                                             .border_color(rgb(BORDER))
                                             .child(
                                                 div()
@@ -17115,6 +17163,19 @@ impl Render for Workbench {
                                             }),
                                     ),
                             )
+                            .into_any_element();
+                        let (shared_chrome, stacked_primary_chrome) = if mixed_has_secondary && !mixed_split_horizontal {
+                            (None, Some(primary_chrome))
+                        } else {
+                            (Some(primary_chrome), None)
+                        };
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .children(shared_chrome)
                             .child(
                                 div()
                                     .id("mixed-pane-layout")
@@ -17122,9 +17183,20 @@ impl Render for Workbench {
                                     .min_w_0()
                                     .min_h_0()
                                     .flex()
-                                    .when(mixed_has_secondary && mixed_split_horizontal, |pane| pane.flex_row())
-                                    .when(!mixed_has_secondary || !mixed_split_horizontal, |pane| pane.flex_col())
+                                    .when(mixed_has_secondary && mixed_split_horizontal && !mixed_secondary_first, |pane| pane.flex_row())
+                                    .when(mixed_has_secondary && mixed_split_horizontal && mixed_secondary_first, |pane| pane.flex_row_reverse())
+                                    .when(!mixed_has_secondary || (!mixed_split_horizontal && !mixed_secondary_first), |pane| pane.flex_col())
+                                    .when(mixed_has_secondary && !mixed_split_horizontal && mixed_secondary_first, |pane| pane.flex_col_reverse())
                                     .child(
+                                        div()
+                                            .id("mixed-primary-pane-wrapper")
+                                            .flex_1()
+                                            .min_w_0()
+                                            .min_h_0()
+                                            .flex()
+                                            .flex_col()
+                                            .children(stacked_primary_chrome)
+                                            .child(
                                         div()
                                             .id("mixed-primary-pane")
                                             .flex_1()
@@ -17480,6 +17552,7 @@ impl Render for Workbench {
                                     )
                                     .into_any_element()
                             }),
+                                            )
                                     )
                                     .child(if let Some((_, preview)) = mixed_secondary_preview {
                                         div()
@@ -17489,8 +17562,10 @@ impl Render for Workbench {
                                             .min_h_0()
                                             .flex()
                                             .flex_col()
-                                            .when(mixed_split_horizontal, |pane| pane.border_l_1())
-                                            .when(!mixed_split_horizontal, |pane| pane.border_t_1())
+                                            .when(mixed_split_horizontal && !mixed_secondary_first, |pane| pane.border_l_1())
+                                            .when(mixed_split_horizontal && mixed_secondary_first, |pane| pane.border_r_1())
+                                            .when(!mixed_split_horizontal && !mixed_secondary_first, |pane| pane.border_t_1())
+                                            .when(!mixed_split_horizontal && mixed_secondary_first, |pane| pane.border_b_1())
                                             .border_color(rgb(BORDER))
                                             // Stacked panes keep their own header; horizontal
                                             // panes share the aligned header above this split.

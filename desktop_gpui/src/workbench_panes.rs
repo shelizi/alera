@@ -68,6 +68,36 @@ pub enum PaneAxis {
     Vertical,
 }
 
+/// Physical direction of a new sibling, independent of logical pane owners.
+/// Reverse directions place Secondary before Primary without swapping editors
+/// or Host input/stream identities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneDirection {
+    Right,
+    Down,
+    Left,
+    Up,
+}
+
+impl PaneDirection {
+    pub fn axis(self) -> PaneAxis {
+        match self {
+            Self::Right | Self::Left => PaneAxis::Horizontal,
+            Self::Down | Self::Up => PaneAxis::Vertical,
+        }
+    }
+
+    pub fn secondary_first(self) -> bool {
+        matches!(self, Self::Left | Self::Up)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NewSplitReservation {
+    direction: PaneDirection,
+    topology_revision: u64,
+}
+
 /// Capture the destination pane for a menu or pending Host RPC. A secondary
 /// guard is anchored to an existing tab so a dismissed/recreated split
 /// cannot accidentally inherit an old asynchronous attachment.
@@ -76,6 +106,7 @@ pub struct PaneAttachGuard {
     generation: u64,
     pane: PaneSlot,
     anchor: Option<WorkbenchTabIdentity>,
+    new_split: Option<NewSplitReservation>,
 }
 
 impl PaneAttachGuard {
@@ -87,7 +118,67 @@ impl PaneAttachGuard {
             generation,
             pane,
             anchor: layout.active_in(pane).cloned(),
+            new_split: None,
         })
+    }
+
+    /// Reserve the currently absent sibling, without creating a fake tab or
+    /// changing the layout before the authenticated Host create succeeds.
+    pub fn capture_split(
+        generation: u64,
+        origin: &WorkbenchTabIdentity,
+        direction: PaneDirection,
+        layout: &WorkbenchPaneLayout,
+    ) -> Option<Self> {
+        if layout.has_secondary() || !layout.primary.contains(origin) {
+            return None;
+        }
+        Some(Self {
+            generation,
+            pane: PaneSlot::Secondary,
+            anchor: Some(origin.clone()),
+            new_split: Some(NewSplitReservation {
+                direction,
+                topology_revision: layout.topology_revision,
+            }),
+        })
+    }
+
+    pub fn is_new_split(&self) -> bool {
+        self.new_split.is_some()
+    }
+
+    /// Accept only a distinct observed Host tab while the original sibling
+    /// reservation is valid. Keep the previous primary selection if possible.
+    pub fn place_new_split(
+        &self,
+        generation: u64,
+        identity: &WorkbenchTabIdentity,
+        previous_primary: Option<&WorkbenchTabIdentity>,
+        layout: &mut WorkbenchPaneLayout,
+    ) -> bool {
+        let Some(reservation) = &self.new_split else {
+            return false;
+        };
+        if !self.still_valid(generation, layout)
+            || !matches!(identity, WorkbenchTabIdentity::Host(_))
+            || self.anchor.as_ref() == Some(identity)
+            || !layout.primary.contains(identity)
+        {
+            return false;
+        }
+        if !layout.move_to(identity, PaneSlot::Secondary) {
+            return false;
+        }
+        layout.set_direction(reservation.direction);
+        let original = previous_primary
+            .filter(|id| layout.primary.contains(id))
+            .or(self.anchor.as_ref());
+        if let Some(original) = original {
+            layout.activate(original);
+        }
+        layout.activate(identity);
+        true
     }
 
     pub fn pane(&self) -> PaneSlot {
@@ -97,6 +188,14 @@ impl PaneAttachGuard {
     pub fn still_valid(&self, generation: u64, layout: &WorkbenchPaneLayout) -> bool {
         if generation != self.generation {
             return false;
+        }
+        if let Some(reservation) = &self.new_split {
+            return reservation.topology_revision == layout.topology_revision
+                && !layout.has_secondary()
+                && self
+                    .anchor
+                    .as_ref()
+                    .is_some_and(|anchor| layout.primary.contains(anchor));
         }
         if self.pane == PaneSlot::Primary {
             return true;
@@ -125,6 +224,10 @@ pub struct WorkbenchPaneLayout {
     active_secondary: Option<WorkbenchTabIdentity>,
     focused: PaneSlot,
     axis: PaneAxis,
+    secondary_first: bool,
+    // Increment whenever a new split could invalidate a pending async
+    // reservation, including split creation followed by collapse.
+    topology_revision: u64,
 }
 
 impl WorkbenchPaneLayout {
@@ -147,8 +250,13 @@ impl WorkbenchPaneLayout {
     /// the first surviving tab otherwise. A secondary pane left empty by the
     /// reconcile collapses and pane focus returns to the primary pane.
     pub fn reconcile(&mut self, observed: &[WorkbenchTabIdentity]) {
+        let had_secondary = self.has_secondary();
         self.primary.retain(|id| observed.contains(id));
         self.secondary.retain(|id| observed.contains(id));
+        if had_secondary && self.secondary.is_empty() {
+            self.invalidate_split_reservations();
+            self.secondary_first = false;
+        }
         for id in observed {
             if !self.primary.contains(id) && !self.secondary.contains(id) {
                 self.primary.push(id.clone());
@@ -224,8 +332,8 @@ impl WorkbenchPaneLayout {
             .cloned()
     }
 
-    /// A directional split must leave both panes populated. Never silently
-    /// create a third pane or move a sole tab into an otherwise empty split.
+    /// Legacy move-existing-tab split (not Classic's new-terminal split).
+    /// A move must leave the original pane populated.
     pub fn can_split_tab(&self, id: &WorkbenchTabIdentity) -> bool {
         self.secondary.is_empty() && self.primary.len() >= 2 && self.primary.contains(id)
     }
@@ -256,6 +364,7 @@ impl WorkbenchPaneLayout {
         if source == slot {
             return false;
         }
+        let had_secondary = self.has_secondary();
         match source {
             PaneSlot::Primary => {
                 self.primary.remove(index);
@@ -275,6 +384,10 @@ impl WorkbenchPaneLayout {
                 self.secondary.push(id.clone());
                 self.active_secondary = Some(id.clone());
             }
+        }
+        if self.has_secondary() != had_secondary {
+            self.invalidate_split_reservations();
+            self.secondary_first = false;
         }
         self.focused = slot;
         true
@@ -575,6 +688,8 @@ impl WorkbenchPaneLayout {
         }
         let secondary_active = self.active_secondary.take();
         self.primary.append(&mut self.secondary);
+        self.secondary_first = false;
+        self.invalidate_split_reservations();
         if self.active_primary.is_none() {
             self.active_primary = secondary_active
                 .filter(|id| self.primary.contains(id))
@@ -586,6 +701,23 @@ impl WorkbenchPaneLayout {
     /// Current split arrangement axis.
     pub fn axis(&self) -> PaneAxis {
         self.axis
+    }
+
+    pub fn secondary_first(&self) -> bool {
+        self.has_secondary() && self.secondary_first
+    }
+
+    pub fn set_direction(&mut self, direction: PaneDirection) {
+        self.axis = direction.axis();
+        self.secondary_first = self.has_secondary() && direction.secondary_first();
+    }
+
+    pub fn set_secondary_first(&mut self, secondary_first: bool) {
+        self.secondary_first = self.has_secondary() && secondary_first;
+    }
+
+    pub fn invalidate_split_reservations(&mut self) {
+        self.topology_revision = self.topology_revision.wrapping_add(1);
     }
 
     pub fn set_axis(&mut self, axis: PaneAxis) {
@@ -1067,6 +1199,90 @@ mod tests {
     }
 
     #[test]
+    fn new_split_reservation_preserves_original_selection_and_maps_all_directions() {
+        let original = editor(4, 1);
+        let other = editor(4, 2);
+        let created = host("created");
+        for (direction, axis, reverse) in [
+            (PaneDirection::Right, PaneAxis::Horizontal, false),
+            (PaneDirection::Down, PaneAxis::Vertical, false),
+            (PaneDirection::Left, PaneAxis::Horizontal, true),
+            (PaneDirection::Up, PaneAxis::Vertical, true),
+        ] {
+            let mut panes = WorkbenchPaneLayout::new();
+            panes.reconcile(&[original.clone(), other.clone()]);
+            panes.activate(&other);
+            let guard = PaneAttachGuard::capture_split(7, &original, direction, &panes).unwrap();
+            assert!(guard.is_new_split());
+            assert!(!panes.has_secondary(), "reservation is not a fake pane");
+            assert!(!guard.still_valid(8, &panes));
+            assert!(!guard.place_new_split(7, &other, Some(&other), &mut panes));
+            panes.reconcile(&[original.clone(), other.clone(), created.clone()]);
+            assert!(guard.place_new_split(7, &created, Some(&other), &mut panes));
+            expect(
+                &panes,
+                PaneSlot::Primary,
+                &[original.clone(), other.clone()],
+            );
+            expect(&panes, PaneSlot::Secondary, &[created.clone()]);
+            assert_eq!(panes.axis(), axis);
+            assert_eq!(panes.secondary_first(), reverse);
+            assert_eq!(panes.active_in(PaneSlot::Primary), Some(&other));
+            assert_eq!(panes.active_in(PaneSlot::Secondary), Some(&created));
+            assert_eq!(panes.focused_pane(), PaneSlot::Secondary);
+            assert!(!guard.still_valid(7, &panes));
+            panes.close_secondary();
+            assert!(!panes.secondary_first());
+            assert!(
+                !guard.still_valid(7, &panes),
+                "a collapsed split does not reauthorize an old create"
+            );
+        }
+    }
+
+    #[test]
+    fn classic_split_of_only_editor_never_moves_or_closes_that_editor() {
+        let editor = editor(1, 1);
+        let created = host("new-terminal");
+        let mut panes = WorkbenchPaneLayout::new();
+        panes.reconcile(&[editor.clone()]);
+        let reservation =
+            PaneAttachGuard::capture_split(7, &editor, PaneDirection::Up, &panes).unwrap();
+        assert!(!panes.can_split_tab(&editor));
+        assert!(!panes.has_secondary());
+        panes.reconcile(&[editor.clone(), created.clone()]);
+        assert!(reservation.place_new_split(7, &created, None, &mut panes));
+        assert_eq!(panes.active_in(PaneSlot::Primary), Some(&editor));
+        assert_eq!(panes.active_in(PaneSlot::Secondary), Some(&created));
+        assert!(panes.secondary_first());
+        panes.close_secondary();
+        expect(&panes, PaneSlot::Primary, &[editor, created]);
+    }
+
+    #[test]
+    fn pending_split_rejects_closed_origin_cancel_and_intervening_pane_changes() {
+        let original = editor(4, 1);
+        let other = editor(4, 2);
+        let mut panes = WorkbenchPaneLayout::new();
+        panes.reconcile(&[original.clone(), other.clone()]);
+        let guard =
+            PaneAttachGuard::capture_split(7, &original, PaneDirection::Left, &panes).unwrap();
+        panes.move_to(&other, PaneSlot::Secondary);
+        assert!(
+            PaneAttachGuard::capture_split(7, &original, PaneDirection::Left, &panes).is_none()
+        );
+        panes.move_to(&other, PaneSlot::Primary);
+        assert!(!guard.still_valid(7, &panes));
+        let next = PaneAttachGuard::capture_split(7, &original, PaneDirection::Up, &panes).unwrap();
+        panes.invalidate_split_reservations();
+        assert!(!next.still_valid(7, &panes));
+        let next =
+            PaneAttachGuard::capture_split(7, &original, PaneDirection::Down, &panes).unwrap();
+        panes.reconcile(&[other]);
+        assert!(!next.still_valid(7, &panes));
+    }
+
+    #[test]
     fn pane_attach_guard_rejects_workspace_switch_and_recreated_secondary() {
         let first = editor(4, 1);
         let second = editor(4, 2);
@@ -1128,7 +1344,7 @@ mod tests {
     }
 
     #[test]
-    fn directional_split_is_only_available_with_two_live_tabs_in_one_pane() {
+    fn moving_existing_tab_to_new_split_requires_two_live_tabs_in_one_pane() {
         let a = editor(1, 1);
         let b = host("pty-1");
         let mut panes = WorkbenchPaneLayout::new();

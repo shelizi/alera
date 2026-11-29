@@ -20,6 +20,18 @@ pub const COMMON_NATIVE_SHORTCUTS: &[NativeShortcut] = &[
     },
     NativeShortcut {
         scope: "Panes",
+        action: "Split Right",
+        windows: "Ctrl+Shift+D",
+        mac: "Cmd+D",
+    },
+    NativeShortcut {
+        scope: "Panes",
+        action: "Split Down",
+        windows: "Ctrl+Alt+D",
+        mac: "Cmd+Shift+D",
+    },
+    NativeShortcut {
+        scope: "Panes",
         action: "Close Split",
         windows: "Ctrl+Shift+W",
         mac: "Cmd+Shift+W",
@@ -315,6 +327,10 @@ mod tests {
             ("ctrl+w", "Close Tab"),
             ("editor f5", "Reload Document"),
             ("ctrl+shift+w", "Close Split"),
+            ("ctrl+shift+d", "Split Right"),
+            ("cmd+d", "Split Right"),
+            ("ctrl+alt+d", "Split Down"),
+            ("cmd+shift+d", "Split Down"),
             ("ctrl+tab", "Next Tab"),
             ("ctrl+shift+tab", "Previous Tab"),
             ("cmd+shift+]", "Next Tab"),
@@ -337,6 +353,10 @@ mod tests {
         let editor = include_str!("editor_ui.rs");
         let bindings = include_str!("native_workbench_shortcuts.rs");
         for (key, action) in [
+            ("ctrl-shift-d", "SplitWorkbenchRight"),
+            ("cmd-d", "SplitWorkbenchRight"),
+            ("ctrl-alt-d", "SplitWorkbenchDown"),
+            ("cmd-shift-d", "SplitWorkbenchDown"),
             ("ctrl-tab", "NextMixedTab"),
             ("ctrl-shift-tab", "PreviousMixedTab"),
             ("cmd-alt-right", "NextMixedTab"),

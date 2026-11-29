@@ -119,6 +119,10 @@ pub struct SavedWorkbenchLayoutV1 {
     pub split_enabled: bool,
     /// Split arrangement axis preference.
     pub axis: SavedWorkbenchAxis,
+    /// V1-compatible visual order: the secondary pane is left/above the
+    /// logical primary. Older layouts default to the historical right/below.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub secondary_first: bool,
     /// Pane holding keyboard focus.
     pub focused_pane: SavedWorkbenchPane,
     /// Editor keys in the primary strip, in strip order.
@@ -273,6 +277,7 @@ impl SavedWorkbenchLayoutV1 {
             version: self.version,
             split_enabled: self.split_enabled,
             axis: self.axis,
+            secondary_first: self.split_enabled && self.secondary_first,
             focused_pane,
             primary_editors,
             secondary_editors,
@@ -385,6 +390,7 @@ mod tests {
             version: WORKBENCH_LAYOUT_VERSION,
             split_enabled: true,
             axis: SavedWorkbenchAxis::Vertical,
+            secondary_first: false,
             focused_pane: SavedWorkbenchPane::Secondary,
             primary_editors: vec!["editor:7:1".into(), "editor:7:2".into()],
             secondary_editors: vec!["editor:8:3".into()],
@@ -406,6 +412,27 @@ mod tests {
             git_history_tab_merged_visibility: None,
             git_history_tab_merged_target_ref: None,
         }
+    }
+
+    #[test]
+    fn reverse_direction_is_backward_compatible_and_roundtrips_without_reassigning_tabs() {
+        let mut saved = sample();
+        let old_json = serde_json::to_string(&saved).unwrap();
+        assert!(!old_json.contains("secondary_first"));
+        assert!(
+            !SavedWorkbenchLayoutV1::from_json(&old_json)
+                .unwrap()
+                .secondary_first
+        );
+        saved.secondary_first = true;
+        let new_json = serde_json::to_string(&saved).unwrap();
+        assert_eq!(SavedWorkbenchLayoutV1::from_json(&new_json).unwrap(), saved);
+        saved.split_enabled = false;
+        assert!(
+            !SavedWorkbenchLayoutV1::from_json(&serde_json::to_string(&saved).unwrap())
+                .unwrap()
+                .secondary_first
+        );
     }
 
     #[test]
