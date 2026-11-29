@@ -28,6 +28,7 @@ fn managed_action(id: &str) -> Option<Box<dyn Action>> {
         "navigateBack" => Box::new(NavigateWorkspaceBack),
         "navigateForward" => Box::new(NavigateWorkspaceForward),
         "findInFiles" => Box::new(ToggleContentSearch),
+        "replaceInFiles" => Box::new(ReplaceInFiles),
         "saveFile" => Box::new(editor_ui::SaveFile),
         "findReferences" => Box::new(FindTextReferences),
         "reloadDocument" => Box::new(ReloadWorkbenchDocument),

@@ -36,6 +36,7 @@ mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
 mod native_terminal_tools_ui;
+mod native_workspace_replace_ui;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
@@ -260,6 +261,7 @@ actions!(
         SelectMixedTab9,
         ToggleFileSearch,
         ToggleContentSearch,
+        ReplaceInFiles,
         OpenGlobalAgentHistory,
         RunContentSearch,
         FindTextReferences,
@@ -1027,6 +1029,8 @@ struct Workbench {
     file_index_loading: bool,
     file_index_request: u64,
     content_query: Option<Entity<QuickOpenInput>>,
+    workspace_replace: Option<native_workspace_replace_ui::NativeWorkspaceReplace>,
+    workspace_replace_ticket: u64,
     content_search_scope: WorktreeContentScope,
     content_worktrees_searched: usize,
     content_worktrees_skipped: usize,
@@ -6595,6 +6599,10 @@ impl Workbench {
     }
 
     fn search_project_contents(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_replace.is_some() {
+            self.request_workspace_replace_preview(cx);
+            return;
+        }
         let Some(query) = self
             .content_query
             .as_ref()
@@ -7303,6 +7311,11 @@ impl Workbench {
     }
 
     fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, cx: &mut Context<Self>) {
+        if self.workspace_replace_applying() {
+            self.model.set_status(tr(self.settings_menu_locale, "Finish or stop replacements before switching workspaces"));
+            cx.notify();
+            return;
+        }
         if self.has_live_composer_drafts(cx) && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
             self.model.set_status(tr(self.settings_menu_locale, "Send or clear terminal composer drafts before switching workspaces"));
             cx.notify();
@@ -7453,6 +7466,8 @@ impl Workbench {
         self.file_index_request = self.file_index_request.wrapping_add(1);
         self.content_query =
             Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx)));
+        self.workspace_replace = None;
+        self.workspace_replace_ticket = self.workspace_replace_ticket.wrapping_add(1);
         self.content_search_scope = WorktreeContentScope::Current;
         self.content_worktrees_searched = 0;
         self.content_worktrees_skipped = 0;
@@ -14308,6 +14323,7 @@ impl Render for Workbench {
             .on_action(cx.listener(|view, _: &SelectMixedTab9, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Number(9), window, cx)))
             .on_action(cx.listener(Self::toggle_file_search_action))
             .on_action(cx.listener(Self::toggle_content_search_action))
+            .on_action(cx.listener(Self::replace_in_files_shortcut))
             .on_action(cx.listener(Self::open_global_agent_history_action))
             .on_action(cx.listener(Self::run_content_search_action))
             .on_action(cx.listener(Self::find_text_references_action))
@@ -14657,9 +14673,15 @@ impl Render for Workbench {
                                                 .gap_1()
                                                 .child(div().flex_1().min_w_0().child(input))
                                                 .child(icon_button("content-search-run", UiIcon::Search, "Search selected content scope (Ctrl/Cmd+Enter)", content_loading)
+                                                    .when(self.workspace_replace.is_some(), |button| button.hidden())
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.search_project_contents(cx);
                                                     }))))
+                                            .child(self.render_workspace_replace_toggle(cx))
+                                            .child(if self.workspace_replace.is_some() {
+                                                self.render_workspace_replace_panel(cx)
+                                            } else {
+                                                div().flex_1().min_h_0().flex().flex_col().gap_1()
                                             .child(
                                                 div()
                                                     .flex()
@@ -14675,7 +14697,7 @@ impl Render for Workbench {
                                                             .bg(rgb(if content_search_all { PANEL } else { ACTIVE }))
                                                             .child("Current worktree")
                                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                                if this.content_search_scope != WorktreeContentScope::Current {
+                                                                if this.workspace_replace.is_none() && this.content_search_scope != WorktreeContentScope::Current {
                                                                     this.content_search_scope = WorktreeContentScope::Current;
                                                                     this.search_project_contents(cx);
                                                                 }
@@ -14691,7 +14713,7 @@ impl Render for Workbench {
                                                             .bg(rgb(if content_search_all { ACTIVE } else { PANEL }))
                                                             .child("All Git worktrees")
                                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                                if this.content_search_scope != WorktreeContentScope::AllWorktrees {
+                                                                if this.workspace_replace.is_none() && this.content_search_scope != WorktreeContentScope::AllWorktrees {
                                                                     this.content_search_scope = WorktreeContentScope::AllWorktrees;
                                                                     this.search_project_contents(cx);
                                                                 }
@@ -14764,7 +14786,8 @@ impl Render for Workbench {
                                                             .text_color(rgb(MUTED))
                                                             .child("No matching lines in the selected worktree scope"),
                                                     )),
-                                            )
+                                            ).into_any_element()
+                                            })
                                     } else {
                                         div().h(px(0.0))
                                     }),
@@ -19454,6 +19477,8 @@ fn main() {
                             content_query: Some(cx.new(|cx| {
                                 QuickOpenInput::with_placeholder("Search in files…", cx)
                             })),
+                            workspace_replace: None,
+                            workspace_replace_ticket: 0,
                             content_search_scope: WorktreeContentScope::Current,
                             content_worktrees_searched: 0,
                             content_worktrees_skipped: 0,

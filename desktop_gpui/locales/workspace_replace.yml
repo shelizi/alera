@@ -1,0 +1,166 @@
+_version: 2
+"Replace with (empty deletes)":
+  en: "Replace with (empty deletes)"
+  zh-TW: "取代文字（留空即刪除）"
+  zh-CN: "替换文字（留空即删除）"
+  ja: "置換文字列（空欄で削除）"
+"Stopping before the next file":
+  en: "Stopping before the next file"
+  zh-TW: "將在下一個檔案前停止"
+  zh-CN: "将在下一个文件前停止"
+  ja: "次のファイルの前で停止します"
+"Enter different search and replacement text":
+  en: "Enter different search and replacement text"
+  zh-TW: "請輸入不同的搜尋及取代文字"
+  zh-CN: "请输入不同的搜索及替换文字"
+  ja: "検索文字列と置換文字列を異なる内容にしてください"
+"Replacement preview changed; preview again":
+  en: "Replacement preview changed; preview again"
+  zh-TW: "取代預覽已變更，請重新預覽"
+  zh-CN: "替换预览已更改，请重新预览"
+  ja: "置換プレビューが変更されました。再プレビューしてください"
+"Replacement preview failed":
+  en: "Replacement preview failed"
+  zh-TW: "取代預覽失敗"
+  zh-CN: "替换预览失败"
+  ja: "置換プレビューに失敗しました"
+"Finish current file or workspace operation first":
+  en: "Finish current file or workspace operation first"
+  zh-TW: "請先完成目前的檔案或工作區作業"
+  zh-CN: "请先完成当前文件或工作区操作"
+  ja: "現在のファイルまたはワークスペース操作を完了してください"
+"Finish editor composition or Save As first":
+  en: "Finish editor composition or Save As first"
+  zh-TW: "請先完成輸入法組字或另存新檔"
+  zh-CN: "请先完成输入法组字或另存为"
+  ja: "編集中の文字入力または名前を付けて保存を完了してください"
+"Save affected unsaved files first":
+  en: "Save affected unsaved files first"
+  zh-TW: "請先儲存受影響的未儲存檔案"
+  zh-CN: "请先保存受影响的未保存文件"
+  ja: "対象の未保存ファイルを先に保存してください"
+"Apply workspace replacements?":
+  en: "Apply workspace replacements?"
+  zh-TW: "要套用工作區取代嗎？"
+  zh-CN: "要应用工作区替换吗？"
+  ja: "ワークスペースの置換を適用しますか？"
+"Apply replacements":
+  en: "Apply replacements"
+  zh-TW: "套用取代"
+  zh-CN: "应用替换"
+  ja: "置換を適用"
+"Current worktree":
+  en: "Current worktree"
+  zh-TW: "目前工作樹"
+  zh-CN: "当前工作树"
+  ja: "現在のワークツリー"
+"Files":
+  en: "Files"
+  zh-TW: "檔案"
+  zh-CN: "文件"
+  ja: "ファイル"
+"Matches":
+  en: "Matches"
+  zh-TW: "符合項目"
+  zh-CN: "匹配项"
+  ja: "一致項目"
+"Only previewed matches will be replaced. Changed or dirty files are refused. Writes are atomic per file, not across the workspace.":
+  en: "Only previewed matches will be replaced. Changed or dirty files are refused. Writes are atomic per file, not across the workspace."
+  zh-TW: "只取代已預覽的符合項目。已變更或未儲存的檔案將被拒絕。每個檔案獨立原子寫入，非整個工作區的交易。"
+  zh-CN: "只替换已预览的匹配项。已更改或未保存的文件将被拒绝。每个文件独立原子写入，并非整个工作区的事务。"
+  ja: "プレビューされた一致項目のみを置換します。変更済みまたは未保存のファイルは拒否します。書き込みはファイル単位でアトミックです。"
+"Checking replacement preview":
+  en: "Checking replacement preview"
+  zh-TW: "正在核對取代預覽"
+  zh-CN: "正在核对替换预览"
+  ja: "置換プレビューを確認中"
+"Replacement cancelled":
+  en: "Replacement cancelled"
+  zh-TW: "已取消取代"
+  zh-CN: "已取消替换"
+  ja: "置換をキャンセルしました"
+"File written but editor reload failed":
+  en: "File written but editor reload failed"
+  zh-TW: "檔案已寫入，但編輯器重新載入失敗"
+  zh-CN: "文件已写入，但编辑器重新加载失败"
+  ja: "ファイルを書き込みましたが、エディターの再読み込みに失敗しました"
+"Applying replacements":
+  en: "Applying replacements"
+  zh-TW: "正在套用取代"
+  zh-CN: "正在应用替换"
+  ja: "置換を適用中"
+"Files changed":
+  en: "Files changed"
+  zh-TW: "已變更檔案"
+  zh-CN: "已更改文件"
+  ja: "変更したファイル"
+"Matches replaced":
+  en: "Matches replaced"
+  zh-TW: "已取代項目"
+  zh-CN: "已替换项"
+  ja: "置換した一致項目"
+"Replacement stopped":
+  en: "Replacement stopped"
+  zh-TW: "取代已停止"
+  zh-CN: "替换已停止"
+  ja: "置換を停止しました"
+"Replacement finished":
+  en: "Replacement finished"
+  zh-TW: "取代完成"
+  zh-CN: "替换完成"
+  ja: "置換が完了しました"
+"Stop replacements":
+  en: "Stop replacements"
+  zh-TW: "停止取代"
+  zh-CN: "停止替换"
+  ja: "置換を停止"
+"Hide Replace":
+  en: "Hide Replace"
+  zh-TW: "隱藏取代"
+  zh-CN: "隐藏替换"
+  ja: "置換を非表示"
+"Preview Replace":
+  en: "Preview Replace"
+  zh-TW: "預覽取代"
+  zh-CN: "预览替换"
+  ja: "置換をプレビュー"
+"Replace All":
+  en: "Replace All"
+  zh-TW: "全部取代"
+  zh-CN: "全部替换"
+  ja: "すべて置換"
+"Current worktree · case-sensitive literal text · UTF-8 files up to 256 KiB":
+  en: "Current worktree · case-sensitive literal text · UTF-8 files up to 256 KiB"
+  zh-TW: "目前工作樹 · 區分大小寫的純文字 · UTF-8 檔案上限 256 KiB"
+  zh-CN: "当前工作树 · 区分大小写的纯文本 · UTF-8 文件上限 256 KiB"
+  ja: "現在のワークツリー · 大文字小文字を区別するリテラル検索 · UTF-8 ファイルは最大 256 KiB"
+"Preparing replacement preview":
+  en: "Preparing replacement preview"
+  zh-TW: "正在準備取代預覽"
+  zh-CN: "正在准备替换预览"
+  ja: "置換プレビューを準備中"
+"Preview is incomplete. Replace All is disabled.":
+  en: "Preview is incomplete. Replace All is disabled."
+  zh-TW: "預覽不完整，已停用全部取代。"
+  zh-CN: "预览不完整，已停用全部替换。"
+  ja: "プレビューが不完全です。すべて置換は無効です。"
+"Replace in file":
+  en: "Replace in file"
+  zh-TW: "取代檔案內全部符合項目"
+  zh-CN: "替换文件内全部匹配项"
+  ja: "ファイル内を置換"
+"Replace match":
+  en: "Replace match"
+  zh-TW: "取代此項目"
+  zh-CN: "替换此项"
+  ja: "この一致項目を置換"
+"Finish or stop replacements before switching workspaces":
+  en: "Finish or stop replacements before switching workspaces"
+  zh-TW: "切換工作區前，請完成或停止取代"
+  zh-CN: "切换工作区前，请完成或停止替换"
+  ja: "ワークスペースの切り替え前に置換を完了または停止してください"
+"Open workspace search and replace.":
+  en: "Open workspace search and replace."
+  zh-TW: "開啟工作區搜尋與取代。"
+  zh-CN: "打开工作区搜索与替换。"
+  ja: "ワークスペースの検索と置換を開きます。"

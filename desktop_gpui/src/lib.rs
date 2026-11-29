@@ -58,6 +58,7 @@ pub mod command_palette;
 #[cfg(windows)]
 pub mod native_toast_activation;
 pub mod project_search;
+pub mod workspace_replace;
 pub mod project_settings_preview;
 pub mod project_tree;
 pub mod detached_editor_tab;

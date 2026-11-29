@@ -173,7 +173,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+Shift+H"],
         mac: &["Mod+Shift+H"],
         allow_in_terminal: true,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "saveFile",

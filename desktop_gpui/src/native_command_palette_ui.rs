@@ -26,6 +26,7 @@ enum PaletteRoute {
     ToggleSidebar,
     Navigate(bool),
     SearchFiles,
+    ReplaceFiles,
     Save,
     References,
     Reload,
@@ -49,6 +50,7 @@ fn route(id: &str) -> Option<PaletteRoute> {
         "navigateBack" => PaletteRoute::Navigate(false),
         "navigateForward" => PaletteRoute::Navigate(true),
         "findInFiles" => PaletteRoute::SearchFiles,
+        "replaceInFiles" => PaletteRoute::ReplaceFiles,
         "saveFile" => PaletteRoute::Save,
         "findReferences" => PaletteRoute::References,
         "reloadDocument" => PaletteRoute::Reload,
@@ -412,6 +414,9 @@ impl Workbench {
                 self.navigate_workspace_shortcut(forward, window, cx)
             }
             PaletteRoute::SearchFiles => self.open_content_search_panel(window, cx),
+            PaletteRoute::ReplaceFiles => {
+                self.replace_in_files_shortcut(&ReplaceInFiles, window, cx)
+            }
             PaletteRoute::Save => self.save_editor(cx),
             PaletteRoute::References => self.find_text_references(cx),
             PaletteRoute::Reload => {

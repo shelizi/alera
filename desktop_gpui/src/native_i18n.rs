@@ -101,6 +101,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn workspace_replace_controls_translate() {
+        for source in [
+            "Replace with (empty deletes)", "Preview Replace", "Replace All", "Replace in file",
+            "Replace match", "Apply workspace replacements?", "Apply replacements",
+            "Save affected unsaved files first", "Preview is incomplete. Replace All is disabled.",
+            "Replacement preview changed; preview again", "Stop replacements",
+            "Replacement finished", "Replacement stopped", "Files changed", "Matches replaced",
+            "Finish or stop replacements before switching workspaces",
+            "Only previewed matches will be replaced. Changed or dirty files are refused. Writes are atomic per file, not across the workspace.",
+        ] {
+            for locale in [UiLocale::TraditionalChinese, UiLocale::SimplifiedChinese, UiLocale::Japanese] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+    }
+
+    #[test]
     fn terminal_search_and_composer_controls_translate() {
         for source in [
             "Search Terminal",

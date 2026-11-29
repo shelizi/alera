@@ -3,8 +3,10 @@
 //! Paths are checked before traversal/read; this is not an atomic filesystem
 //! snapshot or a sandbox against concurrent hostile directory replacement.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 const MAX_QUERY_BYTES: usize = 4096;
@@ -73,6 +75,14 @@ pub struct SearchResults {
     pub bytes_read: usize,
 }
 
+/// Exact original bytes and match offsets captured during the same read as
+/// the preview. Normal read-only searches do not retain these snapshots.
+#[derive(Debug)]
+pub(crate) struct ReplaceSource {
+    pub(crate) original: String,
+    pub(crate) ranges: Vec<Range<usize>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ProjectSearch {
     root: PathBuf,
@@ -109,6 +119,25 @@ impl ProjectSearch {
         query: &str,
         limits: SearchLimits,
     ) -> io::Result<SearchResults> {
+        self.search_inner(query, limits, None)
+    }
+
+    pub(crate) fn replacement_sources(
+        &self,
+        query: &str,
+        limits: SearchLimits,
+    ) -> io::Result<(SearchResults, BTreeMap<PathBuf, ReplaceSource>)> {
+        let mut sources = BTreeMap::new();
+        let results = self.search_inner(query, limits, Some(&mut sources))?;
+        Ok((results, sources))
+    }
+
+    fn search_inner(
+        &self,
+        query: &str,
+        limits: SearchLimits,
+        replacement_sources: Option<&mut BTreeMap<PathBuf, ReplaceSource>>,
+    ) -> io::Result<SearchResults> {
         if query.len() > MAX_QUERY_BYTES || query.contains(['\n', '\r']) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -120,6 +149,7 @@ impl ProjectSearch {
             query,
             limits: limits.bounded(),
             result: SearchResults::default(),
+            replacement_sources,
         };
         if query.is_empty() {
             return Ok(run.result);
@@ -140,7 +170,7 @@ impl ProjectSearch {
         Ok(run.result)
     }
 
-    fn checked_metadata(&self, path: &Path) -> io::Result<Metadata> {
+    pub(crate) fn checked_metadata(&self, path: &Path) -> io::Result<Metadata> {
         let relative = path.strip_prefix(&self.root).map_err(|_| blocked_path())?;
         if relative
             .components()
@@ -166,6 +196,7 @@ struct SearchRun<'a> {
     query: &'a str,
     limits: SearchLimits,
     result: SearchResults,
+    replacement_sources: Option<&'a mut BTreeMap<PathBuf, ReplaceSource>>,
 }
 
 impl SearchRun<'_> {
@@ -241,6 +272,9 @@ impl SearchRun<'_> {
     }
 
     fn search_file(&mut self, path: &Path) -> io::Result<()> {
+        if self.replacement_sources.is_some() && protected_replace_path(&self.search.root, path) {
+            return Ok(());
+        }
         let metadata = self.search.checked_metadata(path)?;
         if is_link(&metadata)
             || !metadata.is_file()
@@ -298,6 +332,21 @@ impl SearchRun<'_> {
                     column,
                     snippet: line[start..].chars().take(MAX_SNIPPET_CHARS).collect(),
                 });
+                if let Some(sources) = self.replacement_sources.as_mut() {
+                    let source =
+                        sources
+                            .entry(relative.to_path_buf())
+                            .or_insert_with(|| ReplaceSource {
+                                original: text.to_owned(),
+                                ranges: Vec::new(),
+                            });
+                    // str::lines returns borrowed slices of this exact UTF-8
+                    // buffer. This preserves CRLF/BOM and scalar columns without
+                    // converting the displayed snippet back to a byte offset.
+                    let line_offset = line.as_ptr() as usize - text.as_ptr() as usize;
+                    let start = line_offset + byte;
+                    source.ranges.push(start..start + self.query.len());
+                }
                 if self.result.matches.len() >= self.limits.max_results {
                     self.result.truncated = true;
                     return Ok(());
@@ -306,6 +355,41 @@ impl SearchRun<'_> {
         }
         Ok(())
     }
+}
+
+/// Unlike read-only search, replacement must never touch repository metadata
+/// or a nested registered checkout. Recheck this rule just before writing.
+pub(crate) fn protected_replace_path(root: &Path, path: &Path) -> bool {
+    let Ok(relative) = path.strip_prefix(root) else {
+        return true;
+    };
+    if relative.as_os_str().is_empty() {
+        return true;
+    }
+    if relative.components().any(|part| match part {
+        Component::Normal(name) => {
+            let lower = name.to_string_lossy().to_ascii_lowercase();
+            matches!(lower.as_str(), ".git" | ".hg" | ".svn" | ".worktrees")
+                || generated_directory(Path::new(&lower))
+                || lower.starts_with(".alera-gpui-replace-")
+        }
+        _ => true,
+    }) {
+        return true;
+    }
+    for ancestor in path
+        .ancestors()
+        .skip(1)
+        .take_while(|parent| *parent != root)
+    {
+        if [".git", ".hg", ".svn"]
+            .iter()
+            .any(|name| fs::symlink_metadata(ancestor.join(name)).is_ok())
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn blocked_path() -> io::Error {
