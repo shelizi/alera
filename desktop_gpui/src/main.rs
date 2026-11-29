@@ -17,6 +17,7 @@ mod native_global_agents_ui;
 mod native_history_sync_ui;
 mod native_host_pins_ui;
 mod native_host_title_ui;
+mod native_external_terminal_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
@@ -753,6 +754,7 @@ enum GitFolderMenuAction {
 enum MixedContextAction {
     ChangeTitle,
     GenerateTitle,
+    OpenExternalTerminal,
     SplitRight,
     SplitDown,
     ReloadDocument,
@@ -11707,6 +11709,10 @@ impl Workbench {
             return;
         }
         match action {
+            MixedContextAction::OpenExternalTerminal => {
+                self.request_open_external_terminal(&id, cx);
+                return;
+            }
             MixedContextAction::GenerateTitle => {
                 if let Some(observed) = self.agent_title_for_tab(&id).cloned() {
                     self.request_agent_title_generation(observed, cx);

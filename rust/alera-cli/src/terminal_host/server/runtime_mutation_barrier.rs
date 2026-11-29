@@ -17,6 +17,9 @@ mod tests {
             "tab.title.generate",
             "createOrAttach",
             "terminal.pulse.configure",
+            "terminal.externalAttach.inspect",
+            "terminal.externalAttach.write",
+            "terminal.externalAttach.resize",
             "codex.turn.start",
             "codex.thread.resume",
             "codex.response",
@@ -36,6 +39,7 @@ mod tests {
         for read_or_serialized_mutation in [
             "tab.list",
             "terminal.read",
+            "terminal.externalAttach.read",
             "tab.remove",
             "codex.thread.list",
             "codex.thread.history",

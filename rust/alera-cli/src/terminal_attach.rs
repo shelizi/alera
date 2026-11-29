@@ -8,13 +8,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::time::{sleep, Duration};
 
-use crate::cli::TerminalAttachArgs;
+use crate::cli::{
+    TerminalAttachArgs, TerminalExternalAttachTargetArgs, TerminalVerifiedAttachArgs,
+};
 use crate::runtime_host_client::RuntimeHostRpcClient;
 
 const INPUT_CHUNK_BYTES: usize = 8 * 1024;
 
 pub(crate) async fn run(client: &mut RuntimeHostRpcClient, args: TerminalAttachArgs) -> i32 {
-    let result = run_session(client, &args).await;
+    let result = run_session(client, &args, None).await;
     match result {
         Ok(()) => 0,
         Err(error) => {
@@ -24,9 +26,121 @@ pub(crate) async fn run(client: &mut RuntimeHostRpcClient, args: TerminalAttachA
     }
 }
 
-async fn run_session(client: &mut RuntimeHostRpcClient, args: &TerminalAttachArgs) -> Result<()> {
+fn target_payload(target: &TerminalExternalAttachTargetArgs) -> Result<Value> {
+    let valid_id = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 256
+            && !value.starts_with('-')
+            && value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':')
+            })
+    };
+    anyhow::ensure!(
+        [
+            &target.handle,
+            &target.expected_workspace_id,
+            &target.expected_tab_id
+        ]
+        .iter()
+        .all(|value| valid_id(value)),
+        "Invalid external terminal identity"
+    );
+    Ok(
+        json!({"sessionId": target.handle, "expectedWorkspaceId": target.expected_workspace_id,
+        "expectedTabId": target.expected_tab_id}),
+    )
+}
+
+fn valid_pty_instance(value: &str) -> bool {
+    value.len() <= 64
+        && value.split_once(':').is_some_and(|(epoch, instance)| {
+            uuid::Uuid::parse_str(epoch).is_ok()
+                && instance.parse::<u64>().is_ok_and(|number| number > 0)
+        })
+}
+
+async fn inspect_guarded_target(
+    client: &mut RuntimeHostRpcClient,
+    payload: &Value,
+) -> Result<Value> {
+    let response = client
+        .request_value_with_deadline("terminal.externalAttach.inspect", payload, 5_000)
+        .await?;
+    anyhow::ensure!(
+        response.get("handle") == payload.get("sessionId")
+            && response.get("workspaceId") == payload.get("expectedWorkspaceId")
+            && response.get("tabId") == payload.get("expectedTabId")
+            && response["ptyInstance"]
+                .as_str()
+                .is_some_and(valid_pty_instance)
+            && payload
+                .get("expectedPtyInstance")
+                .is_none_or(|guard| response.get("ptyInstance") == Some(guard)),
+        "External terminal target readback mismatch"
+    );
+    Ok(response)
+}
+
+pub(crate) async fn inspect_target(
+    client: &mut RuntimeHostRpcClient,
+    target: &TerminalExternalAttachTargetArgs,
+) -> Result<Value> {
+    inspect_guarded_target(client, &target_payload(target)?).await
+}
+
+pub(crate) async fn run_verified(
+    client: &mut RuntimeHostRpcClient,
+    args: TerminalVerifiedAttachArgs,
+) -> i32 {
+    let result = async {
+        anyhow::ensure!(
+            valid_pty_instance(&args.expected_pty_instance),
+            "Invalid original PTY instance"
+        );
+        let mut guard = target_payload(&args.target)?;
+        guard["expectedPtyInstance"] = json!(args.expected_pty_instance);
+        // Unknown Host versions fail before the raw terminal or stdin reader
+        // starts. Never fall back to a handle-only attach.
+        inspect_guarded_target(client, &guard).await?;
+        let attach = TerminalAttachArgs {
+            handle: args.target.handle,
+            ready_file: None,
+            poll_ms: 50,
+            max_bytes: 65_536,
+        };
+        run_session(client, &attach, Some(&guard)).await
+    }
+    .await;
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("External terminal disconnected: {error}");
+            1
+        }
+    }
+}
+
+fn attach_payload(mut request: Value, guard: Option<&Value>) -> Value {
+    if let Some(guard) = guard {
+        for key in [
+            "sessionId",
+            "expectedWorkspaceId",
+            "expectedTabId",
+            "expectedPtyInstance",
+        ] {
+            request[key] = guard[key].clone();
+        }
+    }
+    request
+}
+
+async fn run_session(
+    client: &mut RuntimeHostRpcClient,
+    args: &TerminalAttachArgs,
+    guard: Option<&Value>,
+) -> Result<()> {
     let raw_mode = RawTerminalMode::enable().context("failed to enable terminal input mode")?;
-    let result = run_session_with_raw_mode(client, args).await;
+    let result = run_session_with_raw_mode(client, args, guard).await;
     drop(raw_mode);
     result
 }
@@ -34,6 +148,7 @@ async fn run_session(client: &mut RuntimeHostRpcClient, args: &TerminalAttachArg
 async fn run_session_with_raw_mode(
     client: &mut RuntimeHostRpcClient,
     args: &TerminalAttachArgs,
+    guard: Option<&Value>,
 ) -> Result<()> {
     let (input_tx, mut input_rx) = mpsc::channel::<Vec<u8>>(8);
     let input_task = tokio::spawn(async move {
@@ -69,13 +184,13 @@ async fn run_session_with_raw_mode(
                     }
                     client
                         .request_value(
-                            "write",
-                            &json!({
+                            if guard.is_some() { "terminal.externalAttach.write" } else { "write" },
+                            &attach_payload(json!({
                                 "sessionId": args.handle,
                                 "dataBase64": STANDARD.encode(input),
                                 "deferredEnter": false,
                                 "bracketedPaste": false,
-                            }),
+                            }), guard),
                         )
                         .await
                         .context("runtime host rejected terminal input")?;
@@ -86,12 +201,12 @@ async fn run_session_with_raw_mode(
                         if let Some(size) = size {
                             client
                                 .request_value(
-                                    "resize",
-                                    &json!({
+                                    if guard.is_some() { "terminal.externalAttach.resize" } else { "resize" },
+                                    &attach_payload(json!({
                                         "sessionId": args.handle,
-                                        "cols": size.cols,
-                                        "rows": size.rows,
-                                    }),
+                                        "cols": if guard.is_some() { size.cols.clamp(1, 512) } else { size.cols },
+                                        "rows": if guard.is_some() { size.rows.clamp(1, 200) } else { size.rows },
+                                    }), guard),
                                 )
                                 .await
                                 .context("runtime host rejected terminal resize")?;
@@ -101,12 +216,12 @@ async fn run_session_with_raw_mode(
 
                     let value = client
                         .request_value(
-                            "terminal.read",
-                            &json!({
+                            if guard.is_some() { "terminal.externalAttach.read" } else { "terminal.read" },
+                            &attach_payload(json!({
                                 "sessionId": args.handle,
                                 "cursor": cursor,
                                 "maxBytes": args.max_bytes,
-                            }),
+                            }), guard),
                         )
                         .await
                         .context("runtime host rejected terminal output read")?;

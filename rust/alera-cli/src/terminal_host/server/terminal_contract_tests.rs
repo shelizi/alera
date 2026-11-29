@@ -154,6 +154,79 @@ async fn terminal_resize_response_reports_applied_or_deferred_without_lying_abou
 }
 
 #[tokio::test]
+async fn external_attach_preflight_and_io_are_bound_to_original_live_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let (local, mut receiver) = ClientHandle::test_channels();
+    let (mobile, mut mobile_receiver) = ClientHandle::test_channels();
+    let mut session = Session::driver_test_stub("s1", 120, 40);
+    session.append_output(b"original output");
+    let mut actor = test_actor(&dir,
+        HashMap::from([(1, local_client(local)), (2, mobile_client(mobile, "phone"))]),
+        HashMap::from([("s1".into(), session)])).await;
+    let (inbox, mut events) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let mut target = json!({"sessionId":"s1","expectedWorkspaceId":"workspace","expectedTabId":"tab-s1"});
+    let missing = request(&mut actor, 1, 1, "terminal.externalAttach.inspect", target.clone(), &mut receiver, &mut events).await;
+    assert_eq!(missing["ok"], false);
+    actor.runtime_store.upsert_workspace_tab(terminal_tab("tab-s1", "workspace")).await.unwrap();
+    let preflight = request(&mut actor, 1, 2, "terminal.externalAttach.inspect", target.clone(), &mut receiver, &mut events).await;
+    assert_eq!(preflight["ok"], true);
+    assert_eq!(preflight["payload"]["handle"], "s1");
+    assert_eq!(preflight["payload"]["workspaceId"], "workspace");
+    assert_eq!(preflight["payload"]["tabId"], "tab-s1");
+    assert_eq!(preflight["payload"].as_object().unwrap().len(), 5);
+    target["expectedPtyInstance"] = preflight["payload"]["ptyInstance"].clone();
+    assert!(target["expectedPtyInstance"].is_string());
+    assert!(actor.sessions["s1"].clients.is_empty());
+    assert_eq!(actor.sessions.len(), 1);
+    let read = request(&mut actor, 1, 3, "terminal.externalAttach.read", target.clone(), &mut receiver, &mut events).await;
+    assert_eq!(read["ok"], true);
+    assert_eq!(read["payload"]["text"], "original output");
+    let mut viewport = target.clone();
+    viewport["cols"] = json!(100);
+    viewport["rows"] = json!(30);
+    let resize = request(&mut actor, 1, 4, "terminal.externalAttach.resize", viewport.clone(), &mut receiver, &mut events).await;
+    assert_eq!(resize["ok"], true);
+    assert_eq!(actor.sessions["s1"].current_dims, (100, 30));
+    let mut invalid = viewport.clone();
+    invalid["cols"] = json!(65_636);
+    assert_eq!(request(&mut actor, 1, 5, "terminal.externalAttach.resize", invalid, &mut receiver, &mut events).await["ok"], false);
+    assert_eq!(actor.sessions["s1"].current_dims, (100, 30));
+    for (index, verb) in ["terminal.externalAttach.inspect", "terminal.externalAttach.read",
+        "terminal.externalAttach.resize", "terminal.externalAttach.write"].iter().enumerate() {
+        let denied = request(&mut actor, 2, 10 + index as i64, verb, target.clone(), &mut mobile_receiver, &mut events).await;
+        assert_eq!(denied["ok"], false, "{verb} must be local-only");
+    }
+    let mut no_guard = target.clone();
+    no_guard.as_object_mut().unwrap().remove("expectedPtyInstance");
+    assert_eq!(request(&mut actor, 1, 20, "terminal.externalAttach.read", no_guard, &mut receiver, &mut events).await["ok"], false);
+    let mut wrong_workspace = target.clone();
+    wrong_workspace["expectedWorkspaceId"] = json!("other");
+    assert_eq!(request(&mut actor, 1, 21, "terminal.externalAttach.inspect", wrong_workspace, &mut receiver, &mut events).await["ok"], false);
+    let mut input = target.clone();
+    input["dataBase64"] = json!("YWJj");
+    input["bracketedPaste"] = json!(true);
+    assert_eq!(request(&mut actor, 1, 22, "terminal.externalAttach.write", input.clone(), &mut receiver, &mut events).await["ok"], false);
+    // A transfer fence revokes every external operation, not just launch.
+    actor.sessions.get_mut("s1").unwrap().moved_workspace_fence.insert("workspace".into());
+    assert_eq!(request(&mut actor, 1, 23, "terminal.externalAttach.read", target.clone(), &mut receiver, &mut events).await["ok"], false);
+    // Same opaque handle, workspace and tab, but a different PTY instance.
+    let mut replacement = Session::driver_test_stub("s1", 80, 24);
+    replacement.append_output(b"new private output");
+    actor.sessions.insert("s1".into(), replacement);
+    input["bracketedPaste"] = json!(false);
+    for (index, (verb, payload)) in [("terminal.externalAttach.inspect", target.clone()),
+        ("terminal.externalAttach.read", target), ("terminal.externalAttach.resize", viewport),
+        ("terminal.externalAttach.write", input)].into_iter().enumerate() {
+        let denied = request(&mut actor, 1, 30 + index as i64, verb, payload, &mut receiver, &mut events).await;
+        assert_eq!(denied["ok"], false, "{verb} must reject a recycled PTY");
+        assert!(!denied.to_string().contains("new private output"));
+    }
+    assert_eq!(actor.sessions["s1"].current_dims, (80, 24));
+    assert_eq!(actor.sessions.len(), 1);
+}
+
+#[tokio::test]
 async fn create_or_attach_rejects_stale_owner_then_reuses_original_live_pty() {
     let dir = tempfile::tempdir().unwrap();
     let (handle_one, mut receiver_one) = ClientHandle::test_channels();

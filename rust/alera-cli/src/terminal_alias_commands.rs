@@ -103,6 +103,8 @@ pub async fn run(
         | TerminalAction::ContextSummarize(_)
         | TerminalAction::HistoryClear
         | TerminalAction::Attach(_)
+        | TerminalAction::ExternalAttachTarget(_)
+        | TerminalAction::AttachVerified(_)
         | TerminalAction::Workspaces
         | TerminalAction::Create(_)
         | TerminalAction::CreateAgent(_)

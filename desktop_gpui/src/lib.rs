@@ -58,6 +58,7 @@ pub mod native_toast_activation;
 pub mod project_search;
 pub mod project_settings_preview;
 pub mod project_tree;
+mod external_terminal;
 pub mod runtime_bridge;
 pub mod runtime_catalog;
 pub mod session;

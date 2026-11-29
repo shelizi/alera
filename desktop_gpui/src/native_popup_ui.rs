@@ -464,6 +464,9 @@ impl Workbench {
                     true,
                 )],
             ];
+            if matches!(&identity, WorkbenchTabIdentity::Host(_)) {
+                groups[0].push((MixedContextAction::OpenExternalTerminal, "Open in External Terminal", view.can_open_external_terminal(&identity)));
+            }
             if file.is_some() {
                 groups[1].extend([
                     (MixedContextAction::ReloadDocument, "Reload Document", true),

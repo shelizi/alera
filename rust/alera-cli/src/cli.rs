@@ -190,6 +190,10 @@ pub enum TerminalAction {
     HistoryClear,
     /// Attach an interactive native terminal client to an existing session.
     Attach(TerminalAttachArgs),
+    /// Read-only identity preflight for an existing Host console.
+    ExternalAttachTarget(TerminalExternalAttachTargetArgs),
+    /// Attach without starting a Host or accepting a replaced PTY.
+    AttachVerified(TerminalVerifiedAttachArgs),
 }
 
 #[derive(Debug, Args)]
@@ -372,6 +376,24 @@ pub struct TerminalHistoryMessagesArgs {
     /// Explicit human action; no ambient or periodic private transcript reads.
     #[arg(long = "confirm-read", default_value_t = false)]
     pub confirm_read: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct TerminalExternalAttachTargetArgs {
+    #[arg(long)]
+    pub handle: String,
+    #[arg(long)]
+    pub expected_workspace_id: String,
+    #[arg(long)]
+    pub expected_tab_id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct TerminalVerifiedAttachArgs {
+    #[command(flatten)]
+    pub target: TerminalExternalAttachTargetArgs,
+    #[arg(long)]
+    pub expected_pty_instance: String,
 }
 
 #[derive(Debug, Args)]

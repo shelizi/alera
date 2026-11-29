@@ -402,15 +402,22 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 Ok(json!({}))
             }
-            "terminal.read" => {
+            "terminal.externalAttach.inspect" => self.inspect_external_attach(payload).await,
+            "terminal.read" | "terminal.externalAttach.read" => {
                 self.require_auth(client_id)?;
-                let session_id = self.require_session(payload)?;
+                let external = request_type == "terminal.externalAttach.read";
+                let session_id = if external {
+                    self.verify_external_attach_operation(payload, false)?
+                } else {
+                    self.require_session(payload)?
+                };
                 let cursor = payload.get("cursor").and_then(Value::as_u64);
                 let max_bytes = payload
                     .get("maxBytes")
                     .and_then(Value::as_u64)
                     .unwrap_or(65_536)
                     .max(1) as usize;
+                let max_bytes = if external { max_bytes.min(65_536) } else { max_bytes };
                 let session = self
                     .sessions
                     .get(&session_id)
@@ -443,11 +450,20 @@ impl ServerActor {
                 result["text"] = Value::String(text);
                 Ok(result)
             }
-            "resize" => {
+            "resize" | "terminal.externalAttach.resize" => {
                 self.require_auth(client_id)?;
-                let session_id = self.require_session(payload)?;
+                let external = request_type == "terminal.externalAttach.resize";
+                let session_id = if external {
+                    self.verify_external_attach_operation(payload, true)?
+                } else {
+                    self.require_session(payload)?
+                };
                 let cols = int_or(payload, "cols", 80) as u16;
                 let rows = int_or(payload, "rows", 24) as u16;
+                if external && (!(1..=512).contains(&int_or(payload, "cols", 80))
+                    || !(1..=200).contains(&int_or(payload, "rows", 24))) {
+                    return Err(HostError::state("Invalid external terminal viewport."));
+                }
                 let mut applied = false;
                 if self.is_mobile_client(client_id) {
                     // A mobile resize (keyboard open/close, rotation) claims

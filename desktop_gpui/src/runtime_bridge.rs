@@ -428,6 +428,21 @@ impl RuntimeCliBridge {
 
     /// Internal subprocess parameters; the Agent adapter still checks for an
     /// existing Host and can invoke only strict no-start CLI verbs.
+    pub fn open_external_terminal(&self, handle: &str, workspace: &str, tab: &str, title: &str) -> io::Result<&'static str> {
+        use crate::external_terminal::{valid_id, ExternalAttachTarget, open_verified_terminal};
+        if ![handle, workspace, tab].iter().all(|id| valid_id(id)) {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid external terminal identity"));
+        }
+        let response = self.terminal_json(&[
+            OsString::from("external-attach-target"),
+            OsString::from(format!("--handle={handle}")),
+            OsString::from(format!("--expected-workspace-id={workspace}")),
+            OsString::from(format!("--expected-tab-id={tab}")),
+        ])?;
+        let target = ExternalAttachTarget::parse(response, handle, workspace, tab)?;
+        open_verified_terminal(&self.executable, &self.runtime_dir, &target, title)
+    }
+
     pub(crate) fn agent_cli_paths(&self) -> (&Path, &Path) {
         (&self.executable, &self.runtime_dir)
     }
@@ -565,6 +580,14 @@ impl RuntimeCliBridge {
             // Workspace listing and terminal creation are Host requests with
             // no stdin payload; both still require --no-start below.
             (Some("workspaces"), false) => args.len() == 1,
+            (Some("external-attach-target"), false) => {
+                args.len() == 4
+                    && ["--handle=", "--expected-workspace-id=", "--expected-tab-id="]
+                        .iter().enumerate().all(|(index, prefix)| {
+                            args[index + 1].to_str().and_then(|value| value.strip_prefix(prefix))
+                                .is_some_and(crate::external_terminal::valid_id)
+                        })
+            },
             (Some("create"), false) => is_create_terminal_args(args),
             (Some("create-agent"), false) => is_create_agent_terminal_args(args),
             (Some("resize"), false) => is_resize_terminal_args(args),
@@ -2565,6 +2588,25 @@ mod tests {
                 .unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
         }
+    }
+
+    #[test]
+    fn external_attach_preflight_is_bounded_and_never_starts_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let bridge = RuntimeCliBridge::new(dir.path().join("missing-cli"), dir.path());
+        let valid = ["external-attach-target", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=tab-1"];
+        let args: Vec<OsString> = valid.iter().map(OsString::from).collect();
+        assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::NotConnected);
+        for bad in [
+            vec!["external-attach-target", "--handle=pty-1"],
+            vec!["external-attach-target", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=--evil"],
+            vec!["attach-verified", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=tab-1"],
+        ] {
+            let args: Vec<OsString> = bad.iter().map(OsString::from).collect();
+            assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::PermissionDenied);
+        }
+        assert!(!dir.path().join("runtime-host.json").exists());
+        assert!(!dir.path().join("host.json").exists());
     }
 
     #[test]

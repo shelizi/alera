@@ -204,6 +204,8 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
             | TerminalAction::HistoryMessages(_)
             | TerminalAction::ContextSummarize(_)
             | TerminalAction::HistoryClear
+            | TerminalAction::ExternalAttachTarget(_)
+            | TerminalAction::AttachVerified(_)
             | TerminalAction::Stream
     ) && !command.no_start
     {
@@ -628,6 +630,16 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
                 Err(error) => print_error(error),
             }
         }
+        TerminalAction::ExternalAttachTarget(args) => {
+            match terminal_attach::inspect_target(&mut client, &args).await {
+                Ok(value) => {
+                    print_value(&value, command.output.json, "Existing external terminal target verified");
+                    0
+                }
+                Err(error) => print_error(error),
+            }
+        }
+        TerminalAction::AttachVerified(args) => terminal_attach::run_verified(&mut client, args).await,
         TerminalAction::Attach(args) => terminal_attach::run(&mut client, args).await,
     }
 }

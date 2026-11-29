@@ -231,3 +231,28 @@ _version: 2
   zh-TW: "無法排程標題產生，請檢查 AI 輔助設定並重新整理"
   zh-CN: "无法排队生成标题，请检查 AI 辅助设置并刷新"
   ja: "タイトルを生成できません。AI アシスト設定を確認して更新してください"
+"Open in External Terminal":
+  en: "Open in External Terminal"
+  zh-TW: "在外部終端機開啟"
+  zh-CN: "在外部终端打开"
+  ja: "外部ターミナルで開く"
+"External terminal target unavailable":
+  en: "External terminal target unavailable"
+  zh-TW: "原有終端機目前無法連線"
+  zh-CN: "原有终端当前无法连接"
+  ja: "元のターミナルに接続できません"
+"Opening external terminal...":
+  en: "Opening external terminal..."
+  zh-TW: "正在開啟外部終端機…"
+  zh-CN: "正在打开外部终端…"
+  ja: "外部ターミナルを開いています…"
+"External terminal launch requested":
+  en: "External terminal launch requested"
+  zh-TW: "已要求開啟外部終端機"
+  zh-CN: "已请求打开外部终端"
+  ja: "外部ターミナルの起動を要求しました"
+"Could not open external terminal; check Host session and installed emulator":
+  en: "Could not open external terminal; check Host session and installed emulator"
+  zh-TW: "無法開啟外部終端機，請確認 Host Session 與已安裝的終端機"
+  zh-CN: "无法打开外部终端，请确认 Host Session 与已安装的终端"
+  ja: "外部ターミナルを開けません。Host セッションとインストール済みのターミナルを確認してください"

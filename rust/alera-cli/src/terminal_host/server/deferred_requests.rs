@@ -254,6 +254,9 @@ impl ServerActor {
                     TerminalDeferredOperation::WriteObserved => {
                         self.queue_observed_terminal_input(client_id, request_id, payload)?
                     }
+                    TerminalDeferredOperation::WriteExternalAttach => {
+                        self.queue_external_attach_input(client_id, request_id, payload)?
+                    }
                     TerminalDeferredOperation::PulseConfigure => {
                         self.start_terminal_pulse_configuration(client_id, request_id, payload)
                             .await?;

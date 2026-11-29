@@ -256,6 +256,24 @@ fn terminal_no_start_requires_explicit_opt_in_and_parses_for_read_and_list() {
 }
 
 #[test]
+fn verified_external_attach_requires_all_identity_flags() {
+    let base = ["alera", "terminal", "--no-start", "attach-verified",
+        "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=tab-1"];
+    assert!(Cli::try_parse_from(base).is_err());
+    let parsed = Cli::try_parse_from(base.into_iter().chain([
+        "--expected-pty-instance=2d40ec38-4a1c-4b74-ade0-8db70e4e3227:1"])).unwrap();
+    assert!(matches!(parsed.command, Command::Terminal(crate::cli::TerminalCommand {
+        no_start: true, action: crate::cli::TerminalAction::AttachVerified(_), ..
+    })));
+    assert!(Cli::try_parse_from(["alera", "terminal", "--no-start", "external-attach-target", "--handle=pty-1"]).is_err());
+    let parsed = Cli::try_parse_from(["alera", "terminal", "--no-start", "--json",
+        "external-attach-target", "--handle=pty-1", "--expected-workspace-id=ws-1", "--expected-tab-id=tab-1"]).unwrap();
+    assert!(matches!(parsed.command, Command::Terminal(crate::cli::TerminalCommand {
+        no_start: true, action: crate::cli::TerminalAction::ExternalAttachTarget(_), ..
+    })));
+}
+
+#[test]
 fn terminal_workspaces_and_create_parse_only_explicit_host_id() {
     let workspaces =
         Cli::try_parse_from(["alera", "terminal", "--no-start", "--json", "workspaces"]).unwrap();
