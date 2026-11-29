@@ -249,10 +249,7 @@ impl Workbench {
             .and_then(serde_json::Value::as_str)
             .unwrap_or("Alera")
             .to_owned();
-        for editor in [self.editor.clone(), self.secondary_editor.clone()]
-            .into_iter()
-            .flatten()
-        {
+        for editor in self.all_editor_owners() {
             editor.update(cx, |editor, cx| editor.set_syntax_theme(&syntax_theme, cx));
         }
         Ok(())

@@ -164,6 +164,11 @@ pub struct NativeEditor {
     tab_context: Option<EditorSaveGuard>,
     workspace_root: PathBuf,
     picking_save_as: bool,
+    single_window_tab: bool,
+    input_mount_epoch: u64,
+    // The asynchronous picker checks all other live writable owners before
+    // adopting its path. This hook never owns the Workbench strongly.
+    workspace_save_as_guard: Option<std::rc::Rc<dyn Fn(&Path, &App) -> bool>>,
     focus: FocusHandle,
     status: String,
     line_geometry: BTreeMap<usize, EditorLineGeometry>,
@@ -237,6 +242,9 @@ impl NativeEditor {
             tab_context: None,
             workspace_root,
             picking_save_as: false,
+            single_window_tab: false,
+            input_mount_epoch: 0,
+            workspace_save_as_guard: None,
             focus: cx.focus_handle(),
             status: if recovered {
                 "Recovered local unsaved edit; review before saving".into()
@@ -281,6 +289,45 @@ impl NativeEditor {
         {
             self.save(cx);
         }
+    }
+
+    pub fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+
+    pub fn set_tab_capacity(&mut self, capacity: usize) {
+        self.tabs.set_capacity(capacity);
+    }
+
+    pub fn set_single_window_tab(&mut self) {
+        self.single_window_tab = true;
+        self.tabs.set_capacity(1);
+    }
+
+    pub fn set_workspace_save_as_guard(&mut self, guard: std::rc::Rc<dyn Fn(&Path, &App) -> bool>) {
+        self.workspace_save_as_guard = Some(guard);
+    }
+
+    pub fn can_receive_tab(&self) -> bool {
+        !self.picking_save_as && self.tabs.document().is_none_or(|document| document.marked().is_none())
+    }
+
+    pub fn can_transfer_tab(&self, instance: u64) -> bool {
+        self.can_receive_tab() && self.tabs.can_take_for_pane(instance)
+    }
+
+    /// The platform destroyed the original IME owner. Cancel only its
+    /// uncommitted preedit, never Undo a committed document change.
+    pub fn cancel_preedit_after_window_loss(&mut self, cx: &mut Context<Self>) {
+        self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
+        if self.tabs.document().is_some_and(|document| document.marked().is_some()) {
+            self.doc_mut().undo();
+            self.edit_result(Ok(()), cx);
+        }
+    }
+
+    pub fn persist_transfer_drafts(&self) -> io::Result<()> {
+        self.tabs.persist_draft()
     }
 
     pub fn document(&self) -> &EditorDocument {
@@ -532,6 +579,11 @@ impl NativeEditor {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.single_window_tab {
+            self.status = "Use Move to Main Window before closing this editor".into();
+            cx.notify();
+            return;
+        }
         if let Some(index) = self.tabs.active_index() {
             // Ctrl+W closes clean tabs. Dirty drafts are never discarded by
             // a shortcut; the tab's explicit Close / Confirm remains required.
@@ -663,7 +715,11 @@ impl NativeEditor {
         instance: u64,
         cx: &mut Context<Self>,
     ) -> Option<DetachedEditorTab> {
+        if !self.can_transfer_tab(instance) {
+            return None;
+        }
         let detached = self.tabs.take_for_pane(instance)?;
+        self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
         self.tab_context = None;
         self.stop_drag();
         self.line_geometry.clear();
@@ -682,7 +738,11 @@ impl NativeEditor {
         detached: DetachedEditorTab,
         cx: &mut Context<Self>,
     ) -> Result<(), DetachedEditorTab> {
+        if !self.can_receive_tab() {
+            return Err(detached);
+        }
         self.tabs.insert_from_pane(detached)?;
+        self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
         self.tab_context = None;
         self.stop_drag();
         self.line_geometry.clear();
@@ -693,6 +753,11 @@ impl NativeEditor {
     }
 
     pub fn close_editor_tab(&mut self, index: usize, discard: bool, cx: &mut Context<Self>) {
+        if self.single_window_tab {
+            self.status = "Use Move to Main Window before closing this editor".into();
+            cx.notify();
+            return;
+        }
         let effect = self.tabs.close_tab(index, discard);
         self.apply_tab_close_effect(effect, cx);
     }
@@ -932,6 +997,15 @@ impl NativeEditor {
                     match response {
                         Ok(Ok(Some(paths))) => {
                             if let Some(path) = paths.into_iter().next() {
+                                let allowed = editor.tabs.document()
+                                    .and_then(|document| document.checked_save_as_destination(&path).ok())
+                                    .is_some_and(|destination| editor.workspace_save_as_guard.as_ref()
+                                        .is_none_or(|guard| guard(&destination, cx)));
+                                if editor.workspace_save_as_guard.is_some() && !allowed {
+                                    editor.status = "Save As refused: invalid destination or another Editor owns this path".into();
+                                    cx.notify();
+                                    return;
+                                }
                                 match editor.tabs.save_as_if_current(&guard, &path, false) {
                                     Some(commit) => {
                                         if commit.wrote_file() {
@@ -1223,6 +1297,120 @@ impl EntityInputHandler for NativeEditor {
     }
 }
 
+/// A previously painted OS input handler may outlive the tab it was
+/// attached to (especially while moving a tab across windows). Fence all
+/// callbacks by the original mounted owner and document, not just its Entity.
+struct ScopedEditorInput {
+    editor: Entity<NativeEditor>,
+    instance: u64,
+    mount_epoch: u64,
+    window: gpui::AnyWindowHandle,
+    inner: ElementInputHandler<NativeEditor>,
+}
+
+impl ScopedEditorInput {
+    fn current(&self, window: &Window, cx: &App) -> bool {
+        let editor = self.editor.read(cx);
+        self.window == window.window_handle()
+            && editor.input_mount_epoch == self.mount_epoch
+            && editor.active_tab_instance() == Some(self.instance)
+    }
+
+    fn focused(&self, window: &Window, cx: &App) -> bool {
+        self.current(window, cx) && window.is_window_active()
+            && self.editor.read(cx).focus_handle(cx).is_focused(window)
+    }
+}
+
+impl gpui::InputHandler for ScopedEditorInput {
+    fn selected_text_range(&mut self, ignore_disabled_input: bool, window: &mut Window, cx: &mut App) -> Option<UTF16Selection> {
+        if !self.current(window, cx) { return None; }
+        self.inner.selected_text_range(ignore_disabled_input, window, cx)
+    }
+
+    fn marked_text_range(&mut self, window: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        if !self.current(window, cx) { return None; }
+        self.inner.marked_text_range(window, cx)
+    }
+
+    fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, window: &mut Window, cx: &mut App) -> Option<String> {
+        if !self.current(window, cx) { return None; }
+        self.inner.text_for_range(range, adjusted, window, cx)
+    }
+
+    fn replace_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, window: &mut Window, cx: &mut App) {
+        if self.focused(window, cx) {
+            self.inner.replace_text_in_range(range, text, window, cx);
+        }
+    }
+
+    fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str,
+        selection: Option<Range<usize>>, window: &mut Window, cx: &mut App) {
+        if self.focused(window, cx) {
+            self.inner.replace_and_mark_text_in_range(range, text, selection, window, cx);
+        }
+    }
+
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut App) {
+        // An exact still-mounted tab may finish its IME on blur. An old
+        // input handler can never commit into the new owner's document.
+        if self.current(window, cx) {
+            self.inner.unmark_text(window, cx);
+        }
+    }
+
+    fn paste(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut App) {
+        if self.focused(window, cx) { self.inner.paste(item, window, cx); }
+    }
+
+    fn bounds_for_range(&mut self, range: Range<usize>, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
+        if !self.current(window, cx) { return None; }
+        self.inner.bounds_for_range(range, window, cx)
+    }
+
+    fn selection_bounds_for_range(&mut self, range: Range<usize>, window: &mut Window, cx: &mut App) -> Vec<Bounds<Pixels>> {
+        if !self.current(window, cx) { return Vec::new(); }
+        self.inner.selection_bounds_for_range(range, window, cx)
+    }
+
+    fn character_index_for_point(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut App) -> Option<usize> {
+        if !self.current(window, cx) { return None; }
+        self.inner.character_index_for_point(point, window, cx)
+    }
+
+    fn set_selected_text_range(&mut self, range: Range<usize>, window: &mut Window, cx: &mut App) {
+        if self.focused(window, cx) { self.inner.set_selected_text_range(range, window, cx); }
+    }
+
+    fn element_bounds(&mut self, window: &mut Window, cx: &mut App) -> Option<Bounds<Pixels>> {
+        if !self.current(window, cx) { return None; }
+        self.inner.element_bounds(window, cx)
+    }
+
+    fn text_length_utf16(&mut self, window: &mut Window, cx: &mut App) -> Option<usize> {
+        if !self.current(window, cx) { return None; }
+        self.inner.text_length_utf16(window, cx)
+    }
+
+    fn accepts_text_input(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.focused(window, cx) && self.inner.accepts_text_input(window, cx)
+    }
+
+    fn prefers_ime_for_printable_keys(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.focused(window, cx) && self.inner.prefers_ime_for_printable_keys(window, cx)
+    }
+
+    fn text_input_configuration(&mut self, window: &mut Window, cx: &mut App) -> gpui::TextInputConfiguration {
+        if !self.current(window, cx) { return Default::default(); }
+        self.inner.text_input_configuration(window, cx)
+    }
+
+    fn text_input_editable_range(&mut self, window: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        if !self.current(window, cx) { return None; }
+        self.inner.text_input_editable_range(window, cx)
+    }
+}
+
 /// GPUI registers input on paint. A small nonvisible element is enough
 /// for keyboard and native IME dispatch; multiline text is rendered below.
 struct NativeInputCapture {
@@ -1271,10 +1459,17 @@ impl Element for NativeInputCapture {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus = self.editor.read(cx).focus_handle(cx);
+        let editor = self.editor.read(cx);
+        let Some(instance) = editor.active_tab_instance() else { return; };
+        let focus = editor.focus_handle(cx);
+        let mount_epoch = editor.input_mount_epoch;
         window.handle_input(
             &focus,
-            ElementInputHandler::new(bounds, self.editor.clone()),
+            ScopedEditorInput {
+                editor: self.editor.clone(), instance, mount_epoch,
+                window: window.window_handle(),
+                inner: ElementInputHandler::new(bounds, self.editor.clone()),
+            },
             cx,
         );
     }

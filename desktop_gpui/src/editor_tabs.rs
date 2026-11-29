@@ -35,6 +35,9 @@ pub struct EditorTabs {
     /// Changes whenever a tab is opened, closed, selected or reordered.
     /// Invalidates a Save As picker callback after close/reopen of the same path.
     revision: u64,
+    // Reserve a slot for a live document temporarily owned by another
+    // window. Lowering capacity never closes or discards an existing tab.
+    capacity: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +164,20 @@ impl EditorTabs {
             tab_instances: Vec::new(),
             active: None,
             revision: 0,
+            capacity: MAX_EDITOR_TABS,
+        }
+    }
+
+    /// An empty destination always accepts the one live moving session.
+    /// No allocation of a new instance or reopening of the file.
+    pub fn from_detached(detached: DetachedEditorTab, drafts: Option<EditorDraftStore>) -> Self {
+        Self {
+            drafts,
+            tabs: vec![detached.session],
+            tab_instances: vec![detached.instance],
+            active: Some(0),
+            revision: 1,
+            capacity: MAX_EDITOR_TABS,
         }
     }
 
@@ -197,6 +214,19 @@ impl EditorTabs {
             return None;
         }
         Some(self.save_as(destination, overwrite))
+    }
+
+    pub fn len(&self) -> usize {
+        self.tabs.len()
+    }
+
+    pub fn set_capacity(&mut self, capacity: usize) {
+        self.capacity = capacity.clamp(1, MAX_EDITOR_TABS);
+    }
+
+    pub fn can_take_for_pane(&self, instance: u64) -> bool {
+        self.index_for_instance(instance).and_then(|index| self.tabs[index].document())
+            .is_some_and(|document| document.marked().is_none())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -365,7 +395,7 @@ impl EditorTabs {
                     .any(|open| open.root() == doc.root() && open.scratch_id() == doc.scratch_id())
             })
             .collect();
-        if self.tabs.len() + documents.len() > MAX_EDITOR_TABS {
+        if self.tabs.len() + documents.len() > self.capacity {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 EDITOR_TAB_LIMIT,
@@ -500,6 +530,16 @@ impl EditorTabs {
     }
 
     pub fn save_as(&mut self, destination: &Path, overwrite: bool) -> SaveCommit {
+        if let Some(document) = self.document() {
+            if let Ok(destination) = document.checked_save_as_destination(destination) {
+                if self.file_backed_instances().iter().any(|(instance, path)|
+                    Some(*instance) != self.active.and_then(|index| self.tab_instance_at(index))
+                        && crate::editor::same_editor_path(path, &destination)) {
+                    return SaveCommit::blocked_by(io::Error::new(io::ErrorKind::AlreadyExists,
+                        "Save As destination already has an open Editor buffer"));
+                }
+            }
+        }
         match self.active_session_mut() {
             Some(session) => session.save_as(destination, overwrite),
             None => SaveCommit::blocked_by(io::Error::new(
@@ -633,7 +673,7 @@ impl EditorTabs {
         let duplicate = session
             .document()
             .is_some_and(|document| self.has_document_identity(document));
-        if self.tabs.len() >= MAX_EDITOR_TABS || duplicate {
+        if self.tabs.len() >= self.capacity || duplicate {
             return Err(DetachedEditorTab { session, instance });
         }
         self.tabs.push(session);
@@ -708,7 +748,7 @@ impl EditorTabs {
         &mut self,
         open: impl FnOnce(&mut EditorSession) -> io::Result<OpenEffect>,
     ) -> io::Result<OpenEffect> {
-        if self.tabs.len() >= MAX_EDITOR_TABS {
+        if self.tabs.len() >= self.capacity {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 EDITOR_TAB_LIMIT,
@@ -1696,6 +1736,49 @@ mod tests {
             first.document().unwrap().scratch_id(),
             Some(scratch_id.as_str())
         );
+    }
+
+    #[test]
+    fn detached_window_reserves_return_capacity_without_discarding_live_tabs() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let mut tabs = EditorTabs::new(None);
+        let mut child = EditorTabs::new(None);
+        for _ in 0..MAX_EDITOR_TABS {
+            tabs.open_scratch(root).unwrap();
+        }
+        let instance = tabs.tab_instance_at(0).unwrap();
+        let original = tabs.take_for_pane(instance).unwrap();
+        tabs.set_capacity(MAX_EDITOR_TABS - 1);
+        child.set_capacity(1);
+        child.insert_from_pane(original).unwrap();
+        assert_eq!(tabs.len(), MAX_EDITOR_TABS - 1);
+        assert!(tabs.open_scratch(root).is_err());
+        assert!(child.open_scratch(root).is_err());
+        let mut displaced = child.take_for_pane(instance).unwrap();
+        displaced = tabs.insert_from_pane(displaced).unwrap_err();
+        tabs.set_capacity(MAX_EDITOR_TABS);
+        tabs.insert_from_pane(displaced).unwrap();
+        assert_eq!(tabs.len(), MAX_EDITOR_TABS);
+        assert_eq!(tabs.tab_instance_at(MAX_EDITOR_TABS - 1), Some(instance));
+        assert!(child.is_empty());
+    }
+
+    #[test]
+    fn save_as_cannot_adopt_another_live_buffer_even_if_disk_file_disappears() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let path = root.join("file.txt");
+        std::fs::write(&path, "original").unwrap();
+        let mut tabs = EditorTabs::new(None);
+        tabs.open_file(root, &path).unwrap();
+        tabs.open_scratch(root).unwrap();
+        tabs.document_mut().unwrap().replace(None, "scratch").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(tabs.save_as(&path, false).blocked());
+        assert!(!path.exists());
+        assert_eq!(tabs.document().unwrap().content(), "scratch");
+        assert_eq!(tabs.len(), 2);
     }
 
     #[test]

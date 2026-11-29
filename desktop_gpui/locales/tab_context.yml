@@ -351,3 +351,53 @@ _version: 2
   zh-TW: "手機正在控制終端機尺寸"
   zh-CN: "手机正在控制终端尺寸"
   ja: "モバイル端末がターミナルサイズを制御中"
+"Detached Editor":
+  en: "Detached Editor"
+  zh-TW: "獨立編輯器"
+  zh-CN: "独立编辑器"
+  ja: "独立エディター"
+"Return Editor":
+  en: "Return Editor"
+  zh-TW: "移回編輯器"
+  zh-CN: "移回编辑器"
+  ja: "エディターを戻す"
+"Editor moved to a new window":
+  en: "Editor moved to a new window"
+  zh-TW: "編輯器已移至新視窗"
+  zh-CN: "编辑器已移至新窗口"
+  ja: "エディターを新しいウィンドウに移動しました"
+"Editor returned to main window":
+  en: "Editor returned to main window"
+  zh-TW: "編輯器已移回主視窗"
+  zh-CN: "编辑器已移回主窗口"
+  ja: "エディターをメインウィンドウに戻しました"
+"Return the detached editor before closing the main window":
+  en: "Return the detached editor before closing the main window"
+  zh-TW: "請先將獨立編輯器移回主視窗，再關閉主視窗"
+  zh-CN: "请先将独立编辑器移回主窗口，再关闭主窗口"
+  ja: "メインウィンドウを閉じる前にエディターを戻してください"
+"Return the detached editor before switching workspaces":
+  en: "Return the detached editor before switching workspaces"
+  zh-TW: "請先將獨立編輯器移回主視窗，再切換工作區"
+  zh-CN: "请先将独立编辑器移回主窗口，再切换工作区"
+  ja: "ワークスペースの切り替え前にエディターを戻してください"
+"Editor cannot move while composing or choosing a save path":
+  en: "Editor cannot move while composing or choosing a save path"
+  zh-TW: "組字或選擇儲存路徑時無法移動編輯器"
+  zh-CN: "组字或选择保存路径时无法移动编辑器"
+  ja: "入力変換中または保存先の選択中は移動できません"
+"Detached editor retained; return it to the main window":
+  en: "Detached editor retained; return it to the main window"
+  zh-TW: "已保留獨立編輯器內容，請將它移回主視窗"
+  zh-CN: "已保留独立编辑器内容，请将其移回主窗口"
+  ja: "エディターの内容を保持しました。メインウィンドウに戻してください"
+"Focused existing detached editor":
+  en: "Focused existing detached editor"
+  zh-TW: "已聚焦既有的獨立編輯器"
+  zh-CN: "已聚焦已有的独立编辑器"
+  ja: "既存の独立エディターを表示しました"
+"Close a main editor tab before returning this window":
+  en: "Close a main editor tab before returning this window"
+  zh-TW: "請先關閉主視窗的一個編輯器分頁，再移回此視窗"
+  zh-CN: "请先关闭主窗口的一个编辑器标签，再移回此窗口"
+  ja: "エディターを戻す前にメインのタブを一つ閉じてください"

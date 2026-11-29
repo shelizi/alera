@@ -900,6 +900,12 @@ impl EditorDocument {
         Ok(())
     }
 
+    /// Resolve a Save As destination with the same checks as the write.
+    /// Used by the UI to enforce one writable owner across windows.
+    pub fn checked_save_as_destination(&self, destination: &Path) -> io::Result<PathBuf> {
+        checked_destination(&self.root, destination)
+    }
+
     /// Write this buffer to a chosen workspace path.
     /// `overwrite` is the confirmed replacement of a different existing file.
     /// Cancelling the choice is simply not calling this method.
@@ -936,6 +942,19 @@ impl EditorDocument {
         self.original = Some(self.content.clone());
         Ok(())
     }
+}
+
+/// Canonical paths are stored in EditorDocument. On Windows compare case
+/// insensitively as well, including a destination deleted since opening.
+pub fn same_editor_path(left: &Path, right: &Path) -> bool {
+    if left == right { return true; }
+    #[cfg(windows)]
+    {
+        if left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase() {
+            return true;
+        }
+    }
+    false
 }
 
 fn checked_destination(root: &Path, destination: &Path) -> io::Result<PathBuf> {

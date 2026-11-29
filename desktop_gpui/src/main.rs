@@ -19,6 +19,7 @@ mod native_host_pins_ui;
 mod native_host_title_ui;
 mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
+mod native_detached_editor_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
@@ -938,6 +939,8 @@ struct Workbench {
     explorer_delete_pending: Option<ExplorerDeleteBatch>,
     editor: Option<Entity<NativeEditor>>,
     secondary_editor: Option<Entity<NativeEditor>>,
+    detached_editor_window: Option<native_detached_editor_ui::DetachedEditorWindow>,
+    detached_editor_ticket: u64,
     editor_transfer_in_progress: bool,
     editor_file_layout_snapshot: Vec<(u64, PathBuf)>,
     editor_active_layout_snapshot: Option<u64>,
@@ -1503,6 +1506,10 @@ impl Workbench {
         self.explorer_selection = Some(path.to_path_buf());
         self.explorer_delete_confirmed = false;
         self.explorer_delete_pending = None;
+        if self.focus_detached_editor_path(path, None, cx).is_some() {
+            self.explorer_preview_active = false;
+            return;
+        }
         if permanent {
             if self.model.open_path(path) {
                 self.explorer_preview_active = false;
@@ -2485,10 +2492,8 @@ impl Workbench {
         cx: &Context<Self>,
     ) -> (Vec<(u64, PathBuf)>, Option<u64>) {
         let mut files = Vec::new();
-        for slot in [PaneSlot::Primary, PaneSlot::Secondary] {
-            if let Some(editor) = self.editor_for_pane(slot) {
-                files.extend(editor.read(cx).file_backed_tab_instances());
-            }
+        for editor in self.all_editor_owners() {
+            files.extend(editor.read(cx).file_backed_tab_instances());
         }
         let active = self
             .focused_editor()
@@ -2540,7 +2545,7 @@ impl Workbench {
     }
 
     fn install_editor(&mut self, tabs: EditorTabs, cx: &mut Context<Self>) {
-        if self.editor.is_none() && self.secondary_editor.is_none() {
+        if self.editor.is_none() && self.secondary_editor.is_none() && self.detached_editor_window.is_none() {
             self.editor_epoch = self.editor_epoch.wrapping_add(1);
         }
         let syntax_theme = self
@@ -2550,6 +2555,7 @@ impl Workbench {
             .unwrap_or("Alera")
             .to_owned();
         let editor = cx.new(|cx| NativeEditor::new(tabs, cx));
+        self.configure_editor_owner(&editor, cx);
         editor.update(cx, |editor, cx| {
             editor.set_local_tab_strip_visible(false, cx);
             editor.set_tab_size(self.native_settings.editor_tab_size, cx);
@@ -2566,7 +2572,7 @@ impl Workbench {
     fn install_secondary_editor(&mut self, tabs: EditorTabs, cx: &mut Context<Self>) {
         // The first Editor might be created directly in an existing Host-only
         // second pane. It still needs a fresh generation-bound document ID.
-        if self.editor.is_none() && self.secondary_editor.is_none() {
+        if self.editor.is_none() && self.secondary_editor.is_none() && self.detached_editor_window.is_none() {
             self.editor_epoch = self.editor_epoch.wrapping_add(1);
         }
         let syntax_theme = self
@@ -2576,6 +2582,7 @@ impl Workbench {
             .unwrap_or("Alera")
             .to_owned();
         let editor = cx.new(|cx| NativeEditor::new(tabs, cx));
+        self.configure_editor_owner(&editor, cx);
         editor.update(cx, |editor, cx| {
             editor.set_local_tab_strip_visible(false, cx);
             editor.set_tab_size(self.native_settings.editor_tab_size, cx);
@@ -6685,6 +6692,9 @@ impl Workbench {
                 return;
             }
         }
+        if self.focus_detached_editor_path(&path, Some((line, column)), cx).is_some() {
+            return;
+        }
         if !self.model.open_path(&path) {
             self.model.set_status(
                 "Search result belongs to this worktree but could not be opened; rerun search",
@@ -6712,10 +6722,7 @@ impl Workbench {
     }
 
     fn editor_dirty(&self, cx: &mut Context<Self>) -> bool {
-        [PaneSlot::Primary, PaneSlot::Secondary]
-            .into_iter()
-            .filter_map(|pane| self.editor_for_pane(pane))
-            .any(|editor| editor.read(cx).has_unsaved_changes())
+        self.all_editor_owners().any(|editor| editor.read(cx).has_unsaved_changes())
     }
 
     fn draft_store(&self) -> Option<EditorDraftStore> {
@@ -6756,6 +6763,10 @@ impl Workbench {
         };
         self.explorer_preview_active = false;
         let root = self.model.root().to_path_buf();
+        if self.focus_detached_editor_path(&path, None, cx).is_some() {
+            self.model.release_path(&path);
+            return;
+        }
         // Never open the same disk file as two independent mutable buffers.
         // If a pane already owns it, focus that exact existing document.
         if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
@@ -6843,10 +6854,7 @@ impl Workbench {
         let mut first_untitled = None;
         // Each split pane owns distinct live editor documents. Never switch
         // tabs merely to save file-backed buffers in an inactive pane.
-        for editor in [self.editor.clone(), self.secondary_editor.clone()]
-            .into_iter()
-            .flatten()
-        {
+        for editor in self.all_editor_owners() {
             let pane_report = editor.update(cx, |editor, cx| editor.save_all(cx));
             if pane_report.needs_save_as > 0 && first_untitled.is_none() {
                 first_untitled = Some(editor);
@@ -7272,6 +7280,12 @@ impl Workbench {
     }
 
     fn switch_workspace_with_history(&mut self, root: PathBuf, forward: Option<bool>, cx: &mut Context<Self>) {
+        // Detached Editors retain their workspace's live draft owner.
+        if self.detached_editor_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
+            self.model.set_status(tr(self.settings_menu_locale, "Return the detached editor before switching workspaces"));
+            cx.notify();
+            return;
+        }
         // A single shared TerminalDock belongs to this workspace. Return
         // its detached window before replacing the workspace generation.
         if self.detached_host_window.is_some() && dunce::canonicalize(&root).is_ok_and(|path| path != self.model.root()) {
@@ -7854,10 +7868,7 @@ impl Workbench {
             .set_scrollback_lines(settings.terminal_scrollback_lines as usize);
         self.native_settings = settings;
         self.native_settings_error = None;
-        for editor in [self.editor.clone(), self.secondary_editor.clone()]
-            .into_iter()
-            .flatten()
-        {
+        for editor in self.all_editor_owners() {
             editor.update(cx, |editor, cx| editor.set_tab_size(tab_size, cx));
         }
         cx.notify();
@@ -8021,7 +8032,8 @@ impl Workbench {
                 if editor_choice != "alera" {
                     return Err("ui_not_ready");
                 }
-                let already_open = self.editor_instance_for_path(&target_file, cx).is_some();
+                let already_open = self.editor_instance_for_path(&target_file, cx).is_some()
+                    || self.detached_editor_for_path(&target_file, cx).is_some();
                 // "new" is a real new file-backed Tab when this path has no
                 // editor. Reopening an already-editable path as another
                 // mutable buffer is not safe in Native's two-pane document
@@ -8038,6 +8050,15 @@ impl Workbench {
                         return Err(code);
                     }
                 };
+                let location = if let Some(line) = line {
+                    let line: usize = line.try_into().map_err(|_| "invalid_path")?;
+                    let column: usize = column.unwrap_or(1).try_into().map_err(|_| "invalid_path")?;
+                    if line == 0 || column == 0 { return Err("invalid_path"); }
+                    Some((line, column))
+                } else { None };
+                if let Some(focused) = self.focus_detached_editor_path(&target_file, location, cx) {
+                    return if focused { Ok(None) } else { Err("not_visible") };
+                }
                 if !self.model.open_path(&target_file) {
                     return Err("file_missing");
                 }
@@ -10321,8 +10342,7 @@ impl Workbench {
     /// contains no raw scratch text or Host/PTy identity.
     fn editor_layout_keys(&self, cx: &Context<Self>) -> Vec<(WorkbenchTabIdentity, String)> {
         let mut keys = Vec::new();
-        for pane in [PaneSlot::Primary, PaneSlot::Secondary] {
-            if let Some(editor) = self.editor_for_pane(pane) {
+        for editor in self.all_editor_owners() {
                 for (instance, path) in editor.read(cx).file_backed_tab_instances() {
                     let Ok(relative) = path.strip_prefix(self.model.root()) else {
                         continue;
@@ -10348,7 +10368,6 @@ impl Workbench {
                         ));
                     }
                 }
-            }
         }
         keys
     }
@@ -10436,9 +10455,22 @@ impl Workbench {
                 .filter_map(&host_for)
                 .collect::<Vec<_>>()
         };
+        // Independent windows are transient presentation, not a new
+        // persistence format. Recover their files/drafts docked after restart.
+        let mut primary_editors = pane_keys(PaneSlot::Primary);
+        let mut secondary_editors = pane_keys(PaneSlot::Secondary);
+        let mut pinned_editors = self.mixed_tabs.pinned().iter().filter_map(&key_for).collect::<Vec<_>>();
+        if let Some(entry) = self.detached_editor_window.as_ref() {
+            if let Some(key) = key_for(&entry.placement.identity()) {
+                let destination = self.detached_editor_return_destination(cx).unwrap_or(PaneSlot::Primary);
+                let keys = if destination == PaneSlot::Primary { &mut primary_editors } else { &mut secondary_editors };
+                if !keys.contains(&key) { keys.push(key.clone()); }
+                if entry.placement.pinned && !pinned_editors.contains(&key) { pinned_editors.push(key); }
+            }
+        }
         let saved = SavedWorkbenchLayoutV1 {
             version: WORKBENCH_LAYOUT_VERSION,
-            split_enabled: self.mixed_panes.has_secondary(),
+            split_enabled: self.mixed_panes.has_secondary() || !secondary_editors.is_empty(),
             axis: if self.mixed_panes.axis() == PaneAxis::Horizontal {
                 SavedWorkbenchAxis::Horizontal
             } else {
@@ -10449,8 +10481,8 @@ impl Workbench {
             } else {
                 SavedWorkbenchPane::Secondary
             },
-            primary_editors: pane_keys(PaneSlot::Primary),
-            secondary_editors: pane_keys(PaneSlot::Secondary),
+            primary_editors,
+            secondary_editors,
             primary_active_editor: self
                 .mixed_panes
                 .active_in(PaneSlot::Primary)
@@ -10459,12 +10491,7 @@ impl Workbench {
                 .mixed_panes
                 .active_in(PaneSlot::Secondary)
                 .and_then(&key_for),
-            pinned_editors: self
-                .mixed_tabs
-                .pinned()
-                .iter()
-                .filter_map(&key_for)
-                .collect(),
+            pinned_editors,
             pinned_hosts: self
                 .mixed_tabs
                 .pinned()
@@ -11771,7 +11798,11 @@ impl Workbench {
         }
         match action {
             MixedContextAction::DetachWindow => {
-                self.request_detach_host_tab(&id, window, cx);
+                if matches!(&id, WorkbenchTabIdentity::Editor { .. }) {
+                    self.request_detach_editor_tab(&id, window, cx);
+                } else {
+                    self.request_detach_host_tab(&id, window, cx);
+                }
                 return;
             }
             MixedContextAction::OpenExternalTerminal => {
@@ -12777,7 +12808,7 @@ impl Workbench {
                             .get("editor.autosaveDelaySeconds")
                             .and_then(serde_json::Value::as_u64)
                             .unwrap_or(1);
-                        for editor in [view.editor.clone(), view.secondary_editor.clone()].into_iter().flatten() {
+                        for editor in view.all_editor_owners() {
                             editor.update(cx, |editor, cx| editor.autosave_if_idle(debounce, cx));
                         }
                     }
@@ -16817,6 +16848,15 @@ impl Render for Workbench {
                                                         }
                                                     })
                                             })
+                                            .when(self.detached_editor_window.is_some(), |strip| {
+                                                strip.child(native_components::action_button(
+                                                    "return-detached-editor",
+                                                    tr(self.settings_menu_locale, "Return Editor"),
+                                                    false, false,
+                                                ).on_click(cx.listener(|view, _, window, cx| {
+                                                    view.request_return_detached_editor(window, cx);
+                                                })))
+                                            })
                                             .child(
                                                 div()
                                                     .id("mixed-tabs-empty-area")
@@ -19202,6 +19242,8 @@ fn main() {
                             host_tab_closing: HashSet::new(),
                             editor: None,
                             secondary_editor: None,
+                            detached_editor_window: None,
+                            detached_editor_ticket: 0,
                             editor_transfer_in_progress: false,
                             editor_file_layout_snapshot: Vec::new(),
                             editor_active_layout_snapshot: None,

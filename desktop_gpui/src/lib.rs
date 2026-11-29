@@ -58,6 +58,7 @@ pub mod native_toast_activation;
 pub mod project_search;
 pub mod project_settings_preview;
 pub mod project_tree;
+pub mod detached_editor_tab;
 pub mod detached_host_tab;
 pub mod detached_viewport;
 mod external_terminal;

@@ -467,6 +467,8 @@ impl Workbench {
             if matches!(&identity, WorkbenchTabIdentity::Host(_)) {
                 groups[0].push((MixedContextAction::OpenExternalTerminal, "Open in External Terminal", view.can_open_external_terminal(&identity)));
                 groups[0].push((MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_host_tab(&identity, cx)));
+            } else if matches!(&identity, WorkbenchTabIdentity::Editor { .. }) {
+                groups[0].push((MixedContextAction::DetachWindow, "Move to New Window", view.can_detach_editor_tab(&identity, cx)));
             }
             if file.is_some() {
                 groups[1].extend([

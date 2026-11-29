@@ -44,6 +44,7 @@ impl Workbench {
             return false;
         };
         self.detached_host_window.is_none()
+            && self.detached_editor_window.is_none()
             && self.runtime_bridge.is_some()
             && self.terminals.context_target_is_live(target)
             && self.mixed_tabs.contains(id)
