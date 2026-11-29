@@ -854,6 +854,7 @@ impl Render for DetachedTerminalView {
         };
         div()
             .size_full()
+            .key_context("AleraGpuiDetachedTerminal")
             .flex()
             .flex_col()
             .bg(rgb(theme.background))

@@ -193,6 +193,7 @@ impl Workbench {
         if self.agent_selected_profile.is_none() {
             self.agent_selected_profile = settings.default_agent_profile_id.clone();
         }
+        self.install_shared_keyboard_snapshot(&extended, cx)?;
         self.settings_menu_language = language;
         self.settings_extra_values = extended;
         if let Some(diagnostics) = snapshot

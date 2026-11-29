@@ -925,6 +925,11 @@ impl RuntimeCliBridge {
                 "Unknown shared Settings path",
             ));
         }
+        if matches!(path, "keyboard.overrides" | "keyboard.terminalPolicy")
+            && (!alera_core::desktop_settings_contract::cli_set_value_allowed(path, expected)
+                || !alera_core::desktop_settings_contract::cli_set_value_allowed(path, next)) {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid or oversized shared keyboard setting"));
+        }
         let snapshot = self.desktop_settings_command(&[
             OsString::from("set"),
             OsString::from("--path"),

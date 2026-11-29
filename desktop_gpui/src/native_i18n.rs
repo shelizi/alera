@@ -101,6 +101,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_keyboard_controls_and_classic_actions_translate() {
+        let sources = [
+            "When a Terminal Is Focused",
+            "App First",
+            "Terminal First",
+            "Change Shortcut",
+            "Disable Shortcut",
+            "Reset to Default",
+            "Press keys (Esc to cancel)",
+            "Shortcut conflicts with",
+            "Keyboard settings require a compatible Rust Host",
+            "Classic only",
+            "Native-only fixed shortcuts",
+        ];
+        for source in sources.into_iter().chain(
+            crate::shared_keyboard::CLASSIC_SHORTCUTS
+                .iter()
+                .map(|def| def.label),
+        ) {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+    }
+
+    #[test]
     fn classic_theme_search_controls_translate_in_all_supported_locales() {
         for source in [
             "Search syntax themes",

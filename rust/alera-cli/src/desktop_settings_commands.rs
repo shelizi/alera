@@ -247,12 +247,12 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                 Ok(v) => v,
                 Err(_) => return print_error("value must be valid JSON"),
             };
-            // Classic quota pins are the sole reviewed array-valued CLI
-            // setting. Validate both old and new CAS values.
+            // Validate both CAS values; only specifically reviewed structured
+            // preferences are accepted by the shared contract.
             if !alera_core::desktop_settings_contract::cli_set_value_allowed(&path, &expected)
                 || !alera_core::desktop_settings_contract::cli_set_value_allowed(&path, &value)
             {
-                return print_error("Only JSON scalars or validated quota pin arrays are accepted");
+                return print_error("Unsupported or invalid shared setting value (including oversized keyboard bindings)");
             }
             (
                 "desktopSettings.compareAndSet",

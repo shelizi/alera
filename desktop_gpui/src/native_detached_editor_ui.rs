@@ -646,6 +646,7 @@ impl Render for DetachedEditorView {
             .is_some_and(|id| self.editor.read(cx).can_transfer_tab(id));
         div()
             .size_full()
+            .key_context("AleraGpuiDetachedEditor")
             .flex()
             .flex_col()
             .bg(rgb(TOOLBAR))

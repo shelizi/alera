@@ -1,0 +1,266 @@
+_version: 2
+"When a Terminal Is Focused":
+  en: "When a Terminal Is Focused"
+  zh-TW: "終端機取得焦點時"
+  zh-CN: "终端机获得焦点时"
+  ja: "ターミナルにフォーカスがあるとき"
+"App First":
+  en: "App First"
+  zh-TW: "應用程式優先"
+  zh-CN: "应用程序优先"
+  ja: "アプリ優先"
+"Terminal First":
+  en: "Terminal First"
+  zh-TW: "終端機優先"
+  zh-CN: "终端机优先"
+  ja: "ターミナル優先"
+"App first handles Alera shortcuts; terminal first passes non-global shortcuts to the shell":
+  en: "App first handles Alera shortcuts; terminal first passes non-global shortcuts to the shell"
+  zh-TW: "應用程式優先會處理 Alera 快捷鍵；終端機優先則將非全域快捷鍵交給 Shell"
+  zh-CN: "应用程序优先会处理 Alera 快捷键；终端机优先则将非全局快捷键交给 Shell"
+  ja: "アプリ優先では Alera のショートカットを処理し、ターミナル優先では非グローバルのキーをシェルに渡します"
+"Reset GPUI-supported actions; keep Classic-only overrides and terminal policy":
+  en: "Reset GPUI-supported actions; keep Classic-only overrides and terminal policy"
+  zh-TW: "重設 GPUI 支援的指令，保留 Classic 專屬設定與終端機優先權"
+  zh-CN: "重置 GPUI 支持的指令，保留 Classic 专属设置与终端机优先级"
+  ja: "GPUI 対応の操作をリセットし、Classic 専用設定とターミナルの優先設定は保持します"
+"Reset to Default":
+  en: "Reset to Default"
+  zh-TW: "還原預設"
+  zh-CN: "恢复默认"
+  ja: "既定値に戻す"
+"Change Shortcut":
+  en: "Change Shortcut"
+  zh-TW: "變更快捷鍵"
+  zh-CN: "更改快捷键"
+  ja: "ショートカットを変更"
+"Disable Shortcut":
+  en: "Disable Shortcut"
+  zh-TW: "停用快捷鍵"
+  zh-CN: "禁用快捷键"
+  ja: "ショートカットを無効化"
+"Press keys (Esc to cancel)":
+  en: "Press keys (Esc to cancel)"
+  zh-TW: "請按快捷鍵（Esc 取消）"
+  zh-CN: "请按快捷键（Esc 取消）"
+  ja: "キーを押してください（Esc でキャンセル）"
+"Keyboard settings changed; record again":
+  en: "Keyboard settings changed; record again"
+  zh-TW: "快捷鍵設定已變更，請重新錄製"
+  zh-CN: "快捷键设置已更改，请重新录制"
+  ja: "キーボード設定が変更されました。再度記録してください"
+"Keyboard settings require a compatible Rust Host":
+  en: "Keyboard settings require a compatible Rust Host"
+  zh-TW: "快捷鍵設定需要相容的 Rust Host"
+  zh-CN: "快捷键设置需要兼容的 Rust Host"
+  ja: "キーボード設定には互換性のある Rust Host が必要です"
+"Keyboard settings unavailable or too large to edit":
+  en: "Keyboard settings unavailable or too large to edit"
+  zh-TW: "快捷鍵設定無法使用或超過編輯大小限制"
+  zh-CN: "快捷键设置不可用或超过编辑大小限制"
+  ja: "キーボード設定が利用できないか、編集できるサイズを超えています"
+"Use a modifier and a supported key, or F1–F12":
+  en: "Use a modifier and a supported key, or F1–F12"
+  zh-TW: "請使用修飾鍵搭配支援的按鍵，或 F1–F12"
+  zh-CN: "请使用修饰键搭配支持的按键，或 F1–F12"
+  ja: "修飾キーと対応キー、または F1–F12 を使用してください"
+"Shortcut conflicts with":
+  en: "Shortcut conflicts with"
+  zh-TW: "快捷鍵衝突"
+  zh-CN: "快捷键冲突"
+  ja: "ショートカットの競合"
+"Shortcut is used by a native editing or navigation action":
+  en: "Shortcut is used by a native editing or navigation action"
+  zh-TW: "此快捷鍵已由原生編輯或導覽指令使用"
+  zh-CN: "此快捷键已由原生编辑或导航指令使用"
+  ja: "このショートカットはネイティブ編集または移動操作で使用されています"
+"No shortcuts match":
+  en: "No shortcuts match"
+  zh-TW: "找不到符合的快捷鍵"
+  zh-CN: "找不到匹配的快捷键"
+  ja: "一致するショートカットがありません"
+"No valid binding":
+  en: "No valid binding"
+  zh-TW: "無有效快捷鍵"
+  zh-CN: "无有效快捷键"
+  ja: "有効な割り当てなし"
+"Classic actions supported":
+  en: "Classic actions supported"
+  zh-TW: "個 Classic 指令已支援"
+  zh-CN: "个 Classic 指令已支持"
+  ja: "件の Classic 操作に対応"
+"Classic only":
+  en: "Classic only"
+  zh-TW: "僅 Classic 支援"
+  zh-CN: "仅 Classic 支持"
+  ja: "Classic 専用"
+"Native-only fixed shortcuts":
+  en: "Native-only fixed shortcuts"
+  zh-TW: "GPUI 專屬固定快捷鍵"
+  zh-CN: "GPUI 专属固定快捷键"
+  ja: "GPUI 専用固定ショートカット"
+"Open Settings":
+  en: "Open Settings"
+  zh-TW: "開啟設定"
+  zh-CN: "打开设置"
+  ja: "設定を開く"
+"Open Automations":
+  en: "Open Automations"
+  zh-TW: "開啟自動化"
+  zh-CN: "打开自动化"
+  ja: "自動化を開く"
+"Command Palette":
+  en: "Command Palette"
+  zh-TW: "命令面板"
+  zh-CN: "命令面板"
+  ja: "コマンドパレット"
+"Add Project":
+  en: "Add Project"
+  zh-TW: "新增專案"
+  zh-CN: "添加项目"
+  ja: "プロジェクトを追加"
+"Toggle Sidebar":
+  en: "Toggle Sidebar"
+  zh-TW: "切換側邊欄"
+  zh-CN: "切换侧边栏"
+  ja: "サイドバーを切り替え"
+"New Workspace":
+  en: "New Workspace"
+  zh-TW: "新增工作區"
+  zh-CN: "新建工作区"
+  ja: "ワークスペースを新規作成"
+"Open Workspace in External Editor":
+  en: "Open Workspace in External Editor"
+  zh-TW: "使用外部編輯器開啟工作區"
+  zh-CN: "使用外部编辑器打开工作区"
+  ja: "外部エディターでワークスペースを開く"
+"Go Back":
+  en: "Go Back"
+  zh-TW: "返回"
+  zh-CN: "后退"
+  ja: "戻る"
+"Go Forward":
+  en: "Go Forward"
+  zh-TW: "前進"
+  zh-CN: "前进"
+  ja: "進む"
+"Find in Files":
+  en: "Find in Files"
+  zh-TW: "在檔案中搜尋"
+  zh-CN: "在文件中搜索"
+  ja: "ファイル内を検索"
+"Find in Terminal":
+  en: "Find in Terminal"
+  zh-TW: "在終端機中搜尋"
+  zh-CN: "在终端机中搜索"
+  ja: "ターミナル内を検索"
+"Toggle Terminal Composer":
+  en: "Toggle Terminal Composer"
+  zh-TW: "切換終端機輸入編輯器"
+  zh-CN: "切换终端机输入编辑器"
+  ja: "ターミナルコンポーザーを切り替え"
+"Replace in Files":
+  en: "Replace in Files"
+  zh-TW: "在檔案中取代"
+  zh-CN: "在文件中替换"
+  ja: "ファイル内を置換"
+"Save File":
+  en: "Save File"
+  zh-TW: "儲存檔案"
+  zh-CN: "保存文件"
+  ja: "ファイルを保存"
+"Go to Definition":
+  en: "Go to Definition"
+  zh-TW: "跳至定義"
+  zh-CN: "跳转到定义"
+  ja: "定義へ移動"
+"Go to Implementation":
+  en: "Go to Implementation"
+  zh-TW: "跳至實作"
+  zh-CN: "跳转到实现"
+  ja: "実装へ移動"
+"Find References":
+  en: "Find References"
+  zh-TW: "尋找參照"
+  zh-CN: "查找引用"
+  ja: "参照を検索"
+"New Terminal Tab":
+  en: "New Terminal Tab"
+  zh-TW: "新增終端機分頁"
+  zh-CN: "新建终端机标签页"
+  ja: "ターミナルタブを新規作成"
+"Close Tab":
+  en: "Close Tab"
+  zh-TW: "關閉分頁"
+  zh-CN: "关闭标签页"
+  ja: "タブを閉じる"
+"Next Tab":
+  en: "Next Tab"
+  zh-TW: "下一個分頁"
+  zh-CN: "下一个标签页"
+  ja: "次のタブ"
+"Previous Tab":
+  en: "Previous Tab"
+  zh-TW: "上一個分頁"
+  zh-CN: "上一个标签页"
+  ja: "前のタブ"
+"Go to Last Tab":
+  en: "Go to Last Tab"
+  zh-TW: "切換至最後分頁"
+  zh-CN: "切换至最后标签页"
+  ja: "最後のタブに移動"
+"Global":
+  en: "Global"
+  zh-TW: "全域"
+  zh-CN: "全局"
+  ja: "グローバル"
+"Workspace":
+  en: "Workspace"
+  zh-TW: "工作區"
+  zh-CN: "工作区"
+  ja: "ワークスペース"
+"Panes":
+  en: "Panes"
+  zh-TW: "窗格"
+  zh-CN: "窗格"
+  ja: "ペイン"
+"Go to Tab 1":
+  en: "Go to Tab 1"
+  zh-TW: "切換至分頁 1"
+  zh-CN: "切换至标签页 1"
+  ja: "タブ 1 に移動"
+"Go to Tab 2":
+  en: "Go to Tab 2"
+  zh-TW: "切換至分頁 2"
+  zh-CN: "切换至标签页 2"
+  ja: "タブ 2 に移動"
+"Go to Tab 3":
+  en: "Go to Tab 3"
+  zh-TW: "切換至分頁 3"
+  zh-CN: "切换至标签页 3"
+  ja: "タブ 3 に移動"
+"Go to Tab 4":
+  en: "Go to Tab 4"
+  zh-TW: "切換至分頁 4"
+  zh-CN: "切换至标签页 4"
+  ja: "タブ 4 に移動"
+"Go to Tab 5":
+  en: "Go to Tab 5"
+  zh-TW: "切換至分頁 5"
+  zh-CN: "切换至标签页 5"
+  ja: "タブ 5 に移動"
+"Go to Tab 6":
+  en: "Go to Tab 6"
+  zh-TW: "切換至分頁 6"
+  zh-CN: "切换至标签页 6"
+  ja: "タブ 6 に移動"
+"Go to Tab 7":
+  en: "Go to Tab 7"
+  zh-TW: "切換至分頁 7"
+  zh-CN: "切换至标签页 7"
+  ja: "タブ 7 に移動"
+"Go to Tab 8":
+  en: "Go to Tab 8"
+  zh-TW: "切換至分頁 8"
+  zh-CN: "切换至标签页 8"
+  ja: "タブ 8 に移動"

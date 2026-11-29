@@ -469,7 +469,7 @@ mod shared_row_tests {
         }
         assert_eq!(
             settings_support_counts(section("keyboard").unwrap()).actions,
-            1
+            2
         );
         assert_eq!(
             settings_support_counts(section("agentProfiles").unwrap()).actions,
@@ -477,8 +477,8 @@ mod shared_row_tests {
         );
         assert_eq!(
             settings_row_support("keyboard", "Reset Keyboard Shortcuts"),
-            SettingsRowSupport::Unavailable,
-            "Reset cannot claim capability until overrides exist"
+            SettingsRowSupport::OperationalAction,
+            "Reset uses the shared keyboard override CAS"
         );
         assert_eq!(
             shared_setting_row_path("editor", "Two-row tabs"),
@@ -605,6 +605,7 @@ pub enum SettingsOperationalAction {
     ViewHostProjectSettings,
     OpenQuotaOverview,
     SearchNativeKeyboardShortcuts,
+    ResetNativeKeyboardShortcuts,
     RefreshHostAgentProfiles,
     ConfigureNativeScrollback,
 }
@@ -621,6 +622,9 @@ pub fn settings_operational_action(
         ("quotas", "Provider Quotas") => Some(SettingsOperationalAction::OpenQuotaOverview),
         ("keyboard", "Search shortcuts") => {
             Some(SettingsOperationalAction::SearchNativeKeyboardShortcuts)
+        }
+        ("keyboard", "Reset Keyboard Shortcuts") => {
+            Some(SettingsOperationalAction::ResetNativeKeyboardShortcuts)
         }
         ("agentProfiles", "Agent Profiles") => {
             Some(SettingsOperationalAction::RefreshHostAgentProfiles)

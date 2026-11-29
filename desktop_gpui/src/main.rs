@@ -33,6 +33,7 @@ mod native_tab_file_actions;
 mod native_ui_icons;
 mod native_ui_theme;
 mod native_workbench_shortcuts;
+mod native_keyboard_settings_ui;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
@@ -1262,6 +1263,9 @@ struct Workbench {
     /// Prevent Host locale/placeholder refreshes from resetting the content scroll.
     settings_menu_last_query: String,
     settings_shortcut_search: Entity<QuickOpenInput>,
+    keyboard_settings: alera_gpui_desktop::shared_keyboard::SharedKeyboardSettings,
+    keyboard_recording: Option<native_keyboard_settings_ui::ShortcutRecording>,
+    keyboard_recording_error: Option<String>,
     /// Classic-style searchable theme pickers. Query is UI-only, not Host data.
     settings_editor_theme_search: Entity<QuickOpenInput>,
     settings_terminal_theme_search: Entity<QuickOpenInput>,
@@ -14191,6 +14195,7 @@ impl Render for Workbench {
 
         div()
             .size_full()
+            .key_context("AleraGpuiWorkbench")
             .relative()
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
                 let Some(drag) = this.sidebar_resize_drag else { return; };
@@ -19067,6 +19072,8 @@ fn main() {
                 KeyBinding::new("shift-f7", ConflictPreviousDifference, Some("AleraGpuiConflict")),
                 KeyBinding::new("alt-u", ConflictToggleContext, Some("AleraGpuiConflict")),
             ]);
+            native_keyboard_settings_ui::install_shared_keymap(&Default::default(), cx)
+                .expect("install Classic-compatible default keymap");
             let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
             gpui_kit::open_window(
                 WindowOptions {
@@ -19643,6 +19650,9 @@ fn main() {
                             settings_menu_search,
                             settings_menu_last_query: String::new(),
                             settings_shortcut_search,
+                            keyboard_settings: Default::default(),
+                            keyboard_recording: None,
+                            keyboard_recording_error: None,
                             settings_editor_theme_search,
                             settings_terminal_theme_search,
                             settings_exclusion_input,
@@ -19838,6 +19848,17 @@ fn main() {
                         workbench.refresh_agent_quotas(false, None, cx);
                         workbench
                     });
+                    // Only the settings recorder intercepts keystrokes; all normal
+                    // key dispatch uses GPUI's versioned Keymap.
+                    let recorder = view.downgrade();
+                    let recorder_window = window.window_handle();
+                    cx.intercept_keystrokes(move |event, window, cx| {
+                        if window.window_handle() == recorder_window
+                            && recorder.upgrade().is_some_and(|view| view.read(cx).keyboard_recording.is_some())
+                            && recorder.update(cx, |view, cx| view.capture_keyboard_recording(event, cx)).unwrap_or(false) {
+                            cx.stop_propagation();
+                        }
+                    }).detach();
                     view.update(cx, |view, cx| {
                         // Each GPUI input surface shares one Windows HWND; a
                         // logical focus switch does not emit WM_KILLFOCUS.

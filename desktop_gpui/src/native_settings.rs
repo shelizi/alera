@@ -190,6 +190,8 @@ impl NativeSettings {
                     "agents.quotaUnpinnedKeys"
                         | "editor.externalEditor"
                         | "agents.builtinMcpEnabled"
+                        | "keyboard.overrides"
+                        | "keyboard.terminalPolicy"
                 ) {
                     // Existing Host binaries without the new optional quota
                     // preference must not break all other shared settings.
@@ -918,7 +920,9 @@ mod tests {
             "agents.showTabTitlesInSidebar":true,
             "agents.showTaskSummariesInSidebar":false,
             "editor.quickOpenExcludedDirectories":["node_modules","target","Generated"],
-            "agents.quotaUnpinnedKeys":["claude:default","agy"]
+            "agents.quotaUnpinnedKeys":["claude:default","agy"],
+            "keyboard.overrides":{"newTerminalTab":["Mod+F8"],"closeTab":[]},
+            "keyboard.terminalPolicy":"terminalFirst"
         }});
         for path in alera_core::desktop_settings_contract::SHARED_DESKTOP_PATHS {
             assert!(
@@ -957,6 +961,16 @@ mod tests {
             "traditionalChinese",
             "Older Host without quota-pins key should still provide other shared settings",
         );
+        let mut old_keyboard_host = snapshot.clone();
+        old_keyboard_host["values"].as_object_mut().unwrap().remove("keyboard.overrides");
+        old_keyboard_host["values"].as_object_mut().unwrap().remove("keyboard.terminalPolicy");
+        assert_eq!(state.apply_shared_snapshot(&old_keyboard_host).unwrap(), "traditionalChinese");
+        let mut invalid_keyboard = snapshot.clone();
+        invalid_keyboard["values"]["keyboard.overrides"] = json!({"closeTab": null});
+        assert!(state.apply_shared_snapshot(&invalid_keyboard).is_err());
+        let mut invalid_policy = snapshot.clone();
+        invalid_policy["values"]["keyboard.terminalPolicy"] = json!("invalid");
+        assert!(state.apply_shared_snapshot(&invalid_policy).is_err());
         let mut invalid_extended = snapshot.clone();
         invalid_extended["values"]["terminal.cursorShape"] = json!("unexpected");
         assert!(state.apply_shared_snapshot(&invalid_extended).is_err());

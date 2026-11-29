@@ -172,6 +172,7 @@ impl Workbench {
                 .overlay_closable(true)
                 .on_cancel(move |_, _, cx| {
                     let _ = for_cancel.update(cx, |view, cx| {
+                        view.cancel_keyboard_recording();
                         view.settings_section = None;
                         view.settings_kit_dialog_open = false;
                         cx.notify();
@@ -984,6 +985,9 @@ impl Workbench {
         if self.explorer_action.is_some() {
             self.cancel_explorer_action(cx);
         }
+        if self.settings_section.as_deref() != Some(section) {
+            self.cancel_keyboard_recording();
+        }
         self.settings_section = Some(section.to_owned());
         let query = self.settings_menu_search.read(cx).query().to_owned();
         let scroll_target = catalog_section(section)
@@ -1004,6 +1008,7 @@ impl Workbench {
     }
 
     pub(super) fn dismiss_native_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_keyboard_recording();
         self.settings_section = None;
         self.settings_kit_dialog_open = false;
         window.close_dialog(cx);

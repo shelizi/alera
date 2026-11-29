@@ -82,6 +82,8 @@ fn default_value(path: &str) -> Result<Value> {
         "terminal.clipboardOnSelect" => json!(false),
         "editor.themeName" => json!("Alera"),
         "editor.autosaveDelaySeconds" => json!(1),
+        "keyboard.overrides" => json!({}),
+        "keyboard.terminalPolicy" => json!("appFirst"),
         "editor.quickOpenExcludedDirectories" => {
             crate::desktop_settings_contract::quick_open_default_excluded_directories_json()
         }
@@ -1311,6 +1313,31 @@ mod tests {
                 .unwrap(),
             "japanese"
         );
+    }
+
+    #[tokio::test]
+    async fn keyboard_cas_reads_classic_and_preserves_unrelated_and_future_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let defaults = store.desktop_shared_settings_snapshot().await.unwrap();
+        assert_eq!(defaults["values"]["keyboard.overrides"], json!({}));
+        assert_eq!(defaults["values"]["keyboard.terminalPolicy"], json!("appFirst"));
+        let classic = json!({"newTerminalTab": ["Mod+F8"], "closeTab": [], "futureAction": ["Mod+F10"]});
+        store.configuration_update_settings(json!({"keyboard": {"overrides": classic, "terminalPolicy":"terminalFirst"}, "editor":{"tabSize":8}})).await.unwrap();
+        let snapshot = store.desktop_shared_settings_snapshot().await.unwrap();
+        assert_eq!(snapshot["values"]["keyboard.overrides"], classic);
+        assert_eq!(snapshot["values"]["keyboard.terminalPolicy"], "terminalFirst");
+        let mut changed = classic.clone();
+        changed.as_object_mut().unwrap().remove("closeTab");
+        store.desktop_shared_compare_and_set("keyboard.overrides", &classic, &changed).await.unwrap();
+        assert!(store.desktop_shared_compare_and_set("keyboard.overrides", &classic, &json!({})).await.is_err());
+        assert!(store.desktop_shared_compare_and_set("keyboard.overrides", &changed, &json!({"newTerminalTab": null})).await.is_err());
+        store.desktop_shared_compare_and_set("keyboard.terminalPolicy", &json!("terminalFirst"), &json!("appFirst")).await.unwrap();
+        let saved = store.configuration_settings().await.unwrap();
+        assert_eq!(saved["keyboard"]["overrides"], changed);
+        assert_eq!(saved["keyboard"]["overrides"]["futureAction"], json!(["Mod+F10"]));
+        assert_eq!(saved["keyboard"]["terminalPolicy"], "appFirst");
+        assert_eq!(saved["editor"]["tabSize"], 8);
     }
 
     #[tokio::test]

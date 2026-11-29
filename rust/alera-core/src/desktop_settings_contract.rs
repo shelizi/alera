@@ -2,7 +2,7 @@
 //! This contract is intentionally free of the runtime/sqlite feature so the
 //! Native frontend, CLI and Host can all depend on one Rust Core vocabulary.
 //! Adding a path requires a Rust owner/validator and Classic migration test.
-pub const SHARED_DESKTOP_PATHS: [&str; 34] = [
+pub const SHARED_DESKTOP_PATHS: [&str; 36] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -37,11 +37,13 @@ pub const SHARED_DESKTOP_PATHS: [&str; 34] = [
     "agents.showTaskSummariesInSidebar",
     "editor.quickOpenExcludedDirectories",
     "agents.quotaUnpinnedKeys",
+    "keyboard.overrides",
+    "keyboard.terminalPolicy",
 ];
 
 /// CLI/Agent-facing writes stay narrower than owner-backed Classic Settings.
 /// An Agent cannot silently disable destructive confirmation switches.
-pub const CLI_WRITABLE_PATHS: [&str; 31] = [
+pub const CLI_WRITABLE_PATHS: [&str; 33] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -73,6 +75,8 @@ pub const CLI_WRITABLE_PATHS: [&str; 31] = [
     "agents.showTaskSummariesInSidebar",
     "editor.quickOpenExcludedDirectories",
     "agents.quotaUnpinnedKeys",
+    "keyboard.overrides",
+    "keyboard.terminalPolicy",
 ];
 
 /// Already-Classic-portable, reviewed non-secret UI fields.
@@ -125,12 +129,18 @@ pub fn extended_portable(path: &str) -> bool {
             | "agents.showTabTitlesInSidebar"
             | "agents.showTaskSummariesInSidebar"
             | "editor.quickOpenExcludedDirectories"
+            | "keyboard.overrides"
+            | "keyboard.terminalPolicy"
     )
 }
 
 /// Readback contract is available to Native even without the SQLite runtime.
 pub fn valid_extended_portable(path: &str, value: &serde_json::Value) -> bool {
     match path {
+        "keyboard.overrides" => valid_keyboard_overrides(value),
+        "keyboard.terminalPolicy" => value
+            .as_str()
+            .is_some_and(|policy| matches!(policy, "appFirst" | "terminalFirst")),
         "editor.quickOpenExcludedDirectories" => value.as_array().is_some_and(|items| {
             items.len() <= 128 && {
                 let mut seen = std::collections::HashSet::new();
@@ -169,6 +179,24 @@ pub fn valid_extended_portable(path: &str, value: &serde_json::Value) -> bool {
         _ => false,
     }
 }
+
+/// Match Classic's portable keyboard map shape. Unknown action names and
+/// chord strings are retained verbatim; the UI parses only supported chords.
+/// Never interpret an arbitrary settings object or command as a binding.
+pub fn valid_keyboard_overrides(value: &serde_json::Value) -> bool {
+    value.as_object().is_some_and(|overrides| {
+        overrides.values().all(|chords| {
+            chords
+                .as_array()
+                .is_some_and(|items| items.iter().all(serde_json::Value::is_string))
+        })
+    })
+}
+
+/// Limit each JSON argument to leave room for both escaped CAS arguments
+/// in Windows' process command line. Larger Classic maps remain readable
+/// and intact; Native must not truncate them to perform an edit.
+pub const MAX_KEYBOARD_CLI_VALUE_BYTES: usize = 7 * 1024;
 
 /// A Quick Open exclusion is one directory *name*, never a filesystem path.
 pub fn valid_excluded_directory_name(name: &str) -> bool {
@@ -218,7 +246,7 @@ pub fn cli_writable(path: &str) -> bool {
     CLI_WRITABLE_PATHS.contains(&path)
 }
 
-/// CLI only accepts scalars except for the reviewed Classic quota pin array.
+/// CLI only accepts scalars and specifically reviewed structured preferences.
 /// Never broaden arbitrary shared Settings or credential writes.
 pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
     if !cli_writable(path) {
@@ -232,6 +260,12 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
         value.is_boolean()
     } else if path == "agents.quotaUnpinnedKeys" {
         valid_quota_unpinned_keys(value)
+    } else if path == "keyboard.overrides" {
+        valid_keyboard_overrides(value)
+            && serde_json::to_vec(value)
+                .is_ok_and(|bytes| bytes.len() <= MAX_KEYBOARD_CLI_VALUE_BYTES)
+    } else if path == "keyboard.terminalPolicy" {
+        valid_extended_portable(path, value)
     } else {
         !value.is_array() && !value.is_object()
     }
@@ -241,6 +275,37 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn keyboard_projection_accepts_classic_three_states_and_preserves_future_action_names() {
+        use serde_json::json;
+        let value =
+            json!({"newTerminalTab": ["Mod+T"], "closeTab": [], "futureAction": ["FutureKey"]});
+        assert!(valid_extended_portable("keyboard.overrides", &value));
+        assert!(cli_set_value_allowed("keyboard.overrides", &value));
+        assert!(cli_set_value_allowed("keyboard.overrides", &json!({})));
+        for invalid in [
+            json!([]),
+            json!({"closeTab": null}),
+            json!({"closeTab": "Mod+W"}),
+            json!({"closeTab": [42]}),
+        ] {
+            assert!(!valid_extended_portable("keyboard.overrides", &invalid));
+            assert!(!cli_set_value_allowed("keyboard.overrides", &invalid));
+        }
+        let large = json!({"futureAction": ["x".repeat(MAX_KEYBOARD_CLI_VALUE_BYTES)]});
+        assert!(valid_keyboard_overrides(&large));
+        assert!(!cli_set_value_allowed("keyboard.overrides", &large));
+        assert!(cli_set_value_allowed(
+            "keyboard.terminalPolicy",
+            &json!("terminalFirst")
+        ));
+        assert!(!cli_set_value_allowed(
+            "keyboard.terminalPolicy",
+            &json!("unknown")
+        ));
+        assert!(!cli_set_value_allowed("general.language", &value));
+    }
 
     #[test]
     fn cli_set_accepts_only_validated_quota_pin_arrays_not_arbitrary_objects_or_lists() {
