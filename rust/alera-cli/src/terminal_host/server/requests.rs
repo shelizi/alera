@@ -450,14 +450,21 @@ impl ServerActor {
                 result["text"] = Value::String(text);
                 Ok(result)
             }
-            "resize" | "terminal.externalAttach.resize" => {
+            "resize" | "terminal.externalAttach.resize" | "terminal.resizeObserved" => {
                 self.require_auth(client_id)?;
                 let external = request_type == "terminal.externalAttach.resize";
-                let session_id = if external {
+                let observed = request_type == "terminal.resizeObserved";
+                let session_id = if observed {
+                    self.require_observed_terminal_owner(client_id, payload)?
+                } else if external {
                     self.verify_external_attach_operation(payload, true)?
                 } else {
                     self.require_session(payload)?
                 };
+                if observed && !(payload.get("cols").and_then(Value::as_u64).is_some_and(|n| (20..=512).contains(&n))
+                    && payload.get("rows").and_then(Value::as_u64).is_some_and(|n| (5..=200).contains(&n))) {
+                    return Err(HostError::state("Invalid observed terminal viewport."));
+                }
                 let cols = int_or(payload, "cols", 80) as u16;
                 let rows = int_or(payload, "rows", 24) as u16;
                 if external && (!(1..=512).contains(&int_or(payload, "cols", 80))
@@ -486,12 +493,20 @@ impl ServerActor {
                     .sessions
                     .get(&session_id)
                     .map(|session| session.current_dims);
-                Ok(json!({
+                let mut result = json!({
                     "applied": applied,
                     "deferred": !applied,
                     "cols": actual.map_or(cols, |dims| dims.0),
                     "rows": actual.map_or(rows, |dims| dims.1),
-                }))
+                });
+                if observed {
+                    // A narrowly scoped receipt for this connection's lease.
+                    // The legacy resize response keeps its existing shape.
+                    for field in ["sessionId", "workspaceId", "tabId", "viewLeaseId"] {
+                        result[field] = payload[field].clone();
+                    }
+                }
+                Ok(result)
             }
             "terminal.reclaim" => {
                 self.require_auth(client_id)?;

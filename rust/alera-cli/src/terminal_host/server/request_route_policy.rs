@@ -462,7 +462,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "terminal.externalAttach.write" => local_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::WriteExternalAttach,
         )),
-        "terminal.externalAttach.inspect" | "terminal.externalAttach.resize" => LOCAL_CONFLICT,
+        "terminal.externalAttach.inspect" | "terminal.externalAttach.resize"
+        | "terminal.resizeObserved" => LOCAL_CONFLICT,
         "terminal.externalAttach.read" => LOCAL,
         "terminal.pulse.configure" => local_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::PulseConfigure,

@@ -2,12 +2,16 @@
 //! stream. Window close is re-docking, never Host terminate/restart.
 use super::*;
 use alera_gpui_desktop::detached_host_tab::DetachedHostTab;
+use alera_gpui_desktop::detached_viewport::DetachedViewportGate;
+use alera_gpui_desktop::terminal_stream_bridge::{ObservedResizeOutcome, StreamSessionIdentity};
 use alera_gpui_desktop::vt_screen::StyledRow;
 
 pub(super) struct DetachedHostWindow {
     pub placement: DetachedHostTab,
     main: gpui::AnyWindowHandle,
     child: Option<gpui::AnyWindowHandle>,
+    viewport: DetachedViewportGate,
+    viewport_status: Option<&'static str>,
 }
 
 struct DetachedTerminalView {
@@ -17,6 +21,7 @@ struct DetachedTerminalView {
     focus: gpui::FocusHandle,
     feedback: Option<String>,
     last_title: String,
+    last_proposed_viewport: Option<(u16, u16)>,
 }
 
 impl Workbench {
@@ -44,6 +49,7 @@ impl Workbench {
             && self.mixed_tabs.contains(id)
             && self.mixed_layout_restore.is_none()
             && self.terminal_panes.secondary.is_none()
+            && !self.main_terminal_resize_inflight.contains(&target.handle)
             && !self.terminal_key_sending
             && self.terminal_key_queue.is_empty()
             && !self.terminal_input.read(cx).composing()
@@ -150,6 +156,8 @@ impl Workbench {
             placement: placement.clone(),
             main,
             child: None,
+            viewport: DetachedViewportGate::default(),
+            viewport_status: None,
         });
         self.clear_terminal_text_inputs(cx);
         self.terminal_line_selection = None;
@@ -285,6 +293,15 @@ impl Workbench {
             return None;
         }
         let entry = self.detached_host_window.take()?;
+        // Normal close waits for the outstanding receipt. If the platform
+        // destroys the window anyway, retire the connection's old lease
+        // before the main viewport can dispatch further geometry.
+        if entry.viewport.pending() {
+            self.terminal_stream = None;
+            self.terminals.invalidate_stream_observers();
+            self.terminal_stream_retry.recovered(Instant::now());
+        }
+        self.terminal_auto_resize.clear();
         self.sync_mixed_tabs(cx);
         let id = entry.placement.restore(
             self.workspace_generation,
@@ -351,6 +368,129 @@ impl Workbench {
             return None;
         }
         self.terminals.index_for_context(&placement.target)
+    }
+
+    fn observe_detached_viewport(
+        &mut self,
+        placement: &DetachedHostTab,
+        dims: Option<(u16, u16)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.detached_live_index(placement).is_none() {
+            return;
+        }
+        if let Some(entry) = self.detached_host_window.as_mut() {
+            if entry.viewport.observe(dims, Instant::now()) {
+                entry.viewport_status = None;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn detached_resize_stream_lost(&mut self) {
+        if let Some(entry) = self.detached_host_window.as_mut() {
+            if entry.viewport.stream_lost() {
+                entry.viewport_status =
+                    Some("Detached terminal resize not confirmed; change window size to retry");
+            }
+        }
+    }
+
+    pub(super) fn flush_detached_viewport(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let Some(entry) = self.detached_host_window.as_ref() else {
+            return;
+        };
+        if entry.viewport.timed_out(now) {
+            // Bound the handoff wait even if the CLI/Host never replies.
+            // No repeating unconfirmed resize at the same geometry.
+            self.detached_resize_stream_lost();
+            self.terminal_stream = None;
+            self.terminals.invalidate_stream_observers();
+            self.terminal_stream_retry.failed(now);
+            cx.notify();
+            return;
+        }
+        let target = entry.placement.target.clone();
+        let Some(dims) = entry.viewport.ready(now) else {
+            return;
+        };
+        if entry.child.is_none()
+            || !entry
+                .placement
+                .still_live(self.workspace_generation, &self.terminals)
+            || !self.terminals.observed_screen_ready(&target)
+            || self.main_terminal_resize_inflight.contains(&target.handle)
+        {
+            return;
+        }
+        let Some(id) = self.terminal_stream.as_mut().and_then(|stream| {
+            stream.resize_observed(
+                &target.handle,
+                target.workspace_id(),
+                target.tab_id(),
+                dims.0,
+                dims.1,
+            )
+        }) else {
+            return;
+        };
+        if let Some(entry) = self.detached_host_window.as_mut() {
+            entry.viewport.sent(id, dims, now);
+            entry.viewport_status = Some("Confirming detached terminal viewport");
+        }
+        cx.notify();
+    }
+
+    pub(super) fn apply_detached_viewport_receipt(
+        &mut self,
+        request_id: u64,
+        identity: &StreamSessionIdentity,
+        outcome: ObservedResizeOutcome,
+    ) -> bool {
+        let Some(entry) = self.detached_host_window.as_mut() else {
+            return false;
+        };
+        if !entry.placement.matches_triple(
+            &identity.session_id,
+            &identity.workspace_id,
+            &identity.tab_id,
+        ) || !entry.viewport.complete(request_id)
+        {
+            return false;
+        }
+        let target = entry.placement.target.clone();
+        if !entry
+            .placement
+            .still_live(self.workspace_generation, &self.terminals)
+        {
+            entry.viewport_status = Some("Original Terminal is no longer available");
+            return true;
+        }
+        let dims = match outcome {
+            ObservedResizeOutcome::Applied { cols, rows } => {
+                entry.viewport_status = None;
+                Some((cols, rows))
+            }
+            ObservedResizeOutcome::Deferred { cols, rows } => {
+                entry.viewport_status = Some("Mobile client controls terminal viewport");
+                Some((cols, rows))
+            }
+            ObservedResizeOutcome::Rejected => {
+                entry.viewport_status =
+                    Some("Detached terminal resize not confirmed; change window size to retry");
+                None
+            }
+        };
+        // Apply the actual geometry acknowledged by the original Host lease,
+        // including the phone's actual geometry when the desktop is deferred.
+        if let Some((cols, rows)) = dims {
+            if self.terminals.observed_screen_ready(&target) {
+                self.terminals
+                    .apply_host_accepted_viewport(&target, cols, rows);
+            }
+        }
+        true
     }
 
     /// No handle-only CLI fallback, even when the stream is reconnecting.
@@ -427,6 +567,7 @@ impl DetachedTerminalView {
             focus,
             feedback: None,
             last_title: String::new(),
+            last_proposed_viewport: None,
         }
     }
 
@@ -449,6 +590,17 @@ impl DetachedTerminalView {
     fn can_return(&mut self, cx: &mut Context<Self>) -> bool {
         if self.input.read(cx).composing() {
             self.feedback = Some("Finish composing before returning the detached terminal".into());
+            cx.notify();
+            false
+        } else if self.owner.upgrade().is_some_and(|owner| {
+            owner
+                .read(cx)
+                .detached_host_window
+                .as_ref()
+                .is_some_and(|entry| entry.placement == self.placement && entry.viewport.pending())
+        }) {
+            // A late resize must not override the returned main pane.
+            // The lifecycle poll bounds this wait and retires a lost lease.
             cx.notify();
             false
         } else {
@@ -579,6 +731,7 @@ impl Render for DetachedTerminalView {
         let mut cursor = (0, 0);
         let mut connected = false;
         let mut original_exists = false;
+        let mut viewport_status = None;
         if let Some(owner) = self.owner.upgrade() {
             let view = owner.read(cx);
             locale = view.settings_menu_locale;
@@ -607,6 +760,10 @@ impl Render for DetachedTerminalView {
             {
                 if let Some(index) = view.detached_index() {
                     let tab = &view.terminals.tabs[index];
+                    viewport_status = view
+                        .detached_host_window
+                        .as_ref()
+                        .and_then(|entry| entry.viewport_status);
                     title = view
                         .host_title_snapshot(&self.placement.target)
                         .and_then(|snapshot| snapshot.title.clone())
@@ -654,6 +811,28 @@ impl Render for DetachedTerminalView {
             }
         };
         let viewport = window.viewport_size();
+        let desired = original_exists
+            .then(|| {
+                estimate_terminal_viewport_with_cell_metrics(
+                    f32::from(viewport.width),
+                    (f32::from(viewport.height) - 38.0).max(0.0),
+                    cell_width,
+                    line_px,
+                )
+            })
+            .flatten();
+        if self.last_proposed_viewport != desired {
+            self.last_proposed_viewport = desired;
+            let placement = self.placement.clone();
+            let owner = self.owner.clone();
+            // Child renders may be triggered by a main entity notification.
+            // Publish changed geometry outside render and avoid repaint loops.
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    view.observe_detached_viewport(&placement, desired, cx)
+                });
+            });
+        }
         let anchor = terminal_ime_anchor_with_cell_metrics(
             cursor,
             f32::from(viewport.width),
@@ -666,7 +845,7 @@ impl Render for DetachedTerminalView {
         let status = if let Some(feedback) = self.feedback.as_ref() {
             tr(locale, feedback)
         } else if connected {
-            tr(locale, "Detached Terminal")
+            tr(locale, viewport_status.unwrap_or("Detached Terminal"))
         } else if original_exists {
             tr(locale, "Waiting for original Host terminal stream")
         } else {

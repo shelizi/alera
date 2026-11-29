@@ -23,10 +23,7 @@ pub const STREAM_EVENT_BUDGET_PER_TICK: usize = 128;
 /// Adding or reordering previews must not tear down the shared Host stream:
 /// all existing VT screens already have a valid authenticated subscription.
 /// Removing/recycling a tab, however, must release the old Host view lease.
-pub fn terminal_stream_views_need_restart(
-    old: &[(String, u64)],
-    new: &[(String, u64)],
-) -> bool {
+pub fn terminal_stream_views_need_restart(old: &[(String, u64)], new: &[(String, u64)]) -> bool {
     old.iter().any(|view| !new.contains(view))
 }
 
@@ -85,6 +82,58 @@ impl StreamSessionIdentity {
     }
 }
 
+/// Scoped geometry acknowledgement. Only a validated Host response
+/// supplies actual dimensions; old Hosts never become an implicit success.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObservedResizeOutcome {
+    Applied { cols: u16, rows: u16 },
+    Deferred { cols: u16, rows: u16 },
+    Rejected,
+}
+
+#[derive(Debug, Clone)]
+struct PendingObservedResize {
+    identity: StreamSessionIdentity,
+    cols: u16,
+    rows: u16,
+}
+
+impl PendingObservedResize {
+    fn outcome(&self, ok: bool, payload: &Value) -> ObservedResizeOutcome {
+        let identity = &self.identity;
+        if !ok
+            || payload.get("sessionId").and_then(Value::as_str) != Some(&identity.session_id)
+            || payload.get("workspaceId").and_then(Value::as_str) != Some(&identity.workspace_id)
+            || payload.get("tabId").and_then(Value::as_str) != Some(&identity.tab_id)
+            || payload.get("viewLeaseId").and_then(Value::as_str) != Some(&identity.lease_id)
+        {
+            return ObservedResizeOutcome::Rejected;
+        }
+        let Some(cols) = payload
+            .get("cols")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=512).contains(n))
+        else {
+            return ObservedResizeOutcome::Rejected;
+        };
+        let Some(rows) = payload
+            .get("rows")
+            .and_then(Value::as_u64)
+            .filter(|n| (1..=200).contains(n))
+        else {
+            return ObservedResizeOutcome::Rejected;
+        };
+        let (cols, rows) = (cols as u16, rows as u16);
+        match (payload["applied"].as_bool(), payload["deferred"].as_bool()) {
+            (Some(true), Some(false)) if (cols, rows) == (self.cols, self.rows) => {
+                ObservedResizeOutcome::Applied { cols, rows }
+            }
+            (Some(false), Some(true)) => ObservedResizeOutcome::Deferred { cols, rows },
+            _ => ObservedResizeOutcome::Rejected,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum StreamViewUpdate {
     /// Hidden tab's existing Worker is registered with the restarted Host.
@@ -112,6 +161,11 @@ pub enum StreamViewUpdate {
     },
     AgentPresenceChanged {
         changes: Option<Vec<AgentPresenceChange>>,
+    },
+    ViewportResize {
+        request_id: u64,
+        identity: StreamSessionIdentity,
+        outcome: ObservedResizeOutcome,
     },
     Failed(String),
     Disconnected,
@@ -170,6 +224,7 @@ pub enum StreamEvent {
 #[derive(Default)]
 struct StreamSubscriptions {
     pending: HashMap<u64, StreamSessionIdentity>,
+    pending_resizes: HashMap<u64, PendingObservedResize>,
     active: HashMap<String, StreamSessionIdentity>,
     rejected: HashSet<String>,
     buffered: HashMap<String, Vec<Vec<u8>>>,
@@ -200,6 +255,19 @@ impl StreamSubscriptions {
                 payload,
                 error,
             } => {
+                if let Some(resize) = self.pending_resizes.remove(&request_id) {
+                    let outcome =
+                        if self.active.get(&resize.identity.session_id) == Some(&resize.identity) {
+                            resize.outcome(ok, &payload)
+                        } else {
+                            ObservedResizeOutcome::Rejected
+                        };
+                    return vec![StreamViewUpdate::ViewportResize {
+                        request_id,
+                        identity: resize.identity,
+                        outcome,
+                    }];
+                }
                 let Some(identity) = self.pending.remove(&request_id) else {
                     return if ok {
                         Vec::new()
@@ -505,6 +573,23 @@ pub fn observed_write_request(
     })
 }
 
+/// Never use the old handle-only resize command for an independent window.
+fn observed_resize_request(
+    request_id: u64,
+    identity: &StreamSessionIdentity,
+    cols: u16,
+    rows: u16,
+) -> Value {
+    json!({
+        "id": request_id, "type": "resizeObserved",
+        "payload": {
+            "sessionId": identity.session_id, "workspaceId": identity.workspace_id,
+            "tabId": identity.tab_id, "viewLeaseId": identity.lease_id,
+            "cols": cols, "rows": rows,
+        }
+    })
+}
+
 pub fn native_stream_cli_args(runtime_dir: &Path) -> Vec<OsString> {
     terminal_cli_arguments(runtime_dir, &[OsString::from("stream")])
 }
@@ -739,6 +824,44 @@ impl NativeTerminalStreamBridge {
             .is_ok()
     }
 
+    /// One request in flight per lease, bounded by the existing private IPC
+    /// queue. Refusals are scoped resize receipts, not broken VT streams.
+    pub fn resize_observed(
+        &mut self,
+        session_id: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Option<u64> {
+        let identity = self.subscriptions.active.get(session_id)?.clone();
+        if !identity.same_host_tab(session_id, workspace_id, tab_id)
+            || !(20..=512).contains(&cols)
+            || !(5..=200).contains(&rows)
+            || self.subscriptions.pending_resizes.len() >= 8
+            || self
+                .subscriptions
+                .pending_resizes
+                .values()
+                .any(|pending| pending.identity == identity)
+        {
+            return None;
+        }
+        let id = self.next_request_id();
+        self.requests
+            .try_send(observed_resize_request(id, &identity, cols, rows))
+            .ok()?;
+        self.subscriptions.pending_resizes.insert(
+            id,
+            PendingObservedResize {
+                identity,
+                cols,
+                rows,
+            },
+        );
+        Some(id)
+    }
+
     pub fn poll_updates(&mut self) -> Vec<StreamViewUpdate> {
         for _ in 0..STREAM_EVENT_BUDGET_PER_TICK {
             if self.ready_updates.len() >= 16 {
@@ -873,16 +996,20 @@ mod subscription_tests {
         let b = ("host-b".to_owned(), 9);
         assert!(!terminal_stream_views_need_restart(&[], &[a.clone()]));
         assert!(!terminal_stream_views_need_restart(
-            &[a.clone()], &[a.clone(), b.clone()]
+            &[a.clone()],
+            &[a.clone(), b.clone()]
         ));
         assert!(!terminal_stream_views_need_restart(
-            &[a.clone(), b.clone()], &[b.clone(), a.clone()]
+            &[a.clone(), b.clone()],
+            &[b.clone(), a.clone()]
         ));
         assert!(terminal_stream_views_need_restart(
-            &[a.clone(), b.clone()], &[a.clone()]
+            &[a.clone(), b.clone()],
+            &[a.clone()]
         ));
         assert!(terminal_stream_views_need_restart(
-            &[a.clone()], &[("host-a".to_owned(), 8)]
+            &[a.clone()],
+            &[("host-a".to_owned(), 8)]
         ));
     }
     #[test]
@@ -916,7 +1043,10 @@ mod subscription_tests {
         assert!(
             matches!(&updates[0], StreamViewUpdate::Snapshot { bytes, cursor: 3, .. } if bytes==b"old")
         );
-        assert!(matches!(&updates[1], StreamViewUpdate::SnapshotComplete { .. }));
+        assert!(matches!(
+            &updates[1],
+            StreamViewUpdate::SnapshotComplete { .. }
+        ));
         assert!(matches!(&updates[2], StreamViewUpdate::Output { bytes, .. } if bytes==b"new"));
         assert!(sessions.active("pty-1", "ws-1", "tab-1"));
         assert!(!sessions.active("pty-1", "wrong-worktree", "tab-1"));
@@ -1008,6 +1138,123 @@ mod tests {
         assert!(gate.can_attempt(tick));
         gate.failed(tick);
         assert!(gate.can_attempt(tick + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn observed_resize_receipts_are_scoped_and_never_invalidate_the_stream_on_rejection() {
+        let identity = StreamSessionIdentity {
+            session_id: "pty-1".into(),
+            workspace_id: "ws-1".into(),
+            tab_id: "tab-1".into(),
+            lease_id: "lease-1".into(),
+        };
+        let packet = observed_resize_request(9, &identity, 120, 40);
+        assert_eq!(packet["type"], "resizeObserved");
+        assert_eq!(packet["payload"]["viewLeaseId"], "lease-1");
+        assert_eq!(packet["payload"].as_object().unwrap().len(), 6);
+        let mut subscriptions = StreamSubscriptions::default();
+        subscriptions
+            .active
+            .insert("pty-1".into(), identity.clone());
+        let mut reply = packet["payload"].clone();
+        reply["applied"] = json!(true);
+        reply["deferred"] = json!(false);
+        let cases = [
+            (
+                true,
+                reply.clone(),
+                ObservedResizeOutcome::Applied {
+                    cols: 120,
+                    rows: 40,
+                },
+            ),
+            (false, Value::Null, ObservedResizeOutcome::Rejected),
+            (true, json!({}), ObservedResizeOutcome::Rejected),
+            (
+                true,
+                {
+                    let mut p = reply.clone();
+                    p["viewLeaseId"] = json!("other");
+                    p
+                },
+                ObservedResizeOutcome::Rejected,
+            ),
+            (
+                true,
+                {
+                    let mut p = reply.clone();
+                    p["cols"] = json!(80);
+                    p
+                },
+                ObservedResizeOutcome::Rejected,
+            ),
+            (
+                true,
+                {
+                    let mut p = reply.clone();
+                    p["deferred"] = json!(true);
+                    p
+                },
+                ObservedResizeOutcome::Rejected,
+            ),
+            (
+                true,
+                {
+                    let mut p = reply.clone();
+                    p["applied"] = json!(false);
+                    p["deferred"] = json!(true);
+                    p["cols"] = json!(48);
+                    p["rows"] = json!(22);
+                    p
+                },
+                ObservedResizeOutcome::Deferred { cols: 48, rows: 22 },
+            ),
+        ];
+        for (index, (ok, payload, expected)) in cases.into_iter().enumerate() {
+            let request_id = 10 + index as u64;
+            subscriptions.pending_resizes.insert(
+                request_id,
+                PendingObservedResize {
+                    identity: identity.clone(),
+                    cols: 120,
+                    rows: 40,
+                },
+            );
+            let updates = subscriptions.process(StreamEvent::Response {
+                request_id,
+                ok,
+                payload,
+                error: None,
+            });
+            assert!(
+                matches!(updates.as_slice(), [StreamViewUpdate::ViewportResize { request_id: id, identity: actual, outcome }]
+                if *id == request_id && actual == &identity && *outcome == expected)
+            );
+            assert!(subscriptions.active("pty-1", "ws-1", "tab-1"));
+            assert!(subscriptions.pending_resizes.is_empty());
+        }
+        subscriptions.pending_resizes.insert(
+            99,
+            PendingObservedResize {
+                identity: identity.clone(),
+                cols: 120,
+                rows: 40,
+            },
+        );
+        subscriptions.active.get_mut("pty-1").unwrap().lease_id = "new-lease".into();
+        let updates = subscriptions.process(StreamEvent::Response {
+            request_id: 99,
+            ok: true,
+            payload: reply,
+            error: None,
+        });
+        assert!(matches!(
+            updates.as_slice(),
+            [StreamViewUpdate::ViewportResize {
+                outcome: ObservedResizeOutcome::Rejected,
+                ..
+            }]
+        ));
     }
 
     #[test]

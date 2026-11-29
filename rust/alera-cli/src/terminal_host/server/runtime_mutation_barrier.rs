@@ -20,6 +20,7 @@ mod tests {
             "terminal.externalAttach.inspect",
             "terminal.externalAttach.write",
             "terminal.externalAttach.resize",
+            "terminal.resizeObserved",
             "codex.turn.start",
             "codex.thread.resume",
             "codex.response",

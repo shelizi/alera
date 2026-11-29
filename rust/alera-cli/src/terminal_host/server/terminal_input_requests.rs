@@ -81,14 +81,11 @@ impl ServerActor {
         Ok(true)
     }
 
-    /// Session-specific Native input must stay bound to the same live Host
-    /// view after a worktree transfer. No SQLite round trip per keystroke.
-    pub(super) fn queue_observed_terminal_input(
-        &mut self,
-        client_id: u64,
-        request_id: i64,
-        payload: &Value,
-    ) -> HostResult<bool> {
+    /// Native stream operations are bound to the original live view lease,
+    /// including when the tab has moved between worktrees.
+    pub(super) fn require_observed_terminal_owner(
+        &self, client_id: u64, payload: &Value,
+    ) -> HostResult<String> {
         let session_id = self.require_session(payload)?;
         let workspace_id = payload.get("workspaceId").and_then(Value::as_str);
         let tab_id = payload.get("tabId").and_then(Value::as_str);
@@ -101,9 +98,21 @@ impl ServerActor {
         });
         if !authorized {
             return Err(HostError::state(
-                "Terminal input requires the observed live Workspace, Tab and view lease.",
+                "Terminal operation requires the observed live Workspace, Tab and view lease.",
             ));
         }
+        Ok(session_id)
+    }
+
+    /// Session-specific Native input must stay bound to the same live Host
+    /// view after a worktree transfer. No SQLite round trip per keystroke.
+    pub(super) fn queue_observed_terminal_input(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<bool> {
+        self.require_observed_terminal_owner(client_id, payload)?;
         self.queue_terminal_input(client_id, request_id, payload)
     }
 

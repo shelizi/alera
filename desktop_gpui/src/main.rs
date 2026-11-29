@@ -1393,6 +1393,9 @@ struct Workbench {
     terminal_key_queue_target: Option<TerminalTabContextTarget>,
     terminal_key_sending: bool,
     terminal_auto_resize: TerminalAutoResizeGate,
+    // Outstanding legacy main-window resize calls must finish before the
+    // same Host handle can move to the independent observed viewport.
+    main_terminal_resize_inflight: Vec<String>,
     terminal_line_selection: Option<TerminalLineSelection>,
     terminal_create_flow: TerminalCreateFlow,
     terminal_create_journal: Option<PendingHostCreate>,
@@ -9591,6 +9594,7 @@ impl Workbench {
         {
             self.terminal_auto_resize.suspend_until_changed(&target);
         }
+        self.main_terminal_resize_inflight.push(handle.clone());
         self.terminals.status = format!("Requesting Host viewport {cols}×{rows}…");
         cx.notify();
         cx.spawn(async move |view, cx| {
@@ -9599,6 +9603,7 @@ impl Workbench {
                 bridge.resize_terminal(&request_handle, cols, rows)
             }).await;
             view.update(cx, |view, cx| {
+                view.finish_main_terminal_resize(&handle);
                 if view.workspace_generation != generation || !view.terminals.active().is_some_and(|tab| {
                     tab.handle == handle && tab.tab_id == tab_id
                 }) {
@@ -9637,7 +9642,14 @@ impl Workbench {
     /// Run from the existing Workbench lifecycle poll, never from render.
     /// Each pending viewport is bound to one exact still-live Host tab and
     /// is dispatched through the allowlisted, non-starting CLI resize verb.
+    fn finish_main_terminal_resize(&mut self, handle: &str) {
+        if let Some(index) = self.main_terminal_resize_inflight.iter().position(|value| value == handle) {
+            self.main_terminal_resize_inflight.swap_remove(index);
+        }
+    }
+
     fn flush_auto_terminal_resizes(&mut self, cx: &mut Context<Self>) {
+        self.flush_detached_viewport(cx);
         let Some(bridge) = self.runtime_bridge.clone() else {
             return;
         };
@@ -9658,11 +9670,13 @@ impl Workbench {
             let generation = self.workspace_generation;
             let (cols, rows) = (change.cols, change.rows);
             let bridge = bridge.clone();
+            self.main_terminal_resize_inflight.push(handle.clone());
             cx.spawn(async move |view, cx| {
                 let result = cx.background_spawn(async move {
                     bridge.resize_terminal(&handle, cols, rows)
                 }).await;
                 view.update(cx, |view, cx| {
+                    view.finish_main_terminal_resize(&target.handle);
                     if view.workspace_generation != generation
                         || view.host_tab_is_detached(&target)
                         || !view.terminals.context_target_is_live(&target)
@@ -12400,6 +12414,7 @@ impl Workbench {
                 // A tab was closed or its Host identity was recycled. Drop
                 // stale leases before reopening. Merely adding/reordering
                 // tabs must NOT replay every other Agent's history.
+                self.detached_resize_stream_lost();
                 self.terminal_stream = None;
                 self.terminals.invalidate_stream_observers();
                 self.terminal_stream_retry.recovered(Instant::now());
@@ -12579,6 +12594,9 @@ impl Workbench {
                         self.refresh_terminals(cx);
                     }
                 }
+                StreamViewUpdate::ViewportResize { request_id, identity, outcome } => {
+                    repaint |= self.apply_detached_viewport_receipt(request_id, &identity, outcome);
+                }
                 StreamViewUpdate::Failed(reason) => {
                     // A resync, failed lease, or refused input invalidates
                     // incremental output. Rehydrate from retained Host
@@ -12601,6 +12619,7 @@ impl Workbench {
         }
         if disconnected {
             self.agent_notification_delivery.on_host_reconnected();
+            self.detached_resize_stream_lost();
             self.terminal_stream = None;
             self.terminals.invalidate_stream_observers();
             self.terminal_stream_retry.failed(Instant::now());
@@ -12671,7 +12690,8 @@ impl Workbench {
                 let next = view.update(cx, |view, cx| {
                     view.pump_native_terminal_stream(cx);
                     let foreground = view.center_view == CenterView::Terminal
-                        || view.mixed_panes.background_host_target().is_some();
+                        || view.mixed_panes.background_host_target().is_some()
+                        || view.detached_index().is_some();
                     let next_wake = TerminalPollCadence::wake_interval(
                         view.terminal_stream.is_some(),
                         foreground,
@@ -19659,6 +19679,7 @@ fn main() {
                             terminal_key_queue_target: None,
                             terminal_key_sending: false,
                             terminal_auto_resize: TerminalAutoResizeGate::default(),
+                            main_terminal_resize_inflight: Vec::new(),
                             terminal_line_selection: None,
                             terminal_create_flow: TerminalCreateFlow::default(),
                             terminal_create_journal: None,

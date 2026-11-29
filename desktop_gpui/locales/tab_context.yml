@@ -336,3 +336,18 @@ _version: 2
   zh-TW: "請先移回獨立終端機，再使用舊版終端機分割"
   zh-CN: "请先移回独立终端，再使用旧版终端分割"
   ja: "旧式のターミナル分割を使用する前に独立ターミナルを戻してください"
+"Confirming detached terminal viewport":
+  en: "Confirming detached terminal viewport"
+  zh-TW: "正在確認獨立終端機尺寸"
+  zh-CN: "正在确认独立终端尺寸"
+  ja: "独立ターミナルのサイズを確認中"
+"Detached terminal resize not confirmed; change window size to retry":
+  en: "Detached terminal resize not confirmed; change window size to retry"
+  zh-TW: "未確認獨立終端機尺寸，請調整視窗大小重試"
+  zh-CN: "未确认独立终端尺寸，请调整窗口大小重试"
+  ja: "サイズを確認できませんでした。ウィンドウサイズを変更して再試行してください"
+"Mobile client controls terminal viewport":
+  en: "Mobile client controls terminal viewport"
+  zh-TW: "手機正在控制終端機尺寸"
+  zh-CN: "手机正在控制终端尺寸"
+  ja: "モバイル端末がターミナルサイズを制御中"

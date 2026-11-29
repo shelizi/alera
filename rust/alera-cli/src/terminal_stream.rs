@@ -22,6 +22,7 @@ enum StreamCommandKind {
     Observe,
     Recover,
     Write,
+    Resize,
 }
 
 struct StreamCommand {
@@ -223,6 +224,16 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
             field(payload, "viewLeaseId", 128)?;
             (StreamCommandKind::Recover, "terminal.recoverExistingWorker")
         }
+        "resizeObserved" => {
+            field(payload, "workspaceId", 256)?;
+            field(payload, "tabId", 256)?;
+            field(payload, "viewLeaseId", 128)?;
+            if !(payload.get("cols").and_then(Value::as_u64).is_some_and(|n| (20..=512).contains(&n))
+                && payload.get("rows").and_then(Value::as_u64).is_some_and(|n| (5..=200).contains(&n))) {
+                return Err(anyhow!("invalid observed terminal viewport"));
+            }
+            (StreamCommandKind::Resize, "terminal.resizeObserved")
+        }
         "write" => {
             field(payload, "workspaceId", 256)?;
             field(payload, "tabId", 256)?;
@@ -256,6 +267,14 @@ fn parse_command(value: &Value) -> Result<StreamCommand> {
             "sessionId": session_id,
             "workspaceId": field(payload, "workspaceId", 256)?,
             "tabId": field(payload, "tabId", 256)?,
+        }),
+        StreamCommandKind::Resize => json!({
+            "sessionId": session_id,
+            "workspaceId": field(payload, "workspaceId", 256)?,
+            "tabId": field(payload, "tabId", 256)?,
+            "viewLeaseId": field(payload, "viewLeaseId", 128)?,
+            "cols": payload["cols"],
+            "rows": payload["rows"],
         }),
         StreamCommandKind::Write => json!({
             "sessionId": session_id,
@@ -326,7 +345,7 @@ async fn run_stream(client: RuntimeHostRpcClient) -> Result<()> {
                     emit_line(&mut stdout, &json!({"id": command.request_id, "ok": false, "error": "terminal stream request queue full"})).await?;
                     continue;
                 }
-                if command.kind == StreamCommandKind::Write
+                if matches!(command.kind, StreamCommandKind::Write | StreamCommandKind::Resize)
                     && !sessions.active.contains(&command.session_id)
                 {
                     emit_line(&mut stdout, &json!({"id": command.request_id, "ok": false, "error": "terminal session not observed"})).await?;
@@ -450,6 +469,27 @@ mod tests {
             json!({"id": 2, "type": "write", "payload": {"sessionId": "pty-1", "dataBase64": base64::engine::general_purpose::STANDARD.encode(vec![0_u8; 4097])}}),
         ] {
             assert!(parse_command(&invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn observed_resize_requires_a_bounded_lease_scoped_viewport() {
+        let valid = json!({"id": 9, "type": "resizeObserved", "payload": {
+            "sessionId":"pty-1", "workspaceId":"ws-1", "tabId":"tab-1", "viewLeaseId":"lease-1",
+            "cols":120, "rows":40, "launch":{"shell":"ignored"}, "force":true
+        }});
+        let command = parse_command(&valid).unwrap();
+        assert_eq!(command.kind, StreamCommandKind::Resize);
+        assert_eq!(command.host_verb, "terminal.resizeObserved");
+        assert_eq!(command.payload.as_object().unwrap().len(), 6);
+        for (key, bad) in [
+            ("viewLeaseId", json!("")), ("tabId", json!(null)), ("workspaceId", json!("bad\nowner")),
+            ("cols", json!(65556)), ("rows", json!(4)), ("cols", json!(-1)), ("rows", json!(1.5)),
+            ("cols", json!("120")), ("rows", json!(201)),
+        ] {
+            let mut value = valid.clone();
+            value["payload"][key] = bad;
+            assert!(parse_command(&value).is_err(), "{key}");
         }
     }
 

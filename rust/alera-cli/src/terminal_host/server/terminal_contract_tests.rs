@@ -154,6 +154,59 @@ async fn terminal_resize_response_reports_applied_or_deferred_without_lying_abou
 }
 
 #[tokio::test]
+async fn observed_resize_requires_live_owner_lease_and_respects_mobile_driver() {
+    let dir = tempfile::tempdir().unwrap();
+    let (local, mut rx) = ClientHandle::test_channels();
+    let (other, mut other_rx) = ClientHandle::test_channels();
+    let (mobile, mut mobile_rx) = ClientHandle::test_channels();
+    let mut actor = test_actor(&dir, HashMap::from([
+        (1, local_client(local)), (2, local_client(other)), (3, mobile_client(mobile, "phone")),
+    ]), HashMap::from([("s1".into(), Session::driver_test_stub("s1", 120, 40))])).await;
+    let (inbox, mut events) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let mut target = json!({"sessionId":"s1","workspaceId":"workspace","tabId":"tab-s1",
+        "viewLeaseId":"original-view","cols":100,"rows":30});
+    let denied = request(&mut actor, 1, 1, "terminal.resizeObserved", target.clone(), &mut rx, &mut events).await;
+    assert_eq!(denied["ok"], false);
+    actor.observe_existing_terminal(1, &target).await.unwrap();
+    let applied = request(&mut actor, 1, 2, "terminal.resizeObserved", target.clone(), &mut rx, &mut events).await;
+    assert_eq!(applied["ok"], true);
+    assert_eq!(applied["payload"]["applied"], true);
+    assert_eq!(applied["payload"]["deferred"], false);
+    for field in ["sessionId","workspaceId","tabId","viewLeaseId","cols","rows"] {
+        assert_eq!(applied["payload"][field], target[field]);
+    }
+    assert_eq!(actor.sessions["s1"].current_dims, (100, 30));
+    for (index, (field, invalid)) in [("workspaceId", json!("other")), ("tabId", json!("other")),
+        ("viewLeaseId", json!("another-view")), ("cols", json!(65556)),
+        ("rows", json!(-1)), ("cols", json!(19)), ("rows", json!(201))].into_iter().enumerate() {
+        let mut bad = target.clone();
+        bad[field] = invalid;
+        assert_eq!(request(&mut actor, 1, 10 + index as i64, "terminal.resizeObserved", bad, &mut rx, &mut events).await["ok"], false);
+    }
+    assert_eq!(request(&mut actor, 2, 20, "terminal.resizeObserved", target.clone(), &mut other_rx, &mut events).await["ok"], false);
+    assert_eq!(request(&mut actor, 3, 21, "terminal.resizeObserved", target.clone(), &mut mobile_rx, &mut events).await["ok"], false);
+    assert_eq!(actor.sessions["s1"].current_dims, (100, 30));
+
+    actor.claim_mobile_driver(3, "s1", Some((48, 22)));
+    target["cols"] = json!(150);
+    target["rows"] = json!(50);
+    let deferred = request(&mut actor, 1, 22, "terminal.resizeObserved", target.clone(), &mut rx, &mut events).await;
+    assert_eq!(deferred["ok"], true);
+    assert_eq!(deferred["payload"]["applied"], false);
+    assert_eq!(deferred["payload"]["deferred"], true);
+    assert_eq!(deferred["payload"]["cols"], 48);
+    assert_eq!(deferred["payload"]["rows"], 22);
+    assert_eq!(actor.sessions["s1"].current_dims, (48, 22));
+    assert_eq!(actor.sessions["s1"].desktop_dims, Some((150, 50)));
+    actor.sessions.get_mut("s1").unwrap().release_view_lease(1, "original-view");
+    assert_eq!(request(&mut actor, 1, 23, "terminal.resizeObserved", target.clone(), &mut rx, &mut events).await["ok"], false);
+    actor.sessions.insert("s1".into(), Session::driver_test_stub("s1", 80, 24));
+    assert_eq!(request(&mut actor, 1, 24, "terminal.resizeObserved", target, &mut rx, &mut events).await["ok"], false);
+    assert_eq!(actor.sessions["s1"].current_dims, (80, 24));
+}
+
+#[tokio::test]
 async fn external_attach_preflight_and_io_are_bound_to_original_live_process() {
     let dir = tempfile::tempdir().unwrap();
     let (local, mut receiver) = ClientHandle::test_channels();

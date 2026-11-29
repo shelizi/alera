@@ -3015,6 +3015,16 @@ impl TerminalDock {
         true
     }
 
+    /// A resize acknowledgement must not update a private incomplete VT
+    /// replay. The detached window waits for the original stream snapshot.
+    pub fn observed_screen_ready(&self, target: &TerminalTabContextTarget) -> bool {
+        self.context_target_is_live(target)
+            && self.index_for_context(target).is_some_and(|index| {
+                let tab = &self.tabs[index];
+                tab.stream_attached && tab.staged_snapshot.is_none()
+            })
+    }
+
     /// Keep the local visible VT grid in sync after the Host accepts a
     /// normal viewport resize. Never change an unrelated or recycled tab.
     /// This does not create or resize a Host PTY; the Host request ran first.
