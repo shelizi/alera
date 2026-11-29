@@ -572,6 +572,8 @@ mod gpui_dashboard_parity_tests {
                 updated_at: "2026-11-22T06:00:00Z".into(),
                 pinned: true,
                 terminal_session_id: Some("old".into()),
+                title: None,
+                manual_title: false,
             },
         )]);
         sort_dashboard_sessions(&mut sessions, &pins);
@@ -595,6 +597,8 @@ mod gpui_dashboard_parity_tests {
                 updated_at: "2026-11-22T06:00:00Z".into(),
                 pinned: true,
                 terminal_session_id: Some("recycled".into()),
+                title: None,
+                manual_title: false,
             },
         )]);
         assert!(!dashboard_session_is_pinned(&session, &pins));
@@ -606,6 +610,8 @@ mod gpui_dashboard_parity_tests {
                 updated_at: "2026-11-22T06:00:00Z".into(),
                 pinned: true,
                 terminal_session_id: Some("current".into()),
+                title: None,
+                manual_title: false,
             },
         );
         assert!(!dashboard_session_is_pinned(&session, &pins));

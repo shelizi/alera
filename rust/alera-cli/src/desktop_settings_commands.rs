@@ -158,8 +158,35 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             "desktopSettings.seedLocal",
             json!({"values":{"editor.twoRowTabs":enabled}}),
         ),
-        DesktopSettingsAction::PinList { workspace_id } => {
-            ("tab.pin.list", json!({"workspaceId": workspace_id}))
+        DesktopSettingsAction::PinList { workspace_id, include_titles } => {
+            ("tab.pin.list", json!({"workspaceId": workspace_id, "includeTitles": include_titles}))
+        }
+        DesktopSettingsAction::TitleSet { workspace_id, id, expected_updated_at, expected_terminal_session_id, stdin } => {
+            use std::io::Read;
+            if !stdin || [&workspace_id, &id, &expected_terminal_session_id].iter().any(|value|
+                value.is_empty() || value.len() > 256 || value.chars().any(char::is_control))
+                || chrono::DateTime::parse_from_rfc3339(&expected_updated_at).is_err() {
+                return print_error("Invalid Host Tab title identity or revision");
+            }
+            let mut input = String::new();
+            if std::io::stdin().lock().take(8193).read_to_string(&mut input).is_err() || input.len() > 8192 {
+                return print_error("Invalid Host Tab title input");
+            }
+            let titles: Value = match serde_json::from_str(&input) {
+                Ok(value) => value,
+                Err(_) => return print_error("Invalid Host Tab title input"),
+            };
+            let valid_title = |value: &str| !value.trim().is_empty() && value.len() <= 512
+                && !value.chars().any(char::is_control);
+            let Some(expected_title) = titles.get("expectedTitle").and_then(Value::as_str).filter(|value| valid_title(value)) else {
+                return print_error("Invalid Host Tab expected title");
+            };
+            let Some(title) = titles.get("title").and_then(Value::as_str).filter(|value| valid_title(value)) else {
+                return print_error("Invalid Host Tab title");
+            };
+            ("tab.title.cas", json!({"workspaceId": workspace_id, "id": id,
+                "expectedUpdatedAt": expected_updated_at,
+                "expectedTerminalSessionId": expected_terminal_session_id, "expectedTitle": expected_title, "title": title}))
         }
         DesktopSettingsAction::PinSet {
             workspace_id,
@@ -247,6 +274,9 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             };
             print_value(&safe, command.output.json, "Shared desktop settings ready");
             0
+        }
+        Err(_) if request == "tab.title.cas" => {
+            print_error("Host title rejected; refresh and retry")
         }
         Err(error) if request == "runtimeSettings.update" => {
             // Do not print a full Host Settings diagnostic or retry after

@@ -504,6 +504,9 @@ impl Workbench {
                     close_right,
                 ),
             ]);
+            if matches!(&identity, WorkbenchTabIdentity::Host(_)) {
+                groups.push(vec![(MixedContextAction::ChangeTitle, "Change Title", view.can_change_host_title(&identity))]);
+            }
             groups.push(vec![
                 (MixedContextAction::Focus, "Focus", true),
                 (MixedContextAction::MoveLeft, "Move left", move_left),

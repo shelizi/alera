@@ -140,15 +140,16 @@ impl Workbench {
             let generation = self.workspace_generation;
             let owner = cx.entity().downgrade();
             let locale = self.settings_menu_locale;
-            window.open_dialog(cx, move |dialog, _, _| {
+            window.open_alert_dialog(cx, move |dialog, _, _| {
                 let owner = owner.clone();
                 let target = target.clone();
                 let path = path.clone();
                 let content = content.clone();
                 dialog
                     .title(tr(locale, "Reload Document?"))
-                    .w(px(440.))
-                    .centered()
+                    .width(px(440.))
+                    .confirm()
+                    .ok_text(tr(locale, "Reload Document"))
                     .on_ok(move |_, _, cx| {
                         let _ = owner.update(cx, |view, cx| {
                             if view.workspace_generation == generation {
@@ -157,7 +158,7 @@ impl Workbench {
                         });
                         true
                     })
-                    .child(div().child(tr(
+                    .description(div().child(tr(
                         locale,
                         "Unsaved changes will be discarded before reloading from disk.",
                     )))

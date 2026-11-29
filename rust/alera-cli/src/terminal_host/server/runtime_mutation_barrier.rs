@@ -13,6 +13,7 @@ mod tests {
         for writer in [
             "tab.upsert",
             "tab.pin.cas",
+            "tab.title.cas",
             "createOrAttach",
             "terminal.pulse.configure",
             "codex.turn.start",

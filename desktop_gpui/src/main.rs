@@ -16,6 +16,7 @@ mod native_git_graph_ui;
 mod native_global_agents_ui;
 mod native_history_sync_ui;
 mod native_host_pins_ui;
+mod native_host_title_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
@@ -750,6 +751,7 @@ enum GitFolderMenuAction {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MixedContextAction {
+    ChangeTitle,
     SplitRight,
     SplitDown,
     ReloadDocument,
@@ -10838,6 +10840,7 @@ impl Workbench {
         pinned: bool,
         drag_generation: u64,
         host_sessions: &[TerminalSession],
+        host_metadata: &HashMap<(String, String), HostTabPinSnapshot>,
         inventory_current: bool,
         show_task_summaries: bool,
         locale: UiLocale,
@@ -10918,6 +10921,12 @@ impl Workbench {
                 (tr(locale, label).to_string(), color)
             })
         } else { None };
+        let manual_title = match &tab.identity {
+            WorkbenchTabIdentity::Host(target) => host_metadata
+                .get(&(target.workspace_id().to_owned(), target.tab_id().to_owned()))
+                .is_some_and(|snapshot| snapshot.matches_target(target) && snapshot.manual_title),
+            _ => false,
+        };
         let identity = tab.identity;
         let status_color = if tab.kind == WorkbenchTabKind::Agent && tab.running {
             tab.agent_state
@@ -10925,10 +10934,10 @@ impl Workbench {
         } else {
             None
         };
-        let title = task.title(show_task_summaries, &tab.title);
+        let title = task.title(show_task_summaries && !manual_title, &tab.title);
         // The title has its own hover target. Show the same Agent state
         // tooltip there, rather than masking it with a title-only bubble.
-        let tab_tooltip_title = agent_tooltip.clone().unwrap_or_else(|| title.clone());
+        let tab_tooltip_title = agent_tooltip.as_ref().map(|tooltip| format!("{}\n{}", tab.title, tooltip)).unwrap_or_else(|| title.clone());
         let for_click = identity.clone();
         let for_middle = identity.clone();
         let for_right = identity.clone();
@@ -11062,6 +11071,8 @@ impl Workbench {
             let Some(target) = self.terminals.context_target_at(index) else {
                 continue;
             };
+            let title = self.host_title_snapshot(&target)
+                .and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&tab.title).to_owned();
             let identity = WorkbenchTabIdentity::Host(target);
             let agent_session = self.terminals.sessions.iter().find(|session| {
                 session.handle == tab.handle
@@ -11076,7 +11087,7 @@ impl Workbench {
                 } else {
                     WorkbenchTabKind::Terminal
                 },
-                title: tab.title.clone(),
+                title,
                 dirty: false,
                 running: tab.running,
                 agent_state: if is_agent && inventory_current && tab.running {
@@ -11689,6 +11700,10 @@ impl Workbench {
             return;
         }
         match action {
+            MixedContextAction::ChangeTitle => {
+                self.request_host_title_change(&id, window, cx);
+                return;
+            }
             MixedContextAction::ReloadDocument
             | MixedContextAction::OpenDefaultApplication
             | MixedContextAction::RevealFile
@@ -16503,6 +16518,7 @@ impl Render for Workbench {
                                                     true,
                                                     mixed_drag_generation,
                                                     &self.terminals.sessions,
+                                                    &self.host_pin_snapshots,
                                                     !self.terminals.session_list_is_stale(),
                                                     show_agent_task_summaries, self.settings_menu_locale,
                                                     cx,
@@ -16560,7 +16576,7 @@ impl Render for Workbench {
                                                 let pinned = pinned_ids.contains(&tab.identity);
                                                 Self::render_mixed_tab_chip(
                                                     index, tab, PaneSlot::Primary, selected, pinned,
-                                                    mixed_drag_generation, &self.terminals.sessions, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
                                                 )
                                             }))
                                             .children(git_original_tabs.into_iter().enumerate().map(|(index, tab)| {
@@ -16758,6 +16774,7 @@ impl Render for Workbench {
                                                                     true,
                                                                     mixed_drag_generation,
                                                                     &self.terminals.sessions,
+                                                                    &self.host_pin_snapshots,
                                                                     !self.terminals.session_list_is_stale(),
                                                                     show_agent_task_summaries, self.settings_menu_locale,
                                                                     cx,
@@ -16790,7 +16807,7 @@ impl Render for Workbench {
                                                                 let pinned = pinned_ids.contains(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index, tab, PaneSlot::Secondary, selected, pinned,
-                                                                    mixed_drag_generation, &self.terminals.sessions, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
                                                                 )
                                                             }))
                                                             .child(
@@ -17349,6 +17366,7 @@ impl Render for Workbench {
                                                                     true,
                                                                     mixed_drag_generation,
                                                                     &self.terminals.sessions,
+                                                                    &self.host_pin_snapshots,
                                                                     !self.terminals.session_list_is_stale(),
                                                                     show_agent_task_summaries, self.settings_menu_locale,
                                                                     cx,
@@ -17382,7 +17400,7 @@ impl Render for Workbench {
                                                                 let pinned = pinned_ids.contains(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index, tab, PaneSlot::Secondary, selected, pinned,
-                                                                    mixed_drag_generation, &self.terminals.sessions, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
                                                                 )
                                                             }))
                                                             .child(
@@ -18127,7 +18145,11 @@ impl Render for Workbench {
                                                                     } else {
                                                                         provider_name.to_owned()
                                                                     };
-                                                                    let agent_caption = task.title(show_agent_task_summaries, &agent_caption);
+                                                                    let host_title = self.host_pin_snapshots.get(&(workspace_id.clone(), tab_id.clone()))
+                                                                        .filter(|snapshot| snapshot.terminal_session_id.as_deref() == Some(handle.as_str()));
+                                                                    let manual_title = host_title.is_some_and(|snapshot| snapshot.manual_title);
+                                                                    let fallback_title = host_title.and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&agent_caption);
+                                                                    let agent_caption = task.title(show_agent_task_summaries && !manual_title, fallback_title);
                                                                     let summary = task.inline_progress(show_agent_task_summaries);
                                                                     let agent_tooltip = if done_unread {
                                                                         format!("{} · {}", provider_name, tr(agent_ui_locale, "Done (Unread)"))

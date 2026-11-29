@@ -1,7 +1,7 @@
 //! Optional bridge to the *existing* Alera CLI Runtime Host.
 //! No RPC token parsing, direct SQLite access, host startup, or PTY spawning.
 //! The CLI owns authentication, version negotiation and request semantics.
-use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, HostTabPinSnapshot};
+use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, parse_title_readback, valid_host_title, HostTabPinSnapshot};
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use alera_core::child_process::windowless_command;
 use serde_json::Value;
@@ -806,11 +806,17 @@ impl RuntimeCliBridge {
                 "Invalid Host workspace",
             ));
         }
-        let value = self.desktop_settings_command(&[
+        let args = [
             OsString::from("pin-list"),
             OsString::from("--workspace-id"),
             OsString::from(workspace_id),
-        ])?;
+        ];
+        let mut presentation_args = args.to_vec();
+        presentation_args.push(OsString::from("--include-titles"));
+        // Older sidecars understand the original read-only pin contract.
+        // Never downgrade a mutation to an unguarded operation.
+        let value = self.desktop_settings_command(&presentation_args)
+            .or_else(|_| self.desktop_settings_command(&args))?;
         parse_pin_snapshot(&value, workspace_id)
     }
 
@@ -838,7 +844,29 @@ impl RuntimeCliBridge {
             OsString::from("--expected-terminal-session-id"),
             OsString::from(session),
         ])?;
-        parse_pin_readback(&value, observed, pinned)
+        let mut next = parse_pin_readback(&value, observed, pinned)?;
+        // Pin CAS preserves the title metadata in the same transaction.
+        next.title = observed.title.clone();
+        next.manual_title = observed.manual_title;
+        Ok(next)
+    }
+
+    pub fn host_tab_title_compare_and_set(&self, observed: &HostTabPinSnapshot, title: &str) -> io::Result<HostTabPinSnapshot> {
+        if !valid_host_title(title) || observed.title.is_none() {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "Host title unavailable or invalid"));
+        }
+        let session = observed.terminal_session_id.as_deref().ok_or_else(||
+            io::Error::new(ErrorKind::InvalidInput, "Tab has no Host Terminal session"))?;
+        let input = serde_json::to_vec(&serde_json::json!({"expectedTitle": observed.title, "title": title.trim()}))?;
+        let value = self.desktop_settings_command_with_input(&[
+            OsString::from("title-set"),
+            OsString::from("--workspace-id"), OsString::from(&observed.workspace_id),
+            OsString::from("--id"), OsString::from(&observed.id),
+            OsString::from("--expected-updated-at"), OsString::from(&observed.updated_at),
+            OsString::from("--expected-terminal-session-id"), OsString::from(session),
+            OsString::from("--stdin"),
+        ], Some(&input))?;
+        parse_title_readback(&value, observed, title)
     }
 
     pub fn desktop_settings_compare_and_set(
@@ -930,6 +958,10 @@ impl RuntimeCliBridge {
     }
 
     fn desktop_settings_command(&self, args: &[OsString]) -> io::Result<Value> {
+        self.desktop_settings_command_with_input(args, None)
+    }
+
+    fn desktop_settings_command_with_input(&self, args: &[OsString], input: Option<&[u8]>) -> io::Result<Value> {
         if !self.runtime_dir.join("host.json").is_file()
             && !self.runtime_dir.join("runtime-host.json").is_file()
         {
@@ -946,10 +978,19 @@ impl RuntimeCliBridge {
             .arg("--runtime-dir")
             .arg(&self.runtime_dir)
             .args(args)
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = command.spawn()?;
+        if let Some(input) = input {
+            if let Err(error) = child.stdin.take().ok_or_else(|| io::Error::other("Settings CLI stdin missing"))
+                .and_then(|mut pipe| pipe.write_all(input)) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        }
+        let limit = if args.iter().any(|arg| arg == "--include-titles") { 512 * 1024 } else { MAX_RESPONSE_BYTES };
         let stdout = child
             .stdout
             .take()
@@ -957,7 +998,7 @@ impl RuntimeCliBridge {
         let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
             let mut bytes = Vec::new();
             stdout
-                .take(MAX_RESPONSE_BYTES + 1)
+                .take(limit + 1)
                 .read_to_end(&mut bytes)?;
             Ok(bytes)
         });
@@ -974,7 +1015,7 @@ impl RuntimeCliBridge {
         if !status.success() {
             return Err(io::Error::other("Shared settings unavailable: Host/CLI missing feature, offline or conflicting edit"));
         }
-        if bytes.len() as u64 > MAX_RESPONSE_BYTES {
+        if bytes.len() as u64 > limit {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Settings response exceeded limit",
@@ -2191,7 +2232,7 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
         Some("agent-hooks-get") => parse_agent_hook_settings_snapshot(response).is_ok(),
         Some("agent-hooks-cas") => parse_versioned_agent_hook_settings(response).is_ok(),
         Some("pin-list") => response.is_array(),
-        Some("pin-set") => response.is_object(),
+        Some("pin-set" | "title-set") => response.is_object(),
         Some(verb) if verb.starts_with("favorites-") => {
             response["branches"].is_array() && response["scopeKey"].is_string()
         }

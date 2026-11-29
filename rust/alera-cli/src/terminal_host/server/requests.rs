@@ -29,7 +29,7 @@ use super::workspace_artifact_requests::{
 };
 use super::workspace_relation_requests::WorkspaceRelationRequestHandler;
 use super::workspace_requests::WorkspaceRequestHandler;
-use super::workspace_tab_requests::{TabPinCasRequest, WorkspaceTabStoreHandler};
+use super::workspace_tab_requests::{tab_title_summary, TabPinCasRequest, TabTitleCasRequest, WorkspaceTabStoreHandler};
 use super::{ClientKind, ServerActor, ServerCommand};
 
 use self::idempotency_receipts::{
@@ -1039,9 +1039,22 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
                 let workspace_id = require_string_key(payload, "workspaceId")?;
-                WorkspaceTabStoreHandler::new(&self.runtime_store)
-                    .list_pins(&workspace_id)
-                    .await
+                let handler = WorkspaceTabStoreHandler::new(&self.runtime_store);
+                if payload.get("includeTitles").and_then(Value::as_bool) == Some(true) {
+                    handler.list_presentations(&workspace_id).await
+                } else {
+                    handler.list_pins(&workspace_id).await
+                }
+            }
+            "tab.title.cas" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                let request: TabTitleCasRequest = parse_payload(payload)?;
+                let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
+                    .set_title(request).await?;
+                self.cancel_agent_title_job(&tab.id);
+                self.broadcast_workspace_tabs_changed(Some(&tab.workspace_id));
+                Ok(tab_title_summary(&tab))
             }
             "tab.pin.cas" => {
                 self.require_auth(client_id)?;

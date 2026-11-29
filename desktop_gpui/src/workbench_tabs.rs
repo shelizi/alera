@@ -54,7 +54,10 @@ impl WorkbenchTab {
     }
 
     /// Shared exact live owner lookup for branding and task context.
-    pub fn verified_agent_session<'a>(&self, sessions: &'a [TerminalSession]) -> Option<&'a TerminalSession> {
+    pub fn verified_agent_session<'a>(
+        &self,
+        sessions: &'a [TerminalSession],
+    ) -> Option<&'a TerminalSession> {
         if self.kind != WorkbenchTabKind::Agent || !self.running {
             return None;
         }
@@ -66,7 +69,10 @@ impl WorkbenchTab {
                 && session.handle == target.handle
                 && session.workspace_id == target.workspace_id()
                 && session.tab_id == target.tab_id()
-                && session.agent_type.as_deref().is_some_and(|kind| !kind.trim().is_empty())
+                && session
+                    .agent_type
+                    .as_deref()
+                    .is_some_and(|kind| !kind.trim().is_empty())
         })
     }
 
@@ -197,6 +203,19 @@ impl WorkbenchTabs {
 
     pub fn is_pinned(&self, id: &WorkbenchTabIdentity) -> bool {
         self.pinned.contains(id)
+    }
+
+    /// Host-owned title projection only. Do not change tab order, active
+    /// identity, pin state or any Terminal/Editor owner.
+    pub fn set_title(&mut self, id: &WorkbenchTabIdentity, title: String) -> bool {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| &tab.identity == id) else {
+            return false;
+        };
+        if tab.title == title {
+            return false;
+        }
+        tab.title = title;
+        true
     }
 
     /// Stale Editor epochs and recycled Host identities cannot be pinned.
@@ -429,7 +448,10 @@ mod tests {
         let (tab, dock) = host("pty-agent", true);
         let mut live = dock.sessions[0].clone();
         live.builtin_mcp_status = Some("connected".into());
-        assert_eq!(tab.verified_builtin_mcp_status(&[live.clone()]), Some("connected"));
+        assert_eq!(
+            tab.verified_builtin_mcp_status(&[live.clone()]),
+            Some("connected")
+        );
         let mut stale = live.clone();
         stale.workspace_id = "other".into();
         assert_eq!(tab.verified_builtin_mcp_status(&[stale]), None);

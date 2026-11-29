@@ -646,6 +646,22 @@ pub enum DesktopSettingsAction {
     PinList {
         #[arg(long)]
         workspace_id: String,
+        #[arg(long)]
+        include_titles: bool,
+    },
+    /// Rename a live Host Terminal tab with its exact persisted revision.
+    TitleSet {
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        expected_updated_at: String,
+        #[arg(long)]
+        expected_terminal_session_id: String,
+        /// Read the new title from stdin, never a process argument.
+        #[arg(long)]
+        stdin: bool,
     },
     /// Compare-and-set a Host Terminal pin; never accept an entire payload.
     PinSet {

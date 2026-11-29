@@ -20,6 +20,17 @@ pub(super) struct TabPinCasRequest {
     pub expected_terminal_session_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct TabTitleCasRequest {
+    pub workspace_id: String,
+    pub id: String,
+    pub expected_updated_at: DateTime<Utc>,
+    pub expected_terminal_session_id: String,
+    pub expected_title: String,
+    pub title: String,
+}
+
 impl<'a> WorkspaceTabStoreHandler<'a> {
     pub(super) const fn new(runtime_store: &'a RuntimeStore) -> Self {
         Self { runtime_store }
@@ -93,6 +104,25 @@ impl<'a> WorkspaceTabStoreHandler<'a> {
         Ok(Value::Array(tabs.iter().map(tab_pin_summary).collect()))
     }
 
+    pub(super) async fn list_presentations(&self, workspace_id: &str) -> HostResult<Value> {
+        let tabs = self.list(workspace_id).await?;
+        if tabs.len() > 256 {
+            return Err(HostError::state("Too many tabs for Host presentation snapshot"));
+        }
+        Ok(Value::Array(tabs.iter().map(tab_title_summary).collect()))
+    }
+
+    pub(super) async fn set_title(&self, request: TabTitleCasRequest) -> HostResult<WorkspaceTabRecord> {
+        self.runtime_store.compare_and_set_workspace_tab_title(
+            &request.workspace_id,
+            &request.id,
+            request.expected_updated_at,
+            &request.expected_terminal_session_id,
+            &request.expected_title,
+            &request.title,
+        ).await.map_err(state_error)
+    }
+
     pub(super) async fn remove(&self, id: &str) -> HostResult<()> {
         self.runtime_store
             .remove_workspace_tab(id)
@@ -111,6 +141,18 @@ pub(super) fn tab_pin_summary(tab: &WorkspaceTabRecord) -> Value {
     })
 }
 
+/// Opt-in presentation projection; the original pin-only contract remains
+/// unchanged for older GPUI/CLI builds. Never expose the Tab payload.
+pub(super) fn tab_title_summary(tab: &WorkspaceTabRecord) -> Value {
+    let mut value = tab_pin_summary(tab);
+    if !tab.title.trim().is_empty() && tab.title.len() <= 512
+        && !tab.title.chars().any(char::is_control) {
+        value["title"] = serde_json::json!(tab.title);
+        value["manualTitle"] = serde_json::json!(tab.payload.get("manualTitle") == Some(&serde_json::json!(true)) || tab.payload.get("agentTitleSource").and_then(Value::as_str) == Some("manual"));
+    }
+    value
+}
+
 fn state_error(error: impl std::fmt::Display) -> HostError {
     HostError::state(error.to_string())
 }
@@ -121,7 +163,7 @@ mod tests {
     use chrono::Utc;
     use serde_json::json;
 
-    use super::{TabPinCasRequest, WorkspaceTabStoreHandler};
+    use super::{TabPinCasRequest, TabTitleCasRequest, WorkspaceTabStoreHandler};
 
     #[tokio::test]
     async fn empty_tab_queries_can_be_tested_without_server_actor() {
@@ -180,6 +222,55 @@ mod tests {
             handler.list_pins("workspace").await.unwrap()[0]["pinned"],
             true
         );
+    }
+
+    #[tokio::test]
+    async fn native_title_cas_is_atomic_and_preserves_private_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let now = Utc::now();
+        store.upsert_workspace_tab(WorkspaceTabRecord {
+            id: "tab".into(), workspace_id: "workspace".into(), kind: "terminal".into(),
+            title: "Before".into(), created_at: now, updated_at: now,
+            payload: json!({"terminalSessionId":"pty-1", "pinned":true,
+                "initialCommand":"private instruction", "agentTitleRevision":"old-revision",
+                "agentTitleConversationId":"private-conversation"}),
+        }).await.unwrap();
+        let handler = WorkspaceTabStoreHandler::new(&store);
+        let original = handler.find("tab").await.unwrap().unwrap();
+        let plain = handler.list_pins("workspace").await.unwrap();
+        assert_eq!(plain[0].as_object().unwrap().len(), 5);
+        let projection = handler.list_presentations("workspace").await.unwrap();
+        assert_eq!(projection[0]["title"], "Before");
+        assert_eq!(projection[0]["manualTitle"], false);
+        assert!(!projection.to_string().contains("private"));
+        let request = |workspace: &str, session: &str, expected: &str, title: &str| TabTitleCasRequest {
+            workspace_id: workspace.into(), id: "tab".into(),
+            expected_updated_at: original.updated_at,
+            expected_terminal_session_id: session.into(), expected_title: expected.into(), title: title.into(),
+        };
+        assert!(handler.set_title(request("other", "pty-1", "Before", "After")).await.is_err());
+        assert!(handler.set_title(request("workspace", "pty-2", "Before", "After")).await.is_err());
+        assert!(handler.set_title(request("workspace", "pty-1", "other", "After")).await.is_err());
+        assert!(handler.set_title(request("workspace", "pty-1", "Before", "x\nbad")).await.is_err());
+        assert_eq!(handler.find("tab").await.unwrap().unwrap().title, "Before");
+        let saved = handler.set_title(request("workspace", "pty-1", "Before", " After ")).await.unwrap();
+        assert_eq!(saved.title, "After");
+        assert_eq!(saved.payload["manualTitle"], true);
+        assert_eq!(saved.payload["agentTitleSource"], "manual");
+        assert_eq!(saved.payload["agentTitleStatus"], "idle");
+        assert_ne!(saved.payload["agentTitleRevision"], "old-revision");
+        assert_eq!(saved.payload["initialCommand"], "private instruction");
+        assert_eq!(saved.payload["pinned"], true);
+        assert_eq!(saved.payload["agentTitleConversationId"], "private-conversation");
+        assert!(saved.updated_at > original.updated_at);
+        assert!(handler.set_title(request("workspace", "pty-1", "Before", "Stale")).await.is_err());
+        let final_tab = handler.find("tab").await.unwrap().unwrap();
+        assert_eq!(final_tab, saved);
+        let projection = handler.list_presentations("workspace").await.unwrap();
+        assert_eq!(projection[0]["title"], "After");
+        assert_eq!(projection[0]["manualTitle"], true);
+        assert!(!projection.to_string().contains("private"));
     }
 
     #[tokio::test]

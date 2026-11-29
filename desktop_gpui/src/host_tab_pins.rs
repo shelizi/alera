@@ -13,6 +13,10 @@ pub struct HostTabPinSnapshot {
     pub updated_at: String,
     pub pinned: bool,
     pub terminal_session_id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub manual_title: bool,
 }
 
 impl HostTabPinSnapshot {
@@ -38,7 +42,28 @@ impl HostTabPinSnapshot {
             && (16..=64).contains(&self.updated_at.len())
             && self.updated_at.is_ascii()
             && self.updated_at.contains('T')
+            && self.title.as_deref().is_none_or(valid_host_title)
+            && (!self.manual_title || self.title.is_some())
     }
+}
+
+pub fn valid_host_title(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
+}
+
+pub fn parse_title_readback(
+    value: &Value,
+    original: &HostTabPinSnapshot,
+    title: &str,
+) -> io::Result<HostTabPinSnapshot> {
+    let next = parse_pin_readback(value, original, original.pinned)?;
+    if next.title.as_deref() != Some(title.trim()) || !next.manual_title {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "Host title readback mismatch",
+        ));
+    }
+    Ok(next)
 }
 
 pub fn parse_pin_snapshot(value: &Value, workspace: &str) -> io::Result<Vec<HostTabPinSnapshot>> {
@@ -227,6 +252,34 @@ mod tests {
             handle: "recycled".into(),
             ..session
         }));
+    }
+
+    #[test]
+    fn optional_title_metadata_is_bounded_and_exact_on_readback() {
+        let original = parse_pin_snapshot(
+            &json!([{"workspaceId":"ws","id":"tab",
+            "updatedAt":"2026-11-09T14:00:00.000Z","pinned":false,
+            "terminalSessionId":"pty-1","title":"Before","manualTitle":false}]),
+            "ws",
+        )
+        .unwrap()
+        .remove(0);
+        let next = json!({"workspaceId":"ws","id":"tab","updatedAt":"2026-11-09T14:00:00.001Z",
+            "pinned":false,"terminalSessionId":"pty-1","title":"New title","manualTitle":true});
+        assert!(parse_title_readback(&next, &original, " New title ").is_ok());
+        assert!(parse_title_readback(&next, &original, "Other title").is_err());
+        let mut wrong = next.clone();
+        wrong["terminalSessionId"] = json!("recycled");
+        assert!(parse_title_readback(&wrong, &original, "New title").is_err());
+        wrong = next.clone();
+        wrong["manualTitle"] = json!(false);
+        assert!(parse_title_readback(&wrong, &original, "New title").is_err());
+        wrong = next.clone();
+        wrong["title"] = json!("x".repeat(513));
+        assert!(parse_pin_snapshot(&json!([wrong]), "ws").is_err());
+        let old = json!([{"workspaceId":"ws","id":"tab","updatedAt":"2026-11-09T14:00:00.000Z",
+            "pinned":false,"terminalSessionId":"pty-1"}]);
+        assert_eq!(parse_pin_snapshot(&old, "ws").unwrap()[0].title, None);
     }
 
     #[test]

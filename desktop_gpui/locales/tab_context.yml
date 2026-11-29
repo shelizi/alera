@@ -176,3 +176,28 @@ _version: 2
   zh-TW: "關閉分割窗格"
   zh-CN: "关闭拆分窗格"
   ja: "分割ペインを閉じる"
+"Change Title":
+  en: "Change Title"
+  zh-TW: "變更標題"
+  zh-CN: "更改标题"
+  ja: "タイトルを変更"
+"Change Terminal Title":
+  en: "Change Terminal Title"
+  zh-TW: "變更終端機標題"
+  zh-CN: "更改终端标题"
+  ja: "ターミナルのタイトルを変更"
+"Terminal Title":
+  en: "Terminal Title"
+  zh-TW: "終端機標題"
+  zh-CN: "终端标题"
+  ja: "ターミナルのタイトル"
+"Terminal title changed":
+  en: "Terminal title changed"
+  zh-TW: "已變更終端機標題"
+  zh-CN: "已更改终端标题"
+  ja: "ターミナルのタイトルを変更しました"
+"Host title unavailable; refresh and retry":
+  en: "Host title unavailable; refresh and retry"
+  zh-TW: "無法變更 Host 標題，請重新整理後再試"
+  zh-CN: "无法更改 Host 标题，请刷新后重试"
+  ja: "Host のタイトルを変更できません。更新して再試行してください"

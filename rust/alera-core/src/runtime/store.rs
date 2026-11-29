@@ -1276,6 +1276,54 @@ impl RuntimeStore {
         Ok(tab)
     }
 
+    /// Atomic title-only mutation used by native desktop. A stale tab,
+    /// replaced terminal, or concurrent Classic edit cannot be overwritten.
+    pub async fn compare_and_set_workspace_tab_title(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        expected_updated_at: DateTime<Utc>,
+        expected_terminal_session_id: &str,
+        expected_title: &str,
+        title: &str,
+    ) -> Result<WorkspaceTabRecord> {
+        let title = title.trim();
+        ensure!(!title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control),
+            "Invalid Tab title");
+        ensure!(!workspace_id.is_empty() && !tab_id.is_empty() && !expected_terminal_session_id.is_empty(),
+            "Invalid Tab identity");
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson FROM workspaceTabs WHERE id = ?",
+        ).bind(tab_id).fetch_optional(&mut *tx).await?
+            .ok_or_else(|| anyhow::anyhow!("Tab no longer exists"))?;
+        let stored_revision: String = row.try_get("updatedAt")?;
+        let mut tab = tab_from_row(row)?;
+        ensure!(tab.workspace_id == workspace_id
+            && matches!(tab.kind.as_str(), "terminal" | "codex")
+            && tab.payload.get("terminalSessionId").and_then(serde_json::Value::as_str)
+                == Some(expected_terminal_session_id), "Tab identity changed");
+        ensure!(tab.updated_at == expected_updated_at && tab.title == expected_title, "Tab revision or title changed");
+        let payload = tab.payload.as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("Invalid Tab payload"))?;
+        payload.insert("agentTitleSource".into(), serde_json::json!("manual"));
+        payload.insert("agentTitleRevision".into(), serde_json::json!(Uuid::new_v4().to_string()));
+        payload.insert("agentTitleStatus".into(), serde_json::json!("idle"));
+        payload.insert("manualTitle".into(), serde_json::json!(true));
+        tab.title = title.to_owned();
+        let persisted_at = format_timestamp(std::cmp::max(
+            Utc::now(), tab.updated_at + chrono::Duration::milliseconds(1)));
+        let updated = sqlx::query(
+            "UPDATE workspaceTabs SET title = ?, updatedAt = ?, payloadJson = ? WHERE id = ? AND workspaceId = ? AND updatedAt = ?",
+        ).bind(&tab.title).bind(&persisted_at).bind(serde_json::to_string(&tab.payload)?)
+            .bind(tab_id).bind(workspace_id).bind(stored_revision)
+            .execute(&mut *tx).await?;
+        ensure!(updated.rows_affected() == 1, "Tab revision changed");
+        tx.commit().await?;
+        tab.updated_at = parse_timestamp(&persisted_at);
+        Ok(tab)
+    }
+
     pub async fn rename_workspace_tab(
         &self,
         tab_id: &str,

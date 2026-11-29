@@ -128,6 +128,7 @@ impl Workbench {
                             view.mixed_tabs.set_pinned(&id, pinned);
                         }
                         view.host_pin_snapshots = map;
+                        view.refresh_mixed_host_titles();
                         if needs_catchup {
                             // A new tab/owner appeared during the async read.
                             // Re-read its registered owner instead of
@@ -138,6 +139,7 @@ impl Workbench {
                     Err(error) => {
                         // An old/offline Host cannot authorize a new CAS.
                         view.host_pin_snapshots.clear();
+                        view.refresh_mixed_host_titles();
                         view.host_pins_error = Some(error.to_string());
                     }
                 }
@@ -229,6 +231,7 @@ impl Workbench {
                             && readback.matches_target(&target) =>
                     {
                         view.host_pin_snapshots.insert(key, readback);
+                        view.refresh_mixed_host_titles();
                         view.mixed_tabs.set_pinned(&id, next);
                         view.terminals.status = if next {
                             "Host Tab pinned"
