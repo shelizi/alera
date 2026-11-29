@@ -18,6 +18,9 @@ pub(super) struct NativeCommandPalette {
 enum PaletteRoute {
     Settings,
     QuickOpen,
+    AddProject,
+    CreateWorkspace,
+    OpenExternalEditor,
     ToggleSidebar,
     Navigate(bool),
     SearchFiles,
@@ -35,6 +38,9 @@ fn route(id: &str) -> Option<PaletteRoute> {
     Some(match id {
         "openSettings" => PaletteRoute::Settings,
         "openQuickOpen" => PaletteRoute::QuickOpen,
+        "addProject" => PaletteRoute::AddProject,
+        "createWorkspace" => PaletteRoute::CreateWorkspace,
+        "openWorkspaceInZed" => PaletteRoute::OpenExternalEditor,
         "toggleSidebar" => PaletteRoute::ToggleSidebar,
         "navigateBack" => PaletteRoute::Navigate(false),
         "navigateForward" => PaletteRoute::Navigate(true),
@@ -116,6 +122,9 @@ impl Workbench {
         cx: &App,
     ) -> bool {
         match route {
+            PaletteRoute::AddProject => self.can_add_project_shortcut(),
+            PaletteRoute::CreateWorkspace => self.can_create_workspace_shortcut(),
+            PaletteRoute::OpenExternalEditor => self.can_open_workspace_external_editor(),
             PaletteRoute::Save => self.palette_live_editor(origin, cx),
             PaletteRoute::References | PaletteRoute::Reload => {
                 self.palette_live_editor(origin, cx)
@@ -369,6 +378,15 @@ impl Workbench {
                 self.open_settings_shortcut(&OpenWorkbenchSettings, window, cx)
             }
             PaletteRoute::QuickOpen => self.toggle_file_search(window, cx),
+            PaletteRoute::AddProject => self.add_project_shortcut(&AddWorkbenchProject, window, cx),
+            PaletteRoute::CreateWorkspace => {
+                self.create_workspace_shortcut(&CreateWorkbenchWorkspace, window, cx)
+            }
+            PaletteRoute::OpenExternalEditor => self.open_workspace_external_editor_shortcut(
+                &OpenWorkspaceExternalEditor,
+                window,
+                cx,
+            ),
             PaletteRoute::ToggleSidebar => {
                 self.toggle_projects_sidebar_shortcut(&ToggleProjectsSidebar, window, cx)
             }

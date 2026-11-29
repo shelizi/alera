@@ -210,6 +210,155 @@ impl Workbench {
         }
     }
 
+    pub(super) fn can_add_project_shortcut(&self) -> bool {
+        !self.picking_workspace && !self.worktree_busy && !self.mcp_workspace_create_busy
+    }
+
+    pub(super) fn add_project_shortcut(
+        &mut self,
+        _: &AddWorkbenchProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workbench_shortcut_ready(window, cx) && self.can_add_project_shortcut() {
+            self.pick_workspace(cx);
+        }
+    }
+
+    pub(super) fn can_create_workspace_shortcut(&self) -> bool {
+        !self.picking_workspace
+            && !self.worktree_busy
+            && !self.mcp_workspace_create_busy
+            && self
+                .project_tree_groups
+                .iter()
+                .any(|group| !group.worktrees.is_empty())
+    }
+
+    pub(super) fn create_workspace_shortcut(
+        &mut self,
+        _: &CreateWorkbenchWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) {
+            return;
+        }
+        if !self.can_create_workspace_shortcut() {
+            let message =
+                if self.picking_workspace || self.worktree_busy || self.mcp_workspace_create_busy {
+                    "Finish the current workspace operation first"
+                } else {
+                    "Add a Git Project First"
+                };
+            self.model
+                .set_status(tr(self.settings_menu_locale, message));
+            cx.notify();
+            return;
+        }
+        // Match the existing sidebar entry: prefer the active Git project,
+        // otherwise show its existing project selection / worktree dialog.
+        let project = self
+            .project_tree_groups
+            .iter()
+            .find(|group| group.is_active && !group.worktrees.is_empty())
+            .map(|group| group.root.clone());
+        self.open_new_sidebar_workspace(project, window, cx);
+    }
+
+    pub(super) fn can_open_workspace_external_editor(&self) -> bool {
+        !self.external_workspace_launch_busy
+            && !self.settings_shared_busy
+            && self.settings_shared_error.is_none()
+            && self
+                .settings_extra_values
+                .get("editor.externalEditor")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|editor| matches!(editor, "zed" | "vscode"))
+    }
+
+    pub(super) fn open_workspace_external_editor_shortcut(
+        &mut self,
+        _: &OpenWorkspaceExternalEditor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) || !self.can_open_workspace_external_editor()
+        {
+            return;
+        }
+        let Some(preferred) = self
+            .settings_extra_values
+            .get("editor.externalEditor")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let root = self.model.root().to_path_buf();
+        let generation = self.workspace_generation;
+        self.external_workspace_launch_busy = true;
+        // Discovery can touch installation directories and PATH; do not
+        // block rendering. Actual spawn is fenced by the captured workspace
+        // and the verified preference immediately after discovery.
+        cx.spawn(async move |view, cx| {
+            let launch_root = root.clone();
+            let selected = preferred.clone();
+            let result = cx
+                .background_spawn(async move {
+                    alera_gpui_desktop::git_external_open::prepare_workspace_external_editor_launch(
+                        &launch_root,
+                        &selected,
+                        true,
+                    )
+                })
+                .await;
+            view.update(cx, |view, cx| {
+                view.external_workspace_launch_busy = false;
+                if view.workspace_generation != generation
+                    || view.model.root() != root
+                    || !view.can_open_workspace_external_editor()
+                    || view
+                        .settings_extra_values
+                        .get("editor.externalEditor")
+                        .and_then(serde_json::Value::as_str)
+                        != Some(preferred.as_str())
+                {
+                    view.model.set_status(tr(
+                        view.settings_menu_locale,
+                        "External editor context changed; try again",
+                    ));
+                    cx.notify();
+                    return;
+                }
+                match result.and_then(|launch| {
+                    launch.launch()?;
+                    Ok(launch.editor)
+                }) {
+                    Ok(editor) => view.model.set_status(format!(
+                        "{}: {}",
+                        tr(
+                            view.settings_menu_locale,
+                            "Opened workspace in external editor"
+                        ),
+                        if editor == "zed" { "Zed" } else { "VS Code" }
+                    )),
+                    Err(error) => view.model.set_status(format!(
+                        "{}: {error}",
+                        tr(
+                            view.settings_menu_locale,
+                            "Cannot open workspace in external editor"
+                        )
+                    )),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn open_settings_shortcut(
         &mut self,
         _: &OpenWorkbenchSettings,

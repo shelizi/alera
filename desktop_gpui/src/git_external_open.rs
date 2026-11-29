@@ -267,9 +267,212 @@ pub fn launch_mcp_external_editor(
     ))
 }
 
+/// A local, user-initiated directory launch is deliberately separate from
+/// the exact-file MCP contract. Only the reviewed Classic editor registry
+/// may supply an executable, and the complete workspace path is one argv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceExternalEditorLaunch {
+    pub editor: &'static str,
+    pub executable: PathBuf,
+    pub workspace: PathBuf,
+    pub leading_arguments: &'static [&'static str],
+}
+
+fn prepare_workspace_launch_with(
+    root: &Path,
+    preferred: &str,
+    new_window: bool,
+    resolve: impl Fn(&str, &Path) -> Option<PathBuf>,
+) -> Result<WorkspaceExternalEditorLaunch, String> {
+    let order = match preferred {
+        "zed" => ["zed", "vscode"],
+        "vscode" => ["vscode", "zed"],
+        _ => return Err("Unsupported external editor preference".into()),
+    };
+    if !root.is_absolute() {
+        return Err("External editor requires an absolute workspace path".into());
+    }
+    let workspace = dunce::canonicalize(root)
+        .map_err(|error| format!("Workspace cannot be accessed: {error}"))?;
+    if !workspace.is_dir() {
+        return Err("External editor requires an existing workspace directory".into());
+    }
+    for editor in order {
+        let Some(executable) = resolve(editor, &workspace) else {
+            continue;
+        };
+        let executable = match dunce::canonicalize(&executable) {
+            Ok(path) if path.is_file() && !path.starts_with(&workspace) => path,
+            _ => continue,
+        };
+        let leading_arguments = match (editor, new_window) {
+            ("zed", true) => &["--new"][..],
+            ("zed", false) => &[][..],
+            ("vscode", true) => &["--new-window"][..],
+            ("vscode", false) => &["--reuse-window"][..],
+            _ => unreachable!("reviewed editor registry"),
+        };
+        return Ok(WorkspaceExternalEditorLaunch {
+            editor,
+            executable,
+            workspace,
+            leading_arguments,
+        });
+    }
+    Err("No supported external editor is installed or on PATH".into())
+}
+
+/// Resolve using the same fixed candidate registry as external file opening.
+/// Never invoke Windows shell wrappers for a workspace directory. A VS Code
+/// bin/code.cmd PATH entry can instead resolve its installed sibling Code.exe.
+fn resolve_workspace_editor(editor: &str, workspace: &Path) -> Option<PathBuf> {
+    for candidate in mcp_external_editor_candidates(editor) {
+        let Some(path) = resolve_editor_candidate(&candidate) else {
+            continue;
+        };
+        #[cfg(target_os = "windows")]
+        let path = {
+            if path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"))
+                && editor == "vscode"
+            {
+                let Some(bin) = path.parent() else { continue };
+                let Some(parent) = bin.parent() else { continue };
+                parent.join("Code.exe")
+            } else {
+                path
+            }
+        };
+        #[cfg(target_os = "windows")]
+        if !path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        {
+            continue;
+        }
+        if let Ok(canonical) = dunce::canonicalize(&path) {
+            if canonical.is_file() && !canonical.starts_with(workspace) {
+                return Some(canonical);
+            }
+        }
+    }
+    None
+}
+
+pub fn prepare_workspace_external_editor_launch(
+    root: &Path,
+    preferred: &str,
+    new_window: bool,
+) -> Result<WorkspaceExternalEditorLaunch, String> {
+    prepare_workspace_launch_with(root, preferred, new_window, resolve_workspace_editor)
+}
+
+impl WorkspaceExternalEditorLaunch {
+    /// Recheck the prepared absolute paths immediately before spawning.
+    /// A missing/replaced directory does not silently launch another target.
+    pub fn launch(&self) -> Result<(), String> {
+        if dunce::canonicalize(&self.workspace).ok().as_ref() != Some(&self.workspace)
+            || !self.workspace.is_dir()
+            || dunce::canonicalize(&self.executable).ok().as_ref() != Some(&self.executable)
+            || !self.executable.is_file()
+            || self.executable.starts_with(&self.workspace)
+        {
+            return Err("External editor launch target changed; try again".into());
+        }
+        let mut child = std::process::Command::new(&self.executable)
+            .args(self.leading_arguments)
+            .arg(&self.workspace)
+            .current_dir(&self.workspace)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|error| {
+                format!(
+                    "External editor {} could not be launched: {error}",
+                    self.editor
+                )
+            })?;
+        // Reap the child without blocking the GPUI thread or inventing a tab.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_launch_prefers_configured_kind_and_uses_classic_argv() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("project & spaced");
+        std::fs::create_dir(&workspace).unwrap();
+        let zed = dir.path().join("zed.exe");
+        let code = dir.path().join("Code.exe");
+        std::fs::write(&zed, b"not an executable; never launched").unwrap();
+        std::fs::write(&code, b"not an executable; never launched").unwrap();
+        let resolve = |kind: &str, _: &Path| {
+            Some(if kind == "zed" {
+                zed.clone()
+            } else {
+                code.clone()
+            })
+        };
+        let chosen = prepare_workspace_launch_with(&workspace, "vscode", true, resolve).unwrap();
+        assert_eq!(chosen.editor, "vscode");
+        assert_eq!(chosen.leading_arguments, ["--new-window"]);
+        assert_eq!(chosen.workspace, dunce::canonicalize(&workspace).unwrap());
+        assert_eq!(chosen.executable, dunce::canonicalize(&code).unwrap());
+        let reused = prepare_workspace_launch_with(&workspace, "vscode", false, resolve).unwrap();
+        assert_eq!(reused.leading_arguments, ["--reuse-window"]);
+        let zed_new = prepare_workspace_launch_with(&workspace, "zed", true, resolve).unwrap();
+        assert_eq!(zed_new.leading_arguments, ["--new"]);
+        assert!(
+            prepare_workspace_launch_with(&workspace, "zed", false, resolve)
+                .unwrap()
+                .leading_arguments
+                .is_empty()
+        );
+        let fallback = prepare_workspace_launch_with(&workspace, "zed", true, |kind, _| {
+            (kind == "vscode").then(|| code.clone())
+        })
+        .unwrap();
+        assert_eq!(fallback.editor, "vscode");
+    }
+
+    #[test]
+    fn workspace_launch_rejects_unsafe_target_and_workspace_local_executables() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("project");
+        std::fs::create_dir(&workspace).unwrap();
+        let fake = workspace.join("zed.exe");
+        std::fs::write(&fake, b"not an executable; never launched").unwrap();
+        assert!(
+            prepare_workspace_launch_with(&workspace, "zed", true, |_, _| Some(fake.clone()))
+                .is_err()
+        );
+        assert!(prepare_workspace_launch_with(&workspace, "zed", true, |_, _| None).is_err());
+        for root in [Path::new("."), &dir.path().join("missing"), &fake] {
+            assert!(
+                prepare_workspace_launch_with(root, "zed", true, |_, _| panic!(
+                    "must validate target first"
+                ))
+                .is_err()
+            );
+        }
+        assert!(
+            prepare_workspace_launch_with(&workspace, "cmd.exe", true, |_, _| panic!(
+                "invalid preference"
+            ))
+            .is_err()
+        );
+    }
 
     #[test]
     fn default_application_open_rejects_missing_and_escaping_paths_without_launching() {

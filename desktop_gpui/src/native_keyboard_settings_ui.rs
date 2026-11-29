@@ -18,6 +18,9 @@ fn managed_action(id: &str) -> Option<Box<dyn Action>> {
     Some(match id {
         "openSettings" => Box::new(OpenWorkbenchSettings),
         "openCommandPalette" => Box::new(OpenCommandPalette),
+        "addProject" => Box::new(AddWorkbenchProject),
+        "createWorkspace" => Box::new(CreateWorkbenchWorkspace),
+        "openWorkspaceInZed" => Box::new(OpenWorkspaceExternalEditor),
         "openQuickOpen" => Box::new(ToggleFileSearch),
         "toggleSidebar" => Box::new(ToggleProjectsSidebar),
         "navigateBack" => Box::new(NavigateWorkspaceBack),
@@ -58,13 +61,22 @@ fn managed_types() -> HashSet<TypeId> {
 /// the selected leaf. Double negation makes Workbench presence a predicate
 /// at the focused depth, matching old global shortcut precedence while
 /// excluding detached/other windows. Save File also works in detached Editor.
-fn binding_context(def: &ClassicShortcut, terminal_first: bool) -> String {
+fn workspace_folder_key(keys: &str) -> bool {
+    matches!(keys, "ctrl-shift-n" | "shift-cmd-n" | "cmd-shift-n")
+}
+
+fn binding_context(def: &ClassicShortcut, terminal_first: bool, keys: &str) -> String {
     let mut context = match def.id {
         "saveFile" => "AleraGpuiEditor".to_owned(),
         "reloadDocument" | "findReferences" => "AleraGpuiEditor && !!AleraGpuiWorkbench".to_owned(),
         _ => "!!AleraGpuiWorkbench".to_owned(),
     };
     context.push_str(" && !AleraGpuiCommandPalette");
+    // Preserve the scoped Explorer New Folder action on its existing chord.
+    // An unrelated custom New Workspace chord remains usable in Explorer.
+    if def.id == "createWorkspace" && workspace_folder_key(keys) {
+        context.push_str(" && !AleraGpuiExplorer");
+    }
     if terminal_first && !def.allow_in_terminal {
         context.push_str(" && !AleraGpuiTerminalRaw && !AleraGpuiTerminalInput");
     }
@@ -81,9 +93,12 @@ pub(super) fn install_shared_keymap(
     for (def, keys) in settings.compiled(mac) {
         let action = managed_action(def.id)
             .ok_or_else(|| std::io::Error::other("Missing Native keyboard action"))?;
-        let context =
-            KeyBindingContextPredicate::parse(&binding_context(def, settings.terminal_first))
-                .map_err(|_| std::io::Error::other("Invalid Native keyboard context"))?;
+        let context = KeyBindingContextPredicate::parse(&binding_context(
+            def,
+            settings.terminal_first,
+            &keys,
+        ))
+        .map_err(|_| std::io::Error::other("Invalid Native keyboard context"))?;
         let binding = KeyBinding::load(&keys, action, Some(Rc::new(context)), false, None, cx)
             .map_err(|_| std::io::Error::other("Invalid Native keyboard binding"))?;
         replacement.push(binding);
@@ -105,12 +120,18 @@ pub(super) fn install_shared_keymap(
 
 /// Refuse recording a chord that would shadow a Native-only scoped editing
 /// or toolkit binding. Classic conflicts are checked separately on both OSes.
-fn native_only_conflict(chord: &Chord, cx: &App) -> bool {
+fn native_only_conflict(id: &str, chord: &Chord, cx: &App) -> bool {
     let managed = managed_types();
     let mac = cfg!(target_os = "macos");
     let wanted = chord.native(mac);
     cx.key_bindings().borrow().bindings().any(|binding| {
         if managed.contains(&binding.action().as_any().type_id()) {
+            return false;
+        }
+        if id == "createWorkspace"
+            && workspace_folder_key(&wanted)
+            && binding.action().as_any().is::<ExplorerNewFolder>()
+        {
             return false;
         }
         binding.keystrokes().first().is_some_and(|key| {
@@ -264,7 +285,7 @@ impl Workbench {
             cx.notify();
             return true;
         }
-        if native_only_conflict(&chord, cx) {
+        if native_only_conflict(id, &chord, cx) {
             self.keyboard_recording_error = Some(
                 tr(
                     locale,
@@ -612,6 +633,7 @@ mod tests {
             let predicate = KeyBindingContextPredicate::parse(&binding_context(
                 definition(id).unwrap(),
                 terminal_first,
+                "ctrl-t",
             ))
             .unwrap();
             for (stack, expected) in stacks.iter().zip(expected) {
@@ -625,6 +647,31 @@ mod tests {
     }
 
     #[test]
+    fn new_workspace_chord_preserves_explorer_new_folder_but_custom_binding_remains_global() {
+        let workspace = gpui::KeyContext::parse("AleraGpuiWorkbench").unwrap();
+        let explorer = gpui::KeyContext::parse("AleraGpuiExplorer").unwrap();
+        let editor = gpui::KeyContext::parse("AleraGpuiEditor").unwrap();
+        let raw = gpui::KeyContext::parse("AleraGpuiTerminalRaw").unwrap();
+        let def = definition("createWorkspace").unwrap();
+        for keys in ["ctrl-shift-n", "shift-cmd-n", "cmd-shift-n"] {
+            let predicate =
+                KeyBindingContextPredicate::parse(&binding_context(def, true, keys)).unwrap();
+            assert!(predicate
+                .depth_of(&[workspace.clone(), editor.clone()])
+                .is_some());
+            assert!(predicate
+                .depth_of(&[workspace.clone(), raw.clone()])
+                .is_some());
+            assert!(predicate
+                .depth_of(&[workspace.clone(), explorer.clone()])
+                .is_none());
+        }
+        let custom =
+            KeyBindingContextPredicate::parse(&binding_context(def, true, "ctrl-f8")).unwrap();
+        assert!(custom.depth_of(&[workspace, explorer]).is_some());
+    }
+
+    #[test]
     fn compiled_bindings_are_valid_gpui_keystrokes_and_contexts() {
         for mac in [false, true] {
             for (def, keys) in SharedKeyboardSettings::default().compiled(mac) {
@@ -634,7 +681,9 @@ mod tests {
                     gpui::OperatingSystem::Windows
                 };
                 assert!(gpui::Keystroke::parse_with_os(&keys, os).is_ok(), "{keys}");
-                assert!(KeyBindingContextPredicate::parse(&binding_context(def, true)).is_ok());
+                assert!(
+                    KeyBindingContextPredicate::parse(&binding_context(def, true, &keys)).is_ok()
+                );
             }
         }
     }

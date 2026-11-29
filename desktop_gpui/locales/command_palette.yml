@@ -169,3 +169,48 @@ _version: 2
   zh-TW: "選取目前窗格中的第 8 個分頁。"
   zh-CN: "选择当前窗格中的第 8 个标签页。"
   ja: "アクティブなペインの 8 番目のタブを選択します。"
+"Open the add-project dialog.":
+  en: "Open the add-project dialog."
+  zh-TW: "開啟新增專案對話框。"
+  zh-CN: "打开添加项目对话框。"
+  ja: "プロジェクト追加ダイアログを開きます。"
+"Create a linked workspace for the active Git project.":
+  en: "Create a linked workspace for the active Git project."
+  zh-TW: "為目前的 Git 專案建立連結工作區。"
+  zh-CN: "为当前 Git 项目创建关联工作区。"
+  ja: "アクティブな Git プロジェクトにリンクされたワークスペースを作成します。"
+"Open the active workspace in the configured external editor.":
+  en: "Open the active workspace in the configured external editor."
+  zh-TW: "在已設定的外部編輯器中開啟目前工作區。"
+  zh-CN: "在已配置的外部编辑器中打开当前工作区。"
+  ja: "設定された外部エディターでアクティブなワークスペースを開きます。"
+"Project picker context changed; try again":
+  en: "Project picker context changed; try again"
+  zh-TW: "專案選擇期間工作區已變更，請重試"
+  zh-CN: "项目选择期间工作区已更改，请重试"
+  ja: "プロジェクト選択中にワークスペースが変更されました。再試行してください"
+"External editor context changed; try again":
+  en: "External editor context changed; try again"
+  zh-TW: "外部編輯器開啟情境已變更，請重試"
+  zh-CN: "外部编辑器打开情境已更改，请重试"
+  ja: "外部エディターを開く状態が変更されました。再試行してください"
+"Opened workspace in external editor":
+  en: "Opened workspace in external editor"
+  zh-TW: "已在外部編輯器開啟工作區"
+  zh-CN: "已在外部编辑器打开工作区"
+  ja: "外部エディターでワークスペースを開きました"
+"Cannot open workspace in external editor":
+  en: "Cannot open workspace in external editor"
+  zh-TW: "無法在外部編輯器開啟工作區"
+  zh-CN: "无法在外部编辑器打开工作区"
+  ja: "外部エディターでワークスペースを開けません"
+"Finish the current workspace operation first":
+  en: "Finish the current workspace operation first"
+  zh-TW: "請先完成目前的工作區作業"
+  zh-CN: "请先完成当前工作区操作"
+  ja: "現在のワークスペース操作を完了してください"
+"Add a Git Project First":
+  en: "Add a Git Project First"
+  zh-TW: "請先新增 Git 專案"
+  zh-CN: "请先添加 Git 项目"
+  ja: "先に Git プロジェクトを追加してください"

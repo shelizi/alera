@@ -74,7 +74,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+Shift+O"],
         mac: &["Mod+Shift+O"],
         allow_in_terminal: true,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "toggleSidebar",
@@ -96,7 +96,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+Shift+N"],
         mac: &["Mod+Shift+N"],
         allow_in_terminal: true,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "openWorkspaceInZed",
@@ -107,7 +107,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &[],
         mac: &[],
         allow_in_terminal: false,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "navigateBack",

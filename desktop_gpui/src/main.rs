@@ -235,6 +235,9 @@ actions!(
         SplitWorkbenchDown,
         OpenWorkbenchSettings,
         OpenCommandPalette,
+        AddWorkbenchProject,
+        CreateWorkbenchWorkspace,
+        OpenWorkspaceExternalEditor,
         ToggleProjectsSidebar,
         NavigateWorkspaceBack,
         NavigateWorkspaceForward,
@@ -1009,6 +1012,7 @@ struct Workbench {
     worktree_create_from_existing: bool,
     worktree_delete_pending: Option<PathBuf>,
     picking_workspace: bool,
+    external_workspace_launch_busy: bool,
     quick_open: Option<Entity<QuickOpenInput>>,
     command_palette: Option<native_command_palette_ui::NativeCommandPalette>,
     command_palette_ticket: u64,
@@ -7667,6 +7671,7 @@ impl Workbench {
             return;
         }
         self.picking_workspace = true;
+        let generation = self.workspace_generation;
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -7677,6 +7682,11 @@ impl Workbench {
             let result = selection.await;
             view.update(cx, |view, cx| {
                 view.picking_workspace = false;
+                if view.workspace_generation != generation {
+                    view.model.set_status(tr(view.settings_menu_locale, "Project picker context changed; try again"));
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(Ok(Some(paths))) => {
                         if let Some(path) = paths.into_iter().next() {
@@ -14253,6 +14263,9 @@ impl Render for Workbench {
             .on_action(cx.listener(|view, _: &SplitWorkbenchDown, window, cx| view.directional_split_shortcut(PaneDirection::Down, window, cx)))
             .on_action(cx.listener(Self::open_settings_shortcut))
             .on_action(cx.listener(Self::open_command_palette_shortcut))
+            .on_action(cx.listener(Self::add_project_shortcut))
+            .on_action(cx.listener(Self::create_workspace_shortcut))
+            .on_action(cx.listener(Self::open_workspace_external_editor_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceForward, window, cx| view.navigate_workspace_shortcut(true, window, cx)))
@@ -19397,6 +19410,7 @@ fn main() {
                             worktree_create_from_existing: false,
                             worktree_delete_pending: None,
                             picking_workspace: false,
+                            external_workspace_launch_busy: false,
                             quick_open: None,
                             command_palette: None,
                             command_palette_ticket: 0,
