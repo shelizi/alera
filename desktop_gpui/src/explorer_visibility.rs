@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const VISIBILITY_BATCH_SIZE: usize = 1024;
 const MAX_VISIBILITY_WORKERS: usize = 4;
 const MIN_PARALLEL_VISIBILITY_ROWS: usize = 128;
+// A whole-workspace index can amortize a two-way split even for small
+// directories. Keep the tree's higher threshold for interactive expansion.
+pub(crate) const MIN_PARALLEL_INDEX_ROWS: usize = 32;
 // Share the extra-worker limit across simultaneous directory listings.
 static ACTIVE_VISIBILITY_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -197,18 +200,33 @@ impl ExplorerVisibility {
         workers: usize,
         reused: &mut Vec<Self>,
     ) {
+        self.filter_entry_chunk_with_threshold(
+            entries,
+            workers,
+            reused,
+            MIN_PARALLEL_VISIBILITY_ROWS,
+        );
+    }
+
+    fn filter_entry_chunk_with_threshold(
+        &self,
+        entries: &mut [DirectoryVisibilityEntry],
+        workers: usize,
+        reused: &mut Vec<Self>,
+        minimum: usize,
+    ) {
         let serial = |visibility: &Self, entries: &mut [DirectoryVisibilityEntry]| {
             for row in entries {
                 row.visible = visibility.includes_entry(&row.entry, row.is_directory);
             }
         };
-        if workers <= 1 || entries.len() < MIN_PARALLEL_VISIBILITY_ROWS {
+        if workers <= 1 || entries.len() < minimum {
             serial(self, entries);
             return;
         }
         let requested = workers
             .min(MAX_VISIBILITY_WORKERS)
-            .min(entries.len().div_ceil(64));
+            .min(entries.len().div_ceil(64).max(2));
         let mut independent = Vec::new();
         for _ in 1..requested {
             let Some(permit) = VisibilityWorkerPermit::try_claim() else {
@@ -397,6 +415,7 @@ impl ExplorerVisibility {
         workers: usize,
         remaining_visits: &mut usize,
         mut remaining_files: usize,
+        minimum: usize,
         mut visit: impl FnMut(PathBuf, bool),
     ) -> io::Result<bool> {
         if remaining_files == 0 {
@@ -463,7 +482,7 @@ impl ExplorerVisibility {
                     visible: false,
                 });
             }
-            self.filter_entry_chunk_reusing(&mut batch, workers, &mut reused);
+            self.filter_entry_chunk_with_threshold(&mut batch, workers, &mut reused, minimum);
             for row in batch.drain(..) {
                 if !row.visible {
                     continue;
@@ -884,6 +903,7 @@ mod tests {
                 workers,
                 &mut remaining,
                 files,
+                MIN_PARALLEL_INDEX_ROWS,
                 |path, is_dir| {
                     paths.push((path, is_dir));
                 },
@@ -899,12 +919,22 @@ mod tests {
             (0, 100, None),
             (0, 100, Some(0)),
             (1, 100, None),
+            (31, 1000, None),
+            (32, 1000, None),
+            (33, 1000, None),
+            (63, 1000, None),
+            (64, 1000, None),
             (127, 1000, None),
             (128, 1000, None),
             (1024, 2000, None),
             (1300, 2000, None),
             (1301, 2000, None),
             (2000, 1, None),
+            (2000, 31, None),
+            (2000, 32, None),
+            (2000, 33, None),
+            (2000, 63, None),
+            (2000, 64, None),
             (2000, 128, None),
             (2000, 512, None),
             (2000, 975, None),
