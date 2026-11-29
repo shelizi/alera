@@ -13,6 +13,18 @@ pub struct NativeShortcut {
 // Keep key names identical to the actual GPUI KeyBinding::new registrations.
 pub const COMMON_NATIVE_SHORTCUTS: &[NativeShortcut] = &[
     NativeShortcut {
+        scope: "Editor",
+        action: "Reload Document",
+        windows: "F5",
+        mac: "F5",
+    },
+    NativeShortcut {
+        scope: "Panes",
+        action: "Close Split",
+        windows: "Ctrl+Shift+W",
+        mac: "Cmd+Shift+W",
+    },
+    NativeShortcut {
         scope: "Global",
         action: "Open Settings",
         windows: "Ctrl+,",
@@ -301,6 +313,8 @@ mod tests {
             ("alt+right", "Go Forward"),
             ("ctrl+t", "New Terminal Tab"),
             ("ctrl+w", "Close Tab"),
+            ("editor f5", "Reload Document"),
+            ("ctrl+shift+w", "Close Split"),
             ("ctrl+tab", "Next Tab"),
             ("ctrl+shift+tab", "Previous Tab"),
             ("cmd+shift+]", "Next Tab"),

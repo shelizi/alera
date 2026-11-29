@@ -25,6 +25,7 @@ mod native_settings_catalog_ui;
 mod native_settings_ui;
 mod native_shared_settings_ui;
 mod native_text_references;
+mod native_tab_file_actions;
 mod native_ui_icons;
 mod native_ui_theme;
 mod native_workbench_shortcuts;
@@ -222,6 +223,8 @@ fn classic_brand_logo() -> Arc<gpui::Image> {
 actions!(
     alera_gpui_workbench,
     [
+        ReloadWorkbenchDocument,
+        CloseWorkbenchSplit,
         OpenWorkbenchSettings,
         ToggleProjectsSidebar,
         NavigateWorkspaceBack,
@@ -745,8 +748,16 @@ enum GitFolderMenuAction {
     CopyPath,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MixedContextAction {
+    SplitRight,
+    SplitDown,
+    ReloadDocument,
+    OpenDefaultApplication,
+    RevealFile,
+    ViewFileHistory,
+    CompareLatestRevision,
+    CompareWithBranch,
     Focus,
     TogglePin,
     Close,
@@ -2405,7 +2416,7 @@ impl Workbench {
     fn editor_for_instance(
         &self,
         instance: u64,
-        cx: &Context<Self>,
+        cx: &App,
     ) -> Option<(PaneSlot, Entity<NativeEditor>)> {
         for slot in [PaneSlot::Primary, PaneSlot::Secondary] {
             if let Some(editor) = self.editor_for_pane(slot) {
@@ -11026,7 +11037,7 @@ impl Workbench {
                         cx.entity().downgrade(),
                         for_right,
                         secondary,
-                        pinned,
+                        drag_generation,
                     )),
             )
             .child(
@@ -11310,7 +11321,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn mixed_tab_is_current(&self, id: &WorkbenchTabIdentity, cx: &Context<Self>) -> bool {
+    fn mixed_tab_is_current(&self, id: &WorkbenchTabIdentity, cx: &App) -> bool {
         match id {
             WorkbenchTabIdentity::Host(target) => {
                 self.terminals.index_for_context(target).is_some()
@@ -11678,6 +11689,28 @@ impl Workbench {
             return;
         }
         match action {
+            MixedContextAction::ReloadDocument
+            | MixedContextAction::OpenDefaultApplication
+            | MixedContextAction::RevealFile
+            | MixedContextAction::ViewFileHistory
+            | MixedContextAction::CompareLatestRevision
+            | MixedContextAction::CompareWithBranch => {
+                self.run_mixed_tab_file_action(&id, action, window, cx);
+                return;
+            }
+            MixedContextAction::SplitRight | MixedContextAction::SplitDown => {
+                if !self.mixed_panes.can_split_tab(&id) {
+                    self.model.set_status(tr(self.settings_menu_locale, "Two-pane split unavailable"));
+                    cx.notify();
+                    return;
+                }
+                let axis = if action == MixedContextAction::SplitRight { PaneAxis::Horizontal } else { PaneAxis::Vertical };
+                if self.transfer_editor_to_pane(&id, PaneSlot::Secondary, cx) {
+                    self.mixed_panes.set_axis(axis);
+                    self.focus_mixed_tab(&id, window, cx);
+                    self.refresh_terminal_split_output(cx);
+                }
+            }
             MixedContextAction::Focus => self.focus_mixed_tab(&id, window, cx),
             MixedContextAction::TogglePin => match &id {
                 WorkbenchTabIdentity::Host(target) => {
@@ -13993,6 +14026,8 @@ impl Render for Workbench {
                     cx.notify();
                 }
             }))
+            .on_action(cx.listener(Self::reload_document_shortcut))
+            .on_action(cx.listener(Self::close_split_shortcut))
             .on_action(cx.listener(Self::open_settings_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))

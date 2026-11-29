@@ -199,6 +199,45 @@ impl EditorSession {
         Ok(OpenEffect::Opened { recovered: false })
     }
 
+    /// Reload this exact file only after validating the user's discard consent.
+    /// Read and validate the new file before removing any recovery draft.
+    pub fn reload_file(
+        &mut self,
+        expected_path: &Path,
+        confirmed_content: Option<&str>,
+    ) -> io::Result<()> {
+        let document = self.document.as_ref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "Editor tab no longer exists")
+        })?;
+        if document.path() != Some(expected_path) || document.marked().is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Editor target changed or IME is composing",
+            ));
+        }
+        if confirmed_content.is_some_and(|content| content != document.content())
+            || (document.is_dirty() && confirmed_content.is_none())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Unsaved edits changed; confirm reload again",
+            ));
+        }
+        let replacement = EditorDocument::open(document.root(), expected_path)?;
+        if replacement.path() != Some(expected_path) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Reload target changed",
+            ));
+        }
+        if let Some(store) = &self.drafts {
+            store.remove(document)?;
+        }
+        self.document = Some(replacement);
+        self.discard_armed = false;
+        Ok(())
+    }
+
     pub fn save(&mut self) -> SaveCommit {
         let Some(document) = self.document.as_mut() else {
             return SaveCommit::blocked_by(io::Error::new(

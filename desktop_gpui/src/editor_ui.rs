@@ -308,6 +308,34 @@ impl NativeEditor {
         self.tabs.file_backed_instances()
     }
 
+    pub fn file_path_for_instance(&self, instance: u64) -> Option<&Path> {
+        self.tabs.file_path_for_instance(instance)
+    }
+
+    pub fn dirty_content_for_instance(&self, instance: u64) -> Option<&str> {
+        self.tabs.dirty_content_for_instance(instance)
+    }
+
+    pub fn reload_file_instance(
+        &mut self,
+        instance: u64,
+        expected_path: &Path,
+        confirmed_content: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> io::Result<()> {
+        self.tabs
+            .reload_file_instance(instance, expected_path, confirmed_content)?;
+        self.tab_context = None;
+        self.line_geometry.clear();
+        self.mouse_selecting = false;
+        if self.active_tab_instance() == Some(instance) {
+            self.reveal_caret();
+        }
+        self.status = "Document reloaded from disk".into();
+        cx.notify();
+        Ok(())
+    }
+
     /// Pair local untitled drafts with their stable on-disk recovery identity.
     /// The Workbench layout persists only this opaque ID, never the text.
     pub fn scratch_tab_instances(&self) -> Vec<(u64, String)> {

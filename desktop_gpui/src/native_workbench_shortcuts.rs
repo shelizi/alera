@@ -1,8 +1,11 @@
 //! Classic default workbench shortcuts route through the same owners as clicks.
 use super::*;
 
-pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 38] {
+pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 41] {
     [
+        KeyBinding::new("f5", ReloadWorkbenchDocument, Some("AleraGpuiEditor")),
+        KeyBinding::new("ctrl-shift-w", CloseWorkbenchSplit, None),
+        KeyBinding::new("cmd-shift-w", CloseWorkbenchSplit, None),
         KeyBinding::new("ctrl-,", OpenWorkbenchSettings, None),
         KeyBinding::new("cmd-,", OpenWorkbenchSettings, None),
         KeyBinding::new("ctrl-b", ToggleProjectsSidebar, None),
@@ -52,6 +55,60 @@ impl Workbench {
             && self.explorer_action.is_none()
             && !self.sidebar_options_modal_open
             && self.global_agent_inspector.is_none()
+    }
+
+    pub(super) fn reload_document_shortcut(
+        &mut self,
+        _: &ReloadWorkbenchDocument,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) || self.global_agent_maximized {
+            return;
+        }
+        let pane = self.mixed_panes.focused_pane();
+        if let Some(target) = self.mixed_panes.active_in(pane).cloned() {
+            if self.mixed_editor_file(&target, cx).is_some() {
+                self.run_mixed_tab_file_action(
+                    &target,
+                    MixedContextAction::ReloadDocument,
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub(super) fn close_split_shortcut(
+        &mut self,
+        _: &CloseWorkbenchSplit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.workbench_shortcut_ready(window, cx) || self.global_agent_maximized {
+            return;
+        }
+        self.close_mixed_split_and_focus(window, cx);
+    }
+
+    pub(super) fn close_mixed_split_and_focus(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.mixed_panes.has_secondary() {
+            return;
+        }
+        let active = self
+            .mixed_panes
+            .active_in(self.mixed_panes.focused_pane())
+            .cloned();
+        self.unsplit_mixed_panes(cx);
+        if !self.mixed_panes.has_secondary() {
+            if let Some(target) = active {
+                self.focus_mixed_tab(&target, window, cx);
+            }
+        }
     }
 
     pub(super) fn open_settings_shortcut(
@@ -223,6 +280,6 @@ mod tests {
 
     #[test]
     fn classic_workbench_key_bindings_construct() {
-        assert_eq!(classic_workbench_key_bindings().len(), 38);
+        assert_eq!(classic_workbench_key_bindings().len(), 41);
     }
 }

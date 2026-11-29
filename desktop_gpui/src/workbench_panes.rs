@@ -224,6 +224,12 @@ impl WorkbenchPaneLayout {
             .cloned()
     }
 
+    /// A directional split must leave both panes populated. Never silently
+    /// create a third pane or move a sole tab into an otherwise empty split.
+    pub fn can_split_tab(&self, id: &WorkbenchTabIdentity) -> bool {
+        self.secondary.is_empty() && self.primary.len() >= 2 && self.primary.contains(id)
+    }
+
     /// Split `id` off into the secondary pane, creating the split when needed.
     /// Equivalent to [`Self::move_to`] with [`PaneSlot::Secondary`]: the tab
     /// keeps its single identity — a Host PTY or editor buffer is never
@@ -580,6 +586,10 @@ impl WorkbenchPaneLayout {
     /// Current split arrangement axis.
     pub fn axis(&self) -> PaneAxis {
         self.axis
+    }
+
+    pub fn set_axis(&mut self, axis: PaneAxis) {
+        self.axis = axis;
     }
 
     /// Flip the split arrangement axis and return the new value. The axis is
@@ -1114,6 +1124,29 @@ mod tests {
         assert_eq!(panes.active_in(PaneSlot::Secondary), None);
         assert_eq!(panes.focused_pane(), PaneSlot::Primary);
         assert!(!panes.has_secondary());
+        assert_unique(&panes);
+    }
+
+    #[test]
+    fn directional_split_is_only_available_with_two_live_tabs_in_one_pane() {
+        let a = editor(1, 1);
+        let b = host("pty-1");
+        let mut panes = WorkbenchPaneLayout::new();
+        panes.reconcile(&[a.clone()]);
+        assert!(!panes.can_split_tab(&a));
+        panes.reconcile(&[a.clone(), b.clone()]);
+        assert!(panes.can_split_tab(&a));
+        assert!(panes.can_split_tab(&b));
+        assert!(!panes.can_split_tab(&editor(9, 9)));
+        assert!(panes.split_with(&b));
+        panes.set_axis(PaneAxis::Vertical);
+        assert_eq!(panes.axis(), PaneAxis::Vertical);
+        assert!(!panes.can_split_tab(&a));
+        assert!(!panes.can_split_tab(&b));
+        assert_eq!(panes.tabs_in(PaneSlot::Primary), &[a.clone()]);
+        assert_eq!(panes.tabs_in(PaneSlot::Secondary), &[b.clone()]);
+        panes.close_secondary();
+        assert!(panes.can_split_tab(&a));
         assert_unique(&panes);
     }
 

@@ -126,3 +126,53 @@ _version: 2
   zh-TW: "請先開啟分頁再分割"
   zh-CN: "请先打开标签页再拆分"
   ja: "分割するにはタブを開いてください"
+"Split Right":
+  en: "Split Right"
+  zh-TW: "向右分割"
+  zh-CN: "向右拆分"
+  ja: "右に分割"
+"Split Down":
+  en: "Split Down"
+  zh-TW: "向下分割"
+  zh-CN: "向下拆分"
+  ja: "下に分割"
+"Close Others":
+  en: "Close Others"
+  zh-TW: "關閉其他分頁"
+  zh-CN: "关闭其他标签页"
+  ja: "他のタブを閉じる"
+"Close Tabs to the Right":
+  en: "Close Tabs to the Right"
+  zh-TW: "關閉右側分頁"
+  zh-CN: "关闭右侧标签页"
+  ja: "右側のタブを閉じる"
+"Reload Document":
+  en: "Reload Document"
+  zh-TW: "重新載入文件"
+  zh-CN: "重新加载文档"
+  ja: "ドキュメントを再読み込み"
+"Reload Document?":
+  en: "Reload Document?"
+  zh-TW: "重新載入文件？"
+  zh-CN: "重新加载文档？"
+  ja: "ドキュメントを再読み込みしますか？"
+"Unsaved changes will be discarded before reloading from disk.":
+  en: "Unsaved changes will be discarded before reloading from disk."
+  zh-TW: "從磁碟重新載入前將捨棄未儲存的變更。"
+  zh-CN: "从磁盘重新加载前将丢弃未保存的更改。"
+  ja: "ディスクから再読み込みする前に未保存の変更を破棄します。"
+"Document reloaded from disk":
+  en: "Document reloaded from disk"
+  zh-TW: "已從磁碟重新載入文件"
+  zh-CN: "已从磁盘重新加载文档"
+  ja: "ディスクからドキュメントを再読み込みしました"
+"Two-pane split unavailable":
+  en: "Two-pane split unavailable"
+  zh-TW: "目前無法分割為兩個窗格"
+  zh-CN: "当前无法拆分为两个窗格"
+  ja: "現在は2ペインに分割できません"
+"Close Split":
+  en: "Close Split"
+  zh-TW: "關閉分割窗格"
+  zh-CN: "关闭拆分窗格"
+  ja: "分割ペインを閉じる"

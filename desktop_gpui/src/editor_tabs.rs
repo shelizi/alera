@@ -228,6 +228,35 @@ impl EditorTabs {
             .map(EditorDocument::content)
     }
 
+    pub fn file_path_for_instance(&self, instance: u64) -> Option<&Path> {
+        self.tabs
+            .get(self.index_for_instance(instance)?)?
+            .target_path()
+    }
+
+    pub fn dirty_content_for_instance(&self, instance: u64) -> Option<&str> {
+        let doc = self
+            .tabs
+            .get(self.index_for_instance(instance)?)?
+            .document()?;
+        doc.is_dirty().then(|| doc.content())
+    }
+
+    /// Preserve the tab instance and active selection, including inactive tabs.
+    pub fn reload_file_instance(
+        &mut self,
+        instance: u64,
+        expected_path: &Path,
+        confirmed_content: Option<&str>,
+    ) -> io::Result<()> {
+        let index = self.index_for_instance(instance).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "Editor tab no longer exists")
+        })?;
+        self.tabs[index].reload_file(expected_path, confirmed_content)?;
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
     /// File-backed tabs alone can be restored by path on another launch.
     /// Unsaved scratch buffers remain exclusively in EditorDraftStore.
     pub fn file_backed_instances(&self) -> Vec<(u64, PathBuf)> {
@@ -772,6 +801,105 @@ mod tests {
     }
 
     #[test]
+    fn reload_during_composition_refuses_even_with_matching_content() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("file.txt");
+        fs::write(&file, "disk").unwrap();
+        let mut tabs = EditorTabs::new(None);
+        tabs.open_file(root.path(), &file).unwrap();
+        let id = tabs.tab_instance_at(0).unwrap();
+        let path = tabs.file_path_for_instance(id).unwrap().to_path_buf();
+        tabs.document_mut()
+            .unwrap()
+            .replace_and_mark(None, "\u{3105}", None)
+            .unwrap();
+        let content = tabs.content_for_instance(id).unwrap().to_owned();
+        assert!(tabs
+            .reload_file_instance(id, &path, Some(&content))
+            .is_err());
+        assert_eq!(tabs.content_for_instance(id), Some(content.as_str()));
+        assert!(tabs.document().unwrap().marked().is_some());
+    }
+
+    #[test]
+    fn reload_exact_inactive_file_preserves_other_dirty_tab_and_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("a.txt");
+        let b = root.path().join("b.txt");
+        std::fs::write(&a, "before").unwrap();
+        std::fs::write(&b, "other").unwrap();
+        let mut tabs = EditorTabs::new(None);
+        tabs.open_file(root.path(), &a).unwrap();
+        let first = tabs.tab_instance_at(0).unwrap();
+        let path = tabs.file_path_for_instance(first).unwrap().to_path_buf();
+        tabs.open_file(root.path(), &b).unwrap();
+        let second = tabs.tab_instance_at(1).unwrap();
+        tabs.document_mut()
+            .unwrap()
+            .replace(None, " unsaved")
+            .unwrap();
+        let dirty = tabs.document().unwrap().content().to_owned();
+        std::fs::write(&a, "after").unwrap();
+        tabs.reload_file_instance(first, &path, None).unwrap();
+        assert_eq!(tabs.content_for_instance(first), Some("after"));
+        assert_eq!(tabs.tab_instance_at(0), Some(first));
+        assert_eq!(
+            tabs.tab_instance_at(tabs.active_index().unwrap()),
+            Some(second)
+        );
+        assert_eq!(tabs.content_for_instance(second), Some(dirty.as_str()));
+        assert!(tabs.document().unwrap().is_dirty());
+    }
+
+    #[test]
+    fn reload_dirty_requires_matching_consent_and_failed_read_keeps_draft() {
+        let root = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let file = root.path().join("file.txt");
+        std::fs::write(&file, "disk").unwrap();
+        let store = EditorDraftStore::new(state.path());
+        let mut tabs = EditorTabs::new(Some(store.clone()));
+        tabs.open_file(root.path(), &file).unwrap();
+        let id = tabs.tab_instance_at(0).unwrap();
+        let path = tabs.file_path_for_instance(id).unwrap().to_path_buf();
+        tabs.document_mut()
+            .unwrap()
+            .replace(None, " draft")
+            .unwrap();
+        tabs.persist_draft().unwrap();
+        let old = tabs.content_for_instance(id).unwrap().to_owned();
+        assert!(tabs.reload_file_instance(id, &path, None).is_err());
+        tabs.document_mut()
+            .unwrap()
+            .replace(None, " newer")
+            .unwrap();
+        tabs.persist_draft().unwrap();
+        let confirmed = tabs.dirty_content_for_instance(id).unwrap().to_owned();
+        assert!(tabs.reload_file_instance(id, &path, Some(&old)).is_err());
+        assert!(tabs
+            .reload_file_instance(id, &root.path().join("other.txt"), Some(&confirmed))
+            .is_err());
+        std::fs::remove_file(&file).unwrap();
+        assert!(tabs
+            .reload_file_instance(id, &path, Some(&confirmed))
+            .is_err());
+        assert_eq!(tabs.content_for_instance(id), Some(confirmed.as_str()));
+        std::fs::write(&file, "new disk").unwrap();
+        let mut recovered = EditorTabs::new(Some(store.clone()));
+        recovered.open_file(root.path(), &file).unwrap();
+        assert_eq!(recovered.document().unwrap().content(), confirmed);
+        tabs.reload_file_instance(id, &path, Some(&confirmed))
+            .unwrap();
+        assert_eq!(tabs.content_for_instance(id), Some("new disk"));
+        assert!(!tabs.document().unwrap().is_dirty());
+        let mut reopened = EditorTabs::new(Some(store));
+        reopened.open_file(root.path(), &file).unwrap();
+        assert_eq!(reopened.document().unwrap().content(), "new disk");
+        assert!(tabs.close_tab(0, false).closed());
+        assert!(tabs.reload_file_instance(id, &path, None).is_err());
+    }
+
+    #[test]
     fn one_failed_scratch_flush_does_not_block_other_tabs() {
         let workspace = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
@@ -1016,12 +1144,18 @@ mod tests {
         tabs.open_file(root, &file_b).unwrap();
         tabs.document_mut().unwrap().replace(None, "?").unwrap();
         let target = tabs.tab_instances[0];
-        assert!(matches!(tabs.close_tab(0, false), CloseEffect::RefusedUnsaved));
+        assert!(matches!(
+            tabs.close_tab(0, false),
+            CloseEffect::RefusedUnsaved
+        ));
         assert_eq!(tabs.tab_labels().len(), 2);
         assert!(tabs.close_tab_confirmed_discard(target).closed());
         assert_eq!(tabs.tab_labels().len(), 1);
         assert_eq!(tabs.document().unwrap().content(), "B?");
-        assert!(matches!(tabs.close_tab_confirmed_discard(target), CloseEffect::RefusedUnsaved));
+        assert!(matches!(
+            tabs.close_tab_confirmed_discard(target),
+            CloseEffect::RefusedUnsaved
+        ));
         assert_eq!(fs::read(&file_a).unwrap(), b"A");
     }
 

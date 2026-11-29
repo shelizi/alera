@@ -337,8 +337,8 @@ impl Workbench {
                 );
                 let owner = owner.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, "Close split pane")).on_click(
-                    move |_, _, cx| {
-                        let _ = owner.update(cx, |view, cx| view.unsplit_mixed_panes(cx));
+                    move |_, window, cx| {
+                        let _ = owner.update(cx, |view, cx| view.close_mixed_split_and_focus(window, cx));
                     },
                 ));
             }
@@ -415,7 +415,7 @@ impl Workbench {
         owner: gpui::WeakEntity<Self>,
         identity: WorkbenchTabIdentity,
         secondary: bool,
-        pinned: bool,
+        generation: u64,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
         &mut Window,
@@ -423,61 +423,130 @@ impl Workbench {
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
         move |mut menu, _, cx| {
-            let locale = owner
-                .upgrade()
-                .map(|entity| entity.read(cx).settings_menu_locale)
-                .unwrap_or_else(|| UiLocale::from_preference("system"));
-            let actions = [
-                (MixedContextAction::Focus, "Focus"),
-                (
+            let Some(entity) = owner.upgrade() else {
+                return menu;
+            };
+            let view = entity.read(cx);
+            let locale = view.settings_menu_locale;
+            let expected = if secondary {
+                PaneSlot::Secondary
+            } else {
+                PaneSlot::Primary
+            };
+            if !view.mixed_tab_menu_target_is_current(&identity, expected, generation, cx) {
+                return menu.label(tr(locale, "Tab changed; action cancelled"));
+            }
+            let pinned = view.mixed_tabs.is_pinned(&identity);
+            let file = view.mixed_editor_file(&identity, cx);
+            let can_split = view.mixed_panes.can_split_tab(&identity);
+            let close_others = !view
+                .mixed_panes
+                .close_unpinned_candidates(&identity, false, view.mixed_tabs.pinned())
+                .is_empty();
+            let close_right = !view
+                .mixed_panes
+                .close_unpinned_candidates(&identity, true, view.mixed_tabs.pinned())
+                .is_empty();
+            let move_left = view.mixed_panes.adjacent_tab(&identity, false).is_some();
+            let move_right = view.mixed_panes.adjacent_tab(&identity, true).is_some();
+
+            // Classic order: split, pin, file actions, close. Keep Native-only
+            // focus/reordering/move-to-existing-pane commands in a separate group.
+            let mut groups = vec![
+                vec![
+                    (MixedContextAction::SplitRight, "Split Right", can_split),
+                    (MixedContextAction::SplitDown, "Split Down", can_split),
+                ],
+                vec![(
                     MixedContextAction::TogglePin,
                     if pinned { "Unpin Tab" } else { "Pin Tab" },
-                ),
-                (MixedContextAction::Close, "Close"),
-                (MixedContextAction::CloseOthers, "Close others"),
-                (MixedContextAction::CloseToRight, "Close to right"),
-                (MixedContextAction::MoveLeft, "Move left"),
-                (MixedContextAction::MoveRight, "Move right"),
-                (
-                    if secondary {
-                        MixedContextAction::FirstPane
-                    } else {
-                        MixedContextAction::SecondPane
-                    },
-                    if secondary {
-                        "Move to first pane"
-                    } else {
-                        "Move to second pane"
-                    },
-                ),
+                    true,
+                )],
             ];
-            for (action, label) in actions {
-                let owner = owner.clone();
-                let identity = identity.clone();
-                menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(
-                    move |_, window, cx| {
-                        let _ = owner.update(cx, |view, cx| {
-                            let expected = if secondary {
-                                PaneSlot::Secondary
-                            } else {
-                                PaneSlot::Primary
-                            };
-                            if view.mixed_tab_is_current(&identity, cx)
-                                && view.mixed_tabs.contains(&identity)
-                                && view.mixed_panes.tabs_in(expected).contains(&identity)
-                            {
-                                view.mixed_tab_context = Some(identity.clone());
-                                view.apply_mixed_tab_context(action, window, cx);
-                            } else {
-                                view.model.set_status(tr(
-                                    view.settings_menu_locale,
-                                    "Tab changed; action cancelled",
-                                ));
-                                cx.notify();
-                            }
-                        });
-                    },
-                ));
+            if file.is_some() {
+                groups[1].extend([
+                    (MixedContextAction::ReloadDocument, "Reload Document", true),
+                    (
+                        MixedContextAction::OpenDefaultApplication,
+                        "Open with Default Application",
+                        true,
+                    ),
+                    (MixedContextAction::RevealFile, "Show in file manager", true),
+                ]);
+                groups.push(vec![
+                    (
+                        MixedContextAction::ViewFileHistory,
+                        "View File History",
+                        true,
+                    ),
+                    (
+                        MixedContextAction::CompareLatestRevision,
+                        "Compare With Latest Git Revision",
+                        true,
+                    ),
+                    (
+                        MixedContextAction::CompareWithBranch,
+                        "Compare With Branch...",
+                        true,
+                    ),
+                ]);
+            }
+            groups.push(vec![
+                (MixedContextAction::Close, "Close", true),
+                (
+                    MixedContextAction::CloseOthers,
+                    "Close Others",
+                    close_others,
+                ),
+                (
+                    MixedContextAction::CloseToRight,
+                    "Close Tabs to the Right",
+                    close_right,
+                ),
+            ]);
+            groups.push(vec![
+                (MixedContextAction::Focus, "Focus", true),
+                (MixedContextAction::MoveLeft, "Move left", move_left),
+                (MixedContextAction::MoveRight, "Move right", move_right),
+                if secondary {
+                    (MixedContextAction::FirstPane, "Move to first pane", true)
+                } else {
+                    (MixedContextAction::SecondPane, "Move to second pane", true)
+                },
+            ]);
+            for (index, group) in groups.into_iter().enumerate() {
+                if index > 0 {
+                    menu = menu.separator();
+                }
+                for (action, label, enabled) in group {
+                    let owner = owner.clone();
+                    let identity = identity.clone();
+                    let file = file.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(tr(locale, label))
+                            .disabled(!enabled)
+                            .on_click(move |_, window, cx| {
+                                let _ = owner.update(cx, |view, cx| {
+                                    if view.mixed_tab_menu_target_is_current(
+                                        &identity, expected, generation, cx,
+                                    ) && (!action.is_file_action()
+                                        || view.mixed_editor_file(&identity, cx) == file)
+                                        && (action != MixedContextAction::TogglePin
+                                            || view.mixed_tabs.is_pinned(&identity) == pinned)
+                                    {
+                                        view.mixed_tab_context = Some(identity.clone());
+                                        view.apply_mixed_tab_context(action, window, cx);
+                                    } else {
+                                        view.model.set_status(tr(
+                                            view.settings_menu_locale,
+                                            "Tab changed; action cancelled",
+                                        ));
+                                        cx.notify();
+                                    }
+                                });
+                            }),
+                    );
+                }
             }
             menu
         }

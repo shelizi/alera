@@ -1,0 +1,201 @@
+//! Classic editor Tab file actions target the clicked live tab, not Explorer selection.
+use super::*;
+
+impl MixedContextAction {
+    pub(super) fn is_file_action(self) -> bool {
+        matches!(
+            self,
+            Self::ReloadDocument
+                | Self::OpenDefaultApplication
+                | Self::RevealFile
+                | Self::ViewFileHistory
+                | Self::CompareLatestRevision
+                | Self::CompareWithBranch
+        )
+    }
+}
+
+impl Workbench {
+    pub(super) fn mixed_tab_menu_target_is_current(
+        &self,
+        id: &WorkbenchTabIdentity,
+        pane: PaneSlot,
+        generation: u64,
+        cx: &App,
+    ) -> bool {
+        self.workspace_generation == generation
+            && self.mixed_tab_is_current(id, cx)
+            && self.mixed_tabs.contains(id)
+            && self.mixed_panes.tabs_in(pane).contains(id)
+    }
+
+    /// Resolve only a current file-backed Editor in this workspace. Scratch
+    /// tabs and immutable Git snapshots must not act on an unrelated disk file.
+    pub(super) fn mixed_editor_file(&self, id: &WorkbenchTabIdentity, cx: &App) -> Option<PathBuf> {
+        let WorkbenchTabIdentity::Editor {
+            editor_epoch,
+            instance,
+        } = id
+        else {
+            return None;
+        };
+        if *editor_epoch != self.editor_epoch {
+            return None;
+        }
+        let (_, editor) = self.editor_for_instance(*instance, cx)?;
+        let path = editor.read(cx).file_path_for_instance(*instance)?;
+        let relative = path.strip_prefix(self.model.root()).ok()?;
+        if relative.as_os_str().is_empty()
+            || !relative
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            return None;
+        }
+        Some(path.to_path_buf())
+    }
+
+    pub(super) fn run_mixed_tab_file_action(
+        &mut self,
+        id: &WorkbenchTabIdentity,
+        action: MixedContextAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.mixed_editor_file(id, cx) else {
+            self.model.set_status(tr(
+                self.settings_menu_locale,
+                "Tab changed; action cancelled",
+            ));
+            cx.notify();
+            return;
+        };
+        let root = self.model.root().to_path_buf();
+        let relative = path
+            .strip_prefix(&root)
+            .expect("validated workspace path")
+            .to_path_buf();
+        match action {
+            MixedContextAction::ReloadDocument => {
+                self.request_reload_mixed_editor(id, path, window, cx)
+            }
+            MixedContextAction::ViewFileHistory => {
+                self.right_sidebar_view = RightSidebarView::Git;
+                self.right_sidebar_visible = true;
+                self.save_sidebar_layout(cx);
+                self.open_git_change_file_history(&relative, cx);
+            }
+            MixedContextAction::CompareLatestRevision => {
+                self.open_git_file_revision_comparison(relative, None, window, cx)
+            }
+            MixedContextAction::CompareWithBranch => {
+                self.open_git_file_branch_picker(relative, window, cx)
+            }
+            MixedContextAction::OpenDefaultApplication | MixedContextAction::RevealFile => {
+                let generation = self.workspace_generation;
+                cx.spawn(async move |view, cx| {
+                    let result = cx.background_spawn(async move {
+                        if action == MixedContextAction::OpenDefaultApplication {
+                            alera_gpui_desktop::git_external_open::launch_default_application_file(&root, &relative)
+                        } else {
+                            ExplorerFiles::new(&root)
+                                .and_then(|files| files.reveal_in_file_manager(&path))
+                                .map_err(|error| error.to_string())
+                        }
+                    }).await;
+                    let _ = view.update(cx, |view, cx| {
+                        if view.workspace_generation != generation { return; }
+                        view.model.set_status(match result {
+                            Ok(()) if action == MixedContextAction::OpenDefaultApplication => "Opened file with system default application".into(),
+                            Ok(()) => tr(view.settings_menu_locale, "Opened system file manager"),
+                            Err(error) => format!("File action refused: {error}"),
+                        });
+                        cx.notify();
+                    });
+                }).detach();
+            }
+            _ => {}
+        }
+    }
+
+    fn request_reload_mixed_editor(
+        &mut self,
+        id: &WorkbenchTabIdentity,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let WorkbenchTabIdentity::Editor { instance, .. } = id else {
+            return;
+        };
+        let Some((_, editor)) = self.editor_for_instance(*instance, cx) else {
+            return;
+        };
+        let dirty = editor
+            .read(cx)
+            .dirty_content_for_instance(*instance)
+            .map(str::to_owned);
+        if let Some(content) = dirty {
+            let target = id.clone();
+            let generation = self.workspace_generation;
+            let owner = cx.entity().downgrade();
+            let locale = self.settings_menu_locale;
+            window.open_dialog(cx, move |dialog, _, _| {
+                let owner = owner.clone();
+                let target = target.clone();
+                let path = path.clone();
+                let content = content.clone();
+                dialog
+                    .title(tr(locale, "Reload Document?"))
+                    .w(px(440.))
+                    .centered()
+                    .on_ok(move |_, _, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            if view.workspace_generation == generation {
+                                view.finish_reload_mixed_editor(&target, &path, Some(&content), cx);
+                            }
+                        });
+                        true
+                    })
+                    .child(div().child(tr(
+                        locale,
+                        "Unsaved changes will be discarded before reloading from disk.",
+                    )))
+            });
+        } else {
+            self.finish_reload_mixed_editor(id, &path, None, cx);
+        }
+    }
+
+    fn finish_reload_mixed_editor(
+        &mut self,
+        id: &WorkbenchTabIdentity,
+        path: &Path,
+        confirmed_content: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let WorkbenchTabIdentity::Editor { instance, .. } = id else {
+            return;
+        };
+        if self.mixed_editor_file(id, cx).as_deref() != Some(path) {
+            self.model.set_status(tr(
+                self.settings_menu_locale,
+                "Tab changed; action cancelled",
+            ));
+            cx.notify();
+            return;
+        }
+        let Some((_, editor)) = self.editor_for_instance(*instance, cx) else {
+            return;
+        };
+        let result = editor.update(cx, |editor, cx| {
+            editor.reload_file_instance(*instance, path, confirmed_content, cx)
+        });
+        self.model.set_status(match result {
+            Ok(()) => tr(self.settings_menu_locale, "Document reloaded from disk"),
+            Err(error) => format!("Reload refused: {error}"),
+        });
+        self.sync_mixed_tabs(cx);
+        cx.notify();
+    }
+}
