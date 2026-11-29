@@ -1040,11 +1040,19 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 let workspace_id = require_string_key(payload, "workspaceId")?;
                 let handler = WorkspaceTabStoreHandler::new(&self.runtime_store);
-                if payload.get("includeTitles").and_then(Value::as_bool) == Some(true) {
+                if payload.get("includeTitleGeneration").and_then(Value::as_bool) == Some(true) {
+                    handler.list_title_generation_presentations(&workspace_id, |id|
+                        self.agent_title_jobs.contains_key(id)).await
+                } else if payload.get("includeTitles").and_then(Value::as_bool) == Some(true) {
                     handler.list_presentations(&workspace_id).await
                 } else {
                     handler.list_pins(&workspace_id).await
                 }
+            }
+            "tab.title.generate" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.queue_native_agent_title(payload).await
             }
             "tab.title.cas" => {
                 self.require_auth(client_id)?;

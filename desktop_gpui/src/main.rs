@@ -752,6 +752,7 @@ enum GitFolderMenuAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MixedContextAction {
     ChangeTitle,
+    GenerateTitle,
     SplitRight,
     SplitDown,
     ReloadDocument,
@@ -10921,12 +10922,15 @@ impl Workbench {
                 (tr(locale, label).to_string(), color)
             })
         } else { None };
-        let manual_title = match &tab.identity {
+        let host_title_metadata = match &tab.identity {
             WorkbenchTabIdentity::Host(target) => host_metadata
                 .get(&(target.workspace_id().to_owned(), target.tab_id().to_owned()))
-                .is_some_and(|snapshot| snapshot.matches_target(target) && snapshot.manual_title),
-            _ => false,
+                .filter(|snapshot| snapshot.matches_target(target)),
+            _ => None,
         };
+        let manual_title = host_title_metadata.is_some_and(|snapshot| snapshot.manual_title);
+        let title_status = host_title_metadata.and_then(|snapshot| snapshot.title_generation.as_ref())
+            .and_then(|generation| generation.status_label());
         let identity = tab.identity;
         let status_color = if tab.kind == WorkbenchTabKind::Agent && tab.running {
             tab.agent_state
@@ -10937,7 +10941,10 @@ impl Workbench {
         let title = task.title(show_task_summaries && !manual_title, &tab.title);
         // The title has its own hover target. Show the same Agent state
         // tooltip there, rather than masking it with a title-only bubble.
-        let tab_tooltip_title = agent_tooltip.as_ref().map(|tooltip| format!("{}\n{}", tab.title, tooltip)).unwrap_or_else(|| title.clone());
+        let mut tab_tooltip_title = agent_tooltip.as_ref().map(|tooltip| format!("{}\n{}", tab.title, tooltip)).unwrap_or_else(|| title.clone());
+        if let Some(status) = title_status {
+            tab_tooltip_title.push_str(&format!("\n{}", tr(locale, status)));
+        }
         let for_click = identity.clone();
         let for_middle = identity.clone();
         let for_right = identity.clone();
@@ -11700,6 +11707,12 @@ impl Workbench {
             return;
         }
         match action {
+            MixedContextAction::GenerateTitle => {
+                if let Some(observed) = self.agent_title_for_tab(&id).cloned() {
+                    self.request_agent_title_generation(observed, cx);
+                }
+                return;
+            }
             MixedContextAction::ChangeTitle => {
                 self.request_host_title_change(&id, window, cx);
                 return;
@@ -18155,11 +18168,16 @@ impl Render for Workbench {
                                                                         format!("{} · {}", provider_name, tr(agent_ui_locale, "Done (Unread)"))
                                                                     } else { visual_state.map(|state| state.tooltip(&agent_type, agent_ui_locale))
                                                                         .unwrap_or_else(|| format!("Open {provider_name}")) };
-                                                                    let agent_tooltip = task.tooltip(&agent_tooltip, agent_ui_locale);
+                                                                    let mut agent_tooltip = task.tooltip(&agent_tooltip, agent_ui_locale);
+                                                                    if let Some(status) = host_title.and_then(|snapshot| snapshot.title_generation.as_ref()).and_then(|generation| generation.status_label()) {
+                                                                        agent_tooltip.push_str(&format!("\n{}", tr(agent_ui_locale, status)));
+                                                                    }
+                                                                    let agent_title_menu = (handle.clone(), workspace_id.clone(), tab_id.clone());
+                                                                    let has_title_menu = agent_type != "terminal" && host_title.is_some_and(|snapshot| snapshot.title_generation.is_some());
                                                                     let selected = active_sidebar_session.as_ref().is_some_and(|(h, w, t)|
                                                                         h == &handle && w == &workspace_id && t == &tab_id);
                                                                     let closing = self.host_tab_closing.contains(&(handle.clone(), workspace_id.clone(), tab_id.clone()));
-                                                                    div()
+                                                                    let row = div()
                                                                         .id(gpui::SharedString::from(format!("project-tree-session:{workspace_id}:{tab_id}:{handle}")))
                                                                         .ml(px(24.0 + depth.min(8) as f32 * 12.0))
                                                                         .px_2()
@@ -18199,7 +18217,14 @@ impl Render for Workbench {
                                                                                 handle.clone(), workspace_id.clone(),
                                                                                 tab_id.clone(), agent_type.clone(), cx,
                                                                             );
-                                                                        }))
+                                                                        }));
+                                                                    if has_title_menu {
+                                                                        row.context_menu(Self::kit_sidebar_agent_title_menu(
+                                                                            cx.entity().downgrade(), agent_title_menu.0, agent_title_menu.1, agent_title_menu.2,
+                                                                        )).into_any_element()
+                                                                    } else {
+                                                                        row.into_any_element()
+                                                                    }
                                                                 },
                                                             ))
                                                     }))

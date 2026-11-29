@@ -201,3 +201,33 @@ _version: 2
   zh-TW: "無法變更 Host 標題，請重新整理後再試"
   zh-CN: "无法更改 Host 标题，请刷新后重试"
   ja: "Host のタイトルを変更できません。更新して再試行してください"
+"Generate Title":
+  en: "Generate Title"
+  zh-TW: "產生標題"
+  zh-CN: "生成标题"
+  ja: "タイトルを生成"
+"Regenerate Title":
+  en: "Regenerate Title"
+  zh-TW: "重新產生標題"
+  zh-CN: "重新生成标题"
+  ja: "タイトルを再生成"
+"Generating title...":
+  en: "Generating title..."
+  zh-TW: "正在產生標題…"
+  zh-CN: "正在生成标题…"
+  ja: "タイトルを生成中…"
+"Title generation queued":
+  en: "Title generation queued"
+  zh-TW: "已排程產生標題"
+  zh-CN: "已排队生成标题"
+  ja: "タイトル生成を予約しました"
+"Title generation failed":
+  en: "Title generation failed"
+  zh-TW: "標題產生失敗"
+  zh-CN: "标题生成失败"
+  ja: "タイトルの生成に失敗しました"
+"Could not queue title; check AI Assist settings and refresh":
+  en: "Could not queue title; check AI Assist settings and refresh"
+  zh-TW: "無法排程標題產生，請檢查 AI 輔助設定並重新整理"
+  zh-CN: "无法排队生成标题，请检查 AI 辅助设置并刷新"
+  ja: "タイトルを生成できません。AI アシスト設定を確認して更新してください"

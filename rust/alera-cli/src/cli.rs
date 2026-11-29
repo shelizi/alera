@@ -648,6 +648,19 @@ pub enum DesktopSettingsAction {
         workspace_id: String,
         #[arg(long)]
         include_titles: bool,
+        #[arg(long)]
+        include_title_generation: bool,
+    },
+    /// Queue a title using the existing Host AI Assist provider.
+    TitleGenerate {
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        terminal_session_id: String,
+        #[arg(long)]
+        expected_title_guard: String,
     },
     /// Rename a live Host Terminal tab with its exact persisted revision.
     TitleSet {

@@ -14,6 +14,7 @@ mod tests {
             "tab.upsert",
             "tab.pin.cas",
             "tab.title.cas",
+            "tab.title.generate",
             "createOrAttach",
             "terminal.pulse.configure",
             "codex.turn.start",

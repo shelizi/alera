@@ -17,6 +17,52 @@ pub struct HostTabPinSnapshot {
     pub title: Option<String>,
     #[serde(default)]
     pub manual_title: bool,
+    #[serde(default)]
+    pub title_generation: Option<HostTitleGenerationSnapshot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HostTitleGenerationStatus {
+    Idle,
+    Generating,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostTitleGenerationSnapshot {
+    pub guard: String,
+    pub generated: bool,
+    pub status: HostTitleGenerationStatus,
+}
+
+impl HostTitleGenerationSnapshot {
+    pub fn valid(&self) -> bool {
+        self.guard.len() == 64 && self.guard.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+
+    pub fn pending(&self) -> bool {
+        self.status == HostTitleGenerationStatus::Generating
+    }
+
+    pub fn menu_label(&self) -> &'static str {
+        if self.pending() {
+            "Generating title..."
+        } else if self.generated {
+            "Regenerate Title"
+        } else {
+            "Generate Title"
+        }
+    }
+
+    pub fn status_label(&self) -> Option<&'static str> {
+        match self.status {
+            HostTitleGenerationStatus::Generating => Some("Generating title..."),
+            HostTitleGenerationStatus::Failed => Some("Title generation failed"),
+            HostTitleGenerationStatus::Idle => None,
+        }
+    }
 }
 
 impl HostTabPinSnapshot {
@@ -44,6 +90,9 @@ impl HostTabPinSnapshot {
             && self.updated_at.contains('T')
             && self.title.as_deref().is_none_or(valid_host_title)
             && (!self.manual_title || self.title.is_some())
+            && self.title_generation.as_ref().is_none_or(|generation| {
+                self.title.is_some() && self.terminal_session_id.is_some() && generation.valid()
+            })
     }
 }
 
@@ -61,6 +110,37 @@ pub fn parse_title_readback(
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "Host title readback mismatch",
+        ));
+    }
+    Ok(next)
+}
+
+/// The queue response is not a generated title. Only accept an exact
+/// owner and a new Host generation guard with a generating status.
+pub fn parse_title_generation_readback(
+    value: &Value,
+    original: &HostTabPinSnapshot,
+) -> io::Result<HostTabPinSnapshot> {
+    let next: HostTabPinSnapshot = serde_json::from_value(value.clone())
+        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+    let valid_generation = original
+        .title_generation
+        .as_ref()
+        .zip(next.title_generation.as_ref())
+        .is_some_and(|(before, after)| {
+            !before.pending() && after.pending() && after.guard != before.guard
+        });
+    if !next.valid()
+        || !valid_generation
+        || next.workspace_id != original.workspace_id
+        || next.id != original.id
+        || next.terminal_session_id != original.terminal_session_id
+        || next.title != original.title
+        || next.manual_title != original.manual_title
+    {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "Host title generation readback mismatch",
         ));
     }
     Ok(next)
@@ -252,6 +332,57 @@ mod tests {
             handle: "recycled".into(),
             ..session
         }));
+    }
+
+    #[test]
+    fn title_generation_metadata_validates_exact_queue_readback_and_retry_labels() {
+        let row = json!({"workspaceId":"ws","id":"tab","updatedAt":"2026-11-09T14:00:00.000Z",
+            "pinned":false,"terminalSessionId":"pty-1","title":"Before","manualTitle":false,
+            "titleGeneration":{"guard":"a".repeat(64),"generated":false,"status":"idle"}});
+        let original = parse_pin_snapshot(&json!([row.clone()]), "ws")
+            .unwrap()
+            .remove(0);
+        assert_eq!(
+            original.title_generation.as_ref().unwrap().menu_label(),
+            "Generate Title"
+        );
+        let mut next = row.clone();
+        next["titleGeneration"]["guard"] = json!("b".repeat(64));
+        next["titleGeneration"]["status"] = json!("generating");
+        let accepted = parse_title_generation_readback(&next, &original).unwrap();
+        assert_eq!(
+            accepted.title_generation.as_ref().unwrap().menu_label(),
+            "Generating title..."
+        );
+        assert!(accepted.title_generation.as_ref().unwrap().pending());
+        assert!(parse_title_generation_readback(&next, &accepted).is_err());
+        let mut bad = next.clone();
+        bad["terminalSessionId"] = json!("other");
+        assert!(parse_title_generation_readback(&bad, &original).is_err());
+        bad = next.clone();
+        bad["title"] = json!("Unexpected replacement");
+        assert!(parse_title_generation_readback(&bad, &original).is_err());
+        bad = next.clone();
+        bad["titleGeneration"]["guard"] = json!("a".repeat(64));
+        assert!(parse_title_generation_readback(&bad, &original).is_err());
+        bad = next.clone();
+        bad["titleGeneration"]["guard"] = json!("not-a-guard");
+        assert!(parse_pin_snapshot(&json!([bad]), "ws").is_err());
+        next["titleGeneration"]["status"] = json!("failed");
+        next["titleGeneration"]["generated"] = json!(true);
+        let failed = parse_pin_snapshot(&json!([next.clone()]), "ws")
+            .unwrap()
+            .remove(0);
+        assert_eq!(
+            failed.title_generation.as_ref().unwrap().menu_label(),
+            "Regenerate Title"
+        );
+        assert_eq!(
+            failed.title_generation.as_ref().unwrap().status_label(),
+            Some("Title generation failed")
+        );
+        next["titleGeneration"]["secret"] = json!("not-a-projection");
+        assert!(parse_pin_snapshot(&json!([next]), "ws").is_err());
     }
 
     #[test]

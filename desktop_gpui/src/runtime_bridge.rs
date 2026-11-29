@@ -1,7 +1,7 @@
 //! Optional bridge to the *existing* Alera CLI Runtime Host.
 //! No RPC token parsing, direct SQLite access, host startup, or PTY spawning.
 //! The CLI owns authentication, version negotiation and request semantics.
-use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, parse_title_readback, valid_host_title, HostTabPinSnapshot};
+use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, parse_title_readback, parse_title_generation_readback, valid_host_title, HostTabPinSnapshot};
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use alera_core::child_process::windowless_command;
 use serde_json::Value;
@@ -813,9 +813,12 @@ impl RuntimeCliBridge {
         ];
         let mut presentation_args = args.to_vec();
         presentation_args.push(OsString::from("--include-titles"));
-        // Older sidecars understand the original read-only pin contract.
-        // Never downgrade a mutation to an unguarded operation.
-        let value = self.desktop_settings_command(&presentation_args)
+        let mut generation_args = presentation_args.clone();
+        generation_args.push(OsString::from("--include-title-generation"));
+        // Keep both previous read-only wire contracts intact. Never
+        // downgrade a mutation to an unguarded operation.
+        let value = self.desktop_settings_command(&generation_args)
+            .or_else(|_| self.desktop_settings_command(&presentation_args))
             .or_else(|_| self.desktop_settings_command(&args))?;
         parse_pin_snapshot(&value, workspace_id)
     }
@@ -848,6 +851,7 @@ impl RuntimeCliBridge {
         // Pin CAS preserves the title metadata in the same transaction.
         next.title = observed.title.clone();
         next.manual_title = observed.manual_title;
+        next.title_generation = observed.title_generation.clone();
         Ok(next)
     }
 
@@ -867,6 +871,23 @@ impl RuntimeCliBridge {
             OsString::from("--stdin"),
         ], Some(&input))?;
         parse_title_readback(&value, observed, title)
+    }
+
+    /// Short queue acknowledgement; the Host owns the model process.
+    pub fn host_tab_generate_title(&self, observed: &HostTabPinSnapshot) -> io::Result<HostTabPinSnapshot> {
+        let generation = observed.title_generation.as_ref()
+            .filter(|state| state.valid() && !state.pending())
+            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "Host title generation unavailable"))?;
+        let session = observed.terminal_session_id.as_deref()
+            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "Host Tab has no session"))?;
+        let value = self.desktop_settings_command(&[
+            OsString::from("title-generate"),
+            OsString::from("--workspace-id"), OsString::from(&observed.workspace_id),
+            OsString::from("--id"), OsString::from(&observed.id),
+            OsString::from("--terminal-session-id"), OsString::from(session),
+            OsString::from("--expected-title-guard"), OsString::from(&generation.guard),
+        ])?;
+        parse_title_generation_readback(&value, observed)
     }
 
     pub fn desktop_settings_compare_and_set(
@@ -2232,7 +2253,7 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
         Some("agent-hooks-get") => parse_agent_hook_settings_snapshot(response).is_ok(),
         Some("agent-hooks-cas") => parse_versioned_agent_hook_settings(response).is_ok(),
         Some("pin-list") => response.is_array(),
-        Some("pin-set" | "title-set") => response.is_object(),
+        Some("pin-set" | "title-set" | "title-generate") => response.is_object(),
         Some(verb) if verb.starts_with("favorites-") => {
             response["branches"].is_array() && response["scopeKey"].is_string()
         }

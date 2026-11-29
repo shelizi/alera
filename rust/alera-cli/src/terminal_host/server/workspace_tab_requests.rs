@@ -123,6 +123,17 @@ impl<'a> WorkspaceTabStoreHandler<'a> {
         ).await.map_err(state_error)
     }
 
+    pub(super) async fn list_title_generation_presentations(
+        &self, workspace_id: &str, active: impl Fn(&str) -> bool,
+    ) -> HostResult<Value> {
+        let tabs = self.list(workspace_id).await?;
+        if tabs.len() > 256 {
+            return Err(HostError::state("Too many tabs for Host presentation snapshot"));
+        }
+        Ok(Value::Array(tabs.iter().map(|tab|
+            tab_title_generation_summary(tab, active(&tab.id))).collect()))
+    }
+
     pub(super) async fn remove(&self, id: &str) -> HostResult<()> {
         self.runtime_store
             .remove_workspace_tab(id)
@@ -153,6 +164,63 @@ pub(super) fn tab_title_summary(tab: &WorkspaceTabRecord) -> Value {
     value
 }
 
+/// Opaque guard on the exact public title revision, conversation and owner.
+/// Not an authorization token: authenticated local clients still require
+/// a verified live Agent. Never serialize raw conversation IDs, prompt,
+/// provider configuration or private Tab state to the Native CLI.
+pub(super) fn title_generation_guard(tab: &WorkspaceTabRecord) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    if !matches!(tab.kind.as_str(), "terminal" | "codex")
+        || tab.payload.get("terminalSessionId").and_then(Value::as_str)
+            .is_none_or(|session| session.is_empty() || session.len() > 256)
+        || tab.title.trim().is_empty() || tab.title.len() > 512
+        || tab.title.chars().any(char::is_control)
+        || !tab.payload.is_object()
+        || [&tab.workspace_id, &tab.id].iter().any(|id| id.is_empty() || id.len() > 256)
+    {
+        return None;
+    }
+    // Bound even malformed legacy metadata; do not hash private nested state.
+    for key in ["agentTitleConversationId", "agentTitleRevision", "agentTitleSource", "agentTitleStatus"] {
+        match tab.payload.get(key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(value)) if value.len() <= 256 && !value.chars().any(char::is_control) => {}
+            _ => return None,
+        }
+    }
+    if tab.payload.get("manualTitle").is_some_and(|value| !value.is_boolean() && !value.is_null()) {
+        return None;
+    }
+    // Include even an identical manual rename's new revision. Ignore unrelated
+    // pin and report revisions so a busy Agent can still request a title.
+    let identity = serde_json::json!([
+        tab.workspace_id, tab.id, tab.kind, tab.title,
+        tab.payload["terminalSessionId"], tab.payload["agentTitleConversationId"],
+        tab.payload["agentTitleRevision"], tab.payload["agentTitleSource"],
+        tab.payload["agentTitleStatus"], tab.payload["manualTitle"]
+    ]);
+    Some(hex::encode(Sha256::digest(serde_json::to_vec(&identity).ok()?)))
+}
+
+pub(super) fn tab_title_generation_summary(tab: &WorkspaceTabRecord, active: bool) -> Value {
+    let mut value = tab_title_summary(tab);
+    if let Some(guard) = title_generation_guard(tab) {
+        let generated = tab.payload["agentTitleSource"] == "generated";
+        let status = if active {
+            "generating"
+        } else if matches!(tab.payload["agentTitleStatus"].as_str(), Some("generating" | "failed")) {
+            // Match Classic's view of an orphaned job after Host restart.
+            "failed"
+        } else {
+            "idle"
+        };
+        value["titleGeneration"] = serde_json::json!({
+            "guard": guard, "generated": generated, "status": status
+        });
+    }
+    value
+}
+
 fn state_error(error: impl std::fmt::Display) -> HostError {
     HostError::state(error.to_string())
 }
@@ -164,6 +232,35 @@ mod tests {
     use serde_json::json;
 
     use super::{TabPinCasRequest, TabTitleCasRequest, WorkspaceTabStoreHandler};
+
+    #[test]
+    fn title_generation_projection_preserves_older_contracts_and_hides_private_context() {
+        let mut tab = WorkspaceTabRecord {
+            id: "tab".into(), workspace_id: "workspace".into(), kind: "terminal".into(),
+            title: "Original".into(), created_at: Utc::now(), updated_at: Utc::now(),
+            payload: json!({"terminalSessionId":"pty", "agentTitleConversationId":"private-conversation",
+                "agentTitleRevision":"private-revision", "agentTitleSource":"generated",
+                "agentTitleStatus":"generating", "agentTitleStateV1":{"initialPrompt":"private-prompt"}}),
+        };
+        let old_pin = super::tab_pin_summary(&tab);
+        let old_title = super::tab_title_summary(&tab);
+        assert_eq!(old_pin.as_object().unwrap().len(), 5);
+        assert_eq!(old_title.as_object().unwrap().len(), 7);
+        let current = super::tab_title_generation_summary(&tab, true);
+        assert_eq!(current["titleGeneration"]["status"], "generating");
+        assert_eq!(current["titleGeneration"]["generated"], true);
+        assert!(!current.to_string().contains("private"));
+        assert_eq!(super::tab_title_generation_summary(&tab, false)["titleGeneration"]["status"], "failed");
+        let guard = super::title_generation_guard(&tab).unwrap();
+        tab.payload["pinned"] = json!(true);
+        tab.updated_at += chrono::Duration::seconds(1);
+        assert_eq!(super::title_generation_guard(&tab).as_deref(), Some(guard.as_str()));
+        tab.payload["agentTitleRevision"] = json!("new");
+        assert_ne!(super::title_generation_guard(&tab).as_deref(), Some(guard.as_str()));
+        tab.payload["agentTitleRevision"] = json!({"malformed":"x".repeat(1024)});
+        assert!(super::title_generation_guard(&tab).is_none());
+        assert!(super::tab_title_generation_summary(&tab, true).get("titleGeneration").is_none());
+    }
 
     #[tokio::test]
     async fn empty_tab_queries_can_be_tested_without_server_actor() {

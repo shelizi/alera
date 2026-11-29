@@ -158,8 +158,18 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             "desktopSettings.seedLocal",
             json!({"values":{"editor.twoRowTabs":enabled}}),
         ),
-        DesktopSettingsAction::PinList { workspace_id, include_titles } => {
-            ("tab.pin.list", json!({"workspaceId": workspace_id, "includeTitles": include_titles}))
+        DesktopSettingsAction::PinList { workspace_id, include_titles, include_title_generation } => {
+            ("tab.pin.list", json!({"workspaceId": workspace_id, "includeTitles": include_titles,
+                "includeTitleGeneration": include_title_generation}))
+        }
+        DesktopSettingsAction::TitleGenerate { workspace_id, id, terminal_session_id, expected_title_guard } => {
+            if [&workspace_id, &id, &terminal_session_id].iter().any(|value|
+                value.is_empty() || value.len() > 256 || value.chars().any(char::is_control))
+                || expected_title_guard.len() != 64 || !expected_title_guard.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return print_error("Invalid Host Agent title target");
+            }
+            ("tab.title.generate", json!({"workspaceId": workspace_id, "id": id,
+                "terminalSessionId": terminal_session_id, "expectedTitleGuard": expected_title_guard}))
         }
         DesktopSettingsAction::TitleSet { workspace_id, id, expected_updated_at, expected_terminal_session_id, stdin } => {
             use std::io::Read;
@@ -274,6 +284,9 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             };
             print_value(&safe, command.output.json, "Shared desktop settings ready");
             0
+        }
+        Err(_) if request == "tab.title.generate" => {
+            print_error("Host title generation rejected; check AI Assist settings and refresh")
         }
         Err(_) if request == "tab.title.cas" => {
             print_error("Host title rejected; refresh and retry")

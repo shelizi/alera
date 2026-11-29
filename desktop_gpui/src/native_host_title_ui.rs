@@ -1,6 +1,7 @@
 //! Native title editing is backed by Classic's existing RuntimeStore owner.
 use super::*;
 use alera_gpui_desktop::host_tab_pins::valid_host_title;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 
 impl Workbench {
     pub(super) fn host_title_snapshot(
@@ -33,6 +34,163 @@ impl Workbench {
                 .to_owned();
             self.mixed_tabs
                 .set_title(&WorkbenchTabIdentity::Host(target), title);
+        }
+    }
+
+    /// Sidebar Agents may belong to another workspace and need not be
+    /// attached to a native pane. Verify the same exact live Host triple.
+    pub(super) fn agent_title_snapshot(
+        &self,
+        handle: &str,
+        workspace: &str,
+        tab: &str,
+    ) -> Option<&HostTabPinSnapshot> {
+        if self.terminals.session_list_is_stale() {
+            return None;
+        }
+        let session = self.terminals.sessions.iter().find(|session| {
+            session.running
+                && session.handle == handle
+                && session.workspace_id == workspace
+                && session.tab_id == tab
+                && session.agent_type.is_some()
+        })?;
+        self.host_pin_snapshots
+            .get(&(workspace.to_owned(), tab.to_owned()))
+            .filter(|snapshot| {
+                snapshot.matches_session(session) && snapshot.title_generation.is_some()
+            })
+    }
+
+    pub(super) fn agent_title_for_tab(
+        &self,
+        id: &WorkbenchTabIdentity,
+    ) -> Option<&HostTabPinSnapshot> {
+        let WorkbenchTabIdentity::Host(target) = id else {
+            return None;
+        };
+        if !self.terminals.context_target_is_live(target) {
+            return None;
+        }
+        self.agent_title_snapshot(&target.handle, target.workspace_id(), target.tab_id())
+    }
+
+    pub(super) fn can_generate_agent_title(&self, snapshot: &HostTabPinSnapshot) -> bool {
+        !self.host_pins_busy
+            && self.runtime_bridge.is_some()
+            && snapshot
+                .title_generation
+                .as_ref()
+                .is_some_and(|state| !state.pending())
+    }
+
+    pub(super) fn request_agent_title_generation(
+        &mut self,
+        observed: HostTabPinSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(handle) = observed.terminal_session_id.as_deref() else {
+            return;
+        };
+        let current = self.agent_title_snapshot(handle, &observed.workspace_id, &observed.id);
+        if !current.is_some_and(|current| {
+            current.title_generation == observed.title_generation
+                && self.can_generate_agent_title(current)
+        }) {
+            self.model.set_status(tr(
+                self.settings_menu_locale,
+                "Tab changed; action cancelled",
+            ));
+            self.refresh_host_tab_pins(cx);
+            cx.notify();
+            return;
+        }
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        let generation = self.workspace_generation;
+        let key = (observed.workspace_id.clone(), observed.id.clone());
+        // Invalidate a possibly in-flight read. Only the short queue ACK
+        // serializes with pin/title edits; the model runs on the Host.
+        self.host_pins_loading = false;
+        self.host_pins_busy = true;
+        self.host_pins_request = self.host_pins_request.wrapping_add(1);
+        let ticket = self.host_pins_request;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.host_tab_generate_title(&observed) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.workspace_generation != generation || view.host_pins_request != ticket {
+                    return;
+                }
+                view.host_pins_busy = false;
+                match result {
+                    Ok(snapshot)
+                        if snapshot
+                            .terminal_session_id
+                            .as_deref()
+                            .is_some_and(|handle| {
+                                view.terminals.sessions.iter().any(|session| {
+                                    session.running
+                                        && session.handle == handle
+                                        && snapshot.matches_session(session)
+                                })
+                            }) =>
+                    {
+                        view.host_pin_snapshots.insert(key, snapshot);
+                        view.model
+                            .set_status(tr(view.settings_menu_locale, "Title generation queued"));
+                    }
+                    Ok(_) => view.model.set_status(tr(
+                        view.settings_menu_locale,
+                        "Tab changed; action cancelled",
+                    )),
+                    Err(_) => view.model.set_status(tr(
+                        view.settings_menu_locale,
+                        "Could not queue title; check AI Assist settings and refresh",
+                    )),
+                }
+                view.refresh_host_tab_pins(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn kit_sidebar_agent_title_menu(
+        owner: gpui::WeakEntity<Self>,
+        handle: String,
+        workspace: String,
+        tab: String,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        move |menu, _, cx| {
+            let Some(entity) = owner.upgrade() else {
+                return menu;
+            };
+            let view = entity.read(cx);
+            let Some(observed) = view
+                .agent_title_snapshot(&handle, &workspace, &tab)
+                .cloned()
+            else {
+                return menu;
+            };
+            let Some(generation) = observed.title_generation.as_ref() else {
+                return menu;
+            };
+            let enabled = view.can_generate_agent_title(&observed);
+            let locale = view.settings_menu_locale;
+            let owner = owner.clone();
+            menu.item(
+                PopupMenuItem::new(tr(locale, generation.menu_label()))
+                    .disabled(!enabled)
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.request_agent_title_generation(observed.clone(), cx)
+                        });
+                    }),
+            )
         }
     }
 
@@ -189,6 +347,8 @@ impl Workbench {
                         .ok_or_else(|| std::io::Error::other("Original Host Tab was replaced"))?;
                     if current.title != observed.title
                         || current.manual_title != observed.manual_title
+                        || (observed.title_generation.is_some()
+                            && current.title_generation != observed.title_generation)
                     {
                         return Err(std::io::Error::other(
                             "Host title changed; reopen the dialog",

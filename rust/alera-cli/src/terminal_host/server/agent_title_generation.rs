@@ -9,7 +9,7 @@ use crate::terminal_host::protocol::{error_response, ok_response};
 use super::agent_title_context::{clean_terminal, parse_title, title_prompt};
 use super::agent_title_state::{is_manual, AgentTitleState};
 use super::ai_assist_requests::{plan_command, run_command};
-use super::workspace_tab_requests::WorkspaceTabStoreHandler;
+use super::workspace_tab_requests::{tab_title_generation_summary, title_generation_guard, WorkspaceTabStoreHandler};
 use super::{ServerActor, ServerCommand};
 
 pub(super) struct AgentTitleSettingsQuery<'a> {
@@ -29,6 +29,14 @@ impl<'a> AgentTitleSettingsQuery<'a> {
     }
 }
 
+/// Only the new Native request is bound to a live PTY instance; preserve
+/// existing Classic/automatic job behavior.
+struct NativeTitleOwner {
+    workspace_id: String,
+    session_id: String,
+    instance_id: u64,
+}
+
 pub(super) struct AgentTitleJob {
     pub id: String,
     pub conversation: String,
@@ -36,6 +44,7 @@ pub(super) struct AgentTitleJob {
     pub automatic: bool,
     pub reply: Option<(u64, i64)>,
     pub cancel: Option<oneshot::Sender<()>>,
+    native_owner: Option<NativeTitleOwner>,
 }
 
 impl ServerActor {
@@ -77,16 +86,73 @@ impl ServerActor {
             .await
     }
 
+    /// Acknowledge the same manual generation job immediately. Model work is
+    /// still executed by the existing bounded Host scheduler, not the GPUI
+    /// client or a second provider process.
+    pub(super) async fn queue_native_agent_title(&mut self, payload: &Value) -> HostResult<Value> {
+        let tab_id = super::requests::require_string_key(payload, "id")?;
+        let workspace_id = super::requests::require_string_key(payload, "workspaceId")?;
+        let session_id = super::requests::require_string_key(payload, "terminalSessionId")?;
+        let guard = super::requests::require_string_key(payload, "expectedTitleGuard")?;
+        if [&tab_id, &workspace_id, &session_id].iter().any(|value| value.is_empty()
+            || value.len() > 256 || value.chars().any(char::is_control))
+            || guard.len() != 64 || !guard.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(HostError::state("Invalid Agent title target."));
+        }
+        let mut tab = WorkspaceTabStoreHandler::new(&self.runtime_store).find(&tab_id).await?
+            .ok_or_else(|| HostError::state("Workspace tab not found."))?;
+        if tab.workspace_id != workspace_id
+            || tab.payload["terminalSessionId"].as_str() != Some(session_id.as_str())
+            || title_generation_guard(&tab).as_deref() != Some(guard.as_str()) {
+            return Err(HostError::state("The conversation or title changed. Try again."));
+        }
+        let session = self.sessions.get(&session_id)
+            .filter(|session| session.running() && session.workspace_id == workspace_id && session.tab_id == tab_id)
+            .ok_or_else(|| HostError::state("The original Agent is no longer live."))?;
+        let is_agent = self.agent_presence.agent_type(&session_id).is_some()
+            || session.verified_history_provider.is_some();
+        if !is_agent {
+            return Err(HostError::state("This tab does not contain a verified Agent."));
+        }
+        let owner = NativeTitleOwner { workspace_id, session_id, instance_id: session.instance_id() };
+        let settings = AgentTitleSettingsQuery::new(&self.runtime_store).load().await?;
+        if !settings.enabled {
+            return Err(HostError::state("AI Assist is disabled."));
+        }
+        if self.agent_title_jobs.contains_key(&tab_id) {
+            return Err(HostError::state("Title generation is already running."));
+        }
+        let state = AgentTitleState::read(&tab).unwrap_or_else(|| AgentTitleState::new(false));
+        state.write(&mut tab);
+        // A new explicit attempt receives a new revision, so a duplicate of
+        // a failed request cannot requeue a second job after completion.
+        tab.payload["agentTitleRevision"] = json!(Uuid::new_v4().to_string());
+        self.queue_agent_title_job(tab, state, false, None, Some(owner)).await?;
+        let queued = WorkspaceTabStoreHandler::new(&self.runtime_store).find(&tab_id).await?
+            .ok_or_else(|| HostError::state("Workspace tab not found."))?;
+        Ok(tab_title_generation_summary(&queued, true))
+    }
+
     pub(super) async fn queue_agent_title(
+        &mut self,
+        tab: WorkspaceTabRecord,
+        state: AgentTitleState,
+        reply: Option<(u64, i64)>,
+    ) -> HostResult<()> {
+        self.queue_agent_title_job(tab, state, reply.is_none(), reply, None).await
+    }
+
+    async fn queue_agent_title_job(
         &mut self,
         mut tab: WorkspaceTabRecord,
         mut state: AgentTitleState,
+        automatic: bool,
         reply: Option<(u64, i64)>,
+        native_owner: Option<NativeTitleOwner>,
     ) -> HostResult<()> {
         if self.agent_title_jobs.contains_key(&tab.id) {
             return Ok(());
         }
-        let automatic = reply.is_none();
         if automatic {
             if !state.eligible || state.attempted || is_manual(&tab) {
                 return Ok(());
@@ -116,6 +182,7 @@ impl ServerActor {
             automatic,
             reply,
             cancel: None,
+            native_owner,
         };
         tab.payload["agentTitleStatus"] = json!("generating");
         let workspace_id = tab.workspace_id.clone();
@@ -174,7 +241,7 @@ impl ServerActor {
             .find(tab_id)
             .await?
             .ok_or_else(|| HostError::state("The tab was closed."))?;
-        if !job_matches(job, &tab) {
+        if !job_matches(job, &tab) || !self.native_title_owner_is_live(job, &tab) {
             return Err(HostError::state("The conversation or title changed."));
         }
         let settings = AgentTitleSettingsQuery::new(&self.runtime_store)
@@ -251,7 +318,7 @@ impl ServerActor {
                 Err(error) => self.client_write(client, error_response(request, &error)),
             }
         } else if outcome.is_err() {
-            tracing::debug!(tab_id, "automatic agent title was not applied");
+            tracing::debug!(tab_id, "background agent title was not applied");
         }
     }
 
@@ -265,7 +332,7 @@ impl ServerActor {
             .find(tab_id)
             .await?
             .ok_or_else(|| HostError::state("The tab was closed."))?;
-        if !job_matches(job, &tab) {
+        if !job_matches(job, &tab) || !self.native_title_owner_is_live(job, &tab) {
             return Err(HostError::state(
                 "The conversation or title changed. The generated title was discarded.",
             ));
@@ -305,6 +372,13 @@ impl ServerActor {
         Ok(json!({"title": title}))
     }
 
+    fn native_title_owner_is_live(&self, job: &AgentTitleJob, tab: &WorkspaceTabRecord) -> bool {
+        job.native_owner.as_ref().is_none_or(|owner|
+            self.sessions.get(&owner.session_id).is_some_and(|session|
+                session.running() && session.instance_id() == owner.instance_id
+                    && session.workspace_id == owner.workspace_id && session.tab_id == tab.id))
+    }
+
     pub(super) fn cancel_agent_title_job(&mut self, tab_id: &str) {
         if let Some(mut job) = self.agent_title_jobs.remove(tab_id) {
             if let Some(cancel) = job.cancel.take() {
@@ -324,4 +398,7 @@ pub(super) fn job_matches(job: &AgentTitleJob, tab: &WorkspaceTabRecord) -> bool
     tab.payload["agentTitleConversationId"].as_str() == Some(job.conversation.as_str())
         && tab.payload["agentTitleRevision"] == job.revision
         && (!job.automatic || !is_manual(tab))
+        && job.native_owner.as_ref().is_none_or(|owner|
+            tab.workspace_id == owner.workspace_id
+                && tab.payload["terminalSessionId"].as_str() == Some(owner.session_id.as_str()))
 }

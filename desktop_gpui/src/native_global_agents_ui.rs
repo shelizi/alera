@@ -574,6 +574,7 @@ mod gpui_dashboard_parity_tests {
                 terminal_session_id: Some("old".into()),
                 title: None,
                 manual_title: false,
+                title_generation: None,
             },
         )]);
         sort_dashboard_sessions(&mut sessions, &pins);
@@ -599,6 +600,7 @@ mod gpui_dashboard_parity_tests {
                 terminal_session_id: Some("recycled".into()),
                 title: None,
                 manual_title: false,
+                title_generation: None,
             },
         )]);
         assert!(!dashboard_session_is_pinned(&session, &pins));
@@ -612,6 +614,7 @@ mod gpui_dashboard_parity_tests {
                 terminal_session_id: Some("current".into()),
                 title: None,
                 manual_title: false,
+                title_generation: None,
             },
         );
         assert!(!dashboard_session_is_pinned(&session, &pins));

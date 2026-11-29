@@ -438,6 +438,7 @@ impl Workbench {
             }
             let pinned = view.mixed_tabs.is_pinned(&identity);
             let file = view.mixed_editor_file(&identity, cx);
+            let title_generation = view.agent_title_for_tab(&identity).cloned();
             let can_split = view.mixed_panes.can_split_tab(&identity);
             let close_others = !view
                 .mixed_panes
@@ -505,7 +506,13 @@ impl Workbench {
                 ),
             ]);
             if matches!(&identity, WorkbenchTabIdentity::Host(_)) {
-                groups.push(vec![(MixedContextAction::ChangeTitle, "Change Title", view.can_change_host_title(&identity))]);
+                let mut title_actions = vec![(MixedContextAction::ChangeTitle, "Change Title", view.can_change_host_title(&identity))];
+                if let Some(snapshot) = &title_generation {
+                    if let Some(state) = &snapshot.title_generation {
+                        title_actions.push((MixedContextAction::GenerateTitle, state.menu_label(), view.can_generate_agent_title(snapshot)));
+                    }
+                }
+                groups.push(title_actions);
             }
             groups.push(vec![
                 (MixedContextAction::Focus, "Focus", true),
@@ -525,6 +532,7 @@ impl Workbench {
                     let owner = owner.clone();
                     let identity = identity.clone();
                     let file = file.clone();
+                    let title_generation = title_generation.clone();
                     menu = menu.item(
                         PopupMenuItem::new(tr(locale, label))
                             .disabled(!enabled)
@@ -536,6 +544,9 @@ impl Workbench {
                                         || view.mixed_editor_file(&identity, cx) == file)
                                         && (action != MixedContextAction::TogglePin
                                             || view.mixed_tabs.is_pinned(&identity) == pinned)
+                                        && (action != MixedContextAction::GenerateTitle
+                                            || view.agent_title_for_tab(&identity).and_then(|snapshot| snapshot.title_generation.as_ref())
+                                                == title_generation.as_ref().and_then(|snapshot| snapshot.title_generation.as_ref()))
                                     {
                                         view.mixed_tab_context = Some(identity.clone());
                                         view.apply_mixed_tab_context(action, window, cx);

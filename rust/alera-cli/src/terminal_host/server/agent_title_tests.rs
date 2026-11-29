@@ -56,6 +56,105 @@ async fn agent_title_settings_query_can_be_tested_without_server_actor() {
     assert_eq!(settings.timeout_seconds, 17);
 }
 
+fn native_title_session() -> crate::terminal_host::session::Session {
+    let mut session = crate::terminal_host::session::Session::driver_test_stub("pty", 80, 24);
+    session.tab_id = "tab".into();
+    session.verified_history_provider = Some("codex".into());
+    session
+}
+
+fn native_title_request(tab: &WorkspaceTabRecord) -> Value {
+    json!({"id":tab.id, "workspaceId":tab.workspace_id,
+        "terminalSessionId":tab.payload["terminalSessionId"],
+        "expectedTitleGuard":super::workspace_tab_requests::title_generation_guard(tab).unwrap()})
+}
+
+#[tokio::test]
+async fn native_title_queue_uses_classic_job_and_rejects_stale_or_duplicate_actions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut actor = test_actor(&dir, HashMap::new(), HashMap::from([("pty".into(), native_title_session())])).await;
+    actor.runtime_store.set_ai_assist_settings(RuntimeAiAssistSettings {
+        enabled: true, auto_generate_agent_titles: false, ..Default::default()
+    }).await.unwrap();
+    let mut tab = tab();
+    tab.payload["terminalSessionId"] = json!("pty");
+    tab.payload["pinned"] = json!(true);
+    initialize(&mut tab, "Original task");
+    actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
+    let renamed = actor.runtime_store.rename_workspace_tab("tab", "My name").await.unwrap();
+    let request = native_title_request(&renamed);
+    let mut foreign = request.clone();
+    foreign["workspaceId"] = json!("other");
+    assert!(actor.queue_native_agent_title(&foreign).await.is_err());
+    let mut wrong = request.clone();
+    wrong["terminalSessionId"] = json!("other");
+    assert!(actor.queue_native_agent_title(&wrong).await.is_err());
+    actor.sessions.get_mut("pty").unwrap().verified_history_provider = None;
+    assert!(actor.queue_native_agent_title(&request).await.is_err());
+    actor.sessions.get_mut("pty").unwrap().verified_history_provider = Some("codex".into());
+    actor.runtime_store.set_ai_assist_settings(RuntimeAiAssistSettings {
+        enabled: false, ..Default::default()
+    }).await.unwrap();
+    assert!(actor.queue_native_agent_title(&request).await.is_err());
+    assert!(actor.agent_title_jobs.is_empty());
+    actor.runtime_store.set_ai_assist_settings(RuntimeAiAssistSettings {
+        enabled: true, auto_generate_agent_titles: false, ..Default::default()
+    }).await.unwrap();
+    let queued = actor.queue_native_agent_title(&request).await.unwrap();
+    assert_eq!(queued["titleGeneration"]["status"], "generating");
+    assert_eq!(queued["title"], "My name");
+    assert_ne!(queued["titleGeneration"]["guard"], request["expectedTitleGuard"]);
+    assert!(!actor.agent_title_jobs["tab"].automatic);
+    assert!(actor.agent_title_jobs["tab"].reply.is_none());
+    assert!(actor.queue_native_agent_title(&request).await.is_err());
+    let id = actor.agent_title_jobs["tab"].id.clone();
+    actor.finish_agent_title("tab".into(), id, Ok("Generated Task".into())).await;
+    let saved = actor.runtime_store.find_workspace_tab("tab").await.unwrap().unwrap();
+    assert_eq!(saved.title, "Generated Task");
+    assert_eq!(saved.payload["agentTitleSource"], "generated");
+    assert_eq!(saved.payload["pinned"], true);
+    assert_eq!(AgentTitleState::read(&saved).unwrap().initial_prompt, "Original task");
+    assert!(actor.queue_native_agent_title(&request).await.is_err());
+    let second = native_title_request(&saved);
+    actor.queue_native_agent_title(&second).await.unwrap();
+    let id = actor.agent_title_jobs["tab"].id.clone();
+    actor.finish_agent_title("tab".into(), id, Err(crate::terminal_host::host_error::HostError::state("Fixture failed"))).await;
+    let failed = actor.runtime_store.find_workspace_tab("tab").await.unwrap().unwrap();
+    assert_eq!(failed.title, "Generated Task");
+    assert_eq!(failed.payload["agentTitleStatus"], "failed");
+    assert!(actor.queue_native_agent_title(&second).await.is_err());
+    assert!(actor.queue_native_agent_title(&native_title_request(&failed)).await.is_ok());
+}
+
+#[tokio::test]
+async fn native_title_late_result_cannot_overwrite_manual_rename_or_recycled_session() {
+    for recycle in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut actor = test_actor(&dir, HashMap::new(), HashMap::from([("pty".into(), native_title_session())])).await;
+        let mut tab = tab();
+        tab.payload["terminalSessionId"] = json!("pty");
+        initialize(&mut tab, "Original task");
+        let request = native_title_request(&tab);
+        actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
+        actor.queue_native_agent_title(&request).await.unwrap();
+        let id = actor.agent_title_jobs["tab"].id.clone();
+        if recycle {
+            actor.sessions.insert("pty".into(), native_title_session());
+        } else {
+            // Even reentering the identical string is an explicit manual edit.
+            actor.runtime_store.rename_workspace_tab("tab", "Terminal").await.unwrap();
+        }
+        actor.finish_agent_title("tab".into(), id, Ok("Unwanted".into())).await;
+        let saved = actor.runtime_store.find_workspace_tab("tab").await.unwrap().unwrap();
+        assert_eq!(saved.title, "Terminal");
+        assert!(actor.agent_title_jobs.is_empty());
+        assert_eq!(
+            super::workspace_tab_requests::tab_title_generation_summary(&saved, false)["titleGeneration"]["status"],
+            if recycle { "failed" } else { "idle" }
+        );
+    }
+}
+
 #[tokio::test]
 async fn manual_generation_rejects_when_ai_assist_is_disabled() {
     let dir = tempfile::tempdir().unwrap();
