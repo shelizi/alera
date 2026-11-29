@@ -54,6 +54,7 @@ pub mod native_modal;
 pub mod native_settings;
 pub mod native_shortcut_catalog;
 pub mod shared_keyboard;
+pub mod command_palette;
 #[cfg(windows)]
 pub mod native_toast_activation;
 pub mod project_search;

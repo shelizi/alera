@@ -34,6 +34,7 @@ mod native_ui_icons;
 mod native_ui_theme;
 mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
+mod native_command_palette_ui;
 mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
@@ -233,6 +234,7 @@ actions!(
         SplitWorkbenchRight,
         SplitWorkbenchDown,
         OpenWorkbenchSettings,
+        OpenCommandPalette,
         ToggleProjectsSidebar,
         NavigateWorkspaceBack,
         NavigateWorkspaceForward,
@@ -1008,6 +1010,8 @@ struct Workbench {
     worktree_delete_pending: Option<PathBuf>,
     picking_workspace: bool,
     quick_open: Option<Entity<QuickOpenInput>>,
+    command_palette: Option<native_command_palette_ui::NativeCommandPalette>,
+    command_palette_ticket: u64,
     quick_open_selected_index: usize,
     quick_open_selection_query: String,
     quick_open_results_scroll: ScrollHandle,
@@ -14248,6 +14252,7 @@ impl Render for Workbench {
             .on_action(cx.listener(|view, _: &SplitWorkbenchRight, window, cx| view.directional_split_shortcut(PaneDirection::Right, window, cx)))
             .on_action(cx.listener(|view, _: &SplitWorkbenchDown, window, cx| view.directional_split_shortcut(PaneDirection::Down, window, cx)))
             .on_action(cx.listener(Self::open_settings_shortcut))
+            .on_action(cx.listener(Self::open_command_palette_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceForward, window, cx| view.navigate_workspace_shortcut(true, window, cx)))
@@ -18761,6 +18766,10 @@ impl Render for Workbench {
                                         })),
                                     )
                                     .child(
+                                        icon_button("native-command-palette-open", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
+                                            .on_click(cx.listener(|view, _, window, cx| view.open_command_palette(window, cx))),
+                                    )
+                                    .child(
                                         icon_button("native-settings-open", UiIcon::Settings, "Settings", self.settings_section.is_some())
                                             .on_click(cx.listener(|view, _, _, cx| {
                                                 if let Err(code) = view.show_native_settings_section("application", cx) {
@@ -18818,6 +18827,10 @@ impl Render for Workbench {
                                         ).on_click(cx.listener(|view, _, _, cx| {
                                             view.open_global_agent_dashboard(cx);
                                         })),
+                                    )
+                                    .child(
+                                        icon_button("native-command-palette-open-collapsed", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
+                                            .on_click(cx.listener(|view, _, window, cx| view.open_command_palette(window, cx))),
                                     )
                                     .child(
                                         icon_button("native-settings-open-collapsed", UiIcon::Settings, "Settings", self.settings_section.is_some())
@@ -19385,6 +19398,8 @@ fn main() {
                             worktree_delete_pending: None,
                             picking_workspace: false,
                             quick_open: None,
+                            command_palette: None,
+                            command_palette_ticket: 0,
                             quick_open_selected_index: 0,
                             quick_open_selection_query: String::new(),
                             quick_open_results_scroll: ScrollHandle::new(),

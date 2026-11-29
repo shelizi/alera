@@ -101,6 +101,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn command_palette_uses_localized_descriptions_and_controls() {
+        let controls = [
+            "Command Palette",
+            "Search commands",
+            "No shortcut",
+            "No commands match",
+            "Unavailable in current context",
+            "Command context changed; open the palette again",
+            "Find whole identifiers in saved files (text search)",
+            "Close the active tab.",
+            "Use Up and Down to navigate, Enter to run, or Escape to close.",
+        ];
+        for source in controls.into_iter().chain(
+            crate::shared_keyboard::CLASSIC_SHORTCUTS
+                .iter()
+                .filter(|def| def.connected)
+                .map(|def| def.description),
+        ) {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+    }
+
+    #[test]
     fn shared_keyboard_controls_and_classic_actions_translate() {
         let sources = [
             "When a Terminal Is Focused",

@@ -12,6 +12,8 @@ pub struct ClassicShortcut {
     pub id: &'static str,
     pub label: &'static str,
     pub group: &'static str,
+    pub description: &'static str,
+    pub keywords: &'static [&'static str],
     pub other: &'static [&'static str],
     pub mac: &'static [&'static str],
     pub allow_in_terminal: bool,
@@ -23,6 +25,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "openSettings",
         label: "Open Settings",
         group: "Global",
+        description: "Open the settings dialog.",
+        keywords: &["preferences", "config"],
         other: &["Mod+Comma"],
         mac: &["Mod+Comma"],
         allow_in_terminal: true,
@@ -32,6 +36,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "openAutomations",
         label: "Open Automations",
         group: "Global",
+        description: "Open the runtime-local automation manager.",
+        keywords: &["schedule", "runs", "workflow", "jobs"],
         other: &["Mod+Shift+A"],
         mac: &["Mod+Shift+A"],
         allow_in_terminal: true,
@@ -41,6 +47,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "openQuickOpen",
         label: "Quick Open",
         group: "Global",
+        description: "Search and open a file in the active workspace.",
+        keywords: &["file", "path", "search", "go to"],
         other: &["Mod+P"],
         mac: &["Mod+P"],
         allow_in_terminal: true,
@@ -50,15 +58,19 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "openCommandPalette",
         label: "Command Palette",
         group: "Global",
+        description: "Search and run an Alera command.",
+        keywords: &["commands", "actions", "search", "run"],
         other: &["Mod+Shift+P"],
         mac: &["Mod+Shift+P"],
         allow_in_terminal: true,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "addProject",
         label: "Add Project",
         group: "Global",
+        description: "Open the add-project dialog.",
+        keywords: &["open", "repository", "folder", "clone"],
         other: &["Mod+Shift+O"],
         mac: &["Mod+Shift+O"],
         allow_in_terminal: true,
@@ -68,6 +80,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "toggleSidebar",
         label: "Toggle Sidebar",
         group: "Global",
+        description: "Collapse or expand the project sidebar.",
+        keywords: &["hide", "show", "panel"],
         other: &["Mod+B"],
         mac: &["Mod+B"],
         allow_in_terminal: true,
@@ -77,6 +91,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "createWorkspace",
         label: "New Workspace",
         group: "Workspace",
+        description: "Create a linked workspace for the active Git project.",
+        keywords: &["worktree", "branch"],
         other: &["Mod+Shift+N"],
         mac: &["Mod+Shift+N"],
         allow_in_terminal: true,
@@ -86,6 +102,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "openWorkspaceInZed",
         label: "Open Workspace in External Editor",
         group: "Workspace",
+        description: "Open the active workspace in the configured external editor.",
+        keywords: &["external editor", "zed", "vs code", "worktree"],
         other: &[],
         mac: &[],
         allow_in_terminal: false,
@@ -95,6 +113,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "navigateBack",
         label: "Go Back",
         group: "Workspace",
+        description: "Go to the previously selected workspace.",
+        keywords: &["history", "previous", "worktree"],
         other: &["Alt+ArrowLeft"],
         mac: &["Mod+BracketLeft"],
         allow_in_terminal: false,
@@ -104,6 +124,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "navigateForward",
         label: "Go Forward",
         group: "Workspace",
+        description: "Go to the next workspace in navigation history.",
+        keywords: &["history", "next", "worktree"],
         other: &["Alt+ArrowRight"],
         mac: &["Mod+BracketRight"],
         allow_in_terminal: false,
@@ -113,6 +135,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "findInFiles",
         label: "Find in Files",
         group: "Workspace",
+        description: "Open workspace search.",
+        keywords: &["search", "grep"],
         other: &["Mod+Shift+F"],
         mac: &["Mod+Shift+F"],
         allow_in_terminal: true,
@@ -122,6 +146,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "findInTerminal",
         label: "Find in Terminal",
         group: "Global",
+        description: "Search the active terminal scrollback.",
+        keywords: &["search", "terminal", "scrollback"],
         other: &["Mod+F"],
         mac: &["Mod+F"],
         allow_in_terminal: true,
@@ -131,6 +157,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "toggleTerminalComposer",
         label: "Toggle Terminal Composer",
         group: "Tabs",
+        description: "Show or hide the prompt composer for the active terminal.",
+        keywords: &["prompt", "compose", "agent", "terminal"],
         other: &["Mod+Shift+Enter"],
         mac: &["Mod+Shift+Enter"],
         allow_in_terminal: true,
@@ -140,6 +168,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "replaceInFiles",
         label: "Replace in Files",
         group: "Workspace",
+        description: "Open workspace search and replace.",
+        keywords: &["search", "replace"],
         other: &["Mod+Shift+H"],
         mac: &["Mod+Shift+H"],
         allow_in_terminal: true,
@@ -149,6 +179,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "saveFile",
         label: "Save File",
         group: "Editor",
+        description: "Save the active editor file.",
+        keywords: &["editor", "write"],
         other: &["Mod+S"],
         mac: &["Mod+S"],
         allow_in_terminal: false,
@@ -158,6 +190,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToDefinition",
         label: "Go to Definition",
         group: "Editor",
+        description: "Open the definition for the symbol at the editor cursor.",
+        keywords: &["editor", "symbol", "definition", "navigation"],
         other: &["F12"],
         mac: &["F12"],
         allow_in_terminal: false,
@@ -167,6 +201,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToImplementation",
         label: "Go to Implementation",
         group: "Editor",
+        description: "Open the implementations for the symbol at the editor cursor.",
+        keywords: &["editor", "symbol", "implementation", "navigation"],
         other: &["Mod+F12"],
         mac: &["Mod+F12"],
         allow_in_terminal: false,
@@ -176,6 +212,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "findReferences",
         label: "Find References",
         group: "Editor",
+        description: "Find references for the symbol at the editor cursor.",
+        keywords: &["editor", "symbol", "references", "navigation"],
         other: &["Shift+F12"],
         mac: &["Shift+F12"],
         allow_in_terminal: false,
@@ -185,6 +223,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "reloadDocument",
         label: "Reload Document",
         group: "Editor",
+        description: "Reload the active editor file from disk.",
+        keywords: &["reload", "refresh", "editor", "file"],
         other: &["F5"],
         mac: &["F5"],
         allow_in_terminal: false,
@@ -194,6 +234,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "newTerminalTab",
         label: "New Terminal Tab",
         group: "Tabs",
+        description: "Open a terminal tab in the active workspace.",
+        keywords: &["terminal", "shell"],
         other: &["Mod+T"],
         mac: &["Mod+T"],
         allow_in_terminal: false,
@@ -203,6 +245,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "closeTab",
         label: "Close Tab",
         group: "Tabs",
+        description: "Close the active terminal tab.",
+        keywords: &[],
         other: &["Mod+W"],
         mac: &["Mod+W"],
         allow_in_terminal: false,
@@ -212,6 +256,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "nextTab",
         label: "Next Tab",
         group: "Tabs",
+        description: "Select the next tab in the active pane.",
+        keywords: &[],
         other: &["Ctrl+Tab"],
         mac: &["Mod+Shift+BracketRight", "Ctrl+Tab"],
         allow_in_terminal: false,
@@ -221,6 +267,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "previousTab",
         label: "Previous Tab",
         group: "Tabs",
+        description: "Select the previous tab in the active pane.",
+        keywords: &[],
         other: &["Ctrl+Shift+Tab"],
         mac: &["Mod+Shift+BracketLeft", "Ctrl+Shift+Tab"],
         allow_in_terminal: false,
@@ -230,6 +278,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab1",
         label: "Go to Tab 1",
         group: "Tabs",
+        description: "Select the first tab in the active pane.",
+        keywords: &[],
         other: &["Mod+1"],
         mac: &["Mod+1"],
         allow_in_terminal: false,
@@ -239,6 +289,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab2",
         label: "Go to Tab 2",
         group: "Tabs",
+        description: "Select the second tab in the active pane.",
+        keywords: &[],
         other: &["Mod+2"],
         mac: &["Mod+2"],
         allow_in_terminal: false,
@@ -248,6 +300,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab3",
         label: "Go to Tab 3",
         group: "Tabs",
+        description: "Select the third tab in the active pane.",
+        keywords: &[],
         other: &["Mod+3"],
         mac: &["Mod+3"],
         allow_in_terminal: false,
@@ -257,6 +311,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab4",
         label: "Go to Tab 4",
         group: "Tabs",
+        description: "Select the fourth tab in the active pane.",
+        keywords: &[],
         other: &["Mod+4"],
         mac: &["Mod+4"],
         allow_in_terminal: false,
@@ -266,6 +322,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab5",
         label: "Go to Tab 5",
         group: "Tabs",
+        description: "Select the fifth tab in the active pane.",
+        keywords: &[],
         other: &["Mod+5"],
         mac: &["Mod+5"],
         allow_in_terminal: false,
@@ -275,6 +333,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab6",
         label: "Go to Tab 6",
         group: "Tabs",
+        description: "Select the sixth tab in the active pane.",
+        keywords: &[],
         other: &["Mod+6"],
         mac: &["Mod+6"],
         allow_in_terminal: false,
@@ -284,6 +344,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab7",
         label: "Go to Tab 7",
         group: "Tabs",
+        description: "Select the seventh tab in the active pane.",
+        keywords: &[],
         other: &["Mod+7"],
         mac: &["Mod+7"],
         allow_in_terminal: false,
@@ -293,6 +355,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab8",
         label: "Go to Tab 8",
         group: "Tabs",
+        description: "Select the eighth tab in the active pane.",
+        keywords: &[],
         other: &["Mod+8"],
         mac: &["Mod+8"],
         allow_in_terminal: false,
@@ -302,6 +366,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "goToTab9",
         label: "Go to Last Tab",
         group: "Tabs",
+        description: "Select the last tab in the active pane.",
+        keywords: &[],
         other: &["Mod+9"],
         mac: &["Mod+9"],
         allow_in_terminal: false,
@@ -311,6 +377,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "splitRight",
         label: "Split Right",
         group: "Panes",
+        description: "Split the active pane to the right with a new terminal.",
+        keywords: &["pane", "vertical"],
         other: &["Mod+Shift+D"],
         mac: &["Mod+D"],
         allow_in_terminal: false,
@@ -320,6 +388,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "splitDown",
         label: "Split Down",
         group: "Panes",
+        description: "Split the active pane downward with a new terminal.",
+        keywords: &["pane", "horizontal"],
         other: &["Mod+Alt+D"],
         mac: &["Mod+Shift+D"],
         allow_in_terminal: false,
@@ -329,6 +399,8 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         id: "closeSplit",
         label: "Close Split",
         group: "Panes",
+        description: "Merge the active pane back into its sibling.",
+        keywords: &["merge", "pane"],
         other: &["Mod+Shift+W"],
         mac: &["Mod+Shift+W"],
         allow_in_terminal: false,
@@ -750,7 +822,7 @@ mod tests {
     #[test]
     fn defaults_overrides_disable_and_reset_preserve_other_actions() {
         let settings = state(
-            json!({"newTerminalTab": ["Mod+F8"], "closeTab": [], "openCommandPalette":["Mod+F9"], "futureAction": ["bad"]}),
+            json!({"newTerminalTab": ["Mod+F8"], "closeTab": [], "openCommandPalette":["Mod+F9"], "openAutomations":["Mod+F10"], "futureAction": ["bad"]}),
             true,
         );
         let keys = settings.compiled(false);
@@ -759,21 +831,33 @@ mod tests {
             .any(|(def, key)| def.id == "newTerminalTab" && key == "ctrl-f8"));
         assert!(!keys
             .iter()
-            .any(|(def, _)| def.id == "closeTab" || def.id == "openCommandPalette"));
+            .any(|(def, _)| def.id == "closeTab" || def.id == "openAutomations"));
+        assert!(keys
+            .iter()
+            .any(|(def, key)| def.id == "openCommandPalette" && key == "ctrl-f9"));
+        assert!(!keys
+            .iter()
+            .any(|(def, key)| def.id == "openCommandPalette" && key == "ctrl-shift-p"));
         assert!(!keys
             .iter()
             .any(|(def, key)| def.id == "newTerminalTab" && key == "ctrl-t"));
         assert!(settings.terminal_first);
         assert_eq!(
             settings.reset_supported(),
-            json!({"openCommandPalette":["Mod+F9"], "futureAction":["bad"]})
+            json!({"openAutomations":["Mod+F10"], "futureAction":["bad"]})
         );
         let restored = settings.with_binding("closeTab", None).unwrap();
         assert!(restored.get("closeTab").is_none());
         assert_eq!(restored["futureAction"], json!(["bad"]));
         assert!(settings
-            .with_binding("openCommandPalette", Some(vec![]))
+            .with_binding("openAutomations", Some(vec![]))
             .is_none());
+        assert_eq!(
+            settings
+                .with_binding("openCommandPalette", Some(vec![]))
+                .unwrap()["openCommandPalette"],
+            json!([])
+        );
     }
 
     #[test]

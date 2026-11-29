@@ -1,0 +1,171 @@
+_version: 2
+"Search commands":
+  en: "Search commands"
+  zh-TW: "搜尋指令"
+  zh-CN: "搜索命令"
+  ja: "コマンドを検索"
+"Use Up and Down to navigate, Enter to run, or Escape to close.":
+  en: "Use Up and Down to navigate, Enter to run, or Escape to close."
+  zh-TW: "使用上、下方向鍵移動，Enter 執行，Escape 關閉。"
+  zh-CN: "使用上、下方向键移动，Enter 执行，Escape 关闭。"
+  ja: "上下キーで移動、Enter で実行、Escape で閉じます。"
+"No commands match":
+  en: "No commands match"
+  zh-TW: "沒有符合的指令"
+  zh-CN: "没有匹配的命令"
+  ja: "一致するコマンドはありません"
+"No shortcut":
+  en: "No shortcut"
+  zh-TW: "無快速鍵"
+  zh-CN: "无快捷键"
+  ja: "ショートカットなし"
+"Unavailable in current context":
+  en: "Unavailable in current context"
+  zh-TW: "目前情境無法使用"
+  zh-CN: "当前情境不可用"
+  ja: "現在の状態では使用できません"
+"Command context changed; open the palette again":
+  en: "Command context changed; open the palette again"
+  zh-TW: "指令情境已變更，請重新開啟命令面板"
+  zh-CN: "命令情境已更改，请重新打开命令面板"
+  ja: "コマンドの状態が変更されました。コマンドパレットを開き直してください"
+"Find whole identifiers in saved files (text search)":
+  en: "Find whole identifiers in saved files (text search)"
+  zh-TW: "搜尋已儲存檔案中的完整識別字（文字搜尋）"
+  zh-CN: "搜索已保存文件中的完整标识符（文本搜索）"
+  ja: "保存済みファイル内の識別子を検索（テキスト検索）"
+"Close the active tab.":
+  en: "Close the active tab."
+  zh-TW: "關閉目前分頁。"
+  zh-CN: "关闭当前标签页。"
+  ja: "アクティブなタブを閉じます。"
+"Open the settings dialog.":
+  en: "Open the settings dialog."
+  zh-TW: "開啟設定對話框。"
+  zh-CN: "打开设置对话框。"
+  ja: "設定ダイアログを開きます。"
+"Search and open a file in the active workspace.":
+  en: "Search and open a file in the active workspace."
+  zh-TW: "搜尋並開啟目前工作區中的檔案。"
+  zh-CN: "搜索并打开当前工作区中的文件。"
+  ja: "アクティブなワークスペースのファイルを検索して開きます。"
+"Search and run an Alera command.":
+  en: "Search and run an Alera command."
+  zh-TW: "搜尋並執行 Alera 指令。"
+  zh-CN: "搜索并运行 Alera 命令。"
+  ja: "Alera のコマンドを検索して実行します。"
+"Collapse or expand the project sidebar.":
+  en: "Collapse or expand the project sidebar."
+  zh-TW: "收合或展開專案側邊欄。"
+  zh-CN: "折叠或展开项目侧边栏。"
+  ja: "プロジェクトのサイドバーを折りたたむか展開します。"
+"Go to the previously selected workspace.":
+  en: "Go to the previously selected workspace."
+  zh-TW: "前往先前選取的工作區。"
+  zh-CN: "前往之前选择的工作区。"
+  ja: "以前選択したワークスペースに移動します。"
+"Go to the next workspace in navigation history.":
+  en: "Go to the next workspace in navigation history."
+  zh-TW: "前往導覽紀錄中的下一個工作區。"
+  zh-CN: "前往导航记录中的下一个工作区。"
+  ja: "ナビゲーション履歴の次のワークスペースに移動します。"
+"Open workspace search.":
+  en: "Open workspace search."
+  zh-TW: "開啟工作區搜尋。"
+  zh-CN: "打开工作区搜索。"
+  ja: "ワークスペース検索を開きます。"
+"Save the active editor file.":
+  en: "Save the active editor file."
+  zh-TW: "儲存目前編輯器檔案。"
+  zh-CN: "保存当前编辑器文件。"
+  ja: "アクティブなエディターのファイルを保存します。"
+"Find references for the symbol at the editor cursor.":
+  en: "Find references for the symbol at the editor cursor."
+  zh-TW: "尋找游標所在符號的參照。"
+  zh-CN: "查找光标所在符号的引用。"
+  ja: "カーソル位置のシンボルの参照を検索します。"
+"Reload the active editor file from disk.":
+  en: "Reload the active editor file from disk."
+  zh-TW: "從磁碟重新載入目前編輯器檔案。"
+  zh-CN: "从磁盘重新加载当前编辑器文件。"
+  ja: "アクティブなエディターファイルをディスクから再読み込みします。"
+"Open a terminal tab in the active workspace.":
+  en: "Open a terminal tab in the active workspace."
+  zh-TW: "在目前工作區開啟終端機分頁。"
+  zh-CN: "在当前工作区打开终端机标签页。"
+  ja: "アクティブなワークスペースでターミナルタブを開きます。"
+"Close the active terminal tab.":
+  en: "Close the active terminal tab."
+  zh-TW: "關閉目前的終端機分頁。"
+  zh-CN: "关闭当前终端机标签页。"
+  ja: "アクティブなターミナルタブを閉じます。"
+"Select the next tab in the active pane.":
+  en: "Select the next tab in the active pane."
+  zh-TW: "選取目前窗格中的下一個分頁。"
+  zh-CN: "选择当前窗格中的下一个标签页。"
+  ja: "アクティブなペインの次のタブを選択します。"
+"Select the previous tab in the active pane.":
+  en: "Select the previous tab in the active pane."
+  zh-TW: "選取目前窗格中的上一個分頁。"
+  zh-CN: "选择当前窗格中的上一个标签页。"
+  ja: "アクティブなペインの前のタブを選択します。"
+"Select the last tab in the active pane.":
+  en: "Select the last tab in the active pane."
+  zh-TW: "選取目前窗格中的最後一個分頁。"
+  zh-CN: "选择当前窗格中的最后一个标签页。"
+  ja: "アクティブなペインの最後のタブを選択します。"
+"Split the active pane to the right with a new terminal.":
+  en: "Split the active pane to the right with a new terminal."
+  zh-TW: "在目前窗格右側分割並開啟新的終端機。"
+  zh-CN: "在当前窗格右侧分割并打开新的终端机。"
+  ja: "アクティブなペインを右側に分割して新しいターミナルを開きます。"
+"Split the active pane downward with a new terminal.":
+  en: "Split the active pane downward with a new terminal."
+  zh-TW: "在目前窗格下方分割並開啟新的終端機。"
+  zh-CN: "在当前窗格下方分割并打开新的终端机。"
+  ja: "アクティブなペインを下側に分割して新しいターミナルを開きます。"
+"Merge the active pane back into its sibling.":
+  en: "Merge the active pane back into its sibling."
+  zh-TW: "將目前窗格合併回相鄰窗格。"
+  zh-CN: "将当前窗格合并回相邻窗格。"
+  ja: "アクティブなペインを隣接するペインに統合します。"
+"Select the first tab in the active pane.":
+  en: "Select the first tab in the active pane."
+  zh-TW: "選取目前窗格中的第 1 個分頁。"
+  zh-CN: "选择当前窗格中的第 1 个标签页。"
+  ja: "アクティブなペインの 1 番目のタブを選択します。"
+"Select the second tab in the active pane.":
+  en: "Select the second tab in the active pane."
+  zh-TW: "選取目前窗格中的第 2 個分頁。"
+  zh-CN: "选择当前窗格中的第 2 个标签页。"
+  ja: "アクティブなペインの 2 番目のタブを選択します。"
+"Select the third tab in the active pane.":
+  en: "Select the third tab in the active pane."
+  zh-TW: "選取目前窗格中的第 3 個分頁。"
+  zh-CN: "选择当前窗格中的第 3 个标签页。"
+  ja: "アクティブなペインの 3 番目のタブを選択します。"
+"Select the fourth tab in the active pane.":
+  en: "Select the fourth tab in the active pane."
+  zh-TW: "選取目前窗格中的第 4 個分頁。"
+  zh-CN: "选择当前窗格中的第 4 个标签页。"
+  ja: "アクティブなペインの 4 番目のタブを選択します。"
+"Select the fifth tab in the active pane.":
+  en: "Select the fifth tab in the active pane."
+  zh-TW: "選取目前窗格中的第 5 個分頁。"
+  zh-CN: "选择当前窗格中的第 5 个标签页。"
+  ja: "アクティブなペインの 5 番目のタブを選択します。"
+"Select the sixth tab in the active pane.":
+  en: "Select the sixth tab in the active pane."
+  zh-TW: "選取目前窗格中的第 6 個分頁。"
+  zh-CN: "选择当前窗格中的第 6 个标签页。"
+  ja: "アクティブなペインの 6 番目のタブを選択します。"
+"Select the seventh tab in the active pane.":
+  en: "Select the seventh tab in the active pane."
+  zh-TW: "選取目前窗格中的第 7 個分頁。"
+  zh-CN: "选择当前窗格中的第 7 个标签页。"
+  ja: "アクティブなペインの 7 番目のタブを選択します。"
+"Select the eighth tab in the active pane.":
+  en: "Select the eighth tab in the active pane."
+  zh-TW: "選取目前窗格中的第 8 個分頁。"
+  zh-CN: "选择当前窗格中的第 8 个标签页。"
+  ja: "アクティブなペインの 8 番目のタブを選択します。"

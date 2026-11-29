@@ -17,6 +17,7 @@ pub(super) struct ShortcutRecording {
 fn managed_action(id: &str) -> Option<Box<dyn Action>> {
     Some(match id {
         "openSettings" => Box::new(OpenWorkbenchSettings),
+        "openCommandPalette" => Box::new(OpenCommandPalette),
         "openQuickOpen" => Box::new(ToggleFileSearch),
         "toggleSidebar" => Box::new(ToggleProjectsSidebar),
         "navigateBack" => Box::new(NavigateWorkspaceBack),
@@ -63,6 +64,7 @@ fn binding_context(def: &ClassicShortcut, terminal_first: bool) -> String {
         "reloadDocument" | "findReferences" => "AleraGpuiEditor && !!AleraGpuiWorkbench".to_owned(),
         _ => "!!AleraGpuiWorkbench".to_owned(),
     };
+    context.push_str(" && !AleraGpuiCommandPalette");
     if terminal_first && !def.allow_in_terminal {
         context.push_str(" && !AleraGpuiTerminalRaw && !AleraGpuiTerminalInput");
     }
