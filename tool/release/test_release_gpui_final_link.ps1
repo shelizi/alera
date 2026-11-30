@@ -1,0 +1,72 @@
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][string]$Fixture)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$base=Join-Path $repo '.worktrees'
+$fixturePath=[IO.Path]::GetFullPath((Join-Path $repo $Fixture))
+if(-not $fixturePath.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $fixturePath)){throw 'Use a new ignored .worktrees fixture directory.'}
+New-Item -ItemType Directory -Path $fixturePath | Out-Null
+$checks=0
+function Check($ok,[string]$msg){if(-not $ok){throw "FAIL: $msg"};$script:checks++;Write-Host "PASS: $msg"}
+function Reject([scriptblock]$action,[string]$msg){$failed=$false;try{& $action | Out-Null}catch{$failed=$true};Check $failed $msg}
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'release_gpui_final_link.ps1'),[ref]$tokens,[ref]$errors)
+Check ($errors.Count -eq 0) 'GPUI publisher parses'
+foreach($nameOfFunction in @('Assert-Archive','Get-VerifiedReceipt')){
+    $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nameOfFunction},$true)
+    if($null -eq $fn){throw "Missing function $nameOfFunction"}
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$SourceCommit='a'*40
+$version='gpui-'+$SourceCommit.Substring(0,12)
+$name='AleraNative-Final-Link-Kit-'+$SourceCommit.Substring(0,12)+'.zip'
+$releaseRoot=$fixturePath
+$receiptPath=Join-Path $releaseRoot 'validated.json'
+$attempt='attempt-'+('b'*32)
+$attemptPath=Join-Path $releaseRoot $attempt
+$kit=Join-Path $attemptPath 'kit'
+New-Item -ItemType Directory -Path $kit -Force | Out-Null
+$manifest=[pscustomobject]@{product='Alera Native';sourceCommit=$SourceCommit;version=$version;architecture='x64';requiresFinalLink=$true}
+$utf8=[Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($manifest|ConvertTo-Json),$utf8)
+foreach($f in @('sha256sums.json','link.rsp','finalize_native_windows.ps1','alera.exe')){
+    [IO.File]::WriteAllText((Join-Path $kit $f),'fixture',$utf8)
+}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip=Join-Path $attemptPath $name
+[IO.Compression.ZipFile]::CreateFromDirectory($kit,$zip)
+Check ($null -eq (Get-VerifiedReceipt)) 'no receipt does not claim verified archive'
+Assert-Archive $zip
+Check $true 'Native archive identity and expected entries accepted'
+$record=[pscustomobject]@{schemaVersion=1;sourceCommit=$SourceCommit;version=$version;attempt=$attempt;size=(Get-Item $zip).Length;sha256=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant();relinkedSize=100;relinkedSha256=('c'*64)}
+function Write-Receipt { [IO.File]::WriteAllText($receiptPath,($record|ConvertTo-Json),$utf8) }
+Write-Receipt
+$verified=Get-VerifiedReceipt
+Check ($verified.sha256 -eq $record.sha256 -and $verified.zip -eq $zip) 'validated archive is recovered by exact path and hash'
+$oldHash=$record.sha256
+$record.sha256='d'*64
+Write-Receipt
+Reject {Get-VerifiedReceipt} 'wrong hash is rejected'
+$record.sha256=$oldHash
+$record.attempt='..\outside'
+Write-Receipt
+Reject {Get-VerifiedReceipt} 'receipt cannot escape release directory'
+$record.attempt=$attempt
+$record.sourceCommit='e'*40
+Write-Receipt
+Reject {Get-VerifiedReceipt} 'receipt cannot substitute a different source commit'
+$record.sourceCommit=$SourceCommit
+Write-Receipt
+$wrongZip=Join-Path $attemptPath 'wrong.zip'
+$manifest.product='Alera'
+[IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($manifest|ConvertTo-Json),$utf8)
+[IO.Compression.ZipFile]::CreateFromDirectory($kit,$wrongZip)
+Reject {Assert-Archive $wrongZip} 'Classic archive identity rejected'
+$manifest.product='Alera Native'
+[IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($manifest|ConvertTo-Json),$utf8)
+[IO.File]::WriteAllText((Join-Path $kit 'AleraNative.exe'),'fixture',$utf8)
+$fullZip=Join-Path $attemptPath 'full.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($kit,$fullZip)
+Reject {Assert-Archive $fullZip} 'full executable is not a half-compiled kit'
+Write-Host "PASS: $checks checks; no network, production build or upload"

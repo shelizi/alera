@@ -1,0 +1,185 @@
+[CmdletBinding()]
+param(
+    [ValidatePattern('^[0-9a-f]{40}$')][string]$SourceCommit,
+    [switch]$Plan
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$utf8=[Text.UTF8Encoding]::new($false)
+function Git-Text([string[]]$Argv){
+    $out=@(& git.exe -C $repo @Argv)
+    if($LASTEXITCODE -ne 0){throw "Git failed: $($Argv -join ' ')"}
+    return ($out -join [Environment]::NewLine).Trim()
+}
+function Run-Native([string]$Exe,[string[]]$Argv){
+    & $Exe @Argv
+    if($LASTEXITCODE -ne 0){throw "$Exe failed ($LASTEXITCODE)"}
+}
+function Cargo-Logged([string[]]$Argv,[string]$Log){
+    $old=$ErrorActionPreference
+    $ErrorActionPreference='Continue'
+    try{
+        & cargo.exe @Argv 2>&1 | ForEach-Object {$_.ToString()} | Tee-Object -FilePath $Log | ForEach-Object {
+            if($_ -match '^"[^"]*link\.exe" '){Write-Host 'Captured MSVC final-link invocation'}else{Write-Host $_}
+        }
+        $code=$LASTEXITCODE
+    }finally{$ErrorActionPreference=$old}
+    if($code -ne 0){throw "Cargo failed ($code); inspect $Log"}
+}
+function Remote([string]$Command){
+    $old=$ErrorActionPreference
+    $ErrorActionPreference='Continue'
+    try{
+        $output=@(& ssh.exe neo-ai $Command)
+        $code=$LASTEXITCODE
+    }finally{$ErrorActionPreference=$old}
+    if($code -ne 0){throw "Remote verification failed ($code)."}
+    return ($output -join "\n").Trim()
+}
+function Assert-Archive([string]$Zip){
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive=[IO.Compression.ZipFile]::OpenRead($Zip)
+    try{
+        if(@($archive.Entries | Where-Object {$_.Name -ieq 'AleraNative.exe' -or $_.Name -ieq 'alera-gpui-desktop.exe'}).Count){throw 'Final UI executable unexpectedly present in transfer kit'}
+        foreach($entry in @('kit-manifest.json','sha256sums.json','link.rsp','finalize_native_windows.ps1','alera.exe')){
+            if($null -eq $archive.GetEntry($entry)){throw "Missing package entry $entry"}
+        }
+        $reader=[IO.StreamReader]::new($archive.GetEntry('kit-manifest.json').Open())
+        try{$m=$reader.ReadToEnd() | ConvertFrom-Json}finally{$reader.Dispose()}
+        if($m.product -ne 'Alera Native' -or $m.sourceCommit -ne $SourceCommit -or $m.version -ne $version -or $m.architecture -ne 'x64' -or $m.requiresFinalLink -ne $true){throw 'Native manifest identity mismatch'}
+    }finally{$archive.Dispose()}
+}
+function Get-VerifiedReceipt {
+    if(-not (Test-Path -LiteralPath $receiptPath -PathType Leaf)){return $null}
+    $r=[IO.File]::ReadAllText($receiptPath) | ConvertFrom-Json
+    if($r.schemaVersion -ne 1 -or $r.sourceCommit -ne $SourceCommit -or $r.version -ne $version -or
+        $r.attempt -notmatch '^attempt-[a-f0-9]{32}$' -or $r.sha256 -notmatch '^[a-f0-9]{64}$' -or $r.size -le 0 -or
+        $r.relinkedSha256 -notmatch '^[a-fA-F0-9]{64}$' -or $r.relinkedSize -le 0){
+        throw 'Invalid validated GPUI receipt; inspect rather than rebuilding or replacing it.'
+    }
+    $zip=Join-Path (Join-Path $releaseRoot $r.attempt) $name
+    $item=Get-Item -LiteralPath $zip -ErrorAction Stop
+    if($item.Length -ne [long]$r.size -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $r.sha256){throw 'Validated local archive hash mismatch.'}
+    Assert-Archive $zip
+    return [pscustomobject]@{zip=$zip;size=$item.Length;sha256=$r.sha256}
+}
+if((Git-Text @('branch','--show-current')) -ne 'main'){throw 'Run from the local main checkout.'}
+$main=Git-Text @('rev-parse','main')
+if(-not $SourceCommit){$SourceCommit=$main}
+$short=$SourceCommit.Substring(0,12)
+$version="gpui-$short"
+$name="AleraNative-Final-Link-Kit-$short.zip"
+$releaseRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$short"
+$receiptPath=Join-Path $releaseRoot 'validated.json'
+$hasReceipt=Test-Path -LiteralPath $receiptPath -PathType Leaf
+if($SourceCommit -ne $main){
+    & git.exe -C $repo merge-base --is-ancestor $SourceCommit $main
+    if($LASTEXITCODE -ne 0 -or -not $hasReceipt){throw 'An older commit may only resume a verified local GPUI archive that belongs to main history.'}
+}
+$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1')
+if(Git-Text (@('status','--porcelain','--')+$tools)){throw 'Commit reviewed GPUI release tools before running.'}
+if($Plan){
+    [pscustomobject]@{sourceCommit=$SourceCommit;version=$version;archive=$name;hasValidatedArchive=$hasReceipt;mode=if($hasReceipt){'verify-or-upload-existing'}else{'build-relink-and-upload'}} | ConvertTo-Json
+    return
+}
+# Share the original GPUI prototype's lock and target caches, never Classic's
+# publication path. A managed process deadline bounds the entire operation.
+$lockPath=Join-Path $repo 'build\gpui-final-link.lock'
+if(-not (Test-Path -LiteralPath (Split-Path $lockPath -Parent))){New-Item -ItemType Directory -Path (Split-Path $lockPath -Parent) | Out-Null}
+try{$lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)}
+catch{throw 'Another GPUI final-link release is running; reattach to it rather than starting another.'}
+try{
+    $verified=Get-VerifiedReceipt
+    if($null -ne $verified){
+        Write-Host "Recovering validated archive $version without compilation or relinking."
+    }else{
+        if((Git-Text @('rev-parse','main')) -ne $SourceCommit){throw 'Main changed before build; preview again.'}
+        $attempt='attempt-'+[guid]::NewGuid().ToString('N')
+        $run=Join-Path $releaseRoot $attempt
+        New-Item -ItemType Directory -Path $run -Force | Out-Null
+        $tree=Join-Path $repo ('.worktrees\gpui-native-src-'+$short+'-'+$attempt.Substring(8,8))
+        Write-Host "Native GPUI release: $version source=$SourceCommit"
+        Run-Native git.exe @('-C',$repo,'worktree','add','--detach',$tree,$SourceCommit)
+        $nativeTarget=Join-Path $repo 'build\gpui-final-link-native-target'
+        $cliTarget=Join-Path $repo 'build\gpui-final-link-cli-target'
+        $nativeLog=Join-Path $run 'native-link.log'
+        $cliLog=Join-Path $run 'cli-build.log'
+        Push-Location $tree
+        try{
+            Write-Host '==> Compile optimized Windows x64 GPUI; retain actual linker inputs'
+            Cargo-Logged @('+1.98.0','rustc','--manifest-path','desktop_gpui/Cargo.toml','--release','--locked','--bin','alera-gpui-desktop','--target','x86_64-pc-windows-msvc','--target-dir',$nativeTarget,'--','-C','save-temps','--print','link-args') $nativeLog
+            $exe=Join-Path $nativeTarget 'x86_64-pc-windows-msvc\release\alera-gpui-desktop.exe'
+            if(-not (Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Missing compiled GPUI binary'}
+            Write-Host '==> Compile matching Runtime CLI sidecar from the same source'
+            Cargo-Logged @('+1.98.0','build','--manifest-path','rust/Cargo.toml','-p','alera-cli','--bin','alera','--release','--locked','--target','x86_64-pc-windows-msvc','--target-dir',$cliTarget) $cliLog
+            $cli=Join-Path $cliTarget 'x86_64-pc-windows-msvc\release\alera.exe'
+            if(-not (Test-Path -LiteralPath $cli -PathType Leaf)){throw 'Missing CLI sidecar'}
+        }finally{Pop-Location}
+        Write-Host '==> Export genuine native Final-Link inputs, excluding compiled UI EXE'
+        $kit=Join-Path $run 'kit'
+        & (Join-Path $PSScriptRoot 'export_native_link_inputs.ps1') -LinkLog $nativeLog -OriginalDirectory (Join-Path $tree 'desktop_gpui') -KitDirectory $kit -Version $version -SourceCommit $SourceCommit -CliExe $cli -ShortcutScript (Join-Path $tree 'tool\release\install_alera_native_toast_shortcut.ps1')
+        $zip=Join-Path $run $name
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        Write-Host '==> Archive and extract independent verification copy'
+        [IO.Compression.ZipFile]::CreateFromDirectory($kit,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
+        Assert-Archive $zip
+        $verify=Join-Path $run 'relink-verification'
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip,$verify)
+        Write-Host '==> Relink solely from extracted archive with Microsoft x64 toolchain'
+        $line=@(Get-Content -LiteralPath $nativeLog | Where-Object {$_ -match '^"[^"]*link\.exe" '})
+        if($line.Count -ne 1){throw 'Expected one native linker invocation'}
+        $tokens=[regex]::Matches($line[0],'"(?:[^"\\]|\\.)*"')
+        $argv=[string[]](ConvertFrom-Json ('['+($tokens.Value -join ',')+']'))
+        $link=$argv[0]
+        $msvc=Split-Path (Split-Path (Split-Path (Split-Path $link -Parent) -Parent) -Parent) -Parent
+        $sdk=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\Lib'
+        $sdkVersion=Get-ChildItem -LiteralPath $sdk -Directory | Where-Object {
+            (Test-Path (Join-Path $_.FullName 'ucrt\x64\ucrt.lib')) -and (Test-Path (Join-Path $_.FullName 'um\x64\kernel32.lib'))
+        } | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1
+        if(-not $sdkVersion){throw 'No complete Windows x64 SDK library directory'}
+        $env:LIB=(Join-Path $msvc 'lib\x64')+';'+(Join-Path $sdkVersion.FullName 'ucrt\x64')+';'+(Join-Path $sdkVersion.FullName 'um\x64')
+        Write-Host "Verification SDK $($sdkVersion.Name)"
+        & (Join-Path $verify 'finalize_native_windows.ps1') -Linker $link
+        $relinked=Get-Item -LiteralPath (Join-Path $verify 'AleraNative.exe') -ErrorAction Stop
+        $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        $size=(Get-Item -LiteralPath $zip).Length
+        [IO.File]::WriteAllText("$zip.sha256","$sha  $name"+[Environment]::NewLine,[Text.Encoding]::ASCII)
+        $receipt=[pscustomobject]@{schemaVersion=1;sourceCommit=$SourceCommit;version=$version;attempt=$attempt;size=$size;sha256=$sha;relinkedSize=$relinked.Length;relinkedSha256=(Get-FileHash -LiteralPath $relinked.FullName -Algorithm SHA256).Hash}
+        $temporary="$receiptPath.$PID.tmp"
+        [IO.File]::WriteAllText($temporary,($receipt|ConvertTo-Json),$utf8)
+        [IO.File]::Move($temporary,$receiptPath)
+        Write-Host "GPUI_KIT_VERIFIED size=$size sha256=$sha name=$name"
+        $verified=[pscustomobject]@{zip=$zip;size=$size;sha256=$sha}
+    }
+    Write-Host '==> Publish only the separate versioned Native archive'
+    $zip=$verified.zip
+    $sha=$verified.sha256
+    $size=$verified.size
+    $base='/opt/running/fileServer/uploads/alera'
+    $stable="$base/$name"
+    $stage="$base/.$name.uploading-$PID"
+    $exists=Remote "if test -e '$stable'; then echo PRESENT; else echo ABSENT; fi"
+    if($exists -eq 'PRESENT'){
+        $existing=Remote "sha256sum '$stable'"
+        if($existing -notmatch ('^'+[regex]::Escape($sha)+'\s')){throw 'Native version path already contains different bytes; refusing overwrite'}
+    }elseif($exists -eq 'ABSENT'){
+        Run-Native scp.exe @($zip,"neo-ai:$stage")
+        $staged=Remote "sha256sum '$stage' && timeout 240s unzip -t '$stage' >/dev/null && echo ZIP_OK"
+        if($staged -notmatch ('^'+[regex]::Escape($sha)+'\s') -or $staged -notmatch 'ZIP_OK'){throw 'Remote stage hash or ZIP verification failed'}
+        # Same-directory hard link atomically creates the versioned path without
+        # replacing any existing version or the Classic archive.
+        $null=Remote "ln '$stage' '$stable' && rm -f '$stage'"
+    }else{throw 'Unexpected remote existence result'}
+    $published=Remote "sha256sum '$stable' && timeout 240s unzip -t '$stable' >/dev/null && echo ZIP_OK"
+    if($published -notmatch ('^'+[regex]::Escape($sha)+'\s') -or $published -notmatch 'ZIP_OK'){throw 'Published Native archive verification failed'}
+    $state=Remote "timeout 10s docker inspect --format '{{.State.Status}}' file-server"
+    if($state -ne 'running'){throw "Native archive published, but file-server state is $state; not restarting services"}
+    $container=Remote "timeout 120s docker exec file-server sha256sum '/app/uploads/alera/$name'"
+    if($container -notmatch ('^'+[regex]::Escape($sha)+'\s')){throw 'Container-visible Native archive hash mismatch'}
+    $login=Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login"
+    $download=Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/download/alera/$name"
+    if($login -ne '200' -or $download -ne '302'){throw "File-server HTTP check failed: login=$login download=$download"}
+    Write-Host "NATIVE_PUBLICATION_OK version=$version commit=$SourceCommit size=$size sha256=$sha ZIP_OK login=$login download=$download name=$name"
+    Write-Host 'No Classic update, GitHub push/tag, or file-server restart performed.'
+}finally{$lock.Dispose()}

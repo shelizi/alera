@@ -1,15 +1,34 @@
 ---
 name: alera-remote-release
-description: Build and publish the Alera Windows Release as the semi-compiled Final-Link Kit to the internal file server. Use for Alera Windows Release, internal half-compiled/Final-Link publish or refresh, repeat releases, and remote Release verification. Run the one-command release entrypoint for routine publishing. Use home-node for the Alera workspace, protect uncommitted work, verify Release flavor and kit metadata, compare local/remote SHA-256 and ZIP integrity, and never git-push unless the user explicitly asks.
+description: Build and publish Alera Classic (Flutter) and Alera Native (GPUI) Windows x64 semi-compiled Final-Link Kits to the internal file server. Route GPUI/Native requests to their separate one-command entrypoint; default unqualified Classic requests to the Classic entrypoint. Use for Alera Windows Release, internal half-compiled/Final-Link publish or refresh, repeat releases, and remote Release verification. Run the one-command release entrypoint for routine publishing. Use home-node for the Alera workspace, protect uncommitted work, verify Release flavor and kit metadata, compare local/remote SHA-256 and ZIP integrity, and never git-push unless the user explicitly asks.
 ---
 
 # Alera Remote Release
 
 Use the project's tracked Windows Final-Link workflow to publish the reusable semi-compiled Release package. Treat successful upload as incomplete until Release identity, package contents, hash, and remote ZIP integrity are verified.
 
-## Quick start: internal half-compiled release
+## Quick start: choose the requested desktop edition
 
-For "publish a half-compiled version", "publish another version" in this context, or an equivalent request, bootstrap home-node, select the Alera workspace, confirm the Git repository (often the alera child directory), and run **one command** from local main:
+Bootstrap home-node, select the Alera workspace, confirm the Git repository (often the alera child directory), and use local main. For a repeat request, retain the edition established in the conversation. Otherwise default unqualified requests to Classic; any explicit GPUI/Native request must use the Native entrypoint. Never run both unless requested.
+
+### GPUI / Native half-compiled release
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/release/release_gpui_final_link.ps1
+~~~
+
+- Append -Plan for a read-only preview of the exact local main commit, version, archive name and presence of a validated local archive. It does not create a worktree, build, upload, or mutate Git.
+- Use a unique managed operation_id derived from the GPUI source commit and a fixed process budget sufficient for a clean Rust build (up to three hours). Reattach to an existing operation; do not launch a concurrent publisher.
+- GPUI version identity is gpui-<12-character source commit>; do not change Classic pubspec.yaml, release metadata, Git tags or mobile versions. The separate versioned archive is AleraNative-Final-Link-Kit-<12-character source commit>.zip, never Alera-Final-Link-Kit.zip.
+- The tracked exporter captures actual MSVC linker inputs from Rust 1.98 Release, bundles the matching alera.exe CLI and finalizer, verifies per-file hashes, extracts the ZIP into a new directory and performs the final link. The transfer kit must not contain the final GPUI UI executable. It requires a compatible MSVC x64 linker/Windows SDK, not Cargo or Rust source at the destination.
+- The validated.json receipt in the ignored .worktrees/gpui-final-link-releases/<commit>/ directory is written only after actual archive relinking. A subsequent run for the same source automatically reuses and verifies the exact local archive. If main advanced, pass -SourceCommit <full original commit SHA> only to resume a previously validated ancestor archive. Do not edit or invent receipts. If the previous job predates this entrypoint, reattach to the original operation and verify its actual ZIP rather than rebuilding under a new path.
+- Upload to the separate versioned Native file name via staged hash and ZIP verification with atomic non-overwriting promotion. Never overwrite a differing existing version, restart Docker, or alter Classic. Success requires terminal exit 0, NATIVE_PUBLICATION_OK, local/remote/container SHA-256 agreement, ZIP integrity, login HTTP 200 and protected download HTTP 302.
+- If transfer fails after validation, retry the same source with its receipt; retain artifacts and logs for diagnosis. If the linker fails before validation, diagnose it and retry using a new isolated attempt. Do not publish an ordinary complete Native executable ZIP as a half-compiled kit.
+- Report GUI smoke/older MSVC compatibility or authenticated HTTP download as unverified unless actually tested. Do not imply a public Native release or Classic update.
+
+### Classic (Flutter) half-compiled release
+
+For a Classic or default unqualified request, run **one command** from local main:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/release/release_windows_final_link.ps1
@@ -26,7 +45,7 @@ Do not manually bump versions, edit metadata, construct a ZIP, or invoke the low
 - The existing tool/release/publish_windows_final_link.ps1 is the low-level publisher, not the default entrypoint. It handles isolated worktrees, Release checks, staged rsync, atomic promotion, validated promotion receipts, and container-visible SHA-256 plus non-disruptive HTTP checks; the new entrypoint additionally requests exact commit/version and stable-version protection.
 - For an explicitly requested GitHub push/full release, follow the separate Git identity gate below. Do not treat internal half-compiled publication alone as permission to push tags.
 
-## Diagnostic/reference workflow
+## Classic diagnostic/reference workflow
 
 1. Connect to the Alera workspace with `home-node`.
    - Follow the connector's bootstrap requirement before project operations.
