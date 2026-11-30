@@ -88,31 +88,10 @@ foreach($arg in $argv[1..($argv.Count-1)]){
 }
 if($outCount -ne 1 -or $script:copied.Count -lt 1){throw 'No unique executable output or compiled inputs'}
 [IO.File]::WriteAllLines((Join-Path $kit 'link.rsp'),[string[]]@($rsp | ForEach-Object {'"'+$_+'"'}),[Text.Encoding]::ASCII)
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'finalize_native_windows.ps1') -Destination $kit
 if($CliExe){Copy-Item -LiteralPath $CliExe -Destination (Join-Path $kit 'alera.exe')}
 if($ShortcutScript){Copy-Item -LiteralPath $ShortcutScript -Destination $kit}
 $m=@{schemaVersion=1;product='Alera Native';appId='dev.leynier.alera.native';architecture='x64';version=$Version;sourceCommit=$SourceCommit;channel='native-final-link-preview';executable='AleraNative.exe';requiresFinalLink=$true;rustToolchain='1.98.0';msvcLinkerVersion=(Get-Item -LiteralPath $linker).VersionInfo.FileVersion;updateMode='manual-preview-only';sharedRuntimeHost=$true}
 [IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($m|ConvertTo-Json),$utf8)
-$readme=@'
-Alera Native (GPUI) Windows x64 Final-Link Kit
-This kit contains compiled objects and libraries, not the final UI executable.
-Use a compatible Microsoft x64 Developer Command Prompt or EWDK environment
-with MSVC linker and Windows SDK libraries (LIB must be configured). The
-build machine linker version is recorded in kit-manifest.json. Older
-toolsets are not guaranteed. From the extracted kit directory run:
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\finalize_native_windows.ps1 -VerifyOnly
-  powershell -NoProfile -ExecutionPolicy Bypass -File .\finalize_native_windows.ps1
-Launch AleraNative.exe next to the bundled alera.exe. No Rust compiler,
-Cargo, Flutter, Dart, source checkout or network download is required
-for the final link. The Microsoft toolchain itself is not bundled.
-Native is an independent experimental manual preview. It does not replace
-Classic or install an updater. Both share the Runtime Host; avoid concurrent
-raw input into the same PTY.
-'@
-[IO.File]::WriteAllText((Join-Path $kit 'README.txt'),$readme,$utf8)
-$entries=@(Get-ChildItem -LiteralPath $kit -Recurse -File | Sort-Object FullName | ForEach-Object {
-    [pscustomobject]@{path=$_.FullName.Substring($kit.Length+1).Replace('\','/');size=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
-})
-[IO.File]::WriteAllText((Join-Path $kit 'sha256sums.json'),(@{schemaVersion=1;files=$entries}|ConvertTo-Json -Depth 6),$utf8)
-Write-Host "LINK_INPUTS_OK files=$($entries.Count) copied=$($script:copied.Count) version=$Version"
+& (Join-Path $PSScriptRoot 'complete_native_link_kit.ps1') -KitDirectory $kit
+Write-Host "LINK_INPUTS_OK copied=$($script:copied.Count) version=$Version"
 Write-Host "LINKER=$linker"

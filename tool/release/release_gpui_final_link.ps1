@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9a-f]{40}$')][string]$SourceCommit,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ReplaceArchiveSha256,
     [switch]$Plan
 )
 Set-StrictMode -Version Latest
@@ -37,7 +38,7 @@ function Remote([string]$Command){
     if($code -ne 0){throw "Remote verification failed ($code)."}
     return ($output -join [Environment]::NewLine).Trim()
 }
-function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha) {
+function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha,[string]$ReplacesSha) {
     if($Name -notmatch '^AleraNative-Final-Link-Kit-[a-f0-9]{12}\.zip$' -or $Sha -notmatch '^[a-f0-9]{64}$'){throw 'Invalid Native archive identity'}
     $base='/opt/running/fileServer/uploads/alera'
     $stable="$base/$Name"
@@ -46,10 +47,17 @@ function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha) {
     $stage="$base/.$Name.uploading-$Sha"
     $prefix='^'+[regex]::Escape($Sha)+'\s'
     $exists=Remote "if test -e '$stable'; then echo PRESENT; else echo ABSENT; fi"
+    $replaceExisting=$false
+    $uploadNeeded=$exists -eq 'ABSENT'
     if($exists -eq 'PRESENT'){
         $existing=Remote "timeout 180s sha256sum '$stable'"
-        if($existing -notmatch $prefix){throw 'Native version path already contains different bytes; refusing overwrite'}
-    }elseif($exists -eq 'ABSENT'){
+        if($existing -notmatch $prefix){
+            if($ReplacesSha -notmatch '^[a-f0-9]{64}$' -or $existing -notmatch ('^'+[regex]::Escape($ReplacesSha)+'\s')){throw 'Native version path already contains different bytes; refusing overwrite'}
+            $replaceExisting=$true
+            $uploadNeeded=$true
+        }
+    }elseif($exists -ne 'ABSENT'){throw 'Unexpected remote existence result'}
+    if($uploadNeeded){
         $stagedExists=Remote "if test -f '$stage'; then echo PRESENT; elif test -e '$stage'; then echo INVALID; else echo ABSENT; fi"
         $reuse=$false
         if($stagedExists -eq 'PRESENT'){
@@ -63,8 +71,14 @@ function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha) {
         # BusyBox mv -nT supports the target filesystem; unlike hard links it
         # does not require link permission. Refuse an existing destination,
         # including a directory; verify the final hash even if mv skips a file.
-        $null=Remote "timeout 30s mv -nT '$stage' '$stable'"
-    }else{throw 'Unexpected remote existence result'}
+        if($replaceExisting){
+            # Explicit, receipt-bound correction of the same archive only.
+            # Recheck the old hash immediately before replacement.
+            $null=Remote "printf '%s\n' '$ReplacesSha  $stable' | timeout 180s sha256sum -c - && timeout 30s mv -fT '$stage' '$stable'"
+        }else{
+            $null=Remote "timeout 30s mv -nT '$stage' '$stable'"
+        }
+    }
     $published=Remote "timeout 180s sha256sum '$stable' && timeout 240s unzip -t '$stable' >/dev/null && echo ZIP_OK"
     if($published -notmatch $prefix -or $published -notmatch 'ZIP_OK'){throw 'Published Native archive verification failed'}
 }
@@ -74,7 +88,7 @@ function Assert-Archive([string]$Zip){
     $archive=[IO.Compression.ZipFile]::OpenRead($Zip)
     try{
         if(@($archive.Entries | Where-Object {$_.Name -ieq 'AleraNative.exe' -or $_.Name -ieq 'alera-gpui-desktop.exe'}).Count){throw 'Final UI executable unexpectedly present in transfer kit'}
-        foreach($entry in @('kit-manifest.json','sha256sums.json','link.rsp','finalize_native_windows.ps1','alera.exe')){
+        foreach($entry in @('kit-manifest.json','sha256sums.json','link.rsp','finalize_native_windows.ps1','finalize.bat','finalize_with_portable_sdk.cmd','alera.exe')){
             if($null -eq $archive.GetEntry($entry)){throw "Missing package entry $entry"}
         }
         $reader=[IO.StreamReader]::new($archive.GetEntry('kit-manifest.json').Open())
@@ -94,7 +108,13 @@ function Get-VerifiedReceipt {
     $item=Get-Item -LiteralPath $zip -ErrorAction Stop
     if($item.Length -ne [long]$r.size -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $r.sha256){throw 'Validated local archive hash mismatch.'}
     Assert-Archive $zip
-    return [pscustomobject]@{zip=$zip;size=$item.Length;sha256=$r.sha256}
+    $replaces=$null
+    $previous=$r.PSObject.Properties['replacesArchiveSha256']
+    if($previous){
+        $replaces=[string]$previous.Value
+        if($replaces -notmatch '^[a-f0-9]{64}$' -or $replaces -eq $r.sha256){throw 'Invalid replacement digest in verified repair receipt.'}
+    }
+    return [pscustomobject]@{zip=$zip;size=$item.Length;sha256=$r.sha256;replacesArchiveSha256=$replaces}
 }
 if((Git-Text @('branch','--show-current')) -ne 'main'){throw 'Run from the local main checkout.'}
 $main=Git-Text @('rev-parse','main')
@@ -105,11 +125,12 @@ $name="AleraNative-Final-Link-Kit-$short.zip"
 $releaseRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$short"
 $receiptPath=Join-Path $releaseRoot 'validated.json'
 $hasReceipt=Test-Path -LiteralPath $receiptPath -PathType Leaf
+if($ReplaceArchiveSha256 -and -not $hasReceipt){throw 'Replacement requires a validated repair receipt; never rebuild to replace an existing archive.'}
 if($SourceCommit -ne $main){
     & git.exe -C $repo merge-base --is-ancestor $SourceCommit $main
     if($LASTEXITCODE -ne 0 -or -not $hasReceipt){throw 'An older commit may only resume a verified local GPUI archive that belongs to main history.'}
 }
-$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1')
+$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd')
 if(Git-Text (@('status','--porcelain','--')+$tools)){throw 'Commit reviewed GPUI release tools before running.'}
 if($Plan){
     [pscustomobject]@{sourceCommit=$SourceCommit;version=$version;archive=$name;hasValidatedArchive=$hasReceipt;mode=if($hasReceipt){'verify-or-upload-existing'}else{'build-relink-and-upload'}} | ConvertTo-Json
@@ -123,6 +144,9 @@ try{$lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]:
 catch{throw 'Another GPUI final-link release is running; reattach to it rather than starting another.'}
 try{
     $verified=Get-VerifiedReceipt
+    if($ReplaceArchiveSha256 -and ($null -eq $verified -or $verified.replacesArchiveSha256 -ne $ReplaceArchiveSha256)){
+        throw 'Explicit replacement digest does not match the validated repair receipt.'
+    }
     if($null -ne $verified){
         Write-Host "Recovering validated archive $version without compilation or relinking."
     }else{
@@ -172,7 +196,26 @@ try{
         if(-not $sdkVersion){throw 'No complete Windows x64 SDK library directory'}
         $env:LIB=(Join-Path $msvc 'lib\x64')+';'+(Join-Path $sdkVersion.FullName 'ucrt\x64')+';'+(Join-Path $sdkVersion.FullName 'um\x64')
         Write-Host "Verification SDK $($sdkVersion.Name)"
-        & (Join-Path $verify 'finalize_native_windows.ps1') -Linker $link
+        $oldLinker=$env:ALERA_NATIVE_LINKER
+        $oldPause=$env:ALERA_FINALIZER_NO_PAUSE
+        $oldSdkRoot=$env:ALERA_WINDOWS_SDK_ROOT
+        $oldSdkVersion=$env:ALERA_WINDOWS_SDK_VERSION
+        try{
+            $env:ALERA_NATIVE_LINKER=$link
+            $env:ALERA_FINALIZER_NO_PAUSE='1'
+            $env:ALERA_WINDOWS_SDK_ROOT=Split-Path (Split-Path $sdkVersion.FullName -Parent) -Parent
+            $env:ALERA_WINDOWS_SDK_VERSION=$sdkVersion.Name
+            Push-Location $verify
+            try{
+                Run-Native cmd.exe @('/d','/c','finalize_with_portable_sdk.cmd','verify')
+                Run-Native cmd.exe @('/d','/c','finalize.bat')
+            }finally{Pop-Location}
+        }finally{
+            $env:ALERA_NATIVE_LINKER=$oldLinker
+            $env:ALERA_FINALIZER_NO_PAUSE=$oldPause
+            $env:ALERA_WINDOWS_SDK_ROOT=$oldSdkRoot
+            $env:ALERA_WINDOWS_SDK_VERSION=$oldSdkVersion
+        }
         $relinked=Get-Item -LiteralPath (Join-Path $verify 'AleraNative.exe') -ErrorAction Stop
         $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
         $size=(Get-Item -LiteralPath $zip).Length
@@ -188,7 +231,7 @@ try{
     $zip=$verified.zip
     $sha=$verified.sha256
     $size=$verified.size
-    Publish-NativeArchive -Zip $zip -Name $name -Sha $sha
+    Publish-NativeArchive -Zip $zip -Name $name -Sha $sha -ReplacesSha $ReplaceArchiveSha256
     $state=Remote "timeout 10s docker inspect --format '{{.State.Status}}' file-server"
     if($state -ne 'running'){throw "Native archive published, but file-server state is $state; not restarting services"}
     $container=Remote "timeout 120s docker exec file-server sha256sum '/app/uploads/alera/$name'"

@@ -1,8 +1,96 @@
 [CmdletBinding()]
-param([switch]$VerifyOnly,[string]$Linker)
+param([switch]$VerifyOnly,[string]$Linker,[string]$WindowsSdkRoot,[string]$WindowsSdkVersion)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$root=(Resolve-Path -LiteralPath $PSScriptRoot).Path
+function Resolve-NativeLinker([string]$ExplicitLinker,[string]$SdkRoot,[string]$SdkVersion){
+    if(-not $ExplicitLinker){$ExplicitLinker=$env:ALERA_NATIVE_LINKER}
+    if(-not $SdkRoot){$SdkRoot=$env:ALERA_WINDOWS_SDK_ROOT}
+    if(-not $SdkVersion){$SdkVersion=$env:ALERA_WINDOWS_SDK_VERSION}
+    $configured=@(Get-Command link.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+    $candidates=@()
+    if($ExplicitLinker){
+        if(-not (Test-Path -LiteralPath $ExplicitLinker -PathType Leaf)){throw 'Configured Microsoft linker was not found.'}
+        $candidates=@((Get-Item -LiteralPath $ExplicitLinker))
+    }else{
+        foreach($p in $configured){
+            if($p -match '(?i)\\(?:Hostx64|Hostx86|Hostarm64)\\x64\\link\.exe$'){$candidates+=@(Get-Item -LiteralPath $p)}
+        }
+        # vswhere finds installed Visual Studio and Build Tools, including
+        # custom installation directories. EWDK may already be configured.
+        $vswherePaths=@()
+        foreach($root in @([Environment]::GetFolderPath('ProgramFilesX86'),[Environment]::GetFolderPath('ProgramFiles'))){
+            if($root){$vswherePaths+=@(Join-Path $root 'Microsoft Visual Studio\Installer\vswhere.exe')}
+        }
+        $vswhere=@($vswherePaths | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf} | Select-Object -First 1)
+        if($vswhere.Count){
+            $installs=@(& $vswhere[0] -all -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+            foreach($install in $installs){
+                if(-not $install){continue}
+                $msvc=Join-Path $install 'VC\Tools\MSVC'
+                if(Test-Path -LiteralPath $msvc -PathType Container){
+                    foreach($toolset in @(Get-ChildItem -LiteralPath $msvc -Directory)){
+                        $p=Join-Path $toolset.FullName 'bin\Hostx64\x64\link.exe'
+                        if(Test-Path -LiteralPath $p -PathType Leaf){$candidates+=@(Get-Item -LiteralPath $p)}
+                    }
+                }
+            }
+        }
+    }
+    $manifest=Get-Content -LiteralPath (Join-Path $rootDir 'kit-manifest.json') -Raw | ConvertFrom-Json
+    $builtVersion=[version]$manifest.msvcLinkerVersion
+    $eligible=@($candidates | Where-Object {$_.VersionInfo.OriginalFilename -match '(?i)^link\.exe$' -and $_.FullName -match '(?i)\\(?:Hostx64|Hostx86|Hostarm64)\\x64\\link\.exe$'} | Sort-Object FullName -Unique)
+    if(-not $eligible.Count){throw 'No Microsoft x64 linker found. Install Visual Studio C++ Build Tools or open an x64 EWDK Developer Prompt; ALERA_NATIVE_LINKER may specify its full path.'}
+    $linkerItem=$eligible | Sort-Object @{Expression={if($_.VersionInfo.FileMajorPart -eq $builtVersion.Major -and $_.VersionInfo.FileMinorPart -eq $builtVersion.Minor){0}else{1}}},@{Expression={[version]$_.VersionInfo.FileVersion};Descending=$true} | Select-Object -First 1
+    $link=$linkerItem.FullName
+    $selectedVersion=[version]$linkerItem.VersionInfo.FileVersion
+    if($selectedVersion.Major -ne $builtVersion.Major -or $selectedVersion.Minor -ne $builtVersion.Minor){
+        Write-Warning "Selected linker $selectedVersion differs from build linker $builtVersion. Compatibility depends on the MSVC toolset."
+    }
+    # Only use a prepared x64 environment if it contains the exact selected
+    # toolchain's libraries plus both SDK library families. Never pick a
+    # non-Microsoft link.exe (for example Git coreutils).
+    $msvcRoot=Split-Path (Split-Path (Split-Path (Split-Path $link -Parent) -Parent) -Parent) -Parent
+    $vcLib=Join-Path $msvcRoot 'lib\x64'
+    if(-not (Test-Path -LiteralPath (Join-Path $vcLib 'libcmt.lib') -PathType Leaf)){throw 'Selected Microsoft x64 linker lacks its matching VC libraries.'}
+    $currentLibs=@($env:LIB -split ';' | Where-Object {$_})
+    if(-not $SdkRoot -and -not $SdkVersion -and ($currentLibs -contains $vcLib)){
+        $ucrt=@($currentLibs | Where-Object {Test-Path -LiteralPath (Join-Path $_ 'ucrt.lib') -PathType Leaf})
+        $um=@($currentLibs | Where-Object {Test-Path -LiteralPath (Join-Path $_ 'kernel32.lib') -PathType Leaf})
+        if($ucrt.Count -and $um.Count -and @($ucrt | Where-Object {$_ -match '(?i)\\x64\\?$'}).Count -and @($um | Where-Object {$_ -match '(?i)\\x64\\?$'}).Count){
+            Write-Host "Microsoft x64 linker $selectedVersion (configured SDK environment)"
+            return $link
+        }
+    }
+    $roots=@()
+    if($SdkRoot){$roots=@($SdkRoot)}
+    else{
+        if($env:WindowsSdkDir){$roots+=@($env:WindowsSdkDir)}
+        $pf=[Environment]::GetFolderPath('ProgramFilesX86')
+        if($pf){$roots+=@(Join-Path $pf 'Windows Kits\10')}
+        $roots+=@('D:\Windows Kits\10')
+    }
+    $sdkCandidates=@()
+    foreach($r in $roots){
+        if(-not $r){continue}
+        $libRoot=Join-Path $r 'Lib'
+        if(-not (Test-Path -LiteralPath $libRoot -PathType Container)){continue}
+        foreach($d in @(Get-ChildItem -LiteralPath $libRoot -Directory)){
+            if($d.Name -notmatch '^\d+\.\d+\.\d+\.\d+$'){continue}
+            if($SdkVersion -and $d.Name -ne $SdkVersion){continue}
+            if((Test-Path -LiteralPath (Join-Path $d.FullName 'ucrt\x64\ucrt.lib') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $d.FullName 'um\x64\kernel32.lib') -PathType Leaf)){
+                $sdkCandidates+=@($d)
+            }
+        }
+    }
+    $sdk=$sdkCandidates | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1
+    if(-not $sdk){throw 'No complete Windows x64 SDK found. Configure ALERA_WINDOWS_SDK_ROOT and optionally ALERA_WINDOWS_SDK_VERSION, or launch from the x64 EWDK environment.'}
+    $env:LIB=$vcLib+';'+(Join-Path $sdk.FullName 'ucrt\x64')+';'+(Join-Path $sdk.FullName 'um\x64')
+    Write-Host "Microsoft x64 linker $selectedVersion; Windows SDK $($sdk.Name)"
+    return $link
+}
+
+$rootDir=(Resolve-Path -LiteralPath $PSScriptRoot).Path
+$root=$rootDir
 $m=Get-Content -LiteralPath (Join-Path $root 'sha256sums.json') -Raw | ConvertFrom-Json
 foreach($e in $m.files){
     $p=[IO.Path]::GetFullPath((Join-Path $root ([string]$e.path)))
@@ -12,10 +100,7 @@ foreach($e in $m.files){
 }
 Write-Host 'KIT_HASHES_OK'
 if($VerifyOnly){return}
-if(-not $Linker){$Linker=(Get-Command link.exe -ErrorAction Stop).Source}
-$link=(Get-Item -LiteralPath $Linker).FullName
-if((Get-Item -LiteralPath $link).VersionInfo.OriginalFilename -notmatch '(?i)^link\.exe$'){throw 'Use Microsoft link.exe from an x64 VS Developer Command Prompt or EWDK.'}
-if(-not $env:LIB){throw 'LIB is not set. Open the x64 VS Developer Command Prompt or EWDK environment.'}
+$link=Resolve-NativeLinker $Linker $WindowsSdkRoot $WindowsSdkVersion
 $out=Join-Path $root 'AleraNative.exe'
 if(Test-Path -LiteralPath $out){throw 'AleraNative.exe already exists. Extract a fresh kit to relink.'}
 Push-Location $root

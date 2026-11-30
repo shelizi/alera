@@ -30,7 +30,7 @@ New-Item -ItemType Directory -Path $kit -Force | Out-Null
 $manifest=[pscustomobject]@{product='Alera Native';sourceCommit=$SourceCommit;version=$version;architecture='x64';requiresFinalLink=$true}
 $utf8=[Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($manifest|ConvertTo-Json),$utf8)
-foreach($f in @('sha256sums.json','link.rsp','finalize_native_windows.ps1','alera.exe')){
+foreach($f in @('sha256sums.json','link.rsp','finalize_native_windows.ps1','finalize.bat','finalize_with_portable_sdk.cmd','alera.exe')){
     [IO.File]::WriteAllText((Join-Path $kit $f),'fixture',$utf8)
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -69,6 +69,23 @@ $manifest.product='Alera Native'
 $fullZip=Join-Path $attemptPath 'full.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($kit,$fullZip)
 Reject {Assert-Archive $fullZip} 'full executable is not a half-compiled kit'
+$missingZip=Join-Path $attemptPath 'missing-launcher.zip'
+[IO.File]::Delete((Join-Path $kit 'AleraNative.exe'))
+[IO.File]::Delete((Join-Path $kit 'finalize.bat'))
+[IO.Compression.ZipFile]::CreateFromDirectory($kit,$missingZip)
+Reject {Assert-Archive $missingZip} 'kit without BAT launcher rejected'
+$missingCmdZip=Join-Path $attemptPath 'missing-portable-launcher.zip'
+[IO.File]::WriteAllText((Join-Path $kit 'finalize.bat'),'fixture',$utf8)
+[IO.File]::Delete((Join-Path $kit 'finalize_with_portable_sdk.cmd'))
+[IO.Compression.ZipFile]::CreateFromDirectory($kit,$missingCmdZip)
+Reject {Assert-Archive $missingCmdZip} 'kit without portable CMD launcher rejected'
+& (Join-Path $PSScriptRoot 'complete_native_link_kit.ps1') -KitDirectory $kit
+$hashes=Get-Content -LiteralPath (Join-Path $kit 'sha256sums.json') -Raw | ConvertFrom-Json
+foreach($launcher in @('finalize.bat','finalize_with_portable_sdk.cmd')){
+    $entry=@($hashes.files | Where-Object {$_.path -eq $launcher})
+    Check ($entry.Count -eq 1 -and $entry[0].sha256 -eq (Get-FileHash -LiteralPath (Join-Path $kit $launcher) -Algorithm SHA256).Hash) "manifest covers exact $launcher bytes"
+}
+Check (@($hashes.files | Where-Object {$_.path -eq 'sha256sums.json'}).Count -eq 0) 'regenerated hash manifest does not hash itself'
 $script:remoteAnswers=@()
 $script:remoteCalls=@()
 $script:uploads=0
@@ -112,4 +129,19 @@ Reject {Publish-NativeArchive $zip $name $hash} 'post-rename digest mismatch rej
 Reset-Publication @()
 Reject {Publish-NativeArchive $zip 'Alera-Final-Link-Kit.zip' $hash} 'GPUI publisher rejects Classic archive name'
 Check ($script:remoteCalls.Count -eq 0) 'invalid identity rejected before remote activity'
+$previousHash='1'*64
+$oldMatch="$previousHash  file"
+Reset-Publication @('PRESENT',$oldMatch,'ABSENT',$good,'',$good)
+Publish-NativeArchive $zip $name $hash $previousHash
+Check ($script:uploads -eq 1 -and @($script:remoteCalls | Where-Object {$_ -match 'sha256sum -c - && timeout 30s mv -fT' -and $_ -match $previousHash}).Count -eq 1 -and $script:remoteAnswers.Count -eq 0) 'explicit matching repair rechecks old digest before replacement'
+Reset-Publication @('PRESENT',$bad)
+Reject {Publish-NativeArchive $zip $name $hash $previousHash} 'repair refuses a different existing archive'
+Check ($script:uploads -eq 0) 'unrelated existing archive is never uploaded over'
+$record | Add-Member -NotePropertyName replacesArchiveSha256 -NotePropertyValue $previousHash
+Write-Receipt
+$repair=Get-VerifiedReceipt
+Check ($repair.replacesArchiveSha256 -eq $previousHash) 'validated repair receipt retains original digest'
+$record.replacesArchiveSha256='bad'
+Write-Receipt
+Reject {Get-VerifiedReceipt} 'malformed repair receipt rejected'
 Write-Host "PASS: $checks checks; no network, production build or upload"
