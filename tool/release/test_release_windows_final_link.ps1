@@ -207,9 +207,13 @@ Git @('tag','-a','v1.2.20','-m','fixture release') | Out-Null
 Write-Text $pub "name: alera$([Environment]::NewLine)version: 1.2.19+50$([Environment]::NewLine)"
 Git @('commit','--only','-m','chore: cached fork','--','pubspec.yaml') | Out-Null
 Git @('update-ref','refs/remotes/fork/main','HEAD') | Out-Null
+# An unrelated upstream release family must not change the fork allocation.
+Write-Text $pub "name: alera$([Environment]::NewLine)version: 9.9.9+999$([Environment]::NewLine)"
+Git @('commit','--only','-m','release: v9.9.9','--','pubspec.yaml') | Out-Null
+Git @('tag','-a','v9.9.9','-m','upstream fixture release') | Out-Null
 Git @('checkout','main') | Out-Null
 $collisionPlan=Run-Release @('-Plan')
-Assert-True ($collisionPlan -match '"version":\s*"1.2.21"' -and $collisionPlan -match '"build":\s*51') 'divergent release tag and cached fork set independent version/build floors'
+Assert-True ($collisionPlan -match '"version":\s*"1.2.21"' -and $collisionPlan -match '"build":\s*51') 'divergent release tag and cached fork set version/build floors; unrelated upstream series ignored'
 Assert-True ((Git @('rev-parse','HEAD')) -eq $mainBefore -and (Get-Content $pub -Raw) -eq $localVersionBefore -and (Git @('rev-parse','v1.2.20^{}')) -eq $tagged -and -not (Test-Path $pending)) 'collision preview preserves main, tags and pending state'
 $null=Run-Release
 Assert-True ((Get-Content $pub -Raw) -match 'version: 1.2.21\+51' -and (Git @('rev-parse','v1.2.20^{}')) -eq $tagged) 'normal release skips allocated version without moving tag'

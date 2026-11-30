@@ -74,14 +74,27 @@ function Complete-ExistingPublication($p,[string]$head,[string]$hash) {
     Write-Host 'No Git push, tag or GitHub Release performed.'
 }
 
+function Read-RefDesktopVersion([string]$Ref) {
+    $content = Git-Text @('show',"$($Ref):pubspec.yaml")
+    $found = [regex]::Matches($content,'(?m)^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)(?=\r?$)')
+    if ($found.Count -ne 1) { throw "Cannot determine desktop version at $Ref." }
+    return [pscustomobject]@{SemVer=[version]$found[0].Groups[1].Value;Build=[int]$found[0].Groups[2].Value}
+}
+
 function Get-NextDesktopVersion($current) {
-    # A local main can diverge from the published fork. Never reuse an
-    # already allocated stable version or build number, even on another branch.
+    # The fork and upstream share local tag names but have independent release
+    # series. Use the current fork/main release family, not unrelated upstream
+    # major/minor versions. Never move any existing tag.
     $floor = $current.SemVer
     $build = $current.Build
+    if ((Git-Text @('for-each-ref','--format=%(refname)','refs/remotes/fork/main')) -eq 'refs/remotes/fork/main') {
+        $remote = Read-RefDesktopVersion 'refs/remotes/fork/main'
+        if ($remote.SemVer -gt $floor) { $floor = $remote.SemVer }
+        $build = [Math]::Max($build,$remote.Build)
+    }
     $latestTag = $null
     $latestVersion = $null
-    foreach ($tag in ((Git-Text @('tag','--list','v*')) -split '\r?\n')) {
+    foreach ($tag in ((Git-Text @('tag','--list',"v$($floor.Major).$($floor.Minor).*")) -split '\r?\n')) {
         if ($tag -match '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
             $candidate = [version]$Matches[1]
             if ($null -eq $latestVersion -or $candidate -gt $latestVersion) {
@@ -90,19 +103,11 @@ function Get-NextDesktopVersion($current) {
             }
         }
     }
-    $refs = @()
-    if ($latestTag) { $refs += $latestTag }
-    if ((Git-Text @('for-each-ref','--format=%(refname)','refs/remotes/fork/main')) -eq 'refs/remotes/fork/main') {
-        $refs += 'refs/remotes/fork/main'
-    }
-    foreach ($ref in $refs) {
-        $content = Git-Text @('show',"$($ref):pubspec.yaml")
-        $found = [regex]::Matches($content,'(?m)^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)(?=\r?$)')
-        if ($found.Count -ne 1) { throw "Cannot determine desktop version at $ref." }
-        $semver = [version]$found[0].Groups[1].Value
-        if ($ref -eq $latestTag -and $semver -ne $latestVersion) { throw "Tagged version mismatch at $ref." }
-        if ($semver -gt $floor) { $floor = $semver }
-        $build = [Math]::Max($build,[int]$found[0].Groups[2].Value)
+    if ($latestTag) {
+        $tagged = Read-RefDesktopVersion $latestTag
+        if ($tagged.SemVer -ne $latestVersion) { throw "Tagged version mismatch at $latestTag." }
+        if ($tagged.SemVer -gt $floor) { $floor = $tagged.SemVer }
+        $build = [Math]::Max($build,$tagged.Build)
     }
     return [pscustomobject]@{
         Version = "$($floor.Major).$($floor.Minor).$($floor.Build+1)"
