@@ -5,6 +5,38 @@ use super::*;
 use alera_gpui_desktop::terminal::AgentContextOverview;
 use alera_gpui_desktop::visual_tokens::ACCENT;
 
+/// Match Classic's BoxConstraints(maxWidth: 480) in logical pixels.
+/// GPUI's tooltip adds 12px margins and the positioner reserves 4px.
+const AGENT_TOOLTIP_MAX_WIDTH: f32 = 480.0;
+const AGENT_TOOLTIP_VIEWPORT_INSET: f32 = 32.0;
+const AGENT_TOOLTIP_CHROME: f32 = 18.0;
+
+fn agent_tooltip_width(viewport_width: f32) -> f32 {
+    (viewport_width - AGENT_TOOLTIP_VIEWPORT_INSET).clamp(1.0, AGENT_TOOLTIP_MAX_WIDTH)
+}
+
+/// A shared, wrapped tooltip for the Agent sidebar and every Agent Tab.
+/// Constrain the popup and its text independently: a long unbroken title
+/// or report must not force the popup to its intrinsic unwrapped width.
+pub(super) fn build_agent_tooltip(
+    text: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyView {
+    let width = agent_tooltip_width(f32::from(window.viewport_size().width));
+    let content_width = (width - AGENT_TOOLTIP_CHROME).max(1.0);
+    gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+        div()
+            .min_w_0()
+            .max_w(px(content_width))
+            .whitespace_normal()
+            .child(text.clone())
+    })
+    .max_w(px(width))
+    .whitespace_normal()
+    .build(window, cx)
+}
+
 /// Bounded display projection shared by sidebar Session rows and Tab chips.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct AgentTaskPresentation {
@@ -330,6 +362,26 @@ pub(super) fn task_summary_sidebar_enabled(
 #[cfg(test)]
 mod task_summary_toggle_tests {
     use super::*;
+
+    #[test]
+    fn agent_tooltip_matches_classic_width_and_fits_narrow_windows() {
+        assert_eq!(agent_tooltip_width(1920.0), 480.0);
+        assert_eq!(agent_tooltip_width(800.0), 480.0);
+        assert_eq!(agent_tooltip_width(512.0), 480.0);
+        assert_eq!(agent_tooltip_width(400.0), 368.0);
+        assert_eq!(agent_tooltip_width(240.0), 208.0);
+        assert_eq!(agent_tooltip_width(0.0), 1.0);
+    }
+
+    #[test]
+    fn agent_sidebar_and_tab_title_and_icon_share_wrapped_tooltip() {
+        let source = include_str!("main.rs");
+        assert_eq!(source.matches("native_agent_context_ui::build_agent_tooltip(").count(), 3);
+        let builder = include_str!("native_agent_context_ui.rs");
+        assert!(builder.contains(".max_w(px(content_width))"));
+        assert!(builder.contains(".max_w(px(width))"));
+        assert!(builder.contains(".whitespace_normal()"));
+    }
 
     #[test]
     fn default_off_and_only_explicit_host_true_enables_summary() {

@@ -207,7 +207,7 @@ use native_components::{icon, icon_button, UiIcon};
 use native_review_links::repository_pull_requests_url;
 use native_text_references::{identifier_at_cursor, is_whole_identifier_hit};
 use native_ui_icons::{explorer_file_icon_element, sidebar_icon_button, tab_close_button};
-use quick_open_ui::{bind_quick_open_keys, QuickOpenInput};
+use quick_open_ui::QuickOpenInput;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Component, Path, PathBuf};
@@ -11185,6 +11185,7 @@ impl Workbench {
         let title = task.title(show_task_summaries && !manual_title, &tab.title);
         // The title has its own hover target. Show the same Agent state
         // tooltip there, rather than masking it with a title-only bubble.
+        let is_agent_tooltip = agent_tooltip.is_some();
         let mut tab_tooltip_title = agent_tooltip.as_ref().map(|tooltip| format!("{}\n{}", tab.title, tooltip)).unwrap_or_else(|| title.clone());
         if let Some(status) = title_status {
             tab_tooltip_title.push_str(&format!("\n{}", tr(locale, status)));
@@ -11212,8 +11213,7 @@ impl Workbench {
                     .when(agent_tooltip.is_some(), |chip| {
                         let text = agent_tooltip.clone().unwrap_or_default();
                         chip.tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(text.clone())
-                                .build(window, cx)
+                            native_agent_context_ui::build_agent_tooltip(text.clone(), window, cx)
                         })
                     })
                     .min_w_0()
@@ -11246,10 +11246,11 @@ impl Workbench {
                             .truncate()
                             .text_sm()
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    tab_tooltip_title.clone(),
-                                )
-                                .build(window, cx)
+                                if is_agent_tooltip {
+                                    native_agent_context_ui::build_agent_tooltip(tab_tooltip_title.clone(), window, cx)
+                                } else {
+                                    gpui_kit::component::tooltip::Tooltip::new(tab_tooltip_title.clone()).build(window, cx)
+                                }
                             })
                             .child(title),
                     )
@@ -18538,7 +18539,7 @@ impl Render for Workbench {
                                                                         .cursor_pointer()
                                                                         .hover(|style| style.bg(rgb(ACTIVE)))
                                                                         .tooltip(move |window, cx| {
-                                                                            gpui_kit::component::tooltip::Tooltip::new(agent_tooltip.clone()).build(window, cx)
+                                                                            native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)
                                                                         })
                                                                         .child(if agent_type == "terminal" { icon(UiIcon::Terminal, 14.0, MUTED).into_any_element() } else { native_agent_quota_ui::quota_provider_icon(&agent_type, 14.0) })
                                                                         .child(
@@ -19160,7 +19161,6 @@ fn main() {
             }
             trace_native_startup(startup_started, "fonts_and_theme_loaded");
             bind_editor_keys(cx);
-            bind_quick_open_keys(cx);
             cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());
             cx.bind_keys([
                 KeyBinding::new("ctrl-p", ToggleFileSearch, None),
@@ -20016,21 +20016,8 @@ fn main() {
                             })
                             .detach();
                         }
-                        // Explorer shares the same Windows HWND as both Terminal
-                        // text sinks, so switching focus does not generate
-                        // WM_KILLFOCUS. Cancel its OS composition on GPUI blur
-                        // and remove only unfinished search preedit text.
-                        let explorer_focus = view.explorer_filter_input.read(cx).focus_handle(cx);
-                        cx.on_blur(&explorer_focus, window, |view, _, cx| {
-                            let result = win_ime::cancel_focused_composition();
-                            view.explorer_filter_input.update(cx, |input, cx| {
-                                input.discard_marked_preedit(cx);
-                            });
-                            if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
-                                eprintln!("Alera GPUI TSF: explorer blur cancel={result:?}");
-                            }
-                        })
-                        .detach();
+                        // All visible form controls now own their composition
+                        // cancellation through the standard Input / Textarea adapter.
                         view.start_terminal_polling(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the
