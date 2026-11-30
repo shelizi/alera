@@ -90,7 +90,9 @@ if($outCount -ne 1 -or $script:copied.Count -lt 1){throw 'No unique executable o
 [IO.File]::WriteAllLines((Join-Path $kit 'link.rsp'),[string[]]@($rsp | ForEach-Object {'"'+$_+'"'}),[Text.Encoding]::ASCII)
 if($CliExe){Copy-Item -LiteralPath $CliExe -Destination (Join-Path $kit 'alera.exe')}
 if($ShortcutScript){Copy-Item -LiteralPath $ShortcutScript -Destination $kit}
-$m=@{schemaVersion=1;product='Alera Native';appId='dev.leynier.alera.native';architecture='x64';version=$Version;sourceCommit=$SourceCommit;channel='native-final-link-preview';executable='AleraNative.exe';requiresFinalLink=$true;rustToolchain='1.98.0';msvcLinkerVersion=(Get-Item -LiteralPath $linker).VersionInfo.FileVersion;updateMode='manual-preview-only';sharedRuntimeHost=$true}
+$linkInfo=(Get-Item -LiteralPath $linker).VersionInfo
+$linkVersion=[version]::new($linkInfo.FileMajorPart,$linkInfo.FileMinorPart,$linkInfo.FileBuildPart,$linkInfo.FilePrivatePart)
+$m=@{schemaVersion=1;product='Alera Native';appId='dev.leynier.alera.native';architecture='x64';version=$Version;sourceCommit=$SourceCommit;channel='native-final-link-preview';executable='AleraNative.exe';requiresFinalLink=$true;rustToolchain='1.98.0';msvcLinkerVersion=$linkVersion.ToString();updateMode='manual-preview-only';sharedRuntimeHost=$true}
 [IO.File]::WriteAllText((Join-Path $kit 'kit-manifest.json'),($m|ConvertTo-Json),$utf8)
 & (Join-Path $PSScriptRoot 'complete_native_link_kit.ps1') -KitDirectory $kit
 Write-Host "LINK_INPUTS_OK copied=$($script:copied.Count) version=$Version"

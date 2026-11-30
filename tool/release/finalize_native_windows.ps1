@@ -2,6 +2,18 @@
 param([switch]$VerifyOnly,[string]$Linker,[string]$WindowsSdkRoot,[string]$WindowsSdkVersion)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+function Get-NativeFileVersion($Info){
+    # FileVersion is localized display text and can include build suffixes.
+    # The four numeric VS_FIXEDFILEINFO fields are stable and sortable.
+    return [version]::new([int]$Info.FileMajorPart,[int]$Info.FileMinorPart,[int]$Info.FileBuildPart,[int]$Info.FilePrivatePart)
+}
+function ConvertFrom-NativeVersionText([string]$Value){
+    if($Value -notmatch '^\s*(\d+\.\d+\.\d+\.\d+)(?:\s.*)?$'){throw 'Invalid recorded MSVC linker version in kit manifest.'}
+    return [version]$Matches[1]
+}
+function Select-NativeLinker($Candidates,[version]$BuiltVersion){
+    return ($Candidates | Sort-Object @{Expression={if($_.VersionInfo.FileMajorPart -eq $BuiltVersion.Major -and $_.VersionInfo.FileMinorPart -eq $BuiltVersion.Minor){0}else{1}}},@{Expression={Get-NativeFileVersion $_.VersionInfo};Descending=$true} | Select-Object -First 1)
+}
 function Resolve-NativeLinker([string]$ExplicitLinker,[string]$SdkRoot,[string]$SdkVersion){
     if(-not $ExplicitLinker){$ExplicitLinker=$env:ALERA_NATIVE_LINKER}
     if(-not $SdkRoot){$SdkRoot=$env:ALERA_WINDOWS_SDK_ROOT}
@@ -37,12 +49,12 @@ function Resolve-NativeLinker([string]$ExplicitLinker,[string]$SdkRoot,[string]$
         }
     }
     $manifest=Get-Content -LiteralPath (Join-Path $rootDir 'kit-manifest.json') -Raw | ConvertFrom-Json
-    $builtVersion=[version]$manifest.msvcLinkerVersion
+    $builtVersion=ConvertFrom-NativeVersionText $manifest.msvcLinkerVersion
     $eligible=@($candidates | Where-Object {$_.VersionInfo.OriginalFilename -match '(?i)^link\.exe$' -and $_.FullName -match '(?i)\\(?:Hostx64|Hostx86|Hostarm64)\\x64\\link\.exe$'} | Sort-Object FullName -Unique)
     if(-not $eligible.Count){throw 'No Microsoft x64 linker found. Install Visual Studio C++ Build Tools or open an x64 EWDK Developer Prompt; ALERA_NATIVE_LINKER may specify its full path.'}
-    $linkerItem=$eligible | Sort-Object @{Expression={if($_.VersionInfo.FileMajorPart -eq $builtVersion.Major -and $_.VersionInfo.FileMinorPart -eq $builtVersion.Minor){0}else{1}}},@{Expression={[version]$_.VersionInfo.FileVersion};Descending=$true} | Select-Object -First 1
+    $linkerItem=Select-NativeLinker $eligible $builtVersion
     $link=$linkerItem.FullName
-    $selectedVersion=[version]$linkerItem.VersionInfo.FileVersion
+    $selectedVersion=Get-NativeFileVersion $linkerItem.VersionInfo
     if($selectedVersion.Major -ne $builtVersion.Major -or $selectedVersion.Minor -ne $builtVersion.Minor){
         Write-Warning "Selected linker $selectedVersion differs from build linker $builtVersion. Compatibility depends on the MSVC toolset."
     }

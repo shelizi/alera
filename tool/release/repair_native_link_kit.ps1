@@ -16,7 +16,17 @@ $root=Join-Path $repo ".worktrees\gpui-final-link-releases\$short"
 $receipt=Join-Path $root 'validated.json'
 $lock=[IO.File]::Open((Join-Path $repo 'build\gpui-final-link.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try{
-    if(Test-Path -LiteralPath $receipt){throw 'A validated package already exists. Inspect receipt instead of replacing it.'}
+    $previousReceipt=$null
+    if(Test-Path -LiteralPath $receipt){
+        $previousReceipt=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+        if($previousReceipt.schemaVersion -ne 1 -or $previousReceipt.sourceCommit -ne $SourceCommit -or
+           $previousReceipt.version -ne $version -or $previousReceipt.attempt -notmatch '^attempt-[a-f0-9]{32}$' -or
+           $previousReceipt.sha256 -ne $OriginalSha256 -or $previousReceipt.size -ne (Get-Item -LiteralPath $old).Length){
+            throw 'Existing receipt does not match the exact archive being repaired.'
+        }
+        $previousZip=Join-Path (Join-Path $root $previousReceipt.attempt) $name
+        if(-not [string]::Equals($previousZip,$old,[StringComparison]::OrdinalIgnoreCase)){throw 'Repair must start from the archive recorded in the current verified receipt.'}
+    }
     if((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash -ne $OriginalSha256){throw 'Original validated archive digest mismatch'}
     Write-Host 'ORIGINAL_ARCHIVE_HASH_OK'
     $attempt='attempt-'+[guid]::NewGuid().ToString('N')
@@ -87,7 +97,12 @@ try{
     $r=[pscustomobject]@{schemaVersion=1;sourceCommit=$SourceCommit;version=$version;attempt=$attempt;size=$size;sha256=$sha;relinkedSize=$exe.Length;relinkedSha256=(Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash;replacesArchiveSha256=$OriginalSha256}
     $tmp="$receipt.$PID.tmp"
     [IO.File]::WriteAllText($tmp,($r|ConvertTo-Json),$utf8)
-    [IO.File]::Move($tmp,$receipt)
+    if($previousReceipt){
+        $backup=Join-Path $run 'previous-validated.json'
+        [IO.File]::Replace($tmp,$receipt,$backup)
+    }else{
+        [IO.File]::Move($tmp,$receipt)
+    }
     Write-Host "REPAIRED_GPUI_KIT_VERIFIED source=$SourceCommit size=$size sha256=$sha originalInputCount=$unchanged"
     Write-Host "RELINKED_EXE_SIZE=$($exe.Length)"
     Write-Host "REPAIRED_ARCHIVE=$zip"

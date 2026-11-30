@@ -144,4 +144,24 @@ Check ($repair.replacesArchiveSha256 -eq $previousHash) 'validated repair receip
 $record.replacesArchiveSha256='bad'
 Write-Receipt
 Reject {Get-VerifiedReceipt} 'malformed repair receipt rejected'
+$finalizerAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'finalize_native_windows.ps1'),[ref]$tokens,[ref]$errors)
+Check ($errors.Count -eq 0) 'Native finalizer parses'
+foreach($fnName in @('Get-NativeFileVersion','ConvertFrom-NativeVersionText','Select-NativeLinker')){
+    $fn=$finalizerAst.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName},$true)
+    if(-not $fn){throw "Missing function $fnName"}
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+function Make-Linker($Name,$Major,$Minor,$Build,$Private,$Text){
+    [pscustomobject]@{FullName=$Name;VersionInfo=[pscustomobject]@{FileMajorPart=$Major;FileMinorPart=$Minor;FileBuildPart=$Build;FilePrivatePart=$Private;FileVersion=$Text}}
+}
+$legacy=Make-Linker 'VS2017' 14 16 27054 0 '14.16.27054.0 built by: cloudtest'
+$modern=Make-Linker 'VS2026' 14 51 36257 0 '14.51.36257.0'
+$older=Make-Linker 'VS2022' 14 44 35207 0 '14.44.35207.0 built by: release'
+$newer=Make-Linker 'Newer toolset' 14 52 1000 0 '14.52.1000.0 internal'
+Check ((Get-NativeFileVersion $legacy.VersionInfo) -eq [version]'14.16.27054.0') 'legacy linker version suffix handled numerically'
+Check ((ConvertFrom-NativeVersionText '14.16.27054.0 built by: cloudtest') -eq [version]'14.16.27054.0') 'older manifest version suffix accepted'
+Check ((Select-NativeLinker @($legacy,$older,$modern,$newer) ([version]'14.51.36257.0')).FullName -eq 'VS2026') 'mixed installed versions select matching build toolset without sort failure'
+Check ((Select-NativeLinker @($legacy,$older) ([version]'14.51.36257.0')).FullName -eq 'VS2022') 'no matching toolset falls back to newest numeric version'
+Check ((Select-NativeLinker @($legacy) ([version]'14.51.36257.0')).FullName -eq 'VS2017') 'legacy-only detection does not crash'
+Reject {ConvertFrom-NativeVersionText 'not a version'} 'invalid manifest version rejected'
 Write-Host "PASS: $checks checks; no network, production build or upload"
