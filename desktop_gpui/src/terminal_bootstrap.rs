@@ -1,8 +1,9 @@
 //! Explicit Host Terminal / Agent launch workspace registration for Alera Native.
 //!
 //! Passive startup, polling, reads and writes still use the no-start CLI
-//! bridge. Only explicit New Terminal, New Agent, Profile Launch or saved-tab restore may
-//! start Host and register the selected *existing* checkout. Registration
+//! bridge. Explicit New Terminal, New Agent, Profile Launch, saved-tab restore,
+//! or an intentional Workspace selection may start Host and register the
+//! selected *existing* checkout. Registration
 //! changes the Host inventory, not Git branches, files or worktrees.
 
 use alera_core::child_process::windowless_command;

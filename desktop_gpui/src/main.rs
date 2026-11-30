@@ -9139,9 +9139,9 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    // Explicit New Terminal may start the existing CLI Host
-                    // and register this *already existing* checkout. Passive
-                    // refresh/read/write still never start a Host or PTY.
+                    // New Terminal or intentional Workspace selection may
+                    // start the CLI Host and register an existing checkout.
+                    // Passive refresh/read/write never start a Host or PTY.
                     if initial_only {
                         bridge.ensure_initial_workbench_terminal_tracked(&root)
                     } else {
@@ -19084,8 +19084,7 @@ fn main() {
                     None
                 })
             })
-        })
-        ;
+        });
     // A fallback cwd or notification launch is not an explicit Workspace.
     let open_initial_terminal = selected_root.is_some() && !toast_activated_launch;
     let root = selected_root.or_else(|| {
