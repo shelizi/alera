@@ -6393,6 +6393,15 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Select the current Agent context in the right sidebar only.
+    fn open_agent_context_panel(&mut self, cx: &mut Context<Self>) {
+        self.right_sidebar_view = RightSidebarView::AgentContext;
+        self.right_sidebar_visible = true;
+        self.explorer_context_menu = None;
+        self.save_sidebar_layout(cx);
+        cx.notify();
+    }
+
     /// Show the global Dashboard inside the center workspace, preserving
     /// both existing sidebars and the selected Editor/Terminal tabs.
     fn open_global_agent_dashboard(&mut self, cx: &mut Context<Self>) {
@@ -14421,10 +14430,10 @@ impl Render for Workbench {
                                         view.open_pull_requests_panel(cx);
                                     })))
                                     .child(icon_button(
-                                        "right-sidebar-agent-context", UiIcon::List, "Global Agents / Context",
-                                        self.global_agent_maximized,
+                                        "right-sidebar-agent-context", UiIcon::Bot, "Agent Context",
+                                        self.right_sidebar_view == RightSidebarView::AgentContext,
                                     ).on_click(cx.listener(|view, _, _, cx| {
-                                        view.open_global_agent_dashboard(cx);
+                                        view.open_agent_context_panel(cx);
                                     })))
                                     .child(div().flex_1())
                                     .child(icon_button(
@@ -16668,10 +16677,10 @@ impl Render for Workbench {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_pull_requests_panel(cx);
                                 })))
-                            .child(icon_button("right-rail-agents", UiIcon::List, "Open Agents in center", self.global_agent_maximized)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                             this.open_global_agent_dashboard(cx);
-                        })))
+                            .child(icon_button("right-rail-agents", UiIcon::Bot, "Agent Context", self.right_sidebar_view == RightSidebarView::AgentContext)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_agent_context_panel(cx);
+                                })))
                             .child(div().flex_1())
                             .child(icon_button("right-rail-expand", UiIcon::ChevronsLeft, "Expand panel", false)
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -16815,28 +16824,6 @@ impl Render for Workbench {
                                             .items_center()
                                             .overflow_x_scroll()
                                             .pl(px(TAB_STRIP_LEADING_PADDING))
-                                            .child(
-                                                div()
-                                                    .id("mixed-dashboard-tab")
-                                                    .h(px(32.0))
-                                                    .mr_2()
-                                                    .px(px(TAB_CHIP_HORIZONTAL_PADDING))
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .rounded_md()
-                                                    .border_1()
-                                                    .border_color(rgb(if self.global_agent_maximized { BORDER_ACTIVE } else { BORDER }))
-                                                    .bg(rgb(if self.global_agent_maximized { ELEVATED } else { TOOLBAR }))
-                                                    .cursor_pointer()
-                                                    .text_sm()
-                                                    .text_color(rgb(if self.global_agent_maximized { TEXT } else { MUTED }))
-                                                    .child(icon(UiIcon::List, 14.0, if self.global_agent_maximized { TEXT } else { MUTED }))
-                                                    .child("Dashboard")
-                                                    .on_click(cx.listener(|view, _, _, cx| {
-                                                        view.open_global_agent_dashboard(cx);
-                                                    })),
-                                            )
                                             .children(mixed_primary_tabs.into_iter().enumerate().map(|(index, tab)| {
                                                 let selected = !showing_explorer_preview
                                                     && mixed_primary_active.as_ref() == Some(&tab.identity);
