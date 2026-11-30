@@ -433,10 +433,34 @@ mod shared_row_tests {
             totals.editable >= 20,
             "Host-backed controls unexpectedly missing"
         );
+        let mut connected_actions = SECTIONS
+            .iter()
+            .flat_map(|section| {
+                section.groups.iter().flat_map(move |group| {
+                    group.rows.iter().filter_map(move |row| {
+                        (settings_row_support(section.id, row.title)
+                            == SettingsRowSupport::OperationalAction)
+                            .then_some((section.id, row.title))
+                    })
+                })
+            })
+            .collect::<Vec<_>>();
+        connected_actions.sort_unstable();
+        let mut expected_actions = vec![
+            ("projects", "Projects"),
+            ("projects", "Project Settings"),
+            ("quotas", "Provider Quotas"),
+            ("keyboard", "Search shortcuts"),
+            ("keyboard", "Reset Keyboard Shortcuts"),
+            ("agentProfiles", "Agent Profiles"),
+            ("terminal", "Scrollback Lines"),
+        ];
+        expected_actions.sort_unstable();
         assert_eq!(
-            totals.actions, 6,
-            "exactly the six connected Native action handlers may be clickable"
+            connected_actions, expected_actions,
+            "only explicitly connected Native action handlers may be clickable"
         );
+        assert_eq!(totals.actions, expected_actions.len());
         assert_eq!(
             totals.read_only, 3,
             "safety rows must not gain write controls"

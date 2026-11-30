@@ -194,7 +194,9 @@ mod agent_context_overview_tests {
         });
         let sessions = parse_terminal_list(&value).unwrap();
         let context = sessions[0].agent_context.as_ref().unwrap();
-        assert_eq!(context.goal.chars().count(), 120);
+        // The expanded context preserves up to 600 Unicode scalars while
+        // timeline goal/instruction previews retain their shorter bound.
+        assert_eq!(context.goal.chars().count(), 600);
         assert_eq!(context.progress, "設定功能對齊中");
         assert!(!context.is_summary);
         assert!(context.has_report);
