@@ -46,7 +46,7 @@ Do not manually bump versions, edit metadata, construct a ZIP, or invoke the low
 
 - For a fresh internal Windows Final-Link publication, the entrypoint advances the desktop version. A pending retry reuses the same version and commit.
 - Read the current `pubspec.yaml` version in `major.minor.patch+build` form.
-- Default bump rule: increment `patch` by 1 and increment `build` by 1. Example: `0.82.1+258` -> `0.82.2+259`.
+- Default bump rule: take the maximum known desktop semantic version and build number independently from local main, the highest local stable desktop tag, and cached fork/main (when present), then increment `patch` by 1 and increment `build` by 1. Example: `0.82.1+258` -> `0.82.2+259`.
 - Update `tool/release/prepared_release.json` in the same change:
   - `sourceSha` = the local `main` HEAD before the version-bump commit;
   - `desktop.artifactVersion` and `desktop.releaseVersion` = the new semantic version;
