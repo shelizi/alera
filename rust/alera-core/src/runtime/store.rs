@@ -1088,6 +1088,41 @@ impl RuntimeStore {
         row.map(tab_from_row).transpose()
     }
 
+    /// Insert a newly generated default shell only if the Workspace is still
+    /// empty. The single SQLite write is the concurrency boundary, not a
+    /// preceding list read (which other clients could invalidate).
+    pub async fn insert_initial_terminal_if_empty(
+        &self,
+        tab: &WorkspaceTabRecord,
+    ) -> Result<bool> {
+        anyhow::ensure!(
+            tab.kind == "terminal"
+                && tab.payload.get("terminalSessionId").and_then(serde_json::Value::as_str)
+                    .is_some_and(|id| !id.is_empty())
+                && ["lastTerminalTabTransfer", "lastTerminalTabExit"]
+                    .iter().all(|key| tab.payload.get(*key).is_none()),
+            "Initial shell must be a new terminal without Host transfer evidence."
+        );
+        let result = sqlx::query(
+            "INSERT INTO workspaceTabs (id, workspaceId, kind, title, createdAt, updatedAt, payloadJson) \
+             SELECT ?, ?, ?, ?, ?, ?, ? \
+             WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ?) \
+             AND NOT EXISTS (SELECT 1 FROM workspaceTabs WHERE workspaceId = ?)",
+        )
+        .bind(&tab.id)
+        .bind(&tab.workspace_id)
+        .bind(&tab.kind)
+        .bind(&tab.title)
+        .bind(format_timestamp(tab.created_at))
+        .bind(format_timestamp(tab.updated_at))
+        .bind(serde_json::to_string(&tab.payload)?)
+        .bind(&tab.workspace_id)
+        .bind(&tab.workspace_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     pub async fn upsert_workspace_tab(
         &self,
         mut tab: WorkspaceTabRecord,
@@ -2099,6 +2134,38 @@ mod tests {
             store.pool.options().get_max_connections(),
             RUNTIME_STORE_MAX_CONNECTIONS
         );
+    }
+
+    #[tokio::test]
+    async fn initial_terminal_insert_is_atomic_and_preserves_any_existing_tab() {
+        let (_dir, store) = store().await;
+        store.upsert_workspace(workspace("ws-1", "project-1")).await.unwrap();
+        store.upsert_workspace(workspace("ws-2", "project-1")).await.unwrap();
+        let now = Utc::now();
+        let tab = |id: &str, workspace_id: &str| WorkspaceTabRecord {
+            id: id.into(),
+            workspace_id: workspace_id.into(),
+            kind: "terminal".into(),
+            title: "Terminal 1".into(),
+            created_at: now,
+            updated_at: now,
+            payload: serde_json::json!({"terminalSessionId": id}),
+        };
+        let first = tab("first", "ws-1");
+        let second = tab("second", "ws-1");
+        let (a, b) = tokio::join!(
+            store.insert_initial_terminal_if_empty(&first),
+            store.insert_initial_terminal_if_empty(&second),
+        );
+        assert_ne!(a.unwrap(), b.unwrap());
+        assert_eq!(store.list_workspace_tabs("ws-1").await.unwrap().len(), 1);
+        let mut editor = tab("editor", "ws-2");
+        editor.kind = "editor".into();
+        editor.payload = serde_json::json!({});
+        store.upsert_workspace_tab(editor).await.unwrap();
+        assert!(!store.insert_initial_terminal_if_empty(&tab("extra", "ws-2")).await.unwrap());
+        assert_eq!(store.list_workspace_tabs("ws-2").await.unwrap()[0].id, "editor");
+        assert!(!store.insert_initial_terminal_if_empty(&tab("orphan", "missing")).await.unwrap());
     }
 
     #[tokio::test]

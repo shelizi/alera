@@ -1,8 +1,9 @@
 //! Explicit Host Terminal / Agent launch workspace registration for Alera Native.
 //!
 //! Passive startup, polling, reads and writes still use the no-start CLI
-//! bridge. Only explicit New Terminal, New Agent, Profile Launch or saved-tab restore may
-//! start Host and register the selected *existing* checkout. Registration
+//! bridge. Explicit New Terminal, New Agent, Profile Launch, saved-tab restore,
+//! or an intentional Workspace selection may start Host and register the
+//! selected *existing* checkout. Registration
 //! changes the Host inventory, not Git branches, files or worktrees.
 
 use alera_core::child_process::windowless_command;
@@ -43,6 +44,19 @@ impl RuntimeCliBridge {
             None => self.create_terminal(&workspace_id),
         }
         .map_err(HostCreateFailure::OutcomeUnknown)
+    }
+
+    /// An intentional Workspace selection authorizes its initial shell only.
+    /// The durable Host check must succeed before any PTY can be created.
+    pub fn ensure_initial_workbench_terminal_tracked(
+        &self,
+        root: &Path,
+    ) -> Result<Option<CreatedHostTerminal>, HostCreateFailure> {
+        let workspace_id = self
+            .ensure_host_workspace_for_explicit_terminal_inner(root, true)
+            .map_err(HostCreateFailure::NotSubmitted)?;
+        self.ensure_initial_terminal(&workspace_id)
+            .map_err(HostCreateFailure::OutcomeUnknown)
     }
 
     /// Called exclusively after the user requests New Terminal. The CLI,

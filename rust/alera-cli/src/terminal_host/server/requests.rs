@@ -717,6 +717,11 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 self.create_mobile_terminal(client_id, payload).await
             }
+            "terminal.ensureInitial" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.ensure_initial_workspace_terminal(client_id, payload).await
+            }
             "terminal.attach" => {
                 self.require_auth(client_id)?;
                 self.attach_mobile_terminal(client_id, payload).await

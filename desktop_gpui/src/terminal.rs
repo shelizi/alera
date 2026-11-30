@@ -720,6 +720,14 @@ impl RuntimeCliBridge {
         parse_created_terminal(&response, workspace_id)
     }
 
+    /// Host decides whether a persisted Workspace is empty. An older Host
+    /// rejects the distinct route; never fall back to unconditional create.
+    pub fn ensure_initial_terminal(&self, workspace_id: &str) -> io::Result<Option<CreatedHostTerminal>> {
+        let mut args = create_terminal_verb(workspace_id)?;
+        args.push(OsString::from("--if-empty"));
+        parse_initial_terminal_result(&self.terminal_json(&args)?, workspace_id)
+    }
+
     /// Host-owned direct launch of a canonical installed Agent. Unlike
     /// `tab create`, the authenticated terminal request has no offline-store
     /// fallback. The response is still corroborated by the session list.
@@ -1633,6 +1641,37 @@ mod h03_workspace_notice_tests {
 /// Older Hosts may also include attachment.workspaceId/tabId instead of the
 /// tab payload's terminalSessionId. Accept either *corroborated* identity
 /// shape; never trust the bare attachment sessionId or mismatched fields.
+fn parse_initial_terminal_result(value: &Value, workspace_id: &str) -> io::Result<Option<CreatedHostTerminal>> {
+    if value.get("workspaceId").and_then(Value::as_str) != Some(workspace_id) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Initial terminal workspace mismatch"));
+    }
+    match value.get("created").and_then(Value::as_bool) {
+        Some(false) if value.get("terminal").is_none() => Ok(None),
+        Some(true) => parse_created_terminal(
+            value.get("terminal").ok_or_else(|| io::Error::new(
+                io::ErrorKind::InvalidData, "Missing initial terminal receipt",
+            ))?,
+            workspace_id,
+        ).map(Some),
+        _ => Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid initial terminal receipt")),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn initial_terminal_receipt_requires_exact_workspace_and_explicit_result() {
+    let existing = serde_json::json!({"workspaceId":"ws-1","created":false});
+    assert!(parse_initial_terminal_result(&existing, "ws-1").unwrap().is_none());
+    assert!(parse_initial_terminal_result(&existing, "ws-2").is_err());
+    for invalid in [
+        serde_json::json!({"workspaceId":"ws-1"}),
+        serde_json::json!({"workspaceId":"ws-1","created":true}),
+        serde_json::json!({"workspaceId":"ws-1","created":false,"terminal":{}}),
+    ] {
+        assert!(parse_initial_terminal_result(&invalid, "ws-1").is_err());
+    }
+}
+
 pub fn parse_created_terminal(
     value: &Value,
     expected_workspace_id: &str,

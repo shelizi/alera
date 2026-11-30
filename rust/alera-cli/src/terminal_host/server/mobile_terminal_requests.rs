@@ -35,11 +35,42 @@ impl ServerActor {
         )
     }
 
+    /// Initialize only an empty durable Workspace. This check runs inside the
+    /// Host actor, so repeated initial requests cannot create extra tabs.
+    /// Existing stopped Agent/Terminal and non-terminal records count too.
+    pub(super) async fn ensure_initial_workspace_terminal(
+        &mut self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let workspace_id = require_string_key(payload, "workspaceId")?;
+        let terminal = self.create_mobile_terminal_inner(
+            client_id,
+            &json!({"workspaceId": workspace_id, "title": "Terminal 1"}),
+            true,
+        ).await?;
+        Ok(match terminal {
+            Some(terminal) => json!({"workspaceId": workspace_id, "created": true, "terminal": terminal}),
+            None => json!({"workspaceId": workspace_id, "created": false}),
+        })
+    }
+
     pub(super) async fn create_mobile_terminal(
         &mut self,
         client_id: u64,
         payload: &Value,
     ) -> HostResult<Value> {
+        self.create_mobile_terminal_inner(client_id, payload, false)
+            .await?
+            .ok_or_else(|| HostError::state("Unconditional terminal create returned no tab"))
+    }
+
+    async fn create_mobile_terminal_inner(
+        &mut self,
+        client_id: u64,
+        payload: &Value,
+        initial_only: bool,
+    ) -> HostResult<Option<Value>> {
         let workspace_id = require_string_key(payload, "workspaceId")?;
         let workspace = self
             .runtime_store
@@ -71,11 +102,21 @@ impl ServerActor {
             payload: tab_payload,
         };
         super::agent_title_state::initialize(&mut tab, "");
-        let tab = self
-            .runtime_store
-            .upsert_workspace_tab(tab)
-            .await
-            .map_err(|error| HostError::state(error.to_string()))?;
+        let tab = if initial_only {
+            if !self.runtime_store
+                .insert_initial_terminal_if_empty(&tab)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?
+            {
+                return Ok(None);
+            }
+            tab
+        } else {
+            self.runtime_store
+                .upsert_workspace_tab(tab)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?
+        };
         let attachment_payload = mobile_terminal_attachment_payload(
             &workspace,
             &tab.id,
@@ -93,7 +134,7 @@ impl ServerActor {
                     payload,
                     &mut attachment,
                 );
-                Ok(self.terminal_tab_response_for_client(client_id, tab, attachment))
+                Ok(Some(self.terminal_tab_response_for_client(client_id, tab, attachment)))
             }
             Err(error) => {
                 let _ = self.runtime_store.remove_workspace_tab(&tab.id).await;

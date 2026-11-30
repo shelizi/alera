@@ -314,8 +314,13 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
                 eprintln!("Invalid registered Host Workspace ID");
                 return USAGE_EXIT_CODE;
             }
+            let route = if args.if_empty {
+                "terminal.ensureInitial"
+            } else {
+                "terminal.create"
+            };
             match client
-                .request_value("terminal.create", &json!({"workspaceId": id}))
+                .request_value(route, &json!({"workspaceId": id}))
                 .await
             {
                 Ok(value) => {

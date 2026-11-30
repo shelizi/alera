@@ -201,6 +201,9 @@ pub struct TerminalCreateArgs {
     /// Host Workspace ID only; a filesystem path is not accepted.
     #[arg(long = "workspace-id")]
     pub workspace_id: String,
+    /// Only initialize a workspace with no persisted tabs.
+    #[arg(long = "if-empty")]
+    pub if_empty: bool,
 }
 
 #[derive(Debug, Args)]
