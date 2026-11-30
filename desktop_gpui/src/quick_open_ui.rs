@@ -1,17 +1,19 @@
-//! Minimal GPUI-native Unicode/IME input for read-only project file search.
-//! This field never edits source files; opening a result is handled by the
-//! existing canonical-path-checked WorkbenchModel.
+//! Shared form input backed by GPUI Kit's standard Input and Textarea.
+//! Only the invisible Terminal IME sink keeps the bespoke native capture.
+//! The adapter preserves Alera's existing query, focus and Host submit contracts.
 use alera_gpui_desktop::editor::{byte_to_utf16, utf16_to_byte};
 use alera_gpui_desktop::terminal::TerminalTextCommitGate;
 use gpui::{
-    actions, div, prelude::*, px, relative, rgb, App, Bounds, Context, Element, ElementId,
+    div, prelude::*, px, relative, App, Bounds, Context, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
-    InspectorElementId, KeyBinding, LayoutId, MouseButton, Pixels, Point, Style, UTF16Selection,
+    InspectorElementId, LayoutId, Pixels, Point, Style, Subscription, UTF16Selection,
     Window,
 };
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::time::Instant;
+#[cfg(test)]
 use unicode_segmentation::UnicodeSegmentation;
 
 // A late Windows IME event must never enter *any* previously focused input.
@@ -51,6 +53,7 @@ pub(super) fn quick_open_move_selection(
 /// Windows IME owns Backspace while a candidate is being composed.
 /// Otherwise remove one Unicode grapheme or the selected range. Never slice
 /// through a stale/invalid UTF-8 selection from a previous focus owner.
+#[cfg(test)]
 fn query_backspace_range(
     text: &str,
     selection: Range<usize>,
@@ -117,6 +120,7 @@ fn normalize_input_text(raw: &str, multiline: bool) -> String {
 /// Windows often delivers plain ASCII only as KeyDown. IME composition and
 /// Unicode commits stay on the input handler, so this returns nothing while
 /// a candidate is open or IMM is in native conversion mode.
+#[cfg(test)]
 pub(super) fn plain_query_key_insert(
     key: &str,
     key_char: Option<&str>,
@@ -147,51 +151,92 @@ pub(super) fn plain_query_key_insert(
     (key.len() == 1 && key.chars().all(|ch| ch.is_ascii_graphic())).then(|| key.to_owned())
 }
 
-actions!(
-    alera_gpui_quick_open,
-    [QueryBackspace, QuerySelectAll, QueryPaste, QueryNewline]
-);
+enum NativeFormInput {
+    Single(Entity<InputState>),
+    Multiline(Entity<TextareaState>),
+}
 
-pub fn bind_quick_open_keys(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("backspace", QueryBackspace, Some("AleraGpuiQuickOpen")),
-        KeyBinding::new("ctrl-a", QuerySelectAll, Some("AleraGpuiQuickOpen")),
-        KeyBinding::new("cmd-a", QuerySelectAll, Some("AleraGpuiQuickOpen")),
-        KeyBinding::new("ctrl-v", QueryPaste, Some("AleraGpuiQuickOpen")),
-        KeyBinding::new("cmd-v", QueryPaste, Some("AleraGpuiQuickOpen")),
-        KeyBinding::new(
-            "backspace",
-            QueryBackspace,
-            Some("AleraGpuiProfileMultiline"),
-        ),
-        KeyBinding::new("ctrl-a", QuerySelectAll, Some("AleraGpuiProfileMultiline")),
-        KeyBinding::new("cmd-a", QuerySelectAll, Some("AleraGpuiProfileMultiline")),
-        KeyBinding::new("ctrl-v", QueryPaste, Some("AleraGpuiProfileMultiline")),
-        KeyBinding::new("cmd-v", QueryPaste, Some("AleraGpuiProfileMultiline")),
-        KeyBinding::new("enter", QueryNewline, Some("AleraGpuiProfileMultiline")),
-        KeyBinding::new(
-            "backspace",
-            QueryBackspace,
-            Some("AleraGpuiTerminalComposerInput"),
-        ),
-        KeyBinding::new(
-            "ctrl-a",
-            QuerySelectAll,
-            Some("AleraGpuiTerminalComposerInput"),
-        ),
-        KeyBinding::new(
-            "cmd-a",
-            QuerySelectAll,
-            Some("AleraGpuiTerminalComposerInput"),
-        ),
-        KeyBinding::new("ctrl-v", QueryPaste, Some("AleraGpuiTerminalComposerInput")),
-        KeyBinding::new("cmd-v", QueryPaste, Some("AleraGpuiTerminalComposerInput")),
-        KeyBinding::new(
-            "shift-enter",
-            QueryNewline,
-            Some("AleraGpuiTerminalComposerInput"),
-        ),
-    ]);
+impl NativeFormInput {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match self {
+            Self::Single(state) => state.read(cx).focus_handle(cx),
+            Self::Multiline(state) => state.read(cx).focus_handle(cx),
+        }
+    }
+}
+
+/// Register only committed edits with the existing form/query observers.
+/// Provisional IME text stays in the standard widget until it is committed.
+macro_rules! watch_native_form {
+    ($owner:expr, $state:expr, $window:expr, $cx:expr) => {{
+        $owner.native_subscriptions.push($cx.observe_in(
+            &$state, $window,
+            |this, state, window, cx| {
+                if this.native_value_dirty {
+                    return;
+                }
+                let composing = state.update(cx, |state, cx| {
+                    EntityInputHandler::marked_text_range(state, window, cx).is_some()
+                });
+                if this.native_composing != composing {
+                    this.native_composing = composing;
+                    cx.notify();
+                }
+            },
+        ));
+        $owner.native_subscriptions.push($cx.subscribe_in(
+            &$state, $window,
+            |this, state, event: &InputEvent, window, cx| {
+                if this.native_value_dirty {
+                    return;
+                }
+                match event {
+                    InputEvent::Change => {
+                        let value = state.read(cx).value().to_string();
+                        let composing = state.update(cx, |state, cx| {
+                            EntityInputHandler::marked_text_range(state, window, cx).is_some()
+                        });
+                        this.native_composing = composing;
+                        if !composing {
+                            if value.len() <= this.max_input_bytes && !value.contains('\0') {
+                                if this.text != value {
+                                    this.text = value;
+                                    cx.notify();
+                                } else {
+                                    // A composition can finish without changing its value.
+                                    cx.notify();
+                                }
+                            } else {
+                                let previous = this.text.clone();
+                                state.update(cx, |state, cx| state.set_value(previous, window, cx));
+                                cx.notify();
+                            }
+                        }
+                    }
+                    InputEvent::Blur => {
+                        let composing = state.update(cx, |state, cx| {
+                            EntityInputHandler::marked_text_range(state, window, cx).is_some()
+                        });
+                        // GPUI focus changes share one HWND on Windows. Do not
+                        // leak preedit into the next form or the Terminal PTY.
+                        if composing || this.native_composing {
+                            let _ = crate::win_ime::cancel_focused_composition();
+                        }
+                        let value = state.read(cx).value().to_string();
+                        if composing || value != this.text {
+                            let previous = this.text.clone();
+                            state.update(cx, |state, cx| state.set_value(previous, window, cx));
+                        }
+                        if this.native_composing {
+                            this.native_composing = false;
+                            cx.notify();
+                        }
+                    }
+                    _ => {}
+                }
+            },
+        ));
+    }};
 }
 
 pub struct QuickOpenInput {
@@ -206,6 +251,11 @@ pub struct QuickOpenInput {
     marked: Option<Range<usize>>,
     terminal_committed: VecDeque<String>,
     terminal_commit_gate: TerminalTextCommitGate,
+    native_form: Option<NativeFormInput>,
+    native_subscriptions: Vec<Subscription>,
+    native_value_dirty: bool,
+    native_placeholder_dirty: bool,
+    native_composing: bool,
 }
 
 impl QuickOpenInput {
@@ -226,6 +276,11 @@ impl QuickOpenInput {
             marked: None,
             terminal_committed: VecDeque::new(),
             terminal_commit_gate: TerminalTextCommitGate::default(),
+            native_form: None,
+            native_subscriptions: Vec::new(),
+            native_value_dirty: false,
+            native_placeholder_dirty: false,
+            native_composing: false,
         }
     }
 
@@ -279,12 +334,16 @@ impl QuickOpenInput {
 
     /// Change a localized hint without changing the user's search query.
     pub fn set_placeholder(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
-        self.placeholder = value.into();
-        cx.notify();
+        let value = value.into();
+        if self.placeholder != value {
+            self.placeholder = value;
+            self.native_placeholder_dirty = true;
+            cx.notify();
+        }
     }
 
     pub fn composing(&self) -> bool {
-        self.marked.is_some()
+        self.marked.is_some() || self.native_composing
     }
 
     /// In Terminal mode the input handler is a nonvisible IME sink; only
@@ -312,12 +371,19 @@ impl QuickOpenInput {
         // A new tab/workspace must never consume a stale KeyDown/TextInput
         // duplicate marker from the previous Host session.
         self.terminal_commit_gate = TerminalTextCommitGate::default();
+        self.native_composing = false;
+        self.native_value_dirty = true;
         cx.notify();
     }
 
     /// Cancel an uncommitted Windows IME preedit without erasing the user's
     /// previously committed Explorer search query.
     pub fn discard_marked_preedit(&mut self, cx: &mut Context<Self>) {
+        if self.native_composing {
+            self.native_composing = false;
+            self.native_value_dirty = true;
+            cx.notify();
+        }
         let marked = self.marked.take();
         if let Some(cursor) = remove_marked_preedit(&mut self.text, marked) {
             self.selection = cursor..cursor;
@@ -341,6 +407,8 @@ impl QuickOpenInput {
         };
         self.selection = self.text.len()..self.text.len();
         self.marked = None;
+        self.native_composing = false;
+        self.native_value_dirty = true;
         cx.notify();
         true
     }
@@ -392,45 +460,104 @@ impl QuickOpenInput {
         cx.notify();
     }
 
-    fn backspace(&mut self, _: &QueryBackspace, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(range) =
-            query_backspace_range(&self.text, self.selection.clone(), self.marked.is_some())
-        else {
-            return;
+    fn render_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.native_form.is_none() {
+            let initial = self.text.clone();
+            let placeholder = self.placeholder.clone();
+            let limit = self.max_input_bytes;
+            let submit_on_enter = self.composer_mode;
+            let form = if self.multiline_mode {
+                let state = cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .placeholder(placeholder)
+                        .default_value(initial)
+                        .rows(4)
+                        .submit_on_enter(submit_on_enter)
+                });
+                watch_native_form!(self, state, window, cx);
+                NativeFormInput::Multiline(state)
+            } else {
+                let state = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(placeholder)
+                        .default_value(initial)
+                        .validate(move |value, _| value.len() <= limit && !value.contains('\0'))
+                });
+                watch_native_form!(self, state, window, cx);
+                NativeFormInput::Single(state)
+            };
+            self.native_value_dirty = false;
+            self.native_placeholder_dirty = false;
+            self.native_form = Some(form);
+            // Some dialogs request focus before the input has ever been
+            // mounted. Keep that stable proxy only for the initial handoff;
+            // thereafter the standard widget owns the real caret and focus.
+            self.focus = self.focus.clone().tab_stop(false);
+            let proxy = self.focus.clone();
+            self.native_subscriptions.push(cx.on_focus(&proxy, window, |this, window, cx| {
+                if this.focus.is_focused(window) {
+                    if let Some(form) = &this.native_form {
+                        window.focus(&form.focus_handle(cx), cx);
+                    }
+                }
+            }));
+            if self.focus.is_focused(window) {
+                cx.defer_in(window, |this, window, cx| {
+                    if this.focus.is_focused(window) {
+                        if let Some(form) = &this.native_form {
+                            window.focus(&form.focus_handle(cx), cx);
+                        }
+                    }
+                });
+            }
+        }
+
+        let value_dirty = std::mem::take(&mut self.native_value_dirty);
+        let placeholder_dirty = std::mem::take(&mut self.native_placeholder_dirty);
+        let form = self.native_form.as_ref().expect("native form initialized");
+        let element = match form {
+            NativeFormInput::Single(state) => {
+                if value_dirty || placeholder_dirty {
+                    state.update(cx, |state, cx| {
+                        if value_dirty {
+                            state.set_value(self.text.clone(), window, cx);
+                        }
+                        if placeholder_dirty {
+                            state.set_placeholder(self.placeholder.clone(), window, cx);
+                        }
+                    });
+                }
+                Input::new(state).w_full().into_any_element()
+            }
+            NativeFormInput::Multiline(state) => {
+                if value_dirty || placeholder_dirty {
+                    state.update(cx, |state, cx| {
+                        if value_dirty {
+                            state.set_value(self.text.clone(), window, cx);
+                        }
+                        if placeholder_dirty {
+                            state.set_placeholder(self.placeholder.clone(), window, cx);
+                        }
+                    });
+                }
+                Textarea::new(state).w_full().h(px(108.0)).into_any_element()
+            }
         };
-        self.selection = range;
-        self.replace(None, "", false, cx);
+        div()
+            .id(("native-form-input", cx.entity().entity_id()))
+            .track_focus(&self.focus)
+            .min_w_0()
+            .w_full()
+            .child(element)
+            .into_any_element()
     }
 
-    fn newline(&mut self, _: &QueryNewline, _: &mut Window, cx: &mut Context<Self>) {
-        // Enter confirms an active IME candidate; only insert a newline
-        // after the marked composition has been committed.
-        if self.multiline_mode && self.marked.is_none() {
-            self.replace(None, "\n", false, cx);
-        }
-    }
-
-    fn select_all(&mut self, _: &QuerySelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        if self.marked.is_some() {
-            return;
-        }
-        self.selection = 0..self.text.len();
-        cx.notify();
-    }
-
-    fn paste(&mut self, _: &QueryPaste, _: &mut Window, cx: &mut Context<Self>) {
-        if self.marked.is_some() {
-            return;
-        }
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace(None, &text, false, cx);
-        }
-    }
 }
 
 impl Focusable for QuickOpenInput {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.native_form.as_ref().map(|form| form.focus_handle(cx))
+            .unwrap_or_else(|| self.focus.clone())
     }
 }
 
@@ -650,114 +777,7 @@ impl Render for QuickOpenInput {
                 })
                 .into_any_element();
         }
-        let focused = self.focus.is_focused(window);
-        let placeholder = self.text.is_empty();
-        div()
-            .id(("quick-open-query", cx.entity().entity_id()))
-            .key_context(if self.composer_mode {
-                "AleraGpuiTerminalComposerInput"
-            } else if self.multiline_mode {
-                "AleraGpuiProfileMultiline"
-            } else {
-                "AleraGpuiQuickOpen"
-            })
-            .track_focus(&self.focus)
-            .on_action(cx.listener(Self::newline))
-            .on_action(cx.listener(Self::backspace))
-            .on_action(cx.listener(Self::select_all))
-            .on_action(cx.listener(Self::paste))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some() {
-                        eprintln!(
-                            "Alera GPUI TSF: input click terminal={} focused_before={}",
-                            this.terminal_mode,
-                            this.focus.is_focused(window)
-                        );
-                    }
-                    // Parents such as the Git file list also focus on mouse down.
-                    // Keep this field, and do it again on mouse up: on Windows the
-                    // pointer's default focus can win after MouseDown.
-                    window.focus(&this.focus, cx);
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    window.focus(&this.focus, cx);
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }),
-            )
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                if !this.focus.is_focused(window) {
-                    return;
-                }
-                let Some(text) = plain_query_key_insert(
-                    &event.keystroke.key,
-                    event.keystroke.key_char.as_deref(),
-                    event.keystroke.modifiers.control,
-                    event.keystroke.modifiers.alt,
-                    event.keystroke.modifiers.platform,
-                    event.keystroke.modifiers.function,
-                    this.marked.is_some(),
-                    crate::win_ime::focused_native_text_mode(),
-                ) else {
-                    return;
-                };
-                this.terminal_commit_gate
-                    .note_raw_ascii_key(&text, Instant::now());
-                this.replace(None, &text, false, cx);
-                window.notify_text_input_changed(&this.focus);
-            }))
-            .relative()
-            .flex()
-            .flex_col()
-            .cursor(gpui::CursorStyle::IBeam)
-            .bg(rgb(alera_gpui_desktop::visual_tokens::ACTIVE))
-            .when(focused, |input| {
-                input
-                    .border_1()
-                    .border_color(rgb(alera_gpui_desktop::visual_tokens::ACCENT))
-            })
-            .px_2()
-            .py_1()
-            .text_sm()
-            .text_color(rgb(if placeholder {
-                alera_gpui_desktop::visual_tokens::MUTED
-            } else {
-                alera_gpui_desktop::visual_tokens::TEXT
-            }))
-            // Search and quick-open fields are single-line even inside a
-            // narrow split pane. Without this, a long placeholder wraps into
-            // several clipped rows and visually covers the Graph toolbar.
-            // Preserve true wrapping only for the explicit profile multiline
-            // editor; the IME capture element remains attached unchanged.
-            .when(!self.multiline_mode, |input| {
-                input
-                    .min_w_0()
-                    .w_full()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-            })
-            .when(self.multiline_mode, |input| input.min_h(px(108.0)))
-            .child(if self.text.is_empty() {
-                self.placeholder.to_string()
-            } else {
-                if self.multiline_mode {
-                    self.text.clone()
-                } else {
-                    format!("⌕ {}", self.text)
-                }
-            })
-            .child(QuickOpenCapture {
-                input: cx.entity(),
-                cover_field: true,
-            })
-            .into_any_element()
+        self.render_native_form(window, cx)
     }
 }
 
