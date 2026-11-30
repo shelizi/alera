@@ -35,6 +35,29 @@ impl ServerActor {
         )
     }
 
+    /// Initialize only an empty durable Workspace. This check runs inside the
+    /// Host actor, so repeated initial requests cannot create extra tabs.
+    /// Existing stopped Agent/Terminal and non-terminal records count too.
+    pub(super) async fn ensure_initial_workspace_terminal(
+        &mut self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let workspace_id = require_string_key(payload, "workspaceId")?;
+        let tabs = self.runtime_store
+            .list_workspace_tabs(&workspace_id)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?;
+        if !tabs.is_empty() {
+            return Ok(json!({"workspaceId": workspace_id, "created": false}));
+        }
+        let terminal = self.create_mobile_terminal(
+            client_id,
+            &json!({"workspaceId": workspace_id, "title": "Terminal 1"}),
+        ).await?;
+        Ok(json!({"workspaceId": workspace_id, "created": true, "terminal": terminal}))
+    }
+
     pub(super) async fn create_mobile_terminal(
         &mut self,
         client_id: u64,

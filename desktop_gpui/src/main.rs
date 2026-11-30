@@ -1428,6 +1428,8 @@ struct Workbench {
     main_terminal_resize_inflight: Vec<String>,
     terminal_line_selection: Option<TerminalLineSelection>,
     terminal_create_flow: TerminalCreateFlow,
+    // One-shot intent for Workspace selection, not a keep-alive PTY policy.
+    initial_terminal_pending: bool,
     terminal_create_journal: Option<PendingHostCreate>,
     terminal_create_inventory_verified: bool,
     terminal_create_pane: Option<PendingTerminalPane>,
@@ -7366,6 +7368,7 @@ impl Workbench {
             }
         };
         if canonical == self.model.root() {
+            self.initial_terminal_pending = true;
             self.show_recent_workspaces = true;
             self.model.set_status("Workspace already open");
             cx.notify();
@@ -7649,6 +7652,7 @@ impl Workbench {
         self.terminal_tool = None;
         self.composer_drafts.clear();
         self.terminals = TerminalDock::for_workspace(self.workspace_generation);
+        self.initial_terminal_pending = true;
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
         self.terminal_auto_resize.clear();
@@ -8992,11 +8996,54 @@ impl Workbench {
         self.create_host_terminal_targeted(target, Some(agent_id), None, cx);
     }
 
+    /// Match Classic's empty-workspace initialization once per selection.
+    /// Defer until startup restoration is complete; an explicit manual launch
+    /// or any existing view takes precedence. Host checks its durable tabs.
+    fn maybe_open_initial_workspace_terminal(&mut self, cx: &mut Context<Self>) {
+        if !self.initial_terminal_pending
+            || self.startup_editor_restore_pending
+            || self.startup_preview_restore_pending
+            || self.terminal_list_loading
+        {
+            return;
+        }
+        self.initial_terminal_pending = false;
+        if self.terminal_create_flow.is_active()
+            || self.agent_launch_busy
+            || self.agent_pending_tab.is_some()
+            || self.global_agent_maximized
+            || !self.terminals.tabs.is_empty()
+            || self.terminal_layout_restore.as_ref().is_some_and(|layout| !layout.tabs.is_empty())
+            || !self.model.tabs().is_empty()
+            || !self.mixed_panes.tabs_in(PaneSlot::Primary).is_empty()
+            || !self.mixed_panes.tabs_in(PaneSlot::Secondary).is_empty()
+        {
+            return;
+        }
+        if let Some(target) = PaneAttachGuard::capture(
+            self.workspace_generation, PaneSlot::Primary, &self.mixed_panes,
+        ) {
+            self.create_host_terminal_targeted_inner(target, None, None, true, cx);
+        }
+    }
+
     fn create_host_terminal_targeted(
         &mut self,
         target: PaneAttachGuard,
         agent_id: Option<String>,
         split_focus_window: Option<gpui::AnyWindowHandle>,
+        cx: &mut Context<Self>,
+    ) {
+        self.initial_terminal_pending = false;
+        self.create_host_terminal_targeted_inner(target, agent_id, split_focus_window, false, cx);
+    }
+
+    fn create_host_terminal_targeted_inner(
+        &mut self,
+        target: PaneAttachGuard,
+        agent_id: Option<String>,
+        split_focus_window: Option<gpui::AnyWindowHandle>,
+        initial_only: bool,
         cx: &mut Context<Self>,
     ) {
         if !target.still_valid(self.workspace_generation, &self.mixed_panes) {
@@ -9095,10 +9142,14 @@ impl Workbench {
                     // Explicit New Terminal may start the existing CLI Host
                     // and register this *already existing* checkout. Passive
                     // refresh/read/write still never start a Host or PTY.
-                    bridge.create_workbench_terminal_tracked(
-                        &root,
-                        agent_id.as_deref().zip(agent_executable.as_deref()),
-                    )
+                    if initial_only {
+                        bridge.ensure_initial_workbench_terminal_tracked(&root)
+                    } else {
+                        bridge.create_workbench_terminal_tracked(
+                            &root,
+                            agent_id.as_deref().zip(agent_executable.as_deref()),
+                        ).map(Some)
+                    }
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -9106,7 +9157,18 @@ impl Workbench {
                     return;
                 }
                 match result {
-                    Ok(created) => {
+                    Ok(None) => {
+                        // Authoritative no-op: existing persisted tabs must
+                        // not be replaced, even if their PTYs are stopped.
+                        if !view.terminal_create_flow.fail_request(request_id) {
+                            return;
+                        }
+                        view.terminal_create_pane = None;
+                        view.retire_host_create_journal();
+                        view.refresh_mcp_host_workspaces(cx);
+                        view.refresh_terminals(cx);
+                    }
+                    Ok(Some(created)) => {
                         if !view
                             .terminal_create_flow
                             .finish_request(request_id, created)
@@ -12928,6 +12990,7 @@ impl Workbench {
                     if view.terminal_tick % 20 == 1 && view.mcp_ui_bridge.is_none() {
                         view.connect_mcp_ui_bridge(cx);
                     }
+                    view.maybe_open_initial_workspace_terminal(cx);
                     match view.terminal_create_flow.tick() {
                         TerminalCreateTick::RefreshSessions => {
                             // Retry only authenticated Host session listing.
@@ -19005,7 +19068,7 @@ fn main() {
     if toast_activated_launch {
         eprintln!("Alera Native: started for Windows Action Center toast activation");
     }
-    let root = launch_arguments
+    let selected_root = launch_arguments
         .into_iter()
         .find(|argument| {
             let arg = argument.to_string_lossy();
@@ -19022,7 +19085,10 @@ fn main() {
                 })
             })
         })
-        .or_else(|| {
+        ;
+    // A fallback cwd or notification launch is not an explicit Workspace.
+    let open_initial_terminal = selected_root.is_some() && !toast_activated_launch;
+    let root = selected_root.or_else(|| {
             if toast_activated_launch {
                 std::env::var_os("USERPROFILE").map(std::path::PathBuf::from)
             } else {
@@ -19896,6 +19962,7 @@ fn main() {
                             main_terminal_resize_inflight: Vec::new(),
                             terminal_line_selection: None,
                             terminal_create_flow: TerminalCreateFlow::default(),
+                            initial_terminal_pending: open_initial_terminal,
                             terminal_create_journal: None,
                             terminal_create_inventory_verified: false,
                             terminal_create_pane: None,

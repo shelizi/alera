@@ -45,6 +45,19 @@ impl RuntimeCliBridge {
         .map_err(HostCreateFailure::OutcomeUnknown)
     }
 
+    /// An intentional Workspace selection authorizes its initial shell only.
+    /// The durable Host check must succeed before any PTY can be created.
+    pub fn ensure_initial_workbench_terminal_tracked(
+        &self,
+        root: &Path,
+    ) -> Result<Option<CreatedHostTerminal>, HostCreateFailure> {
+        let workspace_id = self
+            .ensure_host_workspace_for_explicit_terminal_inner(root, true)
+            .map_err(HostCreateFailure::NotSubmitted)?;
+        self.ensure_initial_terminal(&workspace_id)
+            .map_err(HostCreateFailure::OutcomeUnknown)
+    }
+
     /// Called exclusively after the user requests New Terminal. The CLI,
     /// rather than GPUI, owns Host launch, authentication and the PTY.
     ///

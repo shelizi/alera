@@ -276,6 +276,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
             ..LOCAL
         },
 
+        "terminal.ensureInitial" => LOCAL_CONFLICT,
+
         "automation.approve"
         | "automation.import"
         | "automation.restore"
