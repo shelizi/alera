@@ -35,8 +35,40 @@ function Remote([string]$Command){
         $code=$LASTEXITCODE
     }finally{$ErrorActionPreference=$old}
     if($code -ne 0){throw "Remote verification failed ($code)."}
-    return ($output -join "\n").Trim()
+    return ($output -join [Environment]::NewLine).Trim()
 }
+function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha) {
+    if($Name -notmatch '^AleraNative-Final-Link-Kit-[a-f0-9]{12}\.zip$' -or $Sha -notmatch '^[a-f0-9]{64}$'){throw 'Invalid Native archive identity'}
+    $base='/opt/running/fileServer/uploads/alera'
+    $stable="$base/$Name"
+    # Content-addressed staging allows retries to reuse an already uploaded
+    # archive, but never trust a partial stage without verifying its hash.
+    $stage="$base/.$Name.uploading-$Sha"
+    $prefix='^'+[regex]::Escape($Sha)+'\s'
+    $exists=Remote "if test -e '$stable'; then echo PRESENT; else echo ABSENT; fi"
+    if($exists -eq 'PRESENT'){
+        $existing=Remote "timeout 180s sha256sum '$stable'"
+        if($existing -notmatch $prefix){throw 'Native version path already contains different bytes; refusing overwrite'}
+    }elseif($exists -eq 'ABSENT'){
+        $stagedExists=Remote "if test -f '$stage'; then echo PRESENT; elif test -e '$stage'; then echo INVALID; else echo ABSENT; fi"
+        $reuse=$false
+        if($stagedExists -eq 'PRESENT'){
+            $existingStage=Remote "timeout 180s sha256sum '$stage'"
+            $reuse=$existingStage -match $prefix
+        }elseif($stagedExists -ne 'ABSENT'){throw 'Invalid staging path; refusing upload'}
+        if($reuse){Write-Host 'Reusing exact previously uploaded Native staging archive.'}
+        else{Run-Native scp.exe @($Zip,"neo-ai:$stage")}
+        $staged=Remote "timeout 180s sha256sum '$stage' && timeout 240s unzip -t '$stage' >/dev/null && echo ZIP_OK"
+        if($staged -notmatch $prefix -or $staged -notmatch 'ZIP_OK'){throw 'Remote stage hash or ZIP verification failed'}
+        # BusyBox mv -nT supports the target filesystem; unlike hard links it
+        # does not require link permission. Refuse an existing destination,
+        # including a directory; verify the final hash even if mv skips a file.
+        $null=Remote "timeout 30s mv -nT '$stage' '$stable'"
+    }else{throw 'Unexpected remote existence result'}
+    $published=Remote "timeout 180s sha256sum '$stable' && timeout 240s unzip -t '$stable' >/dev/null && echo ZIP_OK"
+    if($published -notmatch $prefix -or $published -notmatch 'ZIP_OK'){throw 'Published Native archive verification failed'}
+}
+
 function Assert-Archive([string]$Zip){
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive=[IO.Compression.ZipFile]::OpenRead($Zip)
@@ -156,23 +188,7 @@ try{
     $zip=$verified.zip
     $sha=$verified.sha256
     $size=$verified.size
-    $base='/opt/running/fileServer/uploads/alera'
-    $stable="$base/$name"
-    $stage="$base/.$name.uploading-$PID"
-    $exists=Remote "if test -e '$stable'; then echo PRESENT; else echo ABSENT; fi"
-    if($exists -eq 'PRESENT'){
-        $existing=Remote "sha256sum '$stable'"
-        if($existing -notmatch ('^'+[regex]::Escape($sha)+'\s')){throw 'Native version path already contains different bytes; refusing overwrite'}
-    }elseif($exists -eq 'ABSENT'){
-        Run-Native scp.exe @($zip,"neo-ai:$stage")
-        $staged=Remote "sha256sum '$stage' && timeout 240s unzip -t '$stage' >/dev/null && echo ZIP_OK"
-        if($staged -notmatch ('^'+[regex]::Escape($sha)+'\s') -or $staged -notmatch 'ZIP_OK'){throw 'Remote stage hash or ZIP verification failed'}
-        # Same-directory hard link atomically creates the versioned path without
-        # replacing any existing version or the Classic archive.
-        $null=Remote "ln '$stage' '$stable' && rm -f '$stage'"
-    }else{throw 'Unexpected remote existence result'}
-    $published=Remote "sha256sum '$stable' && timeout 240s unzip -t '$stable' >/dev/null && echo ZIP_OK"
-    if($published -notmatch ('^'+[regex]::Escape($sha)+'\s') -or $published -notmatch 'ZIP_OK'){throw 'Published Native archive verification failed'}
+    Publish-NativeArchive -Zip $zip -Name $name -Sha $sha
     $state=Remote "timeout 10s docker inspect --format '{{.State.Status}}' file-server"
     if($state -ne 'running'){throw "Native archive published, but file-server state is $state; not restarting services"}
     $container=Remote "timeout 120s docker exec file-server sha256sum '/app/uploads/alera/$name'"

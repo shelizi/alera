@@ -13,7 +13,7 @@ function Reject([scriptblock]$action,[string]$msg){$failed=$false;try{& $action 
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'release_gpui_final_link.ps1'),[ref]$tokens,[ref]$errors)
 Check ($errors.Count -eq 0) 'GPUI publisher parses'
-foreach($nameOfFunction in @('Assert-Archive','Get-VerifiedReceipt')){
+foreach($nameOfFunction in @('Assert-Archive','Get-VerifiedReceipt','Publish-NativeArchive')){
     $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $nameOfFunction},$true)
     if($null -eq $fn){throw "Missing function $nameOfFunction"}
     . ([scriptblock]::Create($fn.Extent.Text))
@@ -69,4 +69,47 @@ $manifest.product='Alera Native'
 $fullZip=Join-Path $attemptPath 'full.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($kit,$fullZip)
 Reject {Assert-Archive $fullZip} 'full executable is not a half-compiled kit'
+$script:remoteAnswers=@()
+$script:remoteCalls=@()
+$script:uploads=0
+function Remote([string]$Command){
+    $script:remoteCalls+=@($Command)
+    if($script:remoteAnswers.Count -eq 0){throw "Unexpected remote call: $Command"}
+    $answer=$script:remoteAnswers[0]
+    $script:remoteAnswers=@($script:remoteAnswers | Select-Object -Skip 1)
+    return $answer
+}
+function Run-Native([string]$Program,[string[]]$Arguments){
+    if($Program -ne 'scp.exe'){throw "Unexpected upload program: $Program"}
+    $script:uploads++
+}
+function Reset-Publication([string[]]$Answers){
+    $script:remoteAnswers=@($Answers)
+    $script:remoteCalls=@()
+    $script:uploads=0
+}
+$hash=('f'*64)
+$match="$hash  file"
+$good="$match ZIP_OK"
+$bad=(('0'*64)+'  file')
+Reset-Publication @('ABSENT','PRESENT',$match,$good,'',$good)
+Publish-NativeArchive $zip $name $hash
+Check ($script:uploads -eq 0 -and $script:remoteAnswers.Count -eq 0 -and @($script:remoteCalls | Where-Object {$_ -match 'mv -nT'}).Count -eq 1 -and @($script:remoteCalls | Where-Object {$_ -match '\bln\s'}).Count -eq 0) 'matching stage reused and promoted with no-clobber rename'
+Reset-Publication @('ABSENT','PRESENT',$bad,$good,'',$good)
+Publish-NativeArchive $zip $name $hash
+Check ($script:uploads -eq 1 -and $script:remoteAnswers.Count -eq 0) 'partial stage replaced only by validated local upload'
+Reset-Publication @('PRESENT',$match,$good)
+Publish-NativeArchive $zip $name $hash
+Check ($script:uploads -eq 0 -and @($script:remoteCalls | Where-Object {$_ -match 'mv -nT'}).Count -eq 0) 'matching final archive is idempotent'
+Reset-Publication @('PRESENT',$bad)
+Reject {Publish-NativeArchive $zip $name $hash} 'conflicting final archive rejected'
+Check ($script:uploads -eq 0 -and $script:remoteCalls.Count -eq 2) 'conflicting final archive never uploaded or promoted'
+Reset-Publication @('ABSENT','ABSENT',$match)
+Reject {Publish-NativeArchive $zip $name $hash} 'stage without successful ZIP validation rejected'
+Check (@($script:remoteCalls | Where-Object {$_ -match 'mv -nT'}).Count -eq 0) 'invalid stage never promoted'
+Reset-Publication @('ABSENT','PRESENT',$match,$good,'',"$bad ZIP_OK")
+Reject {Publish-NativeArchive $zip $name $hash} 'post-rename digest mismatch rejected'
+Reset-Publication @()
+Reject {Publish-NativeArchive $zip 'Alera-Final-Link-Kit.zip' $hash} 'GPUI publisher rejects Classic archive name'
+Check ($script:remoteCalls.Count -eq 0) 'invalid identity rejected before remote activity'
 Write-Host "PASS: $checks checks; no network, production build or upload"
