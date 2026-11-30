@@ -372,7 +372,7 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
                     let permits = Arc::clone(&cli_permits);
                     tasks.spawn(async move {
                         let _permit = permits.acquire_owned().await.ok();
-                        fetch_tui_provider("agy", "Antigravity", "agy", "/usage").await
+                        fetch_agy_tui().await
                     });
                 }
                 for profile in &request.agy_profiles {
@@ -452,6 +452,7 @@ pub(crate) async fn fetch_agent_quotas(payload: Value) -> Result<Value> {
 }
 
 include!("agent_quota/claude.rs");
+include!("agent_quota/agy_local_auth.rs");
 include!("agent_quota/tui.rs");
 include!("agent_quota/codex.rs");
 include!("agent_quota/codex_accounts.rs");
