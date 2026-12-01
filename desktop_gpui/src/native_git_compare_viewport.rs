@@ -1,8 +1,8 @@
 //! Shared GPUI comparison viewport. No Workbench or Git mutations here.
 use alera_gpui_desktop::git_file_split_diff::{
-    adjacent_change, compare_overview_buckets, overview_target, overview_viewport,
-    CompareContextProjection, CompareDisplayRow, CompareOverviewBucket, CompareOverviewKind,
-    GitDiffCell, GitDiffCellKind, MAX_OVERVIEW_BUCKETS,
+    adjacent_change, compare_overview_buckets, nearest_change_index, overview_target,
+    overview_viewport, CompareContextProjection, CompareDisplayRow, CompareOverviewBucket,
+    CompareOverviewKind, GitDiffCell, GitDiffCellKind, MAX_OVERVIEW_BUCKETS,
 };
 use alera_gpui_desktop::visual_tokens::{BG, BORDER, MUTED, PANEL, TEXT};
 use gpui::{div, prelude::*, px, rgb, UniformListScrollHandle, Window};
@@ -140,6 +140,8 @@ pub(super) struct CompareViewport {
     pub(super) horizontal: CompareHorizontalScroll,
     pub(super) changes: Rc<Vec<usize>>,
     pub(super) selected: Rc<Cell<Option<usize>>>,
+    last_scroll_top: Rc<Cell<Option<gpui::Pixels>>>,
+    programmatic_scroll: Rc<Cell<bool>>,
     projection: Rc<RefCell<CompareContextProjection>>,
     overview_kinds: Rc<Vec<CompareOverviewKind>>,
     overview_cache: Rc<RefCell<Option<OverviewCache>>>,
@@ -179,6 +181,8 @@ impl CompareViewport {
             vertical,
             changes: Rc::new(changes),
             selected: Rc::new(Cell::new(selected)),
+            last_scroll_top: Rc::new(Cell::new(None)),
+            programmatic_scroll: Rc::new(Cell::new(true)),
             projection: Rc::new(RefCell::new(projection)),
             overview_kinds: Rc::new(overview_kinds),
             overview_cache: Rc::new(RefCell::new(None)),
@@ -194,6 +198,7 @@ impl CompareViewport {
         if let Some(index) = self.target(forward) {
             self.selected.set(Some(index));
             if let Some(display) = self.display_for_source(self.changes[index]) {
+                self.programmatic_scroll.set(true);
                 self.vertical
                     .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
             }
@@ -231,8 +236,46 @@ impl CompareViewport {
             .partition_point(|&start| start <= source)
             .checked_sub(1);
         self.selected.set(previous);
+        self.programmatic_scroll.set(true);
         self.vertical
             .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+    }
+
+    /// After the virtual list is laid out, distinguish a manual scroll from
+    /// a jump or fold operation. Only actual offset changes select a new
+    /// block, so a horizontal scroll or a redraw cannot override F7.
+    pub(super) fn sync_scroll_selection(&self) -> bool {
+        let scroll = self.vertical.0.borrow();
+        let offset = scroll.base_handle.offset().y;
+        let height = scroll.base_handle.bounds().size.height;
+        if height <= px(0.) {
+            return false;
+        }
+        let last = self.last_scroll_top.replace(Some(offset));
+        if self.programmatic_scroll.replace(false) || last.is_none() || last == Some(offset) {
+            return false;
+        }
+        let center =
+            ((-f32::from(offset) + f32::from(height) / 2.) / COMPARE_ROW_HEIGHT).max(0.) as usize;
+        drop(scroll);
+        let projection = self.projection.borrow();
+        let selected = nearest_change_index(&self.changes, center, |source| {
+            projection.display_for_source(source)
+        });
+        self.selected.replace(selected) != selected
+    }
+
+    pub(super) fn source_is_selected(&self, source: usize) -> bool {
+        let Some(kind) = self.overview_kinds.get(source) else {
+            return false;
+        };
+        if !(kind.removed || kind.added) {
+            return false;
+        }
+        self.changes
+            .partition_point(|&start| start <= source)
+            .checked_sub(1)
+            .is_some_and(|index| self.selected.get() == Some(index))
     }
 
     pub(super) fn overview_visible_range(&self) -> (f32, f32) {
@@ -279,6 +322,7 @@ impl CompareViewport {
         if !update(&mut projection) {
             return;
         }
+        self.programmatic_scroll.set(true);
         if let Some(anchor) = anchor {
             if let Some(mut target) = projection.display_for_source(anchor.source_anchor()) {
                 // The marker remains present even while its contents are open.
@@ -381,6 +425,32 @@ pub(super) fn measure_compare_code_width<'a>(
         + px(8.)
 }
 
+/// A gutter-side accent identifies the current change without obscuring
+/// the red/green row backgrounds or character-level highlights.
+pub(super) fn render_active_compare_row(
+    content: gpui::AnyElement,
+    selected: bool,
+) -> gpui::AnyElement {
+    div()
+        .relative()
+        .w_full()
+        .h(px(COMPARE_ROW_HEIGHT))
+        .flex()
+        .child(content)
+        .when(selected, |row| {
+            row.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .bottom_0()
+                    .w(px(2.))
+                    .bg(rgb(0x78a9dc)),
+            )
+        })
+        .into_any_element()
+}
+
 pub(super) fn render_git_compare_cell(
     cell: Option<&GitDiffCell>,
     horizontal: &CompareHorizontalScroll,
@@ -393,7 +463,11 @@ pub(super) fn render_git_compare_cell(
                 GitDiffCellKind::Removed => (0x3a282d, "-"),
                 GitDiffCellKind::Added => (0x183b30, "+"),
             };
-            (cell.line.to_string(), background, marker)
+            if cell.line == 0 {
+                (String::new(), PANEL, " ")
+            } else {
+                (cell.line.to_string(), background, marker)
+            }
         }
         None => (String::new(), PANEL, " "),
     };
@@ -568,6 +642,7 @@ pub(super) fn render_compare_body(
     let focus = viewport.focus.clone();
     let next = viewport.clone();
     let previous = viewport.clone();
+    let scroll_sync = viewport.clone();
     div()
         .id(format!("compare-body-{scope}"))
         .track_focus(&viewport.focus)
@@ -610,7 +685,20 @@ pub(super) fn render_compare_body(
                         .inset_0()
                         .child(Scrollbar::vertical(&viewport.vertical).viewport_from_layout()),
                 )
-                .child(Scrollbar::horizontal(&viewport.horizontal).mode(ScrollbarMode::Always)),
+                .child(Scrollbar::horizontal(&viewport.horizontal).mode(ScrollbarMode::Always))
+                .child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |_, _, window, _| {
+                            if scroll_sync.sync_scroll_selection() {
+                                window.on_next_frame(move |_, cx| cx.notify(owner));
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0()
+                    .size_full(),
+                ),
         )
         .when(!viewport.changes.is_empty(), |body| {
             body.child(render_compare_overview(viewport, scope, owner))

@@ -795,11 +795,248 @@ pub fn overview_viewport(row_count: usize, top_rows: f32, visible_rows: f32) -> 
     (top / total, (top + visible) / total)
 }
 
+/// Preserve the original unified patch order, including file headers, binary
+/// notices and EOF metadata. A metadata row is represented by line zero (not a
+/// file line); it never contributes to navigation or the colored overview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitUnifiedPatchRow {
+    pub cell: GitDiffCell,
+    pub metadata: bool,
+}
+
+fn patch_range(header: &str) -> Option<((usize, usize), (usize, usize))> {
+    let (ranges, _) = header.strip_prefix("@@ ")?.split_once(" @@")?;
+    let (old, new) = ranges.split_once(' ')?;
+    let parse = |range: &str, sign: char| {
+        let range = range.strip_prefix(sign)?;
+        let (start, count) = range.split_once(',').unwrap_or((range, "1"));
+        let start = start.parse::<usize>().ok()?;
+        let count = count.parse::<usize>().ok()?;
+        if (start == 0 && count != 0) || start.checked_add(count).is_none() {
+            return None;
+        }
+        Some((start, count))
+    };
+    Some((parse(old, '-')?, parse(new, '+')?))
+}
+
+/// The raw patch remains the lossless fallback for exceptionally dense or
+/// very long input. Do not clip lines or reorder replacements in Unified.
+pub fn project_unified_patch(
+    patch: &str,
+    aligned: &[GitSplitDiffRow],
+) -> Option<Vec<GitUnifiedPatchRow>> {
+    const MAX_PATCH_ROWS: usize = MAX_ROWS * 2;
+    const MAX_PATCH_LINE_BYTES: usize = MAX_CELL_CHARS * 4;
+    if patch.len() > MAX_DIFF_BYTES {
+        return None;
+    }
+    let mut highlights = std::collections::BTreeMap::new();
+    for row in aligned {
+        for cell in [&row.old, &row.new].into_iter().flatten() {
+            if !cell.highlights.is_empty() {
+                highlights.insert((cell.kind == GitDiffCellKind::Added, cell.line), cell);
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    let mut cursor = None;
+    for line in patch.lines() {
+        if rows.len() == MAX_PATCH_ROWS || line.len() > MAX_PATCH_LINE_BYTES {
+            return None;
+        }
+        let mut cell = None;
+        if line.starts_with("@@ ") {
+            cursor = patch_range(line);
+        } else if line.starts_with("diff --git ") || line.starts_with("@@@ ") {
+            cursor = None;
+        } else if let Some(((old, old_left), (new, new_left))) = cursor.as_mut() {
+            let mut take = |prefix: char| -> Option<(usize, GitDiffCellKind)> {
+                match prefix {
+                    '-' if *old_left > 0 => {
+                        let number = *old;
+                        *old += 1;
+                        *old_left -= 1;
+                        Some((number, GitDiffCellKind::Removed))
+                    }
+                    '+' if *new_left > 0 => {
+                        let number = *new;
+                        *new += 1;
+                        *new_left -= 1;
+                        Some((number, GitDiffCellKind::Added))
+                    }
+                    ' ' if *old_left > 0 && *new_left > 0 => {
+                        let number = *new;
+                        *old += 1;
+                        *old_left -= 1;
+                        *new += 1;
+                        *new_left -= 1;
+                        Some((number, GitDiffCellKind::Context))
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(prefix) = line.chars().next() {
+                if let Some((number, kind)) = take(prefix) {
+                    let text = &line[1..];
+                    let ranges = highlights
+                        .get(&(kind == GitDiffCellKind::Added, number))
+                        .filter(|previous| previous.kind == kind && previous.text == text)
+                        .map(|previous| previous.highlights.clone())
+                        .unwrap_or_default();
+                    cell = Some(GitDiffCell {
+                        line: number,
+                        text: text.to_owned(),
+                        kind,
+                        highlights: ranges,
+                    });
+                } else if !line.starts_with("\\ No newline at end of file") {
+                    cursor = None;
+                }
+            } else {
+                cursor = None;
+            }
+        }
+        rows.push(match cell {
+            Some(cell) => GitUnifiedPatchRow {
+                cell,
+                metadata: false,
+            },
+            None => GitUnifiedPatchRow {
+                cell: GitDiffCell {
+                    line: 0,
+                    text: line.to_owned(),
+                    kind: GitDiffCellKind::Context,
+                    highlights: Vec::new(),
+                },
+                metadata: true,
+            },
+        });
+    }
+    Some(rows)
+}
+
+pub fn patch_change_starts(rows: &[GitUnifiedPatchRow]) -> Vec<usize> {
+    let mut previous = false;
+    rows.iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            // Git can place the EOF notice between a removal and its addition.
+            if row.metadata && row.cell.text.starts_with("\\ No newline at end of file") {
+                return None;
+            }
+            let changed = !row.metadata && row.cell.kind != GitDiffCellKind::Context;
+            let start = changed && !previous;
+            previous = changed;
+            start.then_some(index)
+        })
+        .collect()
+}
+
+pub fn patch_overview_kinds(rows: &[GitUnifiedPatchRow]) -> Vec<CompareOverviewKind> {
+    rows.iter()
+        .map(|row| {
+            let mut kind = CompareOverviewKind::default();
+            if !row.metadata {
+                kind.include(row.cell.kind);
+            }
+            kind
+        })
+        .collect()
+}
+
+/// Find the nearest changed block to a display position in O(log changes),
+/// with ties resolved to the previous block. Folding only changes the mapping.
+pub fn nearest_change_index(
+    changes: &[usize],
+    position: usize,
+    display: impl Fn(usize) -> Option<usize>,
+) -> Option<usize> {
+    let next = changes.partition_point(|&source| display(source).unwrap_or(usize::MAX) <= position);
+    let previous = next.checked_sub(1);
+    match (previous, (next < changes.len()).then_some(next)) {
+        (Some(left), Some(right)) => {
+            let left_distance = position.abs_diff(display(changes[left])?);
+            let right_distance = position.abs_diff(display(changes[right])?);
+            Some(if left_distance <= right_distance {
+                left
+            } else {
+                right
+            })
+        }
+        (Some(index), None) | (None, Some(index)) => Some(index),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git_inspect::{read_file_diff_page_for_area, GitChangeArea, GitSnapshot};
     use std::{fs, path::Path};
+
+    #[test]
+    fn unified_patch_keeps_raw_order_headers_eof_and_highlights() {
+        let patch = "diff --git a/a b/a\nindex 123..456\n--- a/a\n+++ b/a\n@@ -1,2 +1,3 @@\n-value = 10;\n-other = 30;\n\\ No newline at end of file\n+log();\n+value = 20;\n+other = 40;\n\\ No newline at end of file\n@@ -10 +11 @@\n-old\n+new\n";
+        let split = align_git_file_patch(patch);
+        let rows = project_unified_patch(patch, &split.rows).unwrap();
+        let reconstructed = rows
+            .iter()
+            .map(|r| {
+                if r.metadata {
+                    r.cell.text.clone()
+                } else {
+                    let prefix = match r.cell.kind {
+                        GitDiffCellKind::Context => ' ',
+                        GitDiffCellKind::Removed => '-',
+                        GitDiffCellKind::Added => '+',
+                    };
+                    format!("{prefix}{}", r.cell.text)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        assert_eq!(reconstructed, patch);
+        assert_eq!(patch_change_starts(&rows), [5, 13]);
+        assert_eq!(rows[9].cell.line, 2);
+        assert_eq!(
+            rows[9]
+                .cell
+                .highlights
+                .iter()
+                .map(|r| &rows[9].cell.text[r.clone()])
+                .collect::<Vec<_>>(),
+            ["2"]
+        );
+        assert!(patch_overview_kinds(&rows)[5].removed);
+        assert!(patch_overview_kinds(&rows)[8].added);
+        assert!(!patch_overview_kinds(&rows)[7].changed());
+    }
+
+    #[test]
+    fn unified_patch_preserves_non_text_and_truncated_input_as_metadata() {
+        let patch = "Binary files a/a and b/a differ\n@@@ -1 -1 +1 @@@\n++combined\n@@ -0,0 +1 @@\n+hello\n... clipped\n";
+        let rows = project_unified_patch(patch, &[]).unwrap();
+        assert_eq!(patch_change_starts(&rows), [4]);
+        assert!(rows[0].metadata && rows[1].metadata && rows[2].metadata && rows[5].metadata);
+        assert_eq!(rows[4].cell.line, 1);
+        assert!(project_unified_patch(&"x".repeat(MAX_CELL_CHARS * 4 + 1), &[]).is_none());
+        assert!(project_unified_patch(&"\n".repeat(MAX_ROWS * 2 + 1), &[]).is_none());
+        let rows = project_unified_patch("@@ -1 +1 @@\n-a\n+b\n--- unrelated\n", &[]).unwrap();
+        assert!(rows[3].metadata);
+    }
+
+    #[test]
+    fn nearest_change_uses_mapped_positions_and_handles_bounds() {
+        let changes = [10, 50, 99];
+        let display = |source| Some(source / 2);
+        assert_eq!(nearest_change_index(&changes, 0, display), Some(0));
+        assert_eq!(nearest_change_index(&changes, 15, display), Some(0));
+        assert_eq!(nearest_change_index(&changes, 16, display), Some(1));
+        assert_eq!(nearest_change_index(&changes, 70, display), Some(2));
+        assert_eq!(nearest_change_index(&[], 0, display), None);
+    }
 
     #[test]
     fn overview_keeps_both_edit_kinds_and_exact_targets_when_pixels_collide() {

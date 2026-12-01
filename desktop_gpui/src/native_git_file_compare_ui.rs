@@ -3,12 +3,12 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
-use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_git_compare_cell, render_compare_body, render_compare_fold_row};
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_git_compare_cell, render_compare_body, render_compare_fold_row, render_active_compare_row};
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, split_context_folds, unified_context_folds, split_overview_kinds, unified_overview_kinds, CompareOverviewKind, CompareDisplayRow, GitDiffCell, GitSplitDiffRow,
+    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, split_context_folds, unified_context_folds, split_overview_kinds, unified_overview_kinds, CompareOverviewKind, CompareDisplayRow, GitDiffCell, GitSplitDiffRow, GitUnifiedPatchRow, project_unified_patch, patch_change_starts, patch_overview_kinds,
 };
 use alera_gpui_desktop::native_i18n::tr;
 
@@ -111,6 +111,7 @@ impl Workbench {
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
         let fold_view = viewport.clone();
+        let active_viewport = viewport.clone();
         let fold_scope = scope.clone();
         let locale = self.settings_menu_locale;
         let list = gpui::uniform_list(
@@ -118,8 +119,8 @@ impl Workbench {
             display_rows.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 range.filter_map(|index| display_rows.get(index)).map(|display| {
-                    let row = match *display {
-                        CompareDisplayRow::Source(index) => &rows[index],
+                    let (source, row) = match *display {
+                        CompareDisplayRow::Source(index) => (index, &rows[index]),
                         CompareDisplayRow::Fold { start, len, expanded } => {
                             let fold_view = fold_view.clone();
                             return render_compare_fold_row(
@@ -138,11 +139,12 @@ impl Workbench {
                             .flex().items_center().px_3().text_xs().text_color(rgb(TEXT))
                             .min_w_0().truncate().child(label.clone()).into_any_element()
                     } else {
-                        div().h(px(COMPARE_ROW_HEIGHT)).flex().items_center()
+                        let content = div().h(px(COMPARE_ROW_HEIGHT)).flex().flex_1().min_w_0().items_center()
                             .child(render_git_compare_cell(row.old.as_ref(), &horizontal, false))
                             .child(div().w(px(COMPARE_DIVIDER)).h_full().flex_shrink_0().bg(rgb(BORDER)))
                             .child(render_git_compare_cell(row.new.as_ref(), &horizontal, false))
-                            .into_any_element()
+                            .into_any_element();
+                        render_active_compare_row(content, active_viewport.source_is_selected(source))
                     }
                 }).collect::<Vec<_>>()
             }),
@@ -193,6 +195,7 @@ impl Workbench {
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
         let fold_view = viewport.clone();
+        let active_viewport = viewport.clone();
         let fold_scope = scope.clone();
         let locale = self.settings_menu_locale;
         let list = gpui::uniform_list(
@@ -200,7 +203,7 @@ impl Workbench {
             display_rows.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 range.filter_map(|index| display_rows.get(index)).map(|display| match *display {
-                    CompareDisplayRow::Source(index) => render_git_compare_cell(Some(&rows[index]), &horizontal, true),
+                    CompareDisplayRow::Source(index) => render_active_compare_row(render_git_compare_cell(Some(&rows[index]), &horizontal, true), active_viewport.source_is_selected(index)),
                     CompareDisplayRow::Fold { start, len, expanded } => {
                         let fold_view = fold_view.clone();
                         render_compare_fold_row(
@@ -225,6 +228,42 @@ impl Workbench {
                 .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
                 .text_xs().text_color(rgb(MUTED))
                 .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
+            .into_any_element()
+    }
+
+    fn render_git_file_patch_unified_rows(
+        &mut self,
+        rows: Arc<Vec<GitUnifiedPatchRow>>,
+        embedded: bool,
+        owner: CompareViewportOwner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let key = CompareViewportKey { owner, full: false, split: false };
+        let scope = key.scope();
+        let viewport = self.compare_viewport(
+            key, || patch_change_starts(&rows), rows.len(), Vec::new,
+            || patch_overview_kinds(&rows), rows.iter().map(|row| &row.cell), window, cx,
+        );
+        let navigation = self.render_compare_navigation(&viewport, &scope, cx);
+        let horizontal = viewport.horizontal.clone();
+        let active_viewport = viewport.clone();
+        let list = gpui::uniform_list(
+            format!("git-compare-{scope}-patch"),
+            rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                range.filter_map(|index| rows.get(index).map(|row| {
+                    let content = render_git_compare_cell(Some(&row.cell), &horizontal, true);
+                    render_active_compare_row(content, active_viewport.source_is_selected(index))
+                })).collect::<Vec<_>>()
+            }),
+        );
+        div().id(format!("git-file-unified-patch-table-{scope}"))
+            .when(embedded, |node| node.flex_1().min_h_0())
+            .when(!embedded, |node| node.h(px(418.)))
+            .flex().flex_col().min_w_0().bg(rgb(BG))
+            .child(navigation)
             .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
             .into_any_element()
     }
@@ -266,6 +305,8 @@ impl Workbench {
             )
         } else if full {
             self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, owner, window, cx)
+        } else if let Some(rows) = tab.unified_patch_rows.clone() {
+            self.render_git_file_patch_unified_rows(rows, true, owner, window, cx)
         } else {
             div()
                 .id("pinned-git-compare-unified-patch")
@@ -502,6 +543,8 @@ impl Workbench {
             self.render_git_file_split_table(full, window, cx)
         } else if valid && full {
             self.render_git_file_full_unified(window, cx)
+        } else if let Some(rows) = self.git_file_compare_patch_rows.clone().filter(|_| valid) {
+            self.render_git_file_patch_unified_rows(rows, false, CompareViewportOwner::Dialog(ticket), window, cx)
         } else {
             div()
                 .id("git-file-compare-unified-patch")
@@ -616,6 +659,7 @@ impl Workbench {
         self.git_file_compare_full = true;
         self.git_file_compare_rows = Arc::new(Vec::new());
         self.git_file_compare_full_rows = Arc::new(Vec::new());
+        self.git_file_compare_patch_rows = None;
         self.git_file_compare_full_unified_rows = Arc::new(Vec::new());
         self.git_file_compare_full_error = None;
         self.git_file_compare_additions = 0;
@@ -653,7 +697,7 @@ impl Workbench {
                 .child(content)
         });
         cx.spawn(async move |view, cx| {
-            let (result, aligned, full_flat) = cx
+            let (result, aligned, full_flat, patch_rows) = cx
                 .background_spawn(async move {
                     let result =
                         compare_file_with_git_reference(&root, &relative, branch.as_deref());
@@ -666,7 +710,9 @@ impl Workbench {
                         .ok()
                         .and_then(|diff| diff.full_file.as_ref().ok())
                         .map(flatten_full_file_rows);
-                    (result, aligned, full_flat)
+                    let patch_rows = result.as_ref().ok().zip(aligned.as_ref())
+                        .and_then(|(diff, aligned)| project_unified_patch(&diff.patch, &aligned.rows));
+                    (result, aligned, full_flat, patch_rows)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -674,6 +720,7 @@ impl Workbench {
                 {
                     return;
                 }
+                view.git_file_compare_patch_rows = patch_rows.map(Arc::new);
                 if let Some(aligned) = aligned {
                     view.git_file_compare_additions = aligned.additions;
                     view.git_file_compare_deletions = aligned.deletions;

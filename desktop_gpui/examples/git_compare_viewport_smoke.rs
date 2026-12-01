@@ -8,8 +8,9 @@ mod native_git_compare_viewport;
 mod native_ui_theme;
 
 use alera_gpui_desktop::git_file_split_diff::{
-    expand_git_patch_to_full_file, split_change_starts, split_context_folds, split_overview_kinds,
-    CompareDisplayRow, GitSplitDiffRow,
+    align_git_file_patch, expand_git_patch_to_full_file, patch_change_starts, patch_overview_kinds,
+    project_unified_patch, split_change_starts, split_context_folds, split_overview_kinds,
+    CompareDisplayRow, GitSplitDiffRow, GitUnifiedPatchRow,
 };
 use alera_gpui_desktop::visual_tokens::{BG, BORDER};
 use gpui::{
@@ -19,9 +20,9 @@ use gpui::{
 };
 use gpui_kit::{base::ScrollbarHandle, component::button::Button};
 use native_git_compare_viewport::{
-    install_compare_key_bindings, measure_compare_code_width, render_compare_body,
-    render_compare_fold_row, render_git_compare_cell, CompareViewport, CompareViewportKey,
-    CompareViewportOwner, COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
+    install_compare_key_bindings, measure_compare_code_width, render_active_compare_row,
+    render_compare_body, render_compare_fold_row, render_git_compare_cell, CompareViewport,
+    CompareViewportKey, CompareViewportOwner, COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -61,6 +62,9 @@ fn key(instance: u64, split: bool) -> CompareViewportKey {
 
 struct Harness {
     rows: Arc<Vec<GitSplitDiffRow>>,
+    patch_rows: Arc<Vec<GitUnifiedPatchRow>>,
+    patch_viewport: CompareViewport,
+    patch_mode: bool,
     viewport: CompareViewport,
     other: CompareViewport,
     rendered: Rc<RefCell<Vec<usize>>>,
@@ -69,6 +73,35 @@ struct Harness {
 
 impl Render for Harness {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.patch_mode {
+            let rows = self.patch_rows.clone();
+            let view = self.patch_viewport.clone();
+            let rendered = self.rendered.clone();
+            let list = gpui::uniform_list("smoke-unified-patch", rows.len(), move |range, _, _| {
+                range
+                    .filter_map(|index| {
+                        let row = rows.get(index)?;
+                        rendered.borrow_mut().push(index);
+                        Some(render_active_compare_row(
+                            render_git_compare_cell(Some(&row.cell), &view.horizontal, true),
+                            view.source_is_selected(index),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            });
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(rgb(BG))
+                .child(render_compare_body(
+                    list,
+                    &self.patch_viewport,
+                    "patch-smoke",
+                    cx.entity_id(),
+                ))
+                .into_any_element();
+        }
         let rows = self.rows.clone();
         let horizontal = self.viewport.horizontal.clone();
         let rendered = self.rendered.clone();
@@ -186,6 +219,7 @@ impl Render for Harness {
                 "smoke",
                 cx.entity_id(),
             ))
+            .into_any_element()
     }
 }
 
@@ -494,6 +528,67 @@ fn step(
                 "keyboard next did not render second change",
             )?;
             println!("PASS native F7 / Shift+F7 keyboard navigation");
+            this.viewport.toggle_all_folds();
+            cx.notify();
+        }
+        12 => {
+            require(this.viewport.all_expanded(), "scroll fixture not expanded")?;
+            require(
+                this.viewport.selected.get() == Some(1),
+                "fold moved explicit selection",
+            )?;
+            this.rendered.borrow_mut().clear();
+        }
+        13 => {
+            require(
+                this.viewport.selected.get() == Some(0),
+                "manual vertical scroll did not update change number",
+            )?;
+            require(
+                this.viewport.source_is_selected(5) && !this.viewport.source_is_selected(150),
+                "manual scroll did not update active row markers",
+            )?;
+            require(
+                this.rendered.borrow().contains(&5),
+                "manual scroll missed first change",
+            )?;
+            println!("PASS manual scroll updates current difference and row accent");
+            this.patch_mode = true;
+            this.rendered.borrow_mut().clear();
+            cx.notify();
+        }
+        14 => {
+            let first = this.patch_viewport.changes[0];
+            require(
+                this.patch_viewport.selected.get() == Some(0),
+                "patch initial change not selected",
+            )?;
+            require(
+                this.rendered.borrow().contains(&first),
+                "first patch change not rendered",
+            )?;
+            require(this.patch_rows[0].metadata, "patch headers disappeared")?;
+            this.rendered.borrow_mut().clear();
+        }
+        15 => {
+            let second = this.patch_viewport.changes[1];
+            require(
+                this.patch_viewport.selected.get() == Some(1),
+                "patch shortcut did not select next change",
+            )?;
+            require(
+                this.rendered.borrow().contains(&second),
+                "patch shortcut missed second change",
+            )?;
+            require(
+                this.patch_viewport.source_is_selected(second),
+                "patch active change marker missing",
+            )?;
+            require(
+                this.viewport.selected.get() == Some(0),
+                "patch navigation leaked into split viewport",
+            )?;
+            println!("PASS native unified patch navigation and mode isolation");
         }
         _ => {}
     }
@@ -548,8 +643,39 @@ fn main() {
                     // Start the scrolling regression with all context visible,
                     // then exercise the folded projection and native controls.
                     viewport.toggle_all_folds();
+                    let mut patch = String::from(
+                        "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1,200 +1,200 @@\n",
+                    );
+                    for index in 0..200 {
+                        if index == 5 || index == 150 {
+                            patch.push_str(&format!(
+                                "-value {index} = old;\n+value {index} = new;\n"
+                            ));
+                        } else {
+                            patch.push_str(&format!(" line {index}\n"));
+                        }
+                    }
+                    let aligned = align_git_file_patch(&patch);
+                    let patch_rows =
+                        Arc::new(project_unified_patch(&patch, &aligned.rows).unwrap());
+                    let patch_viewport = CompareViewport::new(
+                        CompareViewportKey {
+                            owner: CompareViewportOwner::Pinned(1),
+                            full: false,
+                            split: false,
+                        },
+                        patch_change_starts(&patch_rows),
+                        measure_compare_code_width(patch_rows.iter().map(|row| &row.cell), window),
+                        patch_rows.len(),
+                        Vec::new(),
+                        patch_overview_kinds(&patch_rows),
+                        cx.focus_handle(),
+                    );
                     cx.new(|_| Harness {
                         rows,
+                        patch_rows,
+                        patch_viewport,
+                        patch_mode: false,
                         viewport,
                         other,
                         rendered: Rc::new(RefCell::new(Vec::new())),
@@ -562,7 +688,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(700.), px(400.))))
                 .expect("resize initial window");
             cx.spawn(async move |cx| {
-                for index in 0..12 {
+                for index in 0..16 {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
@@ -603,6 +729,31 @@ fn main() {
                                     .expect("valid navigation shortcut"),
                                 cx,
                             );
+                        }
+                        if index == 12 {
+                            let bounds = model.read(cx).viewport.horizontal.viewport_bounds();
+                            window.dispatch_event(
+                                PlatformInput::Scroll(gpui::ScrollEvent {
+                                    position: point(
+                                        bounds.left() + px(100.),
+                                        bounds.top() + px(100.),
+                                    ),
+                                    delta: gpui::ScrollDelta::Pixels(point(px(0.), px(20000.))),
+                                    modifiers: Modifiers::default(),
+                                    touch_phase: gpui::TouchPhase::Moved,
+                                    source: gpui::ScrollSource::default(),
+                                }),
+                                cx,
+                            );
+                        } else if index == 14 {
+                            let bounds = model.read(cx).patch_viewport.horizontal.viewport_bounds();
+                            click(
+                                window,
+                                cx,
+                                bounds.left() + px(100.),
+                                bounds.top() + px(100.),
+                            );
+                            window.dispatch_keystroke(gpui::Keystroke::parse("f7").unwrap(), cx);
                         }
                         Ok::<(), String>(())
                     }) {

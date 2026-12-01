@@ -1187,6 +1187,7 @@ struct Workbench {
     git_file_compare_full: bool,
     git_file_compare_rows: Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitSplitDiffRow>>,
     git_file_compare_full_rows: Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitSplitDiffRow>>,
+    git_file_compare_patch_rows: Option<Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitUnifiedPatchRow>>>,
     git_file_compare_full_unified_rows:
         Arc<Vec<alera_gpui_desktop::git_file_split_diff::GitDiffCell>>,
     git_file_compare_full_error: Option<String>,
@@ -19656,6 +19657,7 @@ fn main() {
                             git_file_compare_full: true,
                             git_file_compare_rows: Arc::new(Vec::new()),
                             git_file_compare_full_rows: Arc::new(Vec::new()),
+                            git_file_compare_patch_rows: None,
                             git_file_compare_full_unified_rows: Arc::new(Vec::new()),
                             git_file_compare_full_error: None,
                             git_file_compare_additions: 0,
