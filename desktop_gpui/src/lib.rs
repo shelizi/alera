@@ -26,6 +26,7 @@ pub mod file_search;
 pub mod git_actions;
 pub mod git_branch_compare;
 pub mod git_committed_preview_cache;
+pub mod git_committed_preview_queue;
 pub mod git_compare_tabs;
 pub mod git_conflict_compare;
 pub mod git_external_open;

@@ -90,8 +90,8 @@ use alera_gpui_desktop::git_actions::{
     GitUntrackedTrashCandidate,
 };
 use alera_gpui_desktop::git_branch_compare::{
-    compare_branch_files, compare_branch_trees, compare_commit_files, diff_compared_file,
-    open_compared_original_snapshot, original_compared_file, BranchFileComparison,
+    compare_branch_files, compare_branch_trees, compare_commit_files,
+    open_compared_original_snapshot, BranchFileComparison,
     CompareDirection, ComparisonBasis,
 };
 use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
@@ -1172,6 +1172,7 @@ struct Workbench {
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
     git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<native_git_graph_compare_ui::CachedGraphPreview>,
+    git_graph_preview_queue: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewQueue,
     // Independent Graph view preferences survive selected-file changes.
     git_graph_compare_full: bool,
     git_graph_compare_split: bool,
@@ -4489,7 +4490,7 @@ impl Workbench {
         }
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         self.git_branch_comparison = None;
         self.git_branch_compare_loading = true;
@@ -4615,25 +4616,26 @@ impl Workbench {
     }
 
     fn preview_git_compared_file(&mut self, index: usize, original: bool, cx: &mut Context<Self>) {
-        let Some(comparison) = self.git_branch_comparison.clone() else {
-            return;
-        };
-        if index >= comparison.files.len() { return; }
-        let expected = comparison.clone();
+        use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
+        let Some(snapshot) = self.git_branch_comparison.clone() else { return; };
         let center = self.git_graph_compare_center;
-        let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        if !self.compared_file_snapshot_is_current(generation, &expected, center, index) {
+        if !self.compared_file_snapshot_is_current(generation, &snapshot, center, index) {
             return;
         }
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        if self.git_diff_loading && self.git_graph_preview_queue.contains(
+            generation, self.git_diff_request, &snapshot, index, center, original,
+        ) {
+            return;
+        }
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         self.git_diff_loading = true;
         self.git_graph_compare_selected = Some(index);
         self.reset_center_branch_viewport();
         if center && !original {
-            self.git_graph_preview_cache.bind(generation, &expected);
-            if let Some(preview) = self.git_graph_preview_cache.get(generation, &expected, index) {
+            self.git_graph_preview_cache.bind(generation, &snapshot);
+            if let Some(preview) = self.git_graph_preview_cache.get(generation, &snapshot, index) {
                 self.git_diff_loading = false;
                 self.git_diff = Some(preview.text.clone());
                 self.git_graph_compare_patch = preview.patch.clone();
@@ -4641,72 +4643,82 @@ impl Workbench {
                 return;
             }
         }
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let text = if original {
-                        original_compared_file(&root, &comparison, index)
-                    } else {
-                        diff_compared_file(&root, &comparison, index)
-                    }?;
-                    // Parse old/new line positions and hunk targets only once in
-                    // the background. Virtual UI renders cached bounded rows.
-                    let patch = if center && !original {
-                        let full = alera_gpui_desktop::git_branch_compare::full_compared_file(
-                            &root, &comparison, index, &text,
-                        );
-                        native_git_graph_compare_ui::CenterBranchPatch::with_full(&text, full)
-                    } else if center {
-                        native_git_graph_compare_ui::CenterBranchPatch::parse(&text)
-                    } else {
-                        native_git_graph_compare_ui::CenterBranchPatch::default()
-                    };
-                    Ok::<_, String>(Arc::new(native_git_graph_compare_ui::CachedGraphPreview::new(text, patch)))
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket {
-                    return;
-                }
-                view.git_diff_loading = false;
-                if !view.compared_file_snapshot_is_current(generation, &expected, center, index) {
-                    cx.notify();
-                    return;
-                }
-                match result {
-                    Ok(preview) => {
-                        view.git_diff = Some(preview.text.clone());
-                        if center {
-                            if !original {
-                                view.git_graph_preview_cache.insert(
-                                    generation, &expected, index, preview.clone(), preview.retained_bytes,
-                                );
-                            }
-                            view.git_graph_compare_selected = Some(index);
-                            view.git_graph_compare_patch = preview.patch.clone();
-                            view.git_graph_compare_scroll
-                                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                        }
-                    }
-                    Err(error) => {
-                        let message = format!("Git comparison file preview refused: {error}");
-                        view.git_diff = Some(message.clone());
-                        if center {
-                            view.git_graph_compare_patch = Arc::new(
-                                native_git_graph_compare_ui::CenterBranchPatch::parse(&message),
-                            );
-                            view.git_graph_compare_scroll
-                                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-                        }
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        let request = CommittedPreviewRequest::new(
+            generation, ticket, self.model.root().to_path_buf(), snapshot, index, center, original,
+        );
+        if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
+            self.start_git_compared_file_worker(request, cx);
+        }
         cx.notify();
     }
+
+    fn start_git_compared_file_worker(
+        &mut self,
+        request: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
+        cx: &mut Context<Self>,
+    ) {
+        let worker = request.clone();
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move {
+                native_git_graph_compare_ui::CachedGraphPreview::load(&worker)
+            }).await;
+            view.update(cx, |view, cx| {
+                // Always acknowledge the worker's exit, even when its UI
+                // ticket has expired; the execution slot belongs to it.
+                if !view.git_graph_preview_queue.finish(&request) {
+                    return;
+                }
+                if !request.cancelled() && view.git_diff_request == request.ticket
+                    && view.compared_file_snapshot_is_current(
+                        request.generation, &request.snapshot, request.center, request.index,
+                    )
+                {
+                    view.git_diff_loading = false;
+                    match result {
+                        Ok(preview) => {
+                            view.git_diff = Some(preview.text.clone());
+                            if request.center {
+                                if !request.original {
+                                    view.git_graph_preview_cache.insert(
+                                        request.generation, &request.snapshot, request.index,
+                                        preview.clone(), preview.retained_bytes,
+                                    );
+                                }
+                                view.git_graph_compare_selected = Some(request.index);
+                                view.git_graph_compare_patch = preview.patch.clone();
+                                view.git_graph_compare_scroll
+                                    .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                            }
+                        }
+                        Err(error) => {
+                            let message = format!("Git comparison file preview refused: {error}");
+                            view.git_diff = Some(message.clone());
+                            if request.center {
+                                view.git_graph_compare_patch = Arc::new(
+                                    native_git_graph_compare_ui::CenterBranchPatch::parse(&message),
+                                );
+                                view.git_graph_compare_scroll
+                                    .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                            }
+                        }
+                    }
+                    cx.notify();
+                }
+                if let Some(next) = view.git_graph_preview_queue.start_next() {
+                    if view.git_diff_request == next.ticket
+                        && view.compared_file_snapshot_is_current(
+                            next.generation, &next.snapshot, next.center, next.index,
+                        )
+                    {
+                        view.start_git_compared_file_worker(next, cx);
+                    } else {
+                        view.git_graph_preview_queue.finish(&next);
+                    }
+                }
+            }).ok();
+        }).detach();
+    }
+
 
     /// Open the shared committed-file navigator for a Graph commit. Sidebar
     /// history keeps its existing compact preview path. Guard all async results
@@ -4718,7 +4730,7 @@ impl Workbench {
         }
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         self.git_branch_comparison = None;
         self.git_branch_compare_loading = true;
@@ -4768,7 +4780,7 @@ impl Workbench {
         self.git_branch_compare_loading = false;
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         self.git_file_diff_paging = None;
         self.center_git_diff_source = None;
@@ -5048,7 +5060,7 @@ impl Workbench {
             cx.notify();
             return;
         }
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
@@ -5821,7 +5833,7 @@ impl Workbench {
             return;
         }
         self.git_file_diff_paging = None;
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
@@ -5939,7 +5951,7 @@ impl Workbench {
         previous_starts: Vec<usize>,
         cx: &mut Context<Self>,
     ) {
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         let generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
@@ -7742,7 +7754,7 @@ impl Workbench {
         self.reset_center_branch_patch();
         self.git_branch_compare_loading = false;
         self.git_diff_loading = false;
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         self.git_file_diff_paging = None;
         self.center_git_diff_source = None;
         self.center_git_diff_hunk = None;
@@ -8530,7 +8542,7 @@ impl Workbench {
         self.mcp_compare_busy = true;
         self.mcp_compare_request = self.mcp_compare_request.wrapping_add(1);
         let ticket = self.mcp_compare_request;
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         let diff_ticket = self.git_diff_request;
         let generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
@@ -11948,6 +11960,7 @@ impl Workbench {
                 if self.git_graph_compare_center {
                     self.close_center_branch_compare(cx);
                 } else {
+                    self.git_graph_preview_queue.cancel();
                     self.git_graph_preview_cache.clear();
                 }
                 self.git_history_tab_open = false;
@@ -19733,6 +19746,7 @@ fn main() {
                             git_graph_compare_selected: None,
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
                             git_graph_preview_cache: Default::default(),
+                            git_graph_preview_queue: Default::default(),
                             git_graph_compare_full: false,
                             git_graph_compare_split: false,
                             git_graph_compare_hunk: None,

@@ -532,12 +532,42 @@ pub fn diff_compared_file(
     diff_compared_file_impl(root, comparison, index, true)
 }
 
+/// A queued preview checks cancellation before opening Git and between
+/// synchronous stages, as well as during patch output. No partial result is
+/// returned to the caller after cancellation.
+pub fn diff_compared_file_cancellable(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
+    diff_compared_file_checked(root, comparison, index, true, || {
+        cancel.load(std::sync::atomic::Ordering::Acquire)
+    })
+}
+
 fn diff_compared_file_impl(
     root: &Path,
     comparison: &BranchFileComparison,
     index: usize,
     scoped: bool,
 ) -> Result<String, String> {
+    diff_compared_file_checked(root, comparison, index, scoped, || false)
+}
+
+fn diff_compared_file_checked(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    scoped: bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, String> {
+    let check = || if cancelled() {
+        Err("Committed preview cancelled".to_owned())
+    } else {
+        Ok(())
+    };
+    check()?;
     let selected = comparison
         .files
         .get(index)
@@ -570,11 +600,13 @@ fn diff_compared_file_impl(
         )
         .and_then(|commit| commit.tree())
         .map_err(|error| error.to_string())?;
+    check()?;
     let narrow = if scoped {
         scoped_file_diff(&repo, source.as_ref(), &target, selected)?
     } else {
         None
     };
+    check()?;
     let diff = if let Some(diff) = narrow {
         diff
     } else {
@@ -585,6 +617,7 @@ fn diff_compared_file_impl(
         let mut diff = repo
             .diff_tree_to_tree(source.as_ref(), Some(&target), Some(&mut options))
             .map_err(|error| error.to_string())?;
+        check()?;
         if diff.deltas().len() <= 512 {
             let mut find = DiffFindOptions::new();
             find.renames(true).rename_limit(200);
@@ -593,6 +626,7 @@ fn diff_compared_file_impl(
         }
         diff
     };
+    check()?;
     if !diff.deltas().any(|delta| matches_delta(selected, &delta)) {
         return Err("Comparison file changed; refresh before preview".into());
     }
@@ -603,7 +637,10 @@ fn diff_compared_file_impl(
         selected.status
     );
     let mut truncated = false;
-    diff.print(DiffFormat::Patch, |delta, _, line| {
+    let printed = diff.print(DiffFormat::Patch, |delta, _, line| {
+        if cancelled() {
+            return false;
+        }
         if !matches_delta(selected, &delta) {
             return true;
         }
@@ -623,8 +660,9 @@ fn diff_compared_file_impl(
         result.push_str(&content[..boundary]);
         truncated |= boundary < content.len();
         true
-    })
-    .map_err(|error| error.to_string())?;
+    });
+    check()?;
+    printed.map_err(|error| error.to_string())?;
     if truncated {
         result.push_str("\n... preview truncated");
     }

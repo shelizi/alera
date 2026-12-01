@@ -107,6 +107,32 @@ pub(super) struct CachedGraphPreview {
 }
 
 impl CachedGraphPreview {
+    pub(super) fn load(
+        request: &alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
+    ) -> Result<Arc<Self>, String> {
+        use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file, original_compared_file};
+        request.check()?;
+        let text = if request.original {
+            original_compared_file(&request.root, &request.snapshot, request.index)
+        } else {
+            diff_compared_file_cancellable(&request.root, &request.snapshot, request.index, request.cancellation())
+        }?;
+        request.check()?;
+        let patch = if request.center && !request.original {
+            let full = full_compared_file(&request.root, &request.snapshot, request.index, &text);
+            request.check()?;
+            CenterBranchPatch::with_full(&text, full)
+        } else if request.center {
+            CenterBranchPatch::parse(&text)
+        } else {
+            CenterBranchPatch::default()
+        };
+        request.check()?;
+        let preview = Arc::new(Self::new(text, patch));
+        request.check()?;
+        Ok(preview)
+    }
+
     pub(super) fn new(text: String, patch: CenterBranchPatch) -> Self {
         use alera_gpui_desktop::git_file_split_diff::{GitDiffCell, GitSplitDiffRow};
         use std::mem::{size_of, size_of_val};
@@ -148,7 +174,13 @@ impl CachedGraphPreview {
 }
 
 impl Workbench {
+    pub(super) fn advance_git_diff_request(&mut self) {
+        self.git_graph_preview_queue.cancel();
+        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+    }
+
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_graph_preview_queue.cancel();
         self.git_graph_preview_cache.clear();
         self.reset_center_branch_viewport();
     }
@@ -216,7 +248,7 @@ impl Workbench {
         ).track_scroll(scroll).size_full().into_any_element()
     }
     pub(super) fn close_center_branch_compare(&mut self, cx: &mut Context<Self>) {
-        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        self.advance_git_diff_request();
         self.git_graph_compare_center = false;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
@@ -574,7 +606,7 @@ mod tests {
 
     #[test]
     fn cached_graph_preview_reuses_real_git_projection_allocations() {
-        use alera_gpui_desktop::git_branch_compare::full_compared_file;
+        use alera_gpui_desktop::git_branch_compare::{diff_compared_file, full_compared_file};
         use alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache;
         use git2::{Repository, Signature};
         use std::hint::black_box;
@@ -657,6 +689,47 @@ mod tests {
         warm.sort_by(f64::total_cmp);
         println!("GRAPH_PREVIEW_CACHE files=3 lines_per_file=200 rounds=7 cold_median_ms={:.6} warm_median_ms={:.6} retained_bytes={} hits=21000",
             cold[3], warm[3], previews.iter().map(|p| p.retained_bytes).sum::<usize>());
+        // Force a deterministic selection burst while the first real worker
+        // owns its slot. The other 126 intermediate requests never start.
+        use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, CommittedPreviewRequest};
+        let mut queue = CommittedPreviewQueue::default();
+        let request = |ticket: u64, index: usize| {
+            CommittedPreviewRequest::new(1, ticket, root.to_path_buf(), snapshot.clone(), index, true, false)
+        };
+        let first = queue.enqueue(request(1, 0)).unwrap();
+        let worker = first.clone();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            entered_tx.send(()).unwrap();
+            resume_rx.recv().unwrap();
+            CachedGraphPreview::load(&worker)
+        });
+        entered_rx.recv().unwrap();
+        for ticket in 2..=128 {
+            let index = ticket as usize % 3;
+            assert!(queue.enqueue(request(ticket, index)).is_none());
+            assert!(queue.contains(1, ticket, &snapshot, index, true, false));
+            // A duplicate click would take the foreground contains fast path.
+            assert!(queue.start_next().is_none());
+        }
+        resume_tx.send(()).unwrap();
+        let cancelled = thread.join().unwrap();
+        assert_eq!(cancelled.err().as_deref(), Some("Committed preview cancelled"));
+        assert!(queue.finish(&first));
+        let last = queue.start_next().unwrap();
+        assert_eq!(last.ticket, 128);
+        assert_eq!(last.index, 2);
+        let result = CachedGraphPreview::load(&last).unwrap();
+        assert_eq!(result.text, previews[2].text);
+        assert_eq!(result.patch.projection.full_rows, previews[2].patch.projection.full_rows);
+        assert_eq!(result.patch.projection.structured, previews[2].patch.projection.structured);
+        assert_eq!(result.patch.projection.split_rows, previews[2].patch.projection.split_rows);
+        assert_eq!(result.patch.projection.full_unified_rows, previews[2].patch.projection.full_unified_rows);
+        assert!(queue.finish(&last));
+        assert!(queue.start_next().is_none());
+        println!("GRAPH_PREVIEW_BURST requests=128 dispatched=2 cancelled=1 skipped=126 completed=1 max_inflight=1");
+
         let refreshed = Arc::new((*snapshot).clone());
         cache.bind(1, &refreshed);
         assert!(cache.get(1, &snapshot, 0).is_none());

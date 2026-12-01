@@ -650,3 +650,39 @@ fn benchmark_large_commit_single_file_preview() {
     println!("LARGE_COMMIT_PREVIEW files={} lines_per_file=96 switches_per_round={} rounds=7 old_median_ms={:.3} scoped_median_ms={:.3} speedup={:.2}x",
         snapshot.files.len(), indices.len(), old[3], fast[3], old[3] / fast[3]);
 }
+
+#[test]
+fn cancelled_patch_read_never_returns_partial_output() {
+    use std::sync::atomic::AtomicBool;
+    use std::cell::Cell;
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    let mut old = repo.treebuilder(None).unwrap();
+    let mut new = repo.treebuilder(None).unwrap();
+    let before = (0..96).map(|i| format!("line {i} old\n")).collect::<String>();
+    let after = before.replace("old", "new");
+    fixture_blob(&repo, &mut old, "file.txt", before.as_bytes(), 0o100644);
+    fixture_blob(&repo, &mut new, "file.txt", after.as_bytes(), 0o100644);
+    commit_fixture_tree(&repo, old.write().unwrap(), "base");
+    let target = commit_fixture_tree(&repo, new.write().unwrap(), "target");
+    let snapshot = compare_commit_files(dir.path(), &target.to_string()).unwrap();
+    let cancelled = AtomicBool::new(true);
+    assert_eq!(
+        diff_compared_file_cancellable(&dir.path().join("not-a-repo"), &snapshot, 0, &cancelled).unwrap_err(),
+        "Committed preview cancelled",
+    );
+    // Four pre-print checks on the normal scoped path. Stop after output
+    // starts and ensure libgit2's aborted callback cannot yield partial text.
+    let calls = Cell::new(0);
+    let result = diff_compared_file_checked(dir.path(), &snapshot, 0, true, || {
+        calls.set(calls.get() + 1);
+        calls.get() >= 12
+    });
+    assert_eq!(result.unwrap_err(), "Committed preview cancelled");
+    assert!(calls.get() <= 13, "callback continued after cancellation");
+    let active = AtomicBool::new(false);
+    assert_eq!(
+        diff_compared_file_cancellable(dir.path(), &snapshot, 0, &active).unwrap(),
+        diff_compared_file(dir.path(), &snapshot, 0).unwrap()
+    );
+}
