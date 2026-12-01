@@ -4623,7 +4623,7 @@ impl Workbench {
         if !self.compared_file_snapshot_is_current(generation, &snapshot, center, index) {
             return;
         }
-        if self.git_diff_loading && self.git_graph_preview_queue.contains(
+        if self.git_graph_preview_queue.contains(
             generation, self.git_diff_request, &snapshot, index, center, original,
         ) {
             return;
@@ -4639,13 +4639,40 @@ impl Workbench {
                 self.git_diff_loading = false;
                 self.git_diff = Some(preview.text.clone());
                 self.git_graph_compare_patch = preview.patch.clone();
+                self.ensure_graph_full_preview(cx);
                 cx.notify();
                 return;
             }
         }
         let request = CommittedPreviewRequest::new(
             generation, ticket, self.model.root().to_path_buf(), snapshot, index, center, original,
-        );
+        ).with_full(self.git_graph_compare_full);
+        if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
+            self.start_git_compared_file_worker(request, cx);
+        }
+        cx.notify();
+    }
+
+    /// Keep the file ticket (and therefore its find/viewport owner) when
+    /// adding the full-file projection. The already visible patch remains live.
+    fn ensure_graph_full_preview(&mut self, cx: &mut Context<Self>) {
+        use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
+        if !self.git_graph_compare_full || self.git_diff_loading
+            || !self.git_graph_compare_patch.full_deferred() {
+            return;
+        }
+        let (Some(snapshot), Some(index)) = (
+            self.git_branch_comparison.clone(), self.git_graph_compare_selected,
+        ) else { return; };
+        let generation = self.workspace_generation;
+        let ticket = self.git_diff_request;
+        if !self.compared_file_snapshot_is_current(generation, &snapshot, true, index)
+            || self.git_graph_preview_queue.contains(generation, ticket, &snapshot, index, true, false) {
+            return;
+        }
+        let request = CommittedPreviewRequest::new(
+            generation, ticket, self.model.root().to_path_buf(), snapshot, index, true, false,
+        ).with_full(true);
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -4657,10 +4684,23 @@ impl Workbench {
         request: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
         cx: &mut Context<Self>,
     ) {
+        let base = if request.full && !self.git_diff_loading
+            && self.git_diff_request == request.ticket
+            && self.git_graph_compare_selected == Some(request.index)
+            && self.compared_file_snapshot_is_current(
+                request.generation, &request.snapshot, true, request.index,
+            )
+            && self.git_graph_compare_patch.full_deferred()
+        {
+            self.git_diff.clone().map(|text| (text, self.git_graph_compare_patch.clone()))
+        } else {
+            None
+        };
+        let upgrading = base.is_some();
         let worker = request.clone();
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
-                native_git_graph_compare_ui::CachedGraphPreview::load(&worker)
+                native_git_graph_compare_ui::CachedGraphPreview::load(&worker, base)
             }).await;
             view.update(cx, |view, cx| {
                 // Always acknowledge the worker's exit, even when its UI
@@ -4686,19 +4726,26 @@ impl Workbench {
                                 }
                                 view.git_graph_compare_selected = Some(request.index);
                                 view.git_graph_compare_patch = preview.patch.clone();
-                                view.git_graph_compare_scroll
-                                    .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                                if !upgrading {
+                                    view.git_graph_compare_scroll
+                                        .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                                }
                             }
                         }
                         Err(error) => {
                             let message = format!("Git comparison file preview refused: {error}");
-                            view.git_diff = Some(message.clone());
-                            if request.center {
-                                view.git_graph_compare_patch = Arc::new(
-                                    native_git_graph_compare_ui::CenterBranchPatch::parse(&message),
-                                );
-                                view.git_graph_compare_scroll
-                                    .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                            if upgrading {
+                                view.model.set_status(message);
+                                view.git_graph_compare_full = false;
+                            } else {
+                                view.git_diff = Some(message.clone());
+                                if request.center {
+                                    view.git_graph_compare_patch = Arc::new(
+                                        native_git_graph_compare_ui::CenterBranchPatch::parse(&message),
+                                    );
+                                    view.git_graph_compare_scroll
+                                        .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                                }
                             }
                         }
                     }

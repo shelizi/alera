@@ -15,6 +15,7 @@ pub struct CommittedPreviewRequest {
     pub index: usize,
     pub center: bool,
     pub original: bool,
+    pub full: bool,
     cancel: Arc<AtomicBool>,
 }
 
@@ -36,8 +37,14 @@ impl CommittedPreviewRequest {
             index,
             center,
             original,
+            full: false,
             cancel: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn with_full(mut self, full: bool) -> Self {
+        self.full = self.center && !self.original && full;
+        self
     }
 
     pub fn cancellation(&self) -> &AtomicBool {

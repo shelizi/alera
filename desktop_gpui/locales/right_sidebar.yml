@@ -301,6 +301,12 @@ _version: 2
   zh-TW: "完整檔案"
   zh-CN: "完整文件"
   ja: "ファイル全体"
+"Loading full file...":
+  en: "Loading full file..."
+  zh-TW: "正在載入完整檔案..."
+  zh-CN: "正在加载完整文件..."
+  ja: "ファイル全体を読み込み中..."
+
 "Differences only":
   en: "Differences only"
   zh-TW: "僅差異內容"

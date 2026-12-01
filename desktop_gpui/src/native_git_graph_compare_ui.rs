@@ -52,10 +52,10 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 
 /// Immutable patch and hunk index share the same lifetime. The worker builds
 /// this once; drawing the toolbar and moving to adjacent hunks are O(1).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct CenterBranchPatch {
-    rows: Vec<CenterBranchPatchRow>,
-    hunks: Vec<usize>,
+    rows: Arc<Vec<CenterBranchPatchRow>>,
+    hunks: Arc<Vec<usize>>,
     projection: CommittedFileProjection,
 }
 
@@ -67,11 +67,25 @@ impl CenterBranchPatch {
         parsed
     }
 
-    pub(super) fn with_full(patch: &str, full: Result<GitSplitDiffView, String>) -> Self {
+    fn differences(patch: &str) -> Self {
         Self {
-            projection: CommittedFileProjection::new(patch, full),
+            projection: CommittedFileProjection::differences(patch),
             ..Self::from_rows(parse_center_branch_patch_rows(patch))
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_full(patch: &str, full: Result<GitSplitDiffView, String>) -> Self {
+        Self::differences(patch).upgrade_full(full)
+    }
+
+    fn upgrade_full(mut self, full: Result<GitSplitDiffView, String>) -> Self {
+        self.projection = self.projection.with_full(full);
+        self
+    }
+
+    pub(super) fn full_deferred(&self) -> bool {
+        self.projection.full_deferred
     }
 
     fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
@@ -82,7 +96,7 @@ impl CenterBranchPatch {
         let hunks = rows.iter().enumerate()
             .filter_map(|(index, row)| row.hunk.map(|_| index))
             .collect();
-        Self { rows, hunks, ..Self::default() }
+        Self { rows: Arc::new(rows), hunks: Arc::new(hunks), ..Self::default() }
     }
 
     fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
@@ -109,24 +123,34 @@ pub(super) struct CachedGraphPreview {
 impl CachedGraphPreview {
     pub(super) fn load(
         request: &alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
+        base: Option<(String, Arc<CenterBranchPatch>)>,
     ) -> Result<Arc<Self>, String> {
         use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file, original_compared_file};
         request.check()?;
-        let text = if request.original {
-            original_compared_file(&request.root, &request.snapshot, request.index)
+        let (text, mut patch) = if let Some((text, patch)) = base {
+            (text, (*patch).clone())
         } else {
-            diff_compared_file_cancellable(&request.root, &request.snapshot, request.index, request.cancellation())
-        }?;
+            let text = if request.original {
+                original_compared_file(&request.root, &request.snapshot, request.index)
+            } else {
+                diff_compared_file_cancellable(&request.root, &request.snapshot, request.index, request.cancellation())
+            }?;
+            request.check()?;
+            let patch = if request.center && !request.original {
+                CenterBranchPatch::differences(&text)
+            } else if request.center {
+                CenterBranchPatch::parse(&text)
+            } else {
+                CenterBranchPatch::default()
+            };
+            (text, patch)
+        };
         request.check()?;
-        let patch = if request.center && !request.original {
+        if request.full && patch.full_deferred() {
             let full = full_compared_file(&request.root, &request.snapshot, request.index, &text);
             request.check()?;
-            CenterBranchPatch::with_full(&text, full)
-        } else if request.center {
-            CenterBranchPatch::parse(&text)
-        } else {
-            CenterBranchPatch::default()
-        };
+            patch = patch.upgrade_full(full);
+        }
         request.check()?;
         let preview = Arc::new(Self::new(text, patch));
         request.check()?;
@@ -148,9 +172,9 @@ impl CachedGraphPreview {
         }
         let p = &patch.projection;
         let mut bytes = size_of::<Self>() + size_of_val(&patch) + text.capacity()
-            + patch.rows.capacity() * size_of::<CenterBranchPatchRow>()
+            + size_of_val(patch.rows.as_ref()) + patch.rows.capacity() * size_of::<CenterBranchPatchRow>()
             + patch.rows.iter().map(|row| row.text.capacity()).sum::<usize>()
-            + patch.hunks.capacity() * size_of::<usize>()
+            + size_of_val(patch.hunks.as_ref()) + patch.hunks.capacity() * size_of::<usize>()
             + p.full_error.as_ref().map_or(0, String::capacity);
         if let Some(rows) = &p.structured {
             bytes += size_of_val(rows.as_ref()) + rows.capacity() * size_of::<alera_gpui_desktop::git_file_split_diff::GitUnifiedPatchRow>()
@@ -333,7 +357,12 @@ impl Workbench {
         let owner = CompareViewportOwner::Graph(ticket);
         let ready = has_comparison && !preview_loading && !loading && selected_index.is_some();
         let (full, split) = patch.displayed_modes(self.git_graph_compare_full, self.git_graph_compare_split);
-        let full_available = ready && patch.projection.full_rows.is_some();
+        let full_available = ready && (patch.projection.full_rows.is_some() || patch.full_deferred());
+        let full_loading = ready && patch.full_deferred() && self.git_graph_compare_full
+            && comparison.as_ref().zip(selected_index).is_some_and(|(snapshot, index)| {
+                self.git_graph_preview_queue.contains(generation, ticket, snapshot, index, true, false)
+            });
+        let full_selected = full || full_loading;
         let split_available = ready && (full || patch.projection.split_rows.is_some());
         let shared_patch = if ready {
             if full && split {
@@ -462,13 +491,18 @@ impl Workbench {
                                     .child(file_label.unwrap_or_default()))
                                 .child(native_components::compact_action(
                                     "git-graph-content-toggle",
-                                    tr(locale, if full { "Differences only" } else { "Full file" }),
+                                    tr(locale, if full_selected { "Differences only" } else { "Full file" }),
                                     full_available,
                                 ).when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation && view.git_diff_request == ticket
                                         && view.git_graph_compare_center && !view.git_diff_loading
                                         && Arc::ptr_eq(&view.git_graph_compare_patch, &full_patch) {
-                                        view.git_graph_compare_full = !full;
+                                        view.git_graph_compare_full = !full_selected;
+                                        if view.git_graph_compare_full {
+                                            view.ensure_graph_full_preview(cx);
+                                        } else if full_loading {
+                                            view.git_graph_preview_queue.cancel();
+                                        }
                                         cx.notify();
                                     }
                                 }))))
@@ -485,6 +519,10 @@ impl Workbench {
                                     }
                                 }))))
                         )
+                    })
+                    .when(full_loading, |pane| {
+                        pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
+                            .child(tr(locale, "Loading full file...")))
                     })
                     .when_some(mode_notice, |pane, notice| {
                         pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
@@ -694,7 +732,7 @@ mod tests {
         use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, CommittedPreviewRequest};
         let mut queue = CommittedPreviewQueue::default();
         let request = |ticket: u64, index: usize| {
-            CommittedPreviewRequest::new(1, ticket, root.to_path_buf(), snapshot.clone(), index, true, false)
+            CommittedPreviewRequest::new(1, ticket, root.to_path_buf(), snapshot.clone(), index, true, false).with_full(true)
         };
         let first = queue.enqueue(request(1, 0)).unwrap();
         let worker = first.clone();
@@ -703,7 +741,7 @@ mod tests {
         let thread = std::thread::spawn(move || {
             entered_tx.send(()).unwrap();
             resume_rx.recv().unwrap();
-            CachedGraphPreview::load(&worker)
+            CachedGraphPreview::load(&worker, None)
         });
         entered_rx.recv().unwrap();
         for ticket in 2..=128 {
@@ -720,7 +758,7 @@ mod tests {
         let last = queue.start_next().unwrap();
         assert_eq!(last.ticket, 128);
         assert_eq!(last.index, 2);
-        let result = CachedGraphPreview::load(&last).unwrap();
+        let result = CachedGraphPreview::load(&last, None).unwrap();
         assert_eq!(result.text, previews[2].text);
         assert_eq!(result.patch.projection.full_rows, previews[2].patch.projection.full_rows);
         assert_eq!(result.patch.projection.structured, previews[2].patch.projection.structured);
@@ -735,6 +773,120 @@ mod tests {
         assert!(cache.get(1, &snapshot, 0).is_none());
         assert!(cache.get(1, &refreshed, 0).is_none());
         assert!(!cache.insert(1, &snapshot, 0, previews[0].clone(), previews[0].retained_bytes));
+    }
+
+
+    #[test]
+    fn lazy_full_projection_loads_only_on_demand_and_reuses_changed_rows() {
+        use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, CommittedPreviewRequest};
+        use git2::{Repository, Signature};
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repo = Repository::init(root).unwrap();
+        let sig = Signature::now("Test", "test@example.invalid").unwrap();
+        let commit = |updated: bool| {
+            let mut tree = repo.treebuilder(None).unwrap();
+            for (name, count) in [("large.txt", 7000), ("over-limit.txt", 9000)] {
+                let text = (0..count).map(|line| {
+                    let value = if updated && line == 3500 { "new" } else { "old" };
+                    format!("line {line:04} {value}\n")
+                }).collect::<String>();
+                tree.insert(name, repo.blob(text.as_bytes()).unwrap(), 0o100644).unwrap();
+            }
+            tree.insert("binary.bin", repo.blob(if updated { b"\0new\0" } else { b"\0old\0" }).unwrap(), 0o100644).unwrap();
+            let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+            let parent = repo.head().ok().and_then(|head| head.peel_to_commit().ok());
+            let parents = parent.iter().collect::<Vec<_>>();
+            repo.commit(Some("HEAD"), &sig, &sig, "fixture", &tree, &parents).unwrap()
+        };
+        commit(false);
+        let oid = commit(true);
+        let snapshot = Arc::new(compare_commit_files(root, &oid.to_string()).unwrap());
+        let index = |name: &str| snapshot.files.iter().position(|file| file.display_path() == name).unwrap();
+        let request = |index, full| CommittedPreviewRequest::new(
+            1, 1, root.to_path_buf(), snapshot.clone(), index, true, false,
+        ).with_full(full);
+        let large = index("large.txt");
+        let diff = CachedGraphPreview::load(&request(large, false), None).unwrap();
+        assert!(diff.patch.full_deferred());
+        assert!(diff.patch.projection.full_error.is_none());
+        assert!(diff.patch.projection.full_rows.is_none());
+        assert!(diff.patch.projection.full_unified_rows.is_none());
+        assert_eq!(diff.patch.displayed_modes(true, true), (false, true));
+
+        let upgrade = || CachedGraphPreview::load(
+            &request(large, true), Some((diff.text.clone(), diff.patch.clone())),
+        ).unwrap();
+        let full = upgrade();
+        assert!(!full.patch.full_deferred());
+        assert_eq!(full.patch.displayed_modes(true, true), (true, true));
+        assert_eq!(full.patch.projection.full_rows.as_ref().unwrap().len(), 7000);
+        assert_eq!(full.text, diff.text);
+        assert!(Arc::ptr_eq(&full.patch.rows, &diff.patch.rows));
+        assert!(Arc::ptr_eq(&full.patch.hunks, &diff.patch.hunks));
+        assert!(Arc::ptr_eq(full.patch.projection.structured.as_ref().unwrap(), diff.patch.projection.structured.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(full.patch.projection.split_rows.as_ref().unwrap(), diff.patch.projection.split_rows.as_ref().unwrap()));
+        let eager = CachedGraphPreview::load(&request(large, true), None).unwrap();
+        assert_eq!(full.patch.projection.full_rows, eager.patch.projection.full_rows);
+        assert_eq!(full.patch.projection.full_unified_rows, eager.patch.projection.full_unified_rows);
+        assert!(full.retained_bytes > diff.retained_bytes);
+
+        // An upgrade cancelled before dispatch must leave the existing
+        // changed-row projection unchanged and available for a later retry.
+        let mut queue = CommittedPreviewQueue::default();
+        let cancelled = queue.enqueue(request(large, true)).unwrap();
+        queue.cancel();
+        assert_eq!(CachedGraphPreview::load(&cancelled, Some((diff.text.clone(), diff.patch.clone()))).err().as_deref(), Some("Committed preview cancelled"));
+        assert!(diff.patch.full_deferred());
+        assert!(queue.finish(&cancelled));
+
+        for name in ["binary.bin", "over-limit.txt"] {
+            let selected = index(name);
+            let diff = CachedGraphPreview::load(&request(selected, false), None).unwrap();
+            assert!(diff.patch.full_deferred());
+            assert!(diff.patch.projection.full_error.is_none());
+            let failed = CachedGraphPreview::load(
+                &request(selected, true), Some((diff.text.clone(), diff.patch.clone())),
+            ).unwrap();
+            assert!(!failed.patch.full_deferred());
+            assert!(failed.patch.projection.full_error.is_some());
+            assert!(failed.patch.projection.full_rows.is_none());
+            assert_eq!(failed.text, diff.text);
+            assert!(Arc::ptr_eq(&failed.patch.rows, &diff.patch.rows));
+        }
+        let truncated = CenterBranchPatch::differences("@@ -1 +1 @@\n-old\n+new\n... preview truncated");
+        assert!(!truncated.full_deferred());
+        assert!(truncated.projection.full_error.is_some());
+
+        let mut lazy_times = Vec::new();
+        let mut eager_times = Vec::new();
+        let mut upgrade_times = Vec::new();
+        let timed = |full| {
+            let start = Instant::now();
+            let value = black_box(CachedGraphPreview::load(&request(large, full), None).unwrap());
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            assert_eq!(value.patch.full_deferred(), !full);
+            elapsed
+        };
+        for round in 0..7 {
+            if round % 2 == 0 {
+                eager_times.push(timed(true)); lazy_times.push(timed(false));
+            } else {
+                lazy_times.push(timed(false)); eager_times.push(timed(true));
+            }
+            let start = Instant::now();
+            let value = black_box(upgrade());
+            upgrade_times.push(start.elapsed().as_secs_f64() * 1000.);
+            assert_eq!(value.patch.projection.full_rows, eager.patch.projection.full_rows);
+        }
+        lazy_times.sort_by(f64::total_cmp);
+        eager_times.sort_by(f64::total_cmp);
+        upgrade_times.sort_by(f64::total_cmp);
+        println!("LAZY_GRAPH_FULL lines=7000 rounds=7 eager_ms={:.6} lazy_ms={:.6} upgrade_ms={:.6} eager_bytes={} lazy_bytes={}",
+            eager_times[3], lazy_times[3], upgrade_times[3], full.retained_bytes, diff.retained_bytes);
     }
 
 
@@ -818,7 +970,7 @@ mod tests {
         assert_eq!(parsed.rows.len(), 8192);
         let expected = parsed.rows.iter().enumerate()
             .filter_map(|(index, row)| row.hunk.map(|_| index)).collect::<Vec<_>>();
-        assert_eq!(parsed.hunks, expected);
+        assert_eq!(parsed.hunks.as_ref(), &expected);
         assert_eq!(parsed.hunks.len(), 2048);
         for (ordinal, &row) in expected.iter().enumerate() {
             assert_eq!(parsed.hunk_target(if ordinal == 0 { None } else { Some(ordinal - 1) }, true), Some((ordinal, row)));

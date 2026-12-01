@@ -971,6 +971,7 @@ mod tests {
     fn git_file_compare_layout_and_content_controls_have_four_locales() {
         for label in [
             "Full file",
+            "Loading full file...",
             "Differences only",
             "Side-by-side view",
             "Unified view",

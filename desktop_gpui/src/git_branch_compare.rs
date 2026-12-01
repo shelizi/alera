@@ -729,13 +729,15 @@ pub fn full_compared_file(
 
 /// Immutable row projections shared by Graph's production viewport and
 /// native interaction tests. Each layout uses the same selected-file patch.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct CommittedFileProjection {
     pub structured: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitUnifiedPatchRow>>>,
     pub split_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitSplitDiffRow>>>,
     pub full_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitSplitDiffRow>>>,
     pub full_unified_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitDiffCell>>>,
     pub full_error: Option<String>,
+    /// The committed blobs have not been requested yet. This is not an error.
+    pub full_deferred: bool,
 }
 
 impl CommittedFileProjection {
@@ -743,26 +745,44 @@ impl CommittedFileProjection {
         patch: &str,
         full: Result<crate::git_file_split_diff::GitSplitDiffView, String>,
     ) -> Self {
-        use crate::git_file_split_diff::{
-            align_git_file_patch, flatten_full_file_rows, project_unified_patch,
-        };
+        Self::differences(patch).with_full(full)
+    }
+
+    /// Build only the changed rows and hunk metadata. Full-file work is
+    /// intentionally deferred until the user requests it.
+    pub fn differences(patch: &str) -> Self {
+        use crate::git_file_split_diff::{align_git_file_patch, project_unified_patch};
         use std::sync::Arc;
         let aligned = align_git_file_patch(patch);
-        let mut projection = Self {
+        let truncated = patch.ends_with("\n... preview truncated");
+        Self {
             structured: project_unified_patch(patch, &aligned.rows).map(Arc::new),
             // Preserve the raw truncation warning rather than presenting a
             // partial last line as an apparently complete two-column patch.
-            split_rows: (!patch.ends_with("\n... preview truncated")).then(|| Arc::new(aligned.rows)),
+            split_rows: (!truncated).then(|| Arc::new(aligned.rows)),
+            full_deferred: !truncated,
+            full_error: truncated.then(|| "Git patch was truncated; full-file preview is unavailable".into()),
             ..Self::default()
-        };
+        }
+    }
+
+    /// Upgrade the existing immutable changed-row projection. Arc clones
+    /// retain the exact same split/unified allocations.
+    pub fn with_full(mut self, full: Result<crate::git_file_split_diff::GitSplitDiffView, String>) -> Self {
+        use crate::git_file_split_diff::flatten_full_file_rows;
+        use std::sync::Arc;
+        self.full_deferred = false;
+        self.full_rows = None;
+        self.full_unified_rows = None;
+        self.full_error = None;
         match full {
             Ok(full) => {
-                projection.full_unified_rows = Some(Arc::new(flatten_full_file_rows(&full)));
-                projection.full_rows = Some(Arc::new(full.rows));
+                self.full_unified_rows = Some(Arc::new(flatten_full_file_rows(&full)));
+                self.full_rows = Some(Arc::new(full.rows));
             }
-            Err(error) => projection.full_error = Some(error),
+            Err(error) => self.full_error = Some(error),
         }
-        projection
+        self
     }
 
     pub fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
