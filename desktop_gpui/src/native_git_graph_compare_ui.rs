@@ -5,7 +5,7 @@ use super::*;
 use crate::native_git_compare_viewport::CompareViewportOwner;
 use alera_gpui_desktop::git_branch_compare::CommittedFileProjection;
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, project_unified_patch, GitSplitDiffView,
+    align_git_file_patch, project_unified_patch, FullFilePageInfo, GitSplitDiffView,
 };
 use alera_gpui_desktop::native_i18n::tr;
 use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction};
@@ -57,6 +57,7 @@ pub(super) struct CenterBranchPatch {
     rows: Arc<Vec<CenterBranchPatchRow>>,
     hunks: Arc<Vec<usize>>,
     projection: CommittedFileProjection,
+    pub(super) full_page: Option<FullFilePageInfo>,
 }
 
 impl CenterBranchPatch {
@@ -125,7 +126,7 @@ impl CachedGraphPreview {
         request: &alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
         base: Option<(String, Arc<CenterBranchPatch>)>,
     ) -> Result<Arc<Self>, String> {
-        use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file, original_compared_file};
+        use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file_preview, original_compared_file};
         request.check()?;
         let (text, mut patch) = if let Some((text, patch)) = base {
             (text, (*patch).clone())
@@ -146,10 +147,20 @@ impl CachedGraphPreview {
             (text, patch)
         };
         request.check()?;
-        if request.full && patch.full_deferred() {
-            let full = full_compared_file(&request.root, &request.snapshot, request.index, &text);
+        if request.full && (patch.full_deferred() || request.page.is_some()) {
+            let full = full_compared_file_preview(
+                &request.root, &request.snapshot, request.index, &text, request.page, || request.check(),
+            );
             request.check()?;
-            patch = patch.upgrade_full(full);
+            match full {
+                Ok(full) => {
+                    patch.full_page = full.page;
+                    patch = patch.upgrade_full(Ok(full.view));
+                }
+                // Preserve the previously verified visible page on failure.
+                Err(error) if request.page.is_some() => return Err(error),
+                Err(error) => patch = patch.upgrade_full(Err(error)),
+            }
         }
         request.check()?;
         let preview = Arc::new(Self::new(text, patch));
@@ -362,6 +373,12 @@ impl Workbench {
             && comparison.as_ref().zip(selected_index).is_some_and(|(snapshot, index)| {
                 self.git_graph_preview_queue.contains(generation, ticket, snapshot, index, true, false)
             });
+        let page_info = (ready && full).then_some(patch.full_page).flatten();
+        let page_loading = page_info.is_some()
+            && comparison.as_ref().zip(selected_index).is_some_and(|(snapshot, index)| {
+                self.git_graph_preview_queue.contains(generation, ticket, snapshot, index, true, false)
+            });
+        let page_patch = patch.clone();
         let full_selected = full || full_loading;
         let split_available = ready && (full || patch.projection.split_rows.is_some());
         let shared_patch = if ready {
@@ -500,7 +517,7 @@ impl Workbench {
                                         view.git_graph_compare_full = !full_selected;
                                         if view.git_graph_compare_full {
                                             view.ensure_graph_full_preview(cx);
-                                        } else if full_loading {
+                                        } else if full_loading || page_loading {
                                             view.git_graph_preview_queue.cancel();
                                         }
                                         cx.notify();
@@ -520,7 +537,49 @@ impl Workbench {
                                 }))))
                         )
                     })
-                    .when(full_loading, |pane| {
+                    .when_some(page_info, |pane, page| {
+                        let previous = page_patch.clone();
+                        let next = page_patch.clone();
+                        let first = page_patch.clone();
+                        let last = page_patch.clone();
+                        let changed = page_patch.clone();
+                        let visible = page.visible_rows();
+                        pane.child(
+                            div().flex().flex_wrap().items_center().flex_shrink_0().gap_1().px_2().py_1()
+                                .border_b_1().border_color(rgb(BORDER))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                                    "{} {}/{} | {} {}-{} / {}",
+                                    tr(locale, "Page"), page.page + 1, page.page_count(),
+                                    tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows,
+                                )))
+                                .child(native_components::compact_action("graph-first-page", tr(locale, "First page"), !page_loading && page.page > 0)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.request_graph_full_page(0, &first, generation, ticket, cx);
+                                    })))
+                                .child(native_components::compact_action("graph-prev-page", tr(locale, "Previous page"), !page_loading && page.page > 0)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        if let Some(target) = page.page.checked_sub(1) {
+                                            view.request_graph_full_page(target, &previous, generation, ticket, cx);
+                                        }
+                                    })))
+                                .child(native_components::compact_action("graph-next-page", tr(locale, "Next page"), !page_loading && page.page + 1 < page.page_count())
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.request_graph_full_page(page.page + 1, &next, generation, ticket, cx);
+                                    })))
+                                .child(native_components::compact_action("graph-last-page", tr(locale, "Last page"), !page_loading && page.page + 1 < page.page_count())
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.request_graph_full_page(page.page_count() - 1, &last, generation, ticket, cx);
+                                    })))
+                                .when_some(page.first_change_page, |bar, target| {
+                                    bar.child(native_components::compact_action("graph-first-change-page", tr(locale, "First change page"), !page_loading && page.page != target)
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.request_graph_full_page(target, &changed, generation, ticket, cx);
+                                        })))
+                                })
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search and navigation are limited to this page")))
+                        )
+                    })
+                    .when(full_loading || page_loading, |pane| {
                         pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
                             .child(tr(locale, "Loading full file...")))
                     })
@@ -843,7 +902,40 @@ mod tests {
         assert!(diff.patch.full_deferred());
         assert!(queue.finish(&cancelled));
 
-        for name in ["binary.bin", "over-limit.txt"] {
+
+        let big_index = index("over-limit.txt");
+        let paged = CachedGraphPreview::load(&request(big_index, true), None).unwrap();
+        let info = paged.patch.full_page.unwrap();
+        assert_eq!(info.total_rows, 9000);
+        assert_eq!(info.page_count(), 18);
+        assert_eq!(info.first_change_page, Some(6));
+        assert_eq!(paged.patch.projection.full_rows.as_ref().unwrap().len(), 512);
+        assert_eq!(paged.patch.displayed_modes(true, true), (true, true));
+        let changed = CachedGraphPreview::load(
+            &request(big_index, true).with_page(info.first_change_page.unwrap()),
+            Some((paged.text.clone(), paged.patch.clone())),
+        ).unwrap();
+        assert_eq!(changed.patch.full_page.unwrap().page, 6);
+        assert!(changed.patch.projection.full_rows.as_ref().unwrap().iter().any(|row| {
+            row.new.as_ref().is_some_and(|cell| cell.line == 3501 && cell.text.contains("new"))
+        }));
+        assert!(Arc::ptr_eq(paged.patch.projection.split_rows.as_ref().unwrap(), changed.patch.projection.split_rows.as_ref().unwrap()));
+        assert_eq!(paged.text, changed.text);
+        let last = CachedGraphPreview::load(
+            &request(big_index, true).with_page(info.page_count() - 1),
+            Some((changed.text.clone(), changed.patch.clone())),
+        ).unwrap();
+        assert_eq!(last.patch.projection.full_rows.as_ref().unwrap().last().unwrap().new.as_ref().unwrap().line, 9000);
+        assert_eq!(last.patch.projection.full_rows.as_ref().unwrap().len(), 296);
+        assert!(CachedGraphPreview::load(
+            &request(big_index, true).with_page(info.page_count()),
+            Some((last.text.clone(), last.patch.clone())),
+        ).is_err());
+        assert_eq!(last.patch.full_page.unwrap().page, 17);
+        println!("PAGED_GRAPH_FULL rows=9000 pages={} first_change_page={} first_page_bytes={} last_page_bytes={}",
+            info.page_count(), info.first_change_page.unwrap() + 1, paged.retained_bytes, last.retained_bytes);
+
+        for name in ["binary.bin"] {
             let selected = index(name);
             let diff = CachedGraphPreview::load(&request(selected, false), None).unwrap();
             assert!(diff.patch.full_deferred());

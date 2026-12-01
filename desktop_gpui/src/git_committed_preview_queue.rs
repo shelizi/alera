@@ -16,6 +16,7 @@ pub struct CommittedPreviewRequest {
     pub center: bool,
     pub original: bool,
     pub full: bool,
+    pub page: Option<usize>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -38,12 +39,21 @@ impl CommittedPreviewRequest {
             center,
             original,
             full: false,
+            page: None,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn with_full(mut self, full: bool) -> Self {
         self.full = self.center && !self.original && full;
+        self
+    }
+
+    pub fn with_page(mut self, page: usize) -> Self {
+        if self.center && !self.original {
+            self.full = true;
+            self.page = Some(page);
+        }
         self
     }
 

@@ -669,14 +669,17 @@ fn diff_compared_file_checked(
     Ok(result)
 }
 
+const MAX_FULL_FILE_BYTES: usize = 256 * 1024;
+const MAX_PAGED_FULL_FILE_BYTES: usize = 4 * 1024 * 1024;
+
 /// Load the exact committed text on one side of the selected delta. Missing
 /// sides are represented only by an explicit add/delete or root comparison.
 fn committed_comparison_text(
     repo: &Repository,
     oid: &str,
     path: Option<&Path>,
+    max_bytes: usize,
 ) -> Result<String, String> {
-    const MAX_FULL_FILE_BYTES: usize = 256 * 1024;
     let path = path.ok_or("Comparison has no committed file path")?;
     if !safe_git_path(path) {
         return Err("Unsafe Git comparison path".into());
@@ -689,9 +692,19 @@ fn committed_comparison_text(
     if !matches!(entry.filemode(), 0o100644 | 0o100755) {
         return Err("Full-file preview requires regular committed text files".into());
     }
+    let limit_error = || format!("Committed file exceeds {} KiB full-file preview limit", max_bytes / 1024);
+    // Check object metadata before inflating an arbitrarily large blob.
+    let (size, kind) = repo.odb().and_then(|odb| odb.read_header(entry.id()))
+        .map_err(|error| error.to_string())?;
+    if kind != git2::ObjectType::Blob {
+        return Err("Full-file preview requires regular committed text files".into());
+    }
+    if size > max_bytes {
+        return Err(limit_error());
+    }
     let blob = repo.find_blob(entry.id()).map_err(|error| error.to_string())?;
-    if blob.content().len() > MAX_FULL_FILE_BYTES {
-        return Err("Committed file exceeds 256 KiB full-file preview limit".into());
+    if blob.content().len() > max_bytes {
+        return Err(limit_error());
     }
     if blob.is_binary() || blob.content().contains(&0) {
         return Err("Committed file is binary; use Differences only".into());
@@ -709,6 +722,48 @@ pub fn full_compared_file(
     index: usize,
     patch: &str,
 ) -> Result<crate::git_file_split_diff::GitSplitDiffView, String> {
+    let (old, new) = committed_comparison_texts(root, comparison, index, patch, MAX_FULL_FILE_BYTES, &|| Ok(()))?;
+    crate::git_file_split_diff::expand_git_patch_to_full_file(patch, &old, &new)
+}
+
+/// Keep the legacy bounded whole-file API intact. Graph may opt into paging
+/// using a larger (but still bounded) blob/line budget and the same verifier.
+pub fn full_compared_file_preview(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+    page: Option<usize>,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<crate::git_file_split_diff::FullFilePreview, String> {
+    use crate::git_file_split_diff::{expand_git_patch_to_full_file_window, MAX_FULL_FILE_LINES};
+    let (old, new) = committed_comparison_texts(root, comparison, index, patch, MAX_PAGED_FULL_FILE_BYTES, &check)?;
+    let needs_page = old.len() > MAX_FULL_FILE_BYTES || new.len() > MAX_FULL_FILE_BYTES
+        || old.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES
+        || new.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES;
+    if let Some(page) = page {
+        return expand_git_patch_to_full_file_window(patch, &old, &new, Some(page), check);
+    }
+    if !needs_page {
+        match expand_git_patch_to_full_file_window(patch, &old, &new, None, &check) {
+            // Both sides can fit independently while the aligned row count
+            // exceeds the whole-file viewport limit.
+            Err(error) if error == "Full-file comparison exceeds 8,192 rows; use Differences only" => {}
+            result => return result,
+        }
+    }
+    expand_git_patch_to_full_file_window(patch, &old, &new, Some(0), check)
+}
+
+fn committed_comparison_texts(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+    max_bytes: usize,
+    check: &impl Fn() -> Result<(), String>,
+) -> Result<(String, String), String> {
+    check()?;
     let selected = comparison.files.get(index).ok_or("Comparison file index is stale")?;
     if patch.ends_with("\n... preview truncated") {
         return Err("Git patch was truncated; full-file preview is unavailable".into());
@@ -717,14 +772,16 @@ pub fn full_compared_file(
     let old = if selected.status == "A" {
         String::new()
     } else {
-        committed_comparison_text(&repo, &comparison.source_oid, selected.old_path.as_deref())?
+        committed_comparison_text(&repo, &comparison.source_oid, selected.old_path.as_deref(), max_bytes)?
     };
+    check()?;
     let new = if selected.status == "D" {
         String::new()
     } else {
-        committed_comparison_text(&repo, &comparison.target_oid, selected.new_path.as_deref())?
+        committed_comparison_text(&repo, &comparison.target_oid, selected.new_path.as_deref(), max_bytes)?
     };
-    crate::git_file_split_diff::expand_git_patch_to_full_file(patch, &old, &new)
+    check()?;
+    Ok((old, new))
 }
 
 /// Immutable row projections shared by Graph's production viewport and

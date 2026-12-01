@@ -4679,6 +4679,35 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Page navigation keeps the same file ticket and the visible old page
+    /// until the new page has been verified. The worker owns all Git reads.
+    fn request_graph_full_page(
+        &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+        generation: u64, ticket: u64, cx: &mut Context<Self>,
+    ) {
+        use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
+        if self.workspace_generation != generation || self.git_diff_request != ticket
+            || !self.git_graph_compare_full || self.git_diff_loading
+            || !Arc::ptr_eq(&self.git_graph_compare_patch, expected)
+            || expected.full_page.is_none_or(|info| page == info.page || page >= info.page_count())
+        {
+            return;
+        }
+        let (Some(snapshot), Some(index)) = (self.git_branch_comparison.clone(), self.git_graph_compare_selected)
+            else { return; };
+        if !self.compared_file_snapshot_is_current(generation, &snapshot, true, index)
+            || self.git_graph_preview_queue.contains(generation, ticket, &snapshot, index, true, false) {
+            return;
+        }
+        let request = CommittedPreviewRequest::new(
+            generation, ticket, self.model.root().to_path_buf(), snapshot, index, true, false,
+        ).with_page(page);
+        if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
+            self.start_git_compared_file_worker(request, cx);
+        }
+        cx.notify();
+    }
+
     fn start_git_compared_file_worker(
         &mut self,
         request: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
@@ -4690,7 +4719,7 @@ impl Workbench {
             && self.compared_file_snapshot_is_current(
                 request.generation, &request.snapshot, true, request.index,
             )
-            && self.git_graph_compare_patch.full_deferred()
+            && (self.git_graph_compare_patch.full_deferred() || request.page.is_some())
         {
             self.git_diff.clone().map(|text| (text, self.git_graph_compare_patch.clone()))
         } else {
@@ -4725,6 +4754,12 @@ impl Workbench {
                                     );
                                 }
                                 view.git_graph_compare_selected = Some(request.index);
+                                if request.page.is_some() {
+                                    // The key identifies a layout, not a page. Never
+                                    // reuse a viewport's old rows or search index.
+                                    let owner = native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket);
+                                    view.git_compare_viewports.retain(|key, _| !(key.owner == owner && key.full));
+                                }
                                 view.git_graph_compare_patch = preview.patch.clone();
                                 if !upgrading {
                                     view.git_graph_compare_scroll
@@ -4736,7 +4771,9 @@ impl Workbench {
                             let message = format!("Git comparison file preview refused: {error}");
                             if upgrading {
                                 view.model.set_status(message);
-                                view.git_graph_compare_full = false;
+                                if request.page.is_none() {
+                                    view.git_graph_compare_full = false;
+                                }
                             } else {
                                 view.git_diff = Some(message.clone());
                                 if request.center {

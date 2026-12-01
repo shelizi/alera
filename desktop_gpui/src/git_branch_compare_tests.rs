@@ -686,3 +686,66 @@ fn cancelled_patch_read_never_returns_partial_output() {
         diff_compared_file(dir.path(), &snapshot, 0).unwrap()
     );
 }
+
+#[test]
+fn paged_committed_preview_supports_larger_blobs_and_keeps_hard_limits() {
+    use crate::git_file_split_diff::FULL_FILE_PAGE_ROWS;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = Repository::init(root).unwrap();
+    let mut old = repo.treebuilder(None).unwrap();
+    let mut new = repo.treebuilder(None).unwrap();
+    let mut before = String::new();
+    let mut after = String::new();
+    for line in 1..=60_000 {
+        let value = format!("record {line:06} unchanged source line\n");
+        before.push_str(&value);
+        if line == 30_001 {
+            after.push_str("record 030001 new source line\n");
+        } else {
+            after.push_str(&value);
+        }
+    }
+    assert!(before.len() > MAX_FULL_FILE_BYTES);
+    assert!(before.len() < MAX_PAGED_FULL_FILE_BYTES);
+    fixture_blob(&repo, &mut old, "large.txt", before.as_bytes(), 0o100644);
+    fixture_blob(&repo, &mut new, "large.txt", after.as_bytes(), 0o100644);
+    // Metadata-only changes keep the patch short, exercising the actual
+    // committed object size/line bounds independently of patch truncation.
+    let excessive_bytes = "a".repeat(MAX_PAGED_FULL_FILE_BYTES + 1);
+    fixture_blob(&repo, &mut old, "huge.txt", excessive_bytes.as_bytes(), 0o100644);
+    fixture_blob(&repo, &mut new, "huge.txt", excessive_bytes.as_bytes(), 0o100755);
+    let excessive_lines = "\n".repeat(crate::git_file_split_diff::MAX_PAGED_FULL_FILE_LINES + 1);
+    fixture_blob(&repo, &mut old, "many.txt", excessive_lines.as_bytes(), 0o100644);
+    fixture_blob(&repo, &mut new, "many.txt", excessive_lines.as_bytes(), 0o100755);
+    commit_fixture_tree(&repo, old.write().unwrap(), "base");
+    let target = commit_fixture_tree(&repo, new.write().unwrap(), "target");
+    let snapshot = compare_commit_files(root, &target.to_string()).unwrap();
+    let index = |name| snapshot.files.iter().position(|file| file.display_path() == name).unwrap();
+    let i = index("large.txt");
+    let patch = diff_compared_file(root, &snapshot, i).unwrap();
+    assert!(full_compared_file(root, &snapshot, i, &patch).is_err());
+    let started = std::time::Instant::now();
+    let first = full_compared_file_preview(root, &snapshot, i, &patch, None, || Ok(())).unwrap();
+    let first_ms = started.elapsed().as_secs_f64() * 1000.;
+    let info = first.page.unwrap();
+    assert_eq!(info.total_rows, 60_000);
+    assert_eq!(info.first_change_page, Some(30_000 / FULL_FILE_PAGE_ROWS));
+    assert_eq!(first.view.rows.len(), FULL_FILE_PAGE_ROWS);
+    let started = std::time::Instant::now();
+    let changed = full_compared_file_preview(root, &snapshot, i, &patch, info.first_change_page, || Ok(())).unwrap();
+    let change_ms = started.elapsed().as_secs_f64() * 1000.;
+    assert!(changed.view.rows.iter().any(|row| row.new.as_ref().is_some_and(|cell| {
+        cell.line == 30_001 && cell.text == "record 030001 new source line"
+    })));
+    let last = full_compared_file_preview(root, &snapshot, i, &patch, Some(info.page_count() - 1), || Ok(())).unwrap();
+    assert_eq!(last.view.rows.last().unwrap().new.as_ref().unwrap().line, 60_000);
+    for (name, limit) in [("huge.txt", "4096 KiB"), ("many.txt", "200,000 lines")] {
+        let i = index(name);
+        let patch = diff_compared_file(root, &snapshot, i).unwrap();
+        let error = full_compared_file_preview(root, &snapshot, i, &patch, None, || Ok(())).unwrap_err();
+        assert!(error.contains(limit), "{name}: {error}");
+    }
+    println!("PAGED_LARGE_GIT_BLOB bytes={} lines=60000 pages={} visible_rows={} first_ms={first_ms:.3} changed_ms={change_ms:.3}",
+        before.len(), info.page_count(), FULL_FILE_PAGE_ROWS);
+}
