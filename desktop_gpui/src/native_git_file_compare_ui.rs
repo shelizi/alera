@@ -8,7 +8,7 @@ use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, split_context_folds, unified_context_folds, CompareDisplayRow, GitDiffCell, GitSplitDiffRow,
+    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, split_context_folds, unified_context_folds, split_overview_kinds, unified_overview_kinds, CompareOverviewKind, CompareDisplayRow, GitDiffCell, GitSplitDiffRow,
 };
 use alera_gpui_desktop::native_i18n::tr;
 
@@ -19,11 +19,13 @@ impl Workbench {
         changes: impl FnOnce() -> Vec<usize>,
         source_len: usize,
         folds: impl FnOnce() -> Vec<std::ops::Range<usize>>,
+        kinds: impl FnOnce() -> Vec<CompareOverviewKind>,
         cells: impl Iterator<Item = &'a GitDiffCell>,
         window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> CompareViewport {
         self.git_compare_viewports.entry(key).or_insert_with(|| {
-            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds())
+            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds(), kinds(), cx.focus_handle())
         }).clone()
     }
 
@@ -45,13 +47,15 @@ impl Workbench {
                 .child(format!("{} {selected}/{count}", tr(locale, "Difference"))))
             .child(native_components::compact_action(
                 format!("compare-prev-{scope}"), tr(locale, "Previous difference"), previous.target(false).is_some(),
-            ).on_click(cx.listener(move |_, _, _, cx| {
+            ).on_click(cx.listener(move |_, _, window, cx| {
+                window.focus(&previous.focus, cx);
                 previous.navigate(false);
                 cx.notify();
             })))
             .child(native_components::compact_action(
                 format!("compare-next-{scope}"), tr(locale, "Next difference"), next.target(true).is_some(),
-            ).on_click(cx.listener(move |_, _, _, cx| {
+            ).on_click(cx.listener(move |_, _, window, cx| {
+                window.focus(&next.focus, cx);
                 next.navigate(true);
                 cx.notify();
             })))
@@ -98,8 +102,10 @@ impl Workbench {
             || split_change_starts(&rows),
             rows.len(),
             || if full { split_context_folds(&rows) } else { Vec::new() },
+            || split_overview_kinds(&rows),
             rows.iter().flat_map(|row| [&row.old, &row.new].into_iter().flatten()),
             window,
+            cx,
         );
         let navigation = self.render_compare_navigation(&viewport, &scope, cx);
         let horizontal = viewport.horizontal.clone();
@@ -155,7 +161,7 @@ impl Workbench {
                         .border_l_1().border_color(rgb(BORDER))
                         .child("Current working file \u{00b7} new")),
             )
-            .child(render_compare_body(list, &viewport))
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
             .into_any_element()
     }
 
@@ -182,7 +188,7 @@ impl Workbench {
                 .when(!embedded, |node| node.h(px(418.)))
                 .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
-        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), rows.iter(), window);
+        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), rows.iter(), window, cx);
         let navigation = self.render_compare_navigation(&viewport, &scope, cx);
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
@@ -219,7 +225,7 @@ impl Workbench {
                 .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
                 .text_xs().text_color(rgb(MUTED))
                 .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
-            .child(render_compare_body(list, &viewport))
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
             .into_any_element()
     }
 

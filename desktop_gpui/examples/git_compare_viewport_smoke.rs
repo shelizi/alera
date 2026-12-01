@@ -8,8 +8,8 @@ mod native_git_compare_viewport;
 mod native_ui_theme;
 
 use alera_gpui_desktop::git_file_split_diff::{
-    expand_git_patch_to_full_file, split_change_starts, split_context_folds, CompareDisplayRow,
-    GitSplitDiffRow,
+    expand_git_patch_to_full_file, split_change_starts, split_context_folds, split_overview_kinds,
+    CompareDisplayRow, GitSplitDiffRow,
 };
 use alera_gpui_desktop::visual_tokens::{BG, BORDER};
 use gpui::{
@@ -19,9 +19,9 @@ use gpui::{
 };
 use gpui_kit::{base::ScrollbarHandle, component::button::Button};
 use native_git_compare_viewport::{
-    measure_compare_code_width, render_compare_body, render_compare_fold_row,
-    render_git_compare_cell, CompareViewport, CompareViewportKey, CompareViewportOwner,
-    COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
+    install_compare_key_bindings, measure_compare_code_width, render_compare_body,
+    render_compare_fold_row, render_git_compare_cell, CompareViewport, CompareViewportKey,
+    CompareViewportOwner, COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -180,7 +180,12 @@ impl Render for Harness {
                             })),
                     ),
             )
-            .child(render_compare_body(list, &self.viewport))
+            .child(render_compare_body(
+                list,
+                &self.viewport,
+                "smoke",
+                cx.entity_id(),
+            ))
     }
 }
 
@@ -435,6 +440,60 @@ fn step(
                 "collapsed navigation missed source change",
             )?;
             println!("PASS context-fold navigation after expand/collapse all");
+            let buckets = this.viewport.overview_buckets(100);
+            require(
+                Rc::ptr_eq(&buckets, &this.viewport.overview_buckets(100)),
+                "overview cache not reused",
+            )?;
+            require(
+                buckets
+                    .iter()
+                    .any(|bucket| bucket.kind.removed && bucket.kind.added),
+                "replacement not represented in both lanes",
+            )?;
+            this.rendered.borrow_mut().clear();
+        }
+        9 => {
+            require(
+                this.viewport.selected.get() == Some(1),
+                "overview click did not select second change",
+            )?;
+            require(
+                this.rendered.borrow().contains(&150),
+                "overview click did not render second change",
+            )?;
+            require(
+                this.other.selected.get() == Some(0),
+                "overview click leaked into another tab",
+            )?;
+            require(
+                this.viewport.focus.is_focused(window),
+                "overview click did not focus compare body",
+            )?;
+            this.rendered.borrow_mut().clear();
+            println!("PASS native overview click and scoped focus");
+        }
+        10 => {
+            require(
+                this.viewport.selected.get() == Some(0),
+                "Shift+F7 did not navigate to first difference",
+            )?;
+            require(
+                this.rendered.borrow().contains(&5),
+                "keyboard previous did not render first change",
+            )?;
+            this.rendered.borrow_mut().clear();
+        }
+        11 => {
+            require(
+                this.viewport.selected.get() == Some(1),
+                "F7 did not navigate to next difference",
+            )?;
+            require(
+                this.rendered.borrow().contains(&150),
+                "keyboard next did not render second change",
+            )?;
+            println!("PASS native F7 / Shift+F7 keyboard navigation");
         }
         _ => {}
     }
@@ -448,6 +507,7 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            install_compare_key_bindings(cx);
             native_ui_theme::install_alera_dark_theme(cx);
             let bounds = Bounds::centered(None, size(px(700.), px(400.)), cx);
             let (handle, model) = gpui_kit::open_window(
@@ -473,9 +533,18 @@ fn main() {
                         width,
                         rows.len(),
                         folds.clone(),
+                        split_overview_kinds(&rows),
+                        cx.focus_handle(),
                     );
-                    let other =
-                        CompareViewport::new(key(2, false), changes, width, rows.len(), folds);
+                    let other = CompareViewport::new(
+                        key(2, false),
+                        changes,
+                        width,
+                        rows.len(),
+                        folds,
+                        split_overview_kinds(&rows),
+                        cx.focus_handle(),
+                    );
                     // Start the scrolling regression with all context visible,
                     // then exercise the folded projection and native controls.
                     viewport.toggle_all_folds();
@@ -493,7 +562,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(700.), px(400.))))
                 .expect("resize initial window");
             cx.spawn(async move |cx| {
-                for index in 0..9 {
+                for index in 0..12 {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
@@ -514,6 +583,25 @@ fn main() {
                                 cx,
                                 bounds.origin.x + bounds.size.width / 2.,
                                 bounds.origin.y + bounds.size.height / 2.,
+                            );
+                        }
+                        if index == 8 {
+                            let this = model.read(cx);
+                            let bounds = this.viewport.horizontal.viewport_bounds();
+                            let fraction = (this.viewport.display_for_source(150).unwrap() as f32
+                                + 0.5)
+                                / this.viewport.rows().len() as f32;
+                            click(
+                                window,
+                                cx,
+                                bounds.right() + px(10.),
+                                bounds.top() + bounds.size.height * fraction,
+                            );
+                        } else if index == 9 || index == 10 {
+                            window.dispatch_keystroke(
+                                gpui::Keystroke::parse(if index == 9 { "shift-f7" } else { "f7" })
+                                    .expect("valid navigation shortcut"),
+                                cx,
                             );
                         }
                         Ok::<(), String>(())

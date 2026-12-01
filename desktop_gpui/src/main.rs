@@ -19184,6 +19184,7 @@ fn main() {
                 KeyBinding::new("shift-f7", ConflictPreviousDifference, Some("AleraGpuiConflict")),
                 KeyBinding::new("alt-u", ConflictToggleContext, Some("AleraGpuiConflict")),
             ]);
+            native_git_compare_viewport::install_compare_key_bindings(cx);
             native_keyboard_settings_ui::install_shared_keymap(&Default::default(), cx)
                 .expect("install Classic-compatible default keymap");
             let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);

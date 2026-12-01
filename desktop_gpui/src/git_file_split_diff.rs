@@ -680,11 +680,202 @@ impl CompareContextProjection {
     }
 }
 
+/// Two independent lanes retain both kinds of edits when several source rows
+/// project to a single overview pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CompareOverviewKind {
+    pub removed: bool,
+    pub added: bool,
+}
+
+impl CompareOverviewKind {
+    fn include(&mut self, kind: GitDiffCellKind) {
+        match kind {
+            GitDiffCellKind::Removed => self.removed = true,
+            GitDiffCellKind::Added => self.added = true,
+            GitDiffCellKind::Context => {}
+        }
+    }
+
+    fn changed(self) -> bool {
+        self.removed || self.added
+    }
+}
+
+pub fn split_overview_kinds(rows: &[GitSplitDiffRow]) -> Vec<CompareOverviewKind> {
+    rows.iter()
+        .map(|row| {
+            let mut kind = CompareOverviewKind::default();
+            for cell in [&row.old, &row.new].into_iter().flatten() {
+                kind.include(cell.kind);
+            }
+            kind
+        })
+        .collect()
+}
+
+pub fn unified_overview_kinds(rows: &[GitDiffCell]) -> Vec<CompareOverviewKind> {
+    rows.iter()
+        .map(|cell| {
+            let mut kind = CompareOverviewKind::default();
+            kind.include(cell.kind);
+            kind
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CompareOverviewBucket {
+    pub kind: CompareOverviewKind,
+    /// An actual changed display row, not a rounded approximate line.
+    pub target: Option<usize>,
+}
+
+pub const MAX_OVERVIEW_BUCKETS: usize = 1024;
+
+/// Aggregate the projected rows into a bounded pixel-scale overview. Each
+/// changed row occupies at least one bucket, including one-line changes in a
+/// long file. Both lanes survive collisions, and clicks can resolve to a real
+/// changed row even when several changes share one pixel.
+pub fn compare_overview_buckets(
+    rows: &[CompareDisplayRow],
+    kinds: &[CompareOverviewKind],
+    count: usize,
+) -> Vec<CompareOverviewBucket> {
+    let count = count.min(MAX_OVERVIEW_BUCKETS);
+    let mut buckets = vec![CompareOverviewBucket::default(); count];
+    if rows.is_empty() || count == 0 {
+        return buckets;
+    }
+    for (display, row) in rows.iter().enumerate() {
+        let CompareDisplayRow::Source(source) = *row else {
+            continue;
+        };
+        let Some(kind) = kinds.get(source).copied().filter(|kind| kind.changed()) else {
+            continue;
+        };
+        let first = display * count / rows.len();
+        let end = ((display + 1) * count).div_ceil(rows.len()).min(count);
+        for bucket in &mut buckets[first..end] {
+            bucket.kind.removed |= kind.removed;
+            bucket.kind.added |= kind.added;
+            bucket.target.get_or_insert(display);
+        }
+    }
+    buckets
+}
+
+pub fn overview_target(
+    buckets: &[CompareOverviewBucket],
+    row_count: usize,
+    fraction: f32,
+) -> Option<usize> {
+    if row_count == 0 || !fraction.is_finite() {
+        return None;
+    }
+    let fraction = fraction.clamp(0., 1.);
+    if !buckets.is_empty() {
+        let index = ((fraction * buckets.len() as f32) as usize).min(buckets.len() - 1);
+        if let Some(target) = buckets[index].target.filter(|&target| target < row_count) {
+            return Some(target);
+        }
+    }
+    Some(((fraction * row_count as f32) as usize).min(row_count - 1))
+}
+
+/// Current viewport relative to the projected document, even when every row
+/// fits and the native scrollbar is absent.
+pub fn overview_viewport(row_count: usize, top_rows: f32, visible_rows: f32) -> (f32, f32) {
+    if row_count == 0 || !top_rows.is_finite() || !visible_rows.is_finite() {
+        return (0., 0.);
+    }
+    let total = row_count as f32;
+    let visible = visible_rows.clamp(0., total);
+    let top = top_rows.clamp(0., total - visible);
+    (top / total, (top + visible) / total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git_inspect::{read_file_diff_page_for_area, GitChangeArea, GitSnapshot};
     use std::{fs, path::Path};
+
+    #[test]
+    fn overview_keeps_both_edit_kinds_and_exact_targets_when_pixels_collide() {
+        let mut kinds = vec![CompareOverviewKind::default(); 8000];
+        kinds[4000].removed = true;
+        kinds[4001].added = true;
+        kinds[7999].added = true;
+        let rows: Vec<_> = (0..kinds.len()).map(CompareDisplayRow::Source).collect();
+        let buckets = compare_overview_buckets(&rows, &kinds, 100);
+        assert_eq!(
+            buckets[50].kind,
+            CompareOverviewKind {
+                removed: true,
+                added: true
+            }
+        );
+        assert_eq!(buckets[50].target, Some(4000));
+        assert_eq!(overview_target(&buckets, rows.len(), 0.505), Some(4000));
+        assert_eq!(overview_target(&buckets, rows.len(), 1.), Some(7999));
+        assert_eq!(overview_target(&buckets, rows.len(), 0.), Some(0));
+        assert_eq!(overview_target(&buckets, 0, 0.5), None);
+        assert_eq!(overview_target(&buckets, rows.len(), f32::NAN), None);
+        assert_eq!(
+            compare_overview_buckets(&rows, &kinds, usize::MAX).len(),
+            MAX_OVERVIEW_BUCKETS
+        );
+    }
+
+    #[test]
+    fn overview_tracks_fold_projection_and_never_marks_fold_placeholders() {
+        let patch = "@@ -41 +41 @@\n-line 40\n+changed 40\n";
+        let old: Vec<_> = (0..90).map(|i| format!("line {i}")).collect();
+        let mut new = old.clone();
+        new[40] = "changed 40".into();
+        let full = expand_git_patch_to_full_file(
+            patch,
+            &(old.join("\n") + "\n"),
+            &(new.join("\n") + "\n"),
+        )
+        .unwrap();
+        let kinds = split_overview_kinds(&full.rows);
+        let mut projection =
+            CompareContextProjection::new(full.rows.len(), split_context_folds(&full.rows));
+        let folded = projection.rows();
+        let buckets = compare_overview_buckets(&folded, &kinds, folded.len());
+        let changed = projection.display_for_source(40).unwrap();
+        assert_eq!(
+            buckets
+                .iter()
+                .filter(|bucket| bucket.target.is_some())
+                .count(),
+            1
+        );
+        assert_eq!(
+            buckets[changed].kind,
+            CompareOverviewKind {
+                removed: true,
+                added: true
+            }
+        );
+        assert_eq!(buckets[changed].target, Some(changed));
+        projection.toggle_all();
+        let expanded = projection.rows();
+        let changed_expanded = projection.display_for_source(40).unwrap();
+        assert!(changed_expanded > changed);
+        let buckets = compare_overview_buckets(&expanded, &kinds, expanded.len());
+        assert_eq!(buckets[changed_expanded].target, Some(changed_expanded));
+        let unified = flatten_full_file_rows(&full);
+        let kinds = unified_overview_kinds(&unified);
+        assert!(kinds[40].removed && !kinds[40].added);
+        assert!(kinds[41].added && !kinds[41].removed);
+        assert_eq!(overview_viewport(100, 30., 20.), (0.3, 0.5));
+        assert_eq!(overview_viewport(10, 5., 20.), (0., 1.));
+        assert_eq!(overview_viewport(100, 95., 20.), (0.8, 1.));
+        assert_eq!(overview_viewport(0, 1., 2.), (0., 0.));
+    }
 
     #[test]
     fn context_folds_keep_three_lines_and_never_hide_changed_rows() {

@@ -1,8 +1,10 @@
 //! Shared GPUI comparison viewport. No Workbench or Git mutations here.
 use alera_gpui_desktop::git_file_split_diff::{
-    adjacent_change, CompareContextProjection, CompareDisplayRow, GitDiffCell, GitDiffCellKind,
+    adjacent_change, compare_overview_buckets, overview_target, overview_viewport,
+    CompareContextProjection, CompareDisplayRow, CompareOverviewBucket, CompareOverviewKind,
+    GitDiffCell, GitDiffCellKind, MAX_OVERVIEW_BUCKETS,
 };
-use alera_gpui_desktop::visual_tokens::{BG, MUTED, PANEL, TEXT};
+use alera_gpui_desktop::visual_tokens::{BG, BORDER, MUTED, PANEL, TEXT};
 use gpui::{div, prelude::*, px, rgb, UniformListScrollHandle, Window};
 use gpui_kit::base::{ScrollableMask, Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::{
@@ -34,7 +36,25 @@ fn render_git_compare_text(cell: &GitDiffCell) -> gpui::StyledText {
     ))
 }
 
+gpui::actions!(
+    alera_git_compare,
+    [CompareNextDifference, ComparePreviousDifference]
+);
+
+pub(super) fn install_compare_key_bindings(cx: &mut gpui::App) {
+    cx.bind_keys([
+        gpui::KeyBinding::new("f7", CompareNextDifference, Some("AleraGpuiFileCompare")),
+        gpui::KeyBinding::new(
+            "shift-f7",
+            ComparePreviousDifference,
+            Some("AleraGpuiFileCompare"),
+        ),
+    ]);
+}
+
 pub(super) const COMPARE_ROW_HEIGHT: f32 = 24.;
+pub(super) const COMPARE_OVERVIEW_WIDTH: f32 = 20.;
+
 const COMPARE_FONT_SIZE: f32 = 13.;
 const COMPARE_GUTTER_WIDTH: f32 = 48.;
 const COMPARE_GAP: f32 = 4.;
@@ -121,6 +141,14 @@ pub(super) struct CompareViewport {
     pub(super) changes: Rc<Vec<usize>>,
     pub(super) selected: Rc<Cell<Option<usize>>>,
     projection: Rc<RefCell<CompareContextProjection>>,
+    overview_kinds: Rc<Vec<CompareOverviewKind>>,
+    overview_cache: Rc<RefCell<Option<OverviewCache>>>,
+    pub(super) focus: gpui::FocusHandle,
+}
+
+struct OverviewCache {
+    rows: Arc<Vec<CompareDisplayRow>>,
+    buckets: Rc<Vec<CompareOverviewBucket>>,
 }
 
 impl CompareViewport {
@@ -130,6 +158,8 @@ impl CompareViewport {
         content_width: gpui::Pixels,
         source_len: usize,
         folds: Vec<std::ops::Range<usize>>,
+        overview_kinds: Vec<CompareOverviewKind>,
+        focus: gpui::FocusHandle,
     ) -> Self {
         let projection = CompareContextProjection::new(source_len, folds);
         let vertical = UniformListScrollHandle::new();
@@ -150,6 +180,9 @@ impl CompareViewport {
             changes: Rc::new(changes),
             selected: Rc::new(Cell::new(selected)),
             projection: Rc::new(RefCell::new(projection)),
+            overview_kinds: Rc::new(overview_kinds),
+            overview_cache: Rc::new(RefCell::new(None)),
+            focus,
         }
     }
 
@@ -165,6 +198,48 @@ impl CompareViewport {
                     .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
             }
         }
+    }
+
+    /// Cache only the projected pixel buckets; scrolling does not scan source rows.
+    pub(super) fn overview_buckets(&self, count: usize) -> Rc<Vec<CompareOverviewBucket>> {
+        let count = count.min(MAX_OVERVIEW_BUCKETS);
+        let rows = self.rows();
+        let mut cache = self.overview_cache.borrow_mut();
+        if let Some(cached) = cache.as_ref() {
+            if Arc::ptr_eq(&rows, &cached.rows) && cached.buckets.len() == count {
+                return cached.buckets.clone();
+            }
+        }
+        let buckets = Rc::new(compare_overview_buckets(&rows, &self.overview_kinds, count));
+        *cache = Some(OverviewCache {
+            rows,
+            buckets: buckets.clone(),
+        });
+        buckets
+    }
+
+    pub(super) fn jump_overview(&self, fraction: f32, count: usize) {
+        let rows = self.rows();
+        let buckets = self.overview_buckets(count);
+        let Some(display) = overview_target(&buckets, rows.len(), fraction) else {
+            return;
+        };
+        let Some(row) = rows.get(display) else { return };
+        let source = row.source_anchor();
+        let previous = self
+            .changes
+            .partition_point(|&start| start <= source)
+            .checked_sub(1);
+        self.selected.set(previous);
+        self.vertical
+            .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+    }
+
+    pub(super) fn overview_visible_range(&self) -> (f32, f32) {
+        let scroll = self.vertical.0.borrow();
+        let top = -f32::from(scroll.base_handle.offset().y) / COMPARE_ROW_HEIGHT;
+        let visible = f32::from(scroll.base_handle.bounds().size.height) / COMPARE_ROW_HEIGHT;
+        overview_viewport(self.rows().len(), top, visible)
     }
 
     pub(super) fn rows(&self) -> Arc<Vec<CompareDisplayRow>> {
@@ -379,32 +454,166 @@ pub(super) fn render_git_compare_cell(
         .into_any_element()
 }
 
+/// A narrow overview rail is separate from Kit's real scrollbars. Its cached
+/// buckets include both edit kinds, and the live visible band is read during
+/// paint, after the virtual list has laid out its current viewport.
+fn render_compare_overview(
+    viewport: &CompareViewport,
+    scope: &str,
+    owner: gpui::EntityId,
+) -> gpui::AnyElement {
+    let bounds = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
+    let geometry = bounds.clone();
+    let painted = viewport.clone();
+    let clicked = viewport.clone();
+    div()
+        .id(format!("compare-overview-{scope}"))
+        .relative()
+        .w(px(COMPARE_OVERVIEW_WIDTH))
+        .h_full()
+        .flex_shrink_0()
+        .bg(rgb(PANEL))
+        .border_l_1()
+        .border_color(rgb(BORDER))
+        .cursor_pointer()
+        .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+            let Some(bounds) = bounds.get() else { return };
+            let height = f32::from(bounds.size.height);
+            if height <= 0. {
+                return;
+            }
+            let fraction = f32::from(event.position.y - bounds.origin.y) / height;
+            clicked.jump_overview(fraction, height.ceil() as usize);
+            window.focus(&clicked.focus, cx);
+            cx.notify(owner);
+            cx.stop_propagation();
+        })
+        .child(
+            gpui::canvas(
+                move |bounds, _, _| {
+                    geometry.set(Some(bounds));
+                    bounds
+                },
+                move |_, bounds, window, _| {
+                    let height = f32::from(bounds.size.height);
+                    let width = f32::from(bounds.size.width);
+                    if height <= 0. || width < 4. {
+                        return;
+                    }
+                    let buckets = painted.overview_buckets(height.ceil() as usize);
+                    let step = height / buckets.len().max(1) as f32;
+                    let (top, bottom) = painted.overview_visible_range();
+                    let top = top * height;
+                    let bottom = bottom * height;
+                    let band = gpui::Bounds::new(
+                        gpui::point(bounds.left(), bounds.top() + px(top)),
+                        gpui::size(bounds.size.width, px((bottom - top).max(0.))),
+                    );
+                    window.paint_quad(gpui::fill(band, rgb(0x353535)));
+                    // Group neighboring buckets of the same edit kind, avoiding
+                    // a paint quad per pixel on a dense overview.
+                    for (added, color, x) in [(false, 0xd96b78, 2.), (true, 0x53b984, width / 2.)] {
+                        let lane_width = (width / 2. - 2.).max(1.);
+                        let mut start = None;
+                        for index in 0..=buckets.len() {
+                            let marked = buckets.get(index).is_some_and(|bucket| {
+                                if added {
+                                    bucket.kind.added
+                                } else {
+                                    bucket.kind.removed
+                                }
+                            });
+                            if marked {
+                                start.get_or_insert(index);
+                            } else if let Some(first) = start.take() {
+                                let y = first as f32 * step;
+                                let end = index as f32 * step;
+                                window.paint_quad(gpui::fill(
+                                    gpui::Bounds::new(
+                                        gpui::point(bounds.left() + px(x), bounds.top() + px(y)),
+                                        gpui::size(
+                                            px(lane_width),
+                                            px((end - y).max(1.).min(height - y)),
+                                        ),
+                                    ),
+                                    rgb(color),
+                                ));
+                            }
+                        }
+                    }
+                    for y in [top, (bottom - 1.).max(top)] {
+                        if y < height {
+                            window.paint_quad(gpui::fill(
+                                gpui::Bounds::new(
+                                    gpui::point(bounds.left(), bounds.top() + px(y)),
+                                    gpui::size(bounds.size.width, px(1.)),
+                                ),
+                                rgb(MUTED),
+                            ));
+                        }
+                    }
+                },
+            )
+            .size_full(),
+        )
+        .into_any_element()
+}
+
 pub(super) fn render_compare_body(
     list: gpui::UniformList,
     viewport: &CompareViewport,
+    scope: &str,
+    owner: gpui::EntityId,
 ) -> gpui::AnyElement {
+    let focus = viewport.focus.clone();
+    let next = viewport.clone();
+    let previous = viewport.clone();
     div()
-        .relative()
+        .id(format!("compare-body-{scope}"))
+        .track_focus(&viewport.focus)
+        .key_context("AleraGpuiFileCompare")
+        .on_action(move |_: &CompareNextDifference, _, cx| {
+            next.navigate(true);
+            cx.notify(owner);
+        })
+        .on_action(move |_: &ComparePreviousDifference, _, cx| {
+            previous.navigate(false);
+            cx.notify(owner);
+        })
+        .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+            window.focus(&focus, cx);
+        })
+        .flex()
         .flex_1()
         .min_w_0()
         .min_h_0()
         .child(
-            list.flex_1()
+            div()
+                .relative()
+                .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .size_full()
-                .track_scroll(&viewport.vertical),
+                .child(
+                    list.flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .size_full()
+                        .track_scroll(&viewport.vertical),
+                )
+                .child(
+                    ScrollableMask::new(gpui::Axis::Horizontal, &viewport.horizontal)
+                        .id("compare-horizontal-wheel"),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(Scrollbar::vertical(&viewport.vertical).viewport_from_layout()),
+                )
+                .child(Scrollbar::horizontal(&viewport.horizontal).mode(ScrollbarMode::Always)),
         )
-        .child(
-            ScrollableMask::new(gpui::Axis::Horizontal, &viewport.horizontal)
-                .id("compare-horizontal-wheel"),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .child(Scrollbar::vertical(&viewport.vertical).viewport_from_layout()),
-        )
-        .child(Scrollbar::horizontal(&viewport.horizontal).mode(ScrollbarMode::Always))
+        .when(!viewport.changes.is_empty(), |body| {
+            body.child(render_compare_overview(viewport, scope, owner))
+        })
         .into_any_element()
 }
