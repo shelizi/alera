@@ -4,6 +4,10 @@
 //! The native window is intentionally hidden; this is not OS IME or FPS QA.
 #![allow(dead_code, unused_imports)]
 extern crate gpui_kit as gpui;
+#[path = "../src/native_compared_file_ui.rs"]
+mod native_compared_file_ui;
+#[path = "../src/native_branch_picker_ui.rs"]
+mod native_branch_picker_ui;
 #[path = "../src/dashboard_lane_ui.rs"]
 mod dashboard_lane_ui;
 #[path = "../src/native_components.rs"]
@@ -241,6 +245,60 @@ impl DashboardMeasuredFixture {
     }
 }
 
+struct BranchPickerFixture {
+    viewport: Rc<native_branch_picker_ui::BranchPickerViewport>,
+    rows: Rc<Vec<native_branch_picker_ui::BranchPickerRow>>,
+    selected: Rc<RefCell<Option<(String, bool)>>>,
+}
+
+impl BranchPickerFixture {
+    fn new() -> Self {
+        use native_branch_picker_ui::BranchPickerRow;
+        let mut rows = (0..58).map(|index| BranchPickerRow {
+            name: format!("topic-{index:02}"),
+            remote: false,
+            label: format!("Local topic-{index:02}"),
+        }).collect::<Vec<_>>();
+        rows.push(BranchPickerRow { name: "origin/shared".into(), remote: false, label: "Local origin/shared".into() });
+        rows.push(BranchPickerRow { name: "origin/shared".into(), remote: true, label: "Remote origin/shared".into() });
+        Self {
+            viewport: Rc::new(native_branch_picker_ui::BranchPickerViewport::new()),
+            rows: Rc::new(rows),
+            selected: Rc::new(RefCell::new(None)),
+        }
+    }
+}
+
+struct ComparedFilesFixture {
+    snapshot: std::sync::Arc<alera_gpui_desktop::git_branch_compare::BranchFileComparison>,
+    center_scroll: gpui::UniformListScrollHandle,
+    sidebar_scroll: gpui::UniformListScrollHandle,
+    requested: Rc<RefCell<Vec<(bool, usize)>>>,
+    actions: Vec<(bool, usize, native_compared_file_ui::ComparedFileAction)>,
+}
+
+impl ComparedFilesFixture {
+    fn new() -> Self {
+        use alera_gpui_desktop::git_branch_compare::{BranchFileComparison, ComparedFile, CompareDirection, ComparisonBasis};
+        let files = (0..128).map(|index| {
+            let path = std::path::PathBuf::from(format!("src/module-{index:03}.rs"));
+            ComparedFile { old_path: Some(path.clone()), new_path: Some(path), status: "M" }
+        }).collect();
+        Self {
+            snapshot: std::sync::Arc::new(BranchFileComparison {
+                current_branch: "main".into(), selected_branch: "topic".into(),
+                direction: CompareDirection::CurrentToSelected, basis: ComparisonBasis::BranchTips,
+                merge_base_oid: "base".into(), source_oid: "source".into(), target_oid: "target".into(),
+                source_branch: "main".into(), target_branch: "topic".into(), ahead: 1, behind: 2, files,
+            }),
+            center_scroll: gpui::UniformListScrollHandle::new(),
+            sidebar_scroll: gpui::UniformListScrollHandle::new(),
+            requested: Rc::new(RefCell::new(Vec::new())),
+            actions: Vec::new(),
+        }
+    }
+}
+
 struct Harness {
     row_clicks: usize,
     child_clicks: usize,
@@ -272,6 +330,8 @@ struct Harness {
     history_measured: Option<HistoryMeasuredFixture>,
     transcript_measured: Option<TranscriptMeasuredFixture>,
     dashboard_measured: Option<DashboardMeasuredFixture>,
+    branch_picker: Option<BranchPickerFixture>,
+    compared_files: Option<ComparedFilesFixture>,
     project_virtual_scroll: gpui_kit::base::VirtualListScrollHandle,
     virtual_count: usize,
     virtual_row_height: f32,
@@ -284,6 +344,43 @@ struct Harness {
 
 impl Render for Harness {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(fixture) = &self.compared_files {
+            let mut board = div().flex().gap_3().p_2().h(px(256.)).w_full();
+            for center in [true, false] {
+                let snapshot = fixture.snapshot.clone();
+                let requested = fixture.requested.clone();
+                let scroll = if center { &fixture.center_scroll } else { &fixture.sidebar_scroll };
+                let count = snapshot.files.len();
+                board = board.child(div().w(px(360.)).h_full().flex_shrink_0().child(
+                    gpui::uniform_list(if center { "fixture-center-compare" } else { "fixture-sidebar-compare" }, count,
+                        cx.processor(move |view: &mut Harness, range: std::ops::Range<usize>, _, cx| {
+                            if !native_compared_file_ui::matches_comparison_snapshot(
+                                view.compared_files.as_ref().map(|fixture| &fixture.snapshot), &snapshot,
+                            ) {
+                                return Vec::new();
+                            }
+                            range.map(|index| {
+                                requested.borrow_mut().push((center, index));
+                                let expected = snapshot.clone();
+                                let owner = cx.entity().downgrade();
+                                native_compared_file_ui::compared_file_row(index, &snapshot.files[index], false, center,
+                                    move |action, _, cx| {
+                                        let _ = owner.update(cx, |view, cx| {
+                                            if let Some(fixture) = view.compared_files.as_mut() {
+                                                if native_compared_file_ui::matches_comparison_snapshot(Some(&fixture.snapshot), &expected) {
+                                                    fixture.actions.push((center, index, action));
+                                                    cx.notify();
+                                                }
+                                            }
+                                        });
+                                    })
+                            }).collect::<Vec<_>>()
+                        })
+                    ).track_scroll(scroll).size_full()
+                ));
+            }
+            return board.into_any_element();
+        }
         if let Some(fixture) = &self.dashboard_measured {
             let mut board = div().flex().gap_1().p_2().h(px(280.)).w_full();
             for (rank, lane) in fixture.lanes.iter().enumerate() {
@@ -2237,6 +2334,199 @@ fn step(
                 && distinct.iter().all(|(rank, key)| *rank != 3 && fixture.lanes[*rank].rows.iter().any(|row| row.key == *key)),
                 "Dashboard filter resets lane viewport and collapsed lane mounts no cards")?;
         }
+        134 => {
+            model.update(cx, |this, cx| {
+                this.branch_picker = Some(BranchPickerFixture::new());
+                this.query.update(cx, |input, cx| input.clear(cx));
+                cx.notify();
+            });
+            let owner = model.downgrade();
+            let first_focus = Cell::new(true);
+            window.open_dialog(cx, move |dialog, window, cx| {
+                let (content, viewport, cancel_input) = owner.upgrade().unwrap().update(cx, |this, cx| {
+                    let fixture = this.branch_picker.as_ref().unwrap();
+                    let viewport = fixture.viewport.clone();
+                    let input = this.query.clone();
+                    if first_focus.replace(false) {
+                        window.focus(&input.read(cx).focus_handle(cx), cx);
+                    }
+                    if !viewport.is_active() {
+                        return (div().into_any_element(), viewport, input);
+                    }
+                    let raw = input.read(cx).query().to_owned();
+                    viewport.sync_query(&raw);
+                    let query = raw.trim().to_lowercase();
+                    let rows = Rc::new(fixture.rows.iter().filter(|row| row.label.to_lowercase().contains(&query)).cloned().collect::<Vec<_>>());
+                    let select_viewport = viewport.clone();
+                    let select_input = input.clone();
+                    let selected = fixture.selected.clone();
+                    let body = div().w_full().h(px(280.)).flex().flex_col().gap_2()
+                        .child(input.clone())
+                        .child(native_branch_picker_ui::render_branch_picker_results(
+                            "fixture-branch-results", rows, &viewport,
+                            move |row, window, cx| {
+                                if select_input.update(cx, |input, cx| input.form_action_ready(window, cx))
+                                    && select_viewport.can_select(&raw, select_input.read(cx).query())
+                                {
+                                    *selected.borrow_mut() = Some((row.name.clone(), row.remote));
+                                }
+                            },
+                        )).into_any_element();
+                    (body, viewport, input)
+                });
+                let close = viewport.clone();
+                dialog.title("Fixture branch search").w(px(500.)).centered().on_ok(|_, _, _| false)
+                    .on_cancel(move |_, window, cx| {
+                        if !cancel_input.update(cx, |input, cx| input.form_action_ready(window, cx)) { return false; }
+                        viewport.close();
+                        true
+                    })
+                    .on_close(move |_, _, _| close.close()).child(content)
+            });
+        }
+        135 => {
+            let dialog_active = window.has_active_dialog(cx);
+            let view = model.read(cx);
+            let fixture = view.branch_picker.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
+            check(dialog_active && view.query.read(cx).focus_handle(cx).is_focused(window)
+                && distinct.contains(&0) && distinct.len() <= 12,
+                "Shared branch picker uses a focused Kit dialog and realizes only visible rows")?;
+            println!("BRANCH_PICKER_VIRTUAL rows=60 distinct_requested={}", distinct.len());
+            fixture.viewport.scroll_handle().scroll_to_item_strict(59, gpui::ScrollStrategy::Bottom);
+            model.update(cx, |_, cx| cx.notify());
+        }
+        136 => {
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
+            check(distinct.contains(&59) && distinct.len() <= 12,
+                "Shared branch picker reaches final remote ref without realizing all 60")?;
+            let scroll = fixture.viewport.scroll_handle().0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            let height = scroll.last_item_size.unwrap().contents.height / 60.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + height * 59. + height / 2.;
+            let x = bounds.origin.x + bounds.size.width / 2.;
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
+        }
+        137 => {
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            check(fixture.selected.borrow().as_ref() == Some(&("origin/shared".to_owned(), true)),
+                "Branch picker selects exact remote identity despite same local short name")?;
+            model.update(cx, |this, cx| {
+                this.query.update(cx, |input, cx| input.set_query("topic-00", cx));
+                cx.notify();
+            });
+        }
+        138 => {
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
+            let scroll = fixture.viewport.scroll_handle().0.borrow();
+            check(distinct.contains(&0) && scroll.base_handle.offset().y == px(0.),
+                "Changing branch filter resets scrolled viewport to first matching ref")?;
+            drop(scroll);
+            key(window, cx, "enter");
+        }
+        139 => {
+            check(window.has_active_dialog(cx), "Branch picker Enter cannot implicitly choose a ref or close")?;
+            key(window, cx, "escape");
+        }
+        140 => {
+            let dialog_active = window.has_active_dialog(cx);
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            check(!dialog_active && !fixture.viewport.is_active(),
+                "Branch picker Escape disarms deferred row callbacks")?;
+        }
+        141 => {
+            model.update(cx, |this, cx| {
+                this.dashboard_measured = None;
+                this.compared_files = Some(ComparedFilesFixture::new());
+                cx.notify();
+            });
+        }
+        142 => {
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.requested.borrow().iter().copied().collect();
+            let center_count = distinct.iter().filter(|row| row.0).count();
+            let sidebar_count = distinct.iter().filter(|row| !row.0).count();
+            check(fixture.snapshot.files.len() == 128 && center_count <= 10 && sidebar_count <= 10
+                && distinct.contains(&(true, 0)) && distinct.contains(&(false, 0)),
+                "Both comparison surfaces use shared Kit rows and realize only viewport files")?;
+            println!("COMPARE_FILES_VIRTUAL rows=128 viewport=240 center={center_count} sidebar={sidebar_count}");
+            fixture.center_scroll.scroll_to_item_strict(127, gpui::ScrollStrategy::Bottom);
+            fixture.requested.borrow_mut().clear();
+            model.update(cx, |_, cx| cx.notify());
+        }
+        143 => {
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.requested.borrow().iter().copied().collect();
+            check(distinct.contains(&(true, 127)) && !distinct.contains(&(false, 127)),
+                "Central comparison can reach final file independently from sidebar viewport")?;
+            let scroll = fixture.center_scroll.0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            let row_h = scroll.last_item_size.unwrap().contents.height / 128.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + row_h * 127. + row_h / 2.;
+            let x = bounds.origin.x + px(100.);
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
+        }
+        144 => {
+            use native_compared_file_ui::ComparedFileAction;
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            check(fixture.actions == vec![(true, 127, ComparedFileAction::Preview)],
+                "Virtual compared file row dispatches exact final immutable index")?;
+            let scroll = fixture.center_scroll.0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            let row_h = scroll.last_item_size.unwrap().contents.height / 128.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + row_h * 127. + row_h / 2.;
+            let x = bounds.origin.x + bounds.size.width - px(22.);
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
+        }
+        145 => {
+            use native_compared_file_ui::ComparedFileAction;
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            check(fixture.actions == vec![(true, 127, ComparedFileAction::Preview), (true, 127, ComparedFileAction::Original)],
+                "Nested Original action never triggers the parent file preview")?;
+            fixture.sidebar_scroll.scroll_to_item_strict(127, gpui::ScrollStrategy::Bottom);
+            model.update(cx, |_, cx| cx.notify());
+        }
+        146 => {
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            let scroll = fixture.sidebar_scroll.0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            let row_h = scroll.last_item_size.unwrap().contents.height / 128.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + row_h * 127. + row_h / 2.;
+            let x = bounds.origin.x + bounds.size.width - px(22.);
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
+        }
+        147 => {
+            use native_compared_file_ui::ComparedFileAction;
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            check(fixture.actions.last() == Some(&(false, 127, ComparedFileAction::Original)) && fixture.actions.len() == 3,
+                "Sidebar nested Original action shares exact comparison identity")?;
+            let old = fixture.snapshot.clone();
+            model.update(cx, |view, cx| {
+                let fixture = view.compared_files.as_mut().unwrap();
+                let mut replacement = (*fixture.snapshot).clone();
+                replacement.files.truncate(2);
+                fixture.snapshot = std::sync::Arc::new(replacement);
+                check(!native_compared_file_ui::matches_comparison_snapshot(Some(&fixture.snapshot), &old),
+                    "Replacing comparison rejects even a retained file index from old snapshot").unwrap();
+                fixture.center_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                fixture.sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                fixture.requested.borrow_mut().clear();
+                cx.notify();
+            });
+        }
+        148 => {
+            let fixture = model.read(cx).compared_files.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.requested.borrow().iter().copied().collect();
+            check(distinct.contains(&(true, 0)) && distinct.contains(&(false, 0))
+                && distinct.iter().all(|(_, index)| *index < 2),
+                "Replacement comparison resets both independent viewports and rejects obsolete indices")?;
+        }
         _ => return Err("unexpected fixture step".into()),
     }
     Ok(())
@@ -2291,6 +2581,8 @@ fn main() {
                         history_measured: None,
                         transcript_measured: None,
                         dashboard_measured: None,
+                        branch_picker: None,
+                        compared_files: None,
                         project_virtual_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
                         virtual_count: 1024,
                         virtual_row_height: 24.,
@@ -2308,7 +2600,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(1000.), px(600.))))
                 .expect("resize hidden smoke window");
             cx.spawn(async move |cx| {
-                for index in 0..=133 {
+                for index in 0..=148 {
                     // Separate event batches to allow GPUI subscriptions and
                     // focus / Popover changes to flush before the next check.
                     cx.background_executor()

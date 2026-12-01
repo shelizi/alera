@@ -10,7 +10,9 @@ mod native_git_conflict_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
 mod native_git_graph_center_ui;
+mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
+mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
 mod native_git_graph_ui;
 mod native_global_agents_ui;
@@ -1136,6 +1138,7 @@ struct Workbench {
     git_graph_search_input: Entity<QuickOpenInput>,
     git_branch_picker_input: Entity<QuickOpenInput>,
     git_branch_picker_mode: Option<GitGraphBranchPickerMode>,
+    git_branch_picker_ticket: u64,
     git_commit_input: Entity<QuickOpenInput>,
     git_commit_draft_loading: bool,
     git_commit_draft_request: u64,
@@ -1160,14 +1163,16 @@ struct Workbench {
     git_watch_service: Option<GitWatchService>,
     git_error: Option<String>,
     git_diff: Option<String>,
-    git_branch_comparison: Option<BranchFileComparison>,
+    git_branch_comparison: Option<Arc<BranchFileComparison>>,
     git_branch_compare_loading: bool,
     /// Central Graph compares immutable branch tips; sidebar preserves merge-base mode.
     git_graph_compare_center: bool,
     git_graph_compare_selected: Option<usize>,
-    git_graph_compare_rows: Arc<Vec<native_git_graph_compare_ui::CenterBranchPatchRow>>,
+    git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
     git_graph_compare_hunk: Option<usize>,
     git_graph_compare_scroll: UniformListScrollHandle,
+    git_graph_compare_files_scroll: UniformListScrollHandle,
+    git_sidebar_compare_files_scroll: UniformListScrollHandle,
     git_diff_loading: bool,
     git_diff_request: u64,
     git_file_diff_paging: Option<GitFileDiffPaging>,
@@ -4478,10 +4483,9 @@ impl Workbench {
         self.git_branch_compare_loading = true;
         self.git_graph_compare_center = center;
         self.git_graph_compare_selected = None;
-        self.git_graph_compare_rows = Arc::new(Vec::new());
-        self.git_graph_compare_hunk = None;
-        self.git_graph_compare_scroll
-            .scroll_to_item(0, gpui::ScrollStrategy::Top);
+        self.reset_center_branch_patch();
+        self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_sidebar_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_diff = None;
         self.git_diff_loading = true;
         self.git_history_open = true;
@@ -4526,7 +4530,7 @@ impl Workbench {
                             },
                         ));
                         view.git_diff = Some(comparison.summary());
-                        view.git_branch_comparison = Some(comparison);
+                        view.git_branch_comparison = Some(Arc::new(comparison));
                         if preview_first {
                             view.preview_git_compared_file(0, false, cx);
                         }
@@ -4572,12 +4576,7 @@ impl Workbench {
                     let current = view.git_branch_comparison.as_ref().ok_or_else(|| {
                         "Git comparison changed; select a file again".to_owned()
                     })?;
-                    if current.selected_branch != comparison.selected_branch
-                        || current.source_oid != comparison.source_oid
-                        || current.merge_base_oid != comparison.merge_base_oid
-                        || current.target_oid != comparison.target_oid
-                        || current.direction != comparison.direction
-                    {
+                    if !Arc::ptr_eq(current, &comparison) {
                         return Err("Git comparison changed; select a file again".into());
                     }
                     view.git_original_tabs.open(snapshot)
@@ -4607,14 +4606,16 @@ impl Workbench {
         let Some(comparison) = self.git_branch_comparison.clone() else {
             return;
         };
+        if index >= comparison.files.len() { return; }
+        let expected = comparison.clone();
+        let center = self.git_graph_compare_center;
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
         self.git_diff_request = self.git_diff_request.wrapping_add(1);
         let ticket = self.git_diff_request;
         self.git_diff_loading = true;
         self.git_graph_compare_selected = Some(index);
-        self.git_graph_compare_rows = Arc::new(Vec::new());
-        self.git_graph_compare_hunk = None;
+        self.reset_center_branch_patch();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -4625,8 +4626,12 @@ impl Workbench {
                     }?;
                     // Parse old/new line positions and hunk targets only once in
                     // the background. Virtual UI renders cached bounded rows.
-                    let rows = native_git_graph_compare_ui::parse_center_branch_patch_rows(&text);
-                    Ok::<_, String>((text, rows))
+                    let patch = if center {
+                        native_git_graph_compare_ui::CenterBranchPatch::parse(&text)
+                    } else {
+                        native_git_graph_compare_ui::CenterBranchPatch::default()
+                    };
+                    Ok::<_, String>((text, patch))
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -4634,25 +4639,29 @@ impl Workbench {
                     return;
                 }
                 view.git_diff_loading = false;
+                if !view.compared_file_snapshot_is_current(generation, &expected, center, index) {
+                    cx.notify();
+                    return;
+                }
                 match result {
-                    Ok((text, rows)) => {
+                    Ok((text, patch)) => {
                         view.git_diff = Some(text);
-                        if view.git_graph_compare_center {
+                        if center {
                             view.git_graph_compare_selected = Some(index);
-                            view.git_graph_compare_rows = Arc::new(rows);
+                            view.git_graph_compare_patch = Arc::new(patch);
                             view.git_graph_compare_scroll
-                                .scroll_to_item(0, gpui::ScrollStrategy::Top);
+                                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
                         }
                     }
                     Err(error) => {
                         let message = format!("Git comparison file preview refused: {error}");
                         view.git_diff = Some(message.clone());
-                        if view.git_graph_compare_center {
-                            view.git_graph_compare_rows = Arc::new(
-                                native_git_graph_compare_ui::parse_center_branch_patch_rows(
-                                    &message,
-                                ),
+                        if center {
+                            view.git_graph_compare_patch = Arc::new(
+                                native_git_graph_compare_ui::CenterBranchPatch::parse(&message),
                             );
+                            view.git_graph_compare_scroll
+                                .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
                         }
                     }
                 }
@@ -4667,8 +4676,7 @@ impl Workbench {
     fn preview_git_history(&mut self, request: GitReadRequest, cx: &mut Context<Self>) {
         self.git_graph_compare_center = false;
         self.git_graph_compare_selected = None;
-        self.git_graph_compare_rows = Arc::new(Vec::new());
-        self.git_graph_compare_hunk = None;
+        self.reset_center_branch_patch();
         self.git_branch_comparison = None;
         self.git_branch_compare_loading = false;
         let root = self.model.root().to_path_buf();
@@ -5069,6 +5077,8 @@ impl Workbench {
         self.git_action_busy = true;
         self.git_graph_remote_armed = None;
         self.git_branch_comparison = None;
+        self.git_graph_compare_selected = None;
+        self.reset_center_branch_patch();
         self.git_branch_compare_loading = false;
         self.git_action_status = "Running explicit Git operation…".into();
         cx.notify();
@@ -7638,6 +7648,9 @@ impl Workbench {
             .update(cx, |input, cx| input.clear(cx));
         self.git_diff = None;
         self.git_branch_comparison = None;
+        self.git_graph_compare_center = false;
+        self.git_graph_compare_selected = None;
+        self.reset_center_branch_patch();
         self.git_branch_compare_loading = false;
         self.git_diff_loading = false;
         self.git_diff_request = self.git_diff_request.wrapping_add(1);
@@ -14124,8 +14137,8 @@ impl Render for Workbench {
         let git_graph_search_pending = git_graph_full_search
             .as_ref()
             .is_some_and(|query| query != &git_graph_current_query);
-        let git_branch_compare = self.git_branch_comparison.clone();
-        let git_branch_compare_loading = self.git_branch_compare_loading;
+        let git_branch_compare = self.git_branch_comparison.clone().filter(|_| !self.git_graph_compare_center);
+        let git_branch_compare_loading = self.git_branch_compare_loading && !self.git_graph_compare_center;
         let git_history_more_available = !self.git_history_loading
             && self
                 .git_history
@@ -16566,6 +16579,11 @@ impl Render for Workbench {
                                     .when_some(git_branch_compare, |panel, comparison| {
                                         let target = comparison.selected_branch.clone();
                                         let reverse = comparison.direction == CompareDirection::SelectedToCurrent;
+                                        let generation = self.workspace_generation;
+                                        let reverse_snapshot = comparison.clone();
+                                        let list = self.render_compared_file_list(
+                                            comparison.clone(), false, cx,
+                                        );
                                         panel.child(div()
                                             .flex().flex_col().gap_1()
                                             .child(div().flex().items_center().gap_2()
@@ -16574,6 +16592,7 @@ impl Render for Workbench {
                                                 .child(icon_button("git-compare-flip", UiIcon::History,
                                                     "Reverse comparison direction (merge-base to other branch)", false)
                                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if !this.comparison_snapshot_is_current(generation, &reverse_snapshot, false) { return; }
                                                         let next = if reverse {
                                                             CompareDirection::CurrentToSelected
                                                         } else {
@@ -16581,25 +16600,9 @@ impl Render for Workbench {
                                                         };
                                                         this.compare_git_branch_files(target.clone(), next, cx);
                                                     }))))
-                                            .child(div().id("git-compare-files").max_h(px(150.0))
-                                                .overflow_y_scroll().flex().flex_col()
-                                                .children(comparison.files.into_iter().enumerate().map(|(index, file)| {
-                                                    div().id(("git-compare-file", index))
-                                                        .flex().items_center().gap_1().text_xs()
-                                                        .child(div().flex_1().min_w_0()
-                                                            .text_color(rgb(MUTED))
-                                                            .child(format!("{} {}", file.status, file.display_path())))
-                                                        .child(icon_button(("git-compare-preview", index), UiIcon::Edit,
-                                                            "Preview committed file differences", false)
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.preview_git_compared_file(index, false, cx);
-                                                            })))
-                                                        .child(icon_button(("git-compare-original", index), UiIcon::Open,
-                                                            "Open merge-base original as a read-only Git tab", false)
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.open_git_compared_original_tab(index, cx);
-                                                            })))
-                                                }))))
+                                            .child(div().id("git-compare-files")
+                                                .h(px((comparison.files.len() as f32 * native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT).min(150.)))
+                                                .min_h_0().flex_shrink_0().w_full().child(list)))
                                     })
                                     .child(div().flex().items_center().gap_2()
                                         .child(div().flex_1().text_xs().text_color(rgb(TEXT))
@@ -19596,6 +19599,7 @@ fn main() {
                             git_graph_search_input,
                             git_branch_picker_input,
                             git_branch_picker_mode: None,
+                            git_branch_picker_ticket: 0,
                             git_amend_preview: None,
                             git_amend_loading: false,
                             git_amend_request: 0,
@@ -19628,9 +19632,11 @@ fn main() {
                             git_branch_compare_loading: false,
                             git_graph_compare_center: false,
                             git_graph_compare_selected: None,
-                            git_graph_compare_rows: Arc::new(Vec::new()),
+                            git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
                             git_graph_compare_hunk: None,
                             git_graph_compare_scroll: UniformListScrollHandle::new(),
+                            git_graph_compare_files_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_compare_files_scroll: UniformListScrollHandle::new(),
                             git_diff_loading: false,
                             git_diff_request: 0,
                             git_file_diff_paging: None,

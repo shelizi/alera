@@ -1,6 +1,8 @@
 //! Classic-equivalent, read-only file revision and branch comparison dialogs.
 //! GPUI Kit owns dialog behavior; Git2 comparison runs only on a worker.
 use super::*;
+use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
+use std::rc::Rc;
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
@@ -729,6 +731,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if window.has_active_dialog(cx) { return; }
         let branches = match list_local_git_branches(self.model.root()) {
             Ok(branches) => branches,
             Err(error) => {
@@ -751,48 +754,78 @@ impl Workbench {
         let generation = self.workspace_generation;
         let first_focus = std::cell::Cell::new(true);
         let locale = self.settings_menu_locale;
+        let viewport = Rc::new(BranchPickerViewport::new());
+        // Normalize each enumerated branch once; never turn typed text into
+        // a Git reference or shell argument.
+        let branches = branches.into_iter().map(|name| (name.to_lowercase(), name)).collect::<Vec<_>>();
         window.open_dialog(cx, move |dialog, window, cx| {
             if first_focus.replace(false) {
                 window.focus(&input.read(cx).focus_handle(cx), cx);
             }
-            let query = input.read(cx).query().trim().to_lowercase();
-            let matching = branches
-                .iter()
-                .filter(|branch| branch.to_lowercase().contains(&query))
-                .count();
-            let rows = branches
-                .iter()
-                .filter(|branch| branch.to_lowercase().contains(&query))
-                .take(60)
-                .enumerate()
-                .map(|(i, branch)| {
-                    let selected_branch = branch.clone();
-                    let selected_path = relative.clone();
-                    let selected_owner = owner.clone();
-                    gpui_kit::component::list::ListItem::new(("git-file-compare-branch", i))
-                        .w_full().min_w_0().px_3().py_0().h(px(30.0)).text_sm()
-                        .accessibility_label(selected_branch.clone())
-                        .child(div().min_w_0().truncate().child(selected_branch.clone()))
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            let _ = selected_owner.update(cx, |view, cx| {
-                                if view.workspace_generation == generation {
-                                    view.open_git_file_revision_comparison(
-                                        selected_path.clone(),
-                                        Some(selected_branch.clone()),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            });
-                        })
-                })
-                .collect::<Vec<_>>();
+            let current = viewport.is_active() && owner.upgrade().is_some_and(|entity| {
+                entity.read(cx).workspace_generation == generation
+            });
+            let raw_query = input.read(cx).query().to_owned();
+            viewport.sync_query(&raw_query);
+            let query = raw_query.trim().to_lowercase();
+            let mut matching = 0usize;
+            let mut rows = Vec::new();
+            if current {
+                for (normalized, name) in &branches {
+                    if normalized.contains(&query) {
+                        matching += 1;
+                        if rows.len() < 60 {
+                            rows.push(BranchPickerRow { name: name.clone(), remote: false, label: name.clone() });
+                        }
+                    }
+                }
+            }
+            let select_owner = owner.clone();
+            let select_input = input.clone();
+            let select_viewport = viewport.clone();
+            let selected_path = relative.clone();
+            let content = if !current {
+                div().text_sm().child("Workspace changed. Close and reopen branch search.").into_any_element()
+            } else if rows.is_empty() {
+                div().text_xs().text_color(rgb(MUTED)).child("No matching local branches").into_any_element()
+            } else {
+                render_branch_picker_results("git-file-branch-results", Rc::new(rows), &viewport,
+                    move |row, window, cx| {
+                        if !select_input.update(cx, |input, cx| input.form_action_ready(window, cx))
+                            || !select_viewport.can_select(&raw_query, select_input.read(cx).query())
+                        {
+                            return;
+                        }
+                        let Some(entity) = select_owner.upgrade() else { return; };
+                        if entity.read(cx).workspace_generation != generation { return; }
+                        select_viewport.close();
+                        window.close_dialog(cx);
+                        entity.update(cx, |view, cx| {
+                            if view.workspace_generation == generation {
+                                view.open_git_file_revision_comparison(
+                                    selected_path.clone(), Some(row.name.clone()), window, cx,
+                                );
+                            }
+                        });
+                    })
+            };
+            let cancel_viewport = viewport.clone();
+            let close_viewport = viewport.clone();
+            let cancel_input = input.clone();
             dialog
                 .title(tr(locale, "Compare With Branch"))
                 .w(px(540.))
                 .centered()
-                .on_cancel(|_, _, _| true)
+                .close_button(true)
+                .overlay_closable(true)
+                .on_cancel(move |_, window, cx| {
+                    if cancel_viewport.is_active() && !cancel_input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+                        return false;
+                    }
+                    cancel_viewport.close();
+                    true
+                })
+                .on_close(move |_, _, _| close_viewport.close())
                 .on_ok(|_, _, _| false)
                 .child(
                     div()
@@ -806,10 +839,9 @@ impl Workbench {
                         )))
                         .child(
                             div()
-                                .id("git-file-branch-results")
-                                .h(px(300.0))
-                                .overflow_y_scroll()
-                                .children(rows),
+                                .id("git-file-branch-results-container")
+                                .h(px(300.0)).w_full().flex().flex_col().min_h_0()
+                                .child(content),
                         ),
                 )
         });

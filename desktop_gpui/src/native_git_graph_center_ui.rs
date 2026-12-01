@@ -3,6 +3,8 @@
 //! It never owns, saves, closes or duplicates Editor buffers or Host PTYs.
 
 use super::*;
+use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
+use std::rc::Rc;
 
 /// Use GPUI logical pixels, not OS physical pixels: the breakpoint must not
 /// jump when an unchanged window is moved between displays with different DPI.
@@ -195,21 +197,137 @@ impl Workbench {
         self.refresh_git_history(cx);
     }
 
-    /// Open a bounded, case-insensitive picker over exact refs already
-    /// enumerated by the read-only Git history loader.
+    /// Open a modal over exact enumerated Git refs, without shrinking the
+    /// Graph or accepting a typed revspec. Popup callers defer dismissal first.
     pub(super) fn open_git_center_branch_picker(
         &mut self,
         mode: GitGraphBranchPickerMode,
         generation: u64,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if generation != self.workspace_generation || !self.git_history_tab_open {
+        if generation != self.workspace_generation || !self.git_history_tab_open
+            || window.has_active_dialog(cx)
+        {
             return;
         }
-        self.git_branch_picker_input
-            .update(cx, |input, cx| input.clear(cx));
+        self.git_branch_picker_input.update(cx, |input, cx| input.clear(cx));
         self.git_branch_picker_mode = Some(mode);
+        self.git_branch_picker_ticket = self.git_branch_picker_ticket.wrapping_add(1);
+        let ticket = self.git_branch_picker_ticket;
+        let input = self.git_branch_picker_input.clone();
+        let owner = cx.entity().downgrade();
+        let viewport = Rc::new(BranchPickerViewport::new());
+        let first_focus = std::cell::Cell::new(true);
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let content = owner.upgrade().map(|entity| entity.update(cx, |view, cx| {
+                if first_focus.replace(false) && view.git_center_branch_picker_current(mode, generation, ticket) {
+                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                }
+                view.render_git_center_branch_picker(mode, generation, ticket, &viewport, cx)
+            })).unwrap_or_else(|| div().into_any_element());
+            let cancel_owner = owner.clone();
+            let close_owner = owner.clone();
+            let cancel_input = input.clone();
+            let cancel_viewport = viewport.clone();
+            let close_viewport = viewport.clone();
+            let title = match mode {
+                GitGraphBranchPickerMode::Perspective => "Choose graph perspective",
+                GitGraphBranchPickerMode::MergeTarget => "Choose merged-into target",
+                GitGraphBranchPickerMode::Compare => "Compare local or remote branch with HEAD",
+            };
+            dialog.title(title).w(px(620.)).centered().close_button(true).overlay_closable(true)
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, window, cx| {
+                    if cancel_viewport.is_active() && !cancel_input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
+                        return false;
+                    }
+                    cancel_viewport.close();
+                    let _ = cancel_owner.update(cx, |view, cx| view.dismiss_git_center_branch_picker(ticket, cx));
+                    true
+                })
+                .on_close(move |_, _, cx| {
+                    close_viewport.close();
+                    let _ = close_owner.update(cx, |view, cx| view.dismiss_git_center_branch_picker(ticket, cx));
+                })
+                .child(content)
+        });
         cx.notify();
+    }
+
+    fn git_center_branch_picker_current(&self, mode: GitGraphBranchPickerMode, generation: u64, ticket: u64) -> bool {
+        self.workspace_generation == generation && self.git_history_tab_open
+            && self.git_branch_picker_mode == Some(mode) && self.git_branch_picker_ticket == ticket
+    }
+
+    fn dismiss_git_center_branch_picker(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        if self.git_branch_picker_ticket == ticket && self.git_branch_picker_mode.is_some() {
+            self.git_branch_picker_mode = None;
+            self.git_branch_picker_input.update(cx, |input, cx| input.clear(cx));
+            cx.notify();
+        }
+    }
+
+    fn render_git_center_branch_picker(
+        &self, mode: GitGraphBranchPickerMode, generation: u64, ticket: u64,
+        viewport: &Rc<BranchPickerViewport>, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        if !viewport.is_active() || !self.git_center_branch_picker_current(mode, generation, ticket) {
+            return div().p_3().text_sm().child("Git Graph context changed. Close and reopen branch search.").into_any_element();
+        }
+        let query = self.git_branch_picker_input.read(cx).query().to_owned();
+        viewport.sync_query(&query);
+        let branches = self.git_history.as_ref().map(|history| history.branches.as_slice()).unwrap_or_default();
+        let compare_choices;
+        let choices = if mode == GitGraphBranchPickerMode::Compare {
+            compare_choices = branches.iter().filter(|branch| !branch.current).cloned().collect::<Vec<_>>();
+            compare_choices.as_slice()
+        } else {
+            branches
+        };
+        let matches = filter_git_branch_picker(choices, &query, false);
+        let available = matches.inventory_count;
+        let matched = matches.match_count;
+        let shown = matches.rows.len();
+        let rows = Rc::new(matches.rows.into_iter().map(|branch| BranchPickerRow {
+            label: format!("{}{} {} · {}",
+                if branch.favorite { "★ " } else { "" },
+                if branch.remote { "Remote:" } else { "Local:" }, branch.name, branch.tip),
+            name: branch.name, remote: branch.remote,
+        }).collect::<Vec<_>>());
+        let owner = cx.entity().downgrade();
+        let select_input = self.git_branch_picker_input.clone();
+        let select_viewport = viewport.clone();
+        let content = if shown == 0 {
+            div().flex_1().text_xs().text_color(rgb(MUTED)).child("No matching loaded branches; try another name").into_any_element()
+        } else {
+            render_branch_picker_results("git-center-branch-picker-results", rows, viewport,
+                move |row, window, cx| {
+                    if !select_input.update(cx, |input, cx| input.form_action_ready(window, cx))
+                        || !select_viewport.can_select(&query, select_input.read(cx).query())
+                    {
+                        return;
+                    }
+                    let selected = owner.update(cx, |view, cx| {
+                        if !view.git_center_branch_picker_current(mode, generation, ticket) {
+                            return false;
+                        }
+                        view.pick_git_center_searched_branch(row.name.clone(), row.remote, mode, generation, cx)
+                    }).unwrap_or(false);
+                    if selected {
+                        select_viewport.close();
+                        window.close_dialog(cx);
+                    }
+                })
+        };
+        div().id("git-center-branch-picker").w_full().h(px(364.)).p_2().flex().flex_col().gap_2()
+            .child(self.git_branch_picker_input.clone())
+            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                "{matched} match(es) / {available} loaded refs · showing first {shown}{}",
+                if available >= MAX_BRANCHES { " (inventory cap reached)" } else { "" }
+            )))
+            .child(content)
+            .into_any_element()
     }
 
     pub(super) fn pick_git_center_searched_branch(
@@ -219,12 +337,12 @@ impl Workbench {
         mode: GitGraphBranchPickerMode,
         generation: u64,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if generation != self.workspace_generation
             || self.git_branch_picker_mode != Some(mode)
             || !self.git_history_tab_open
         {
-            return;
+            return false;
         }
         let valid = self.git_history.as_ref().is_some_and(|history| {
             history.branches.iter().any(|branch| {
@@ -237,7 +355,7 @@ impl Workbench {
             self.model
                 .set_status("Searched branch is stale; refresh Git Graph");
             cx.notify();
-            return;
+            return false;
         }
         self.git_branch_picker_mode = None;
         self.git_branch_picker_input
@@ -271,6 +389,7 @@ impl Workbench {
                 );
             }
         }
+        true
     }
 
     pub(super) fn render_center_git_graph(
@@ -404,21 +523,6 @@ impl Workbench {
             .map(|history| history.current.clone())
             .unwrap_or_else(|| "HEAD".into());
         let graph_generation = self.workspace_generation;
-        let picker_data = self.git_branch_picker_mode.map(|mode| {
-            let query = self.git_branch_picker_input.read(cx).query().to_owned();
-            let compare_choices;
-            let choices = if mode == GitGraphBranchPickerMode::Compare {
-                compare_choices = branch_choices
-                    .iter()
-                    .filter(|branch| !branch.current)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                &compare_choices
-            } else {
-                &branch_choices
-            };
-            (mode, filter_git_branch_picker(choices, &query, false))
-        });
         let description = if loading {
             "Loading Git history…".to_owned()
         } else if self.git_history.is_some() {
@@ -632,9 +736,8 @@ impl Workbench {
                         .on_click(cx.listener(|this, _, window, cx| {
                             let generation = this.workspace_generation;
                             this.open_git_center_branch_picker(
-                                GitGraphBranchPickerMode::Perspective, generation, cx,
+                                GitGraphBranchPickerMode::Perspective, generation, window, cx,
                             );
-                            window.focus(&this.git_branch_picker_input.read(cx).focus_handle(cx), cx);
                         })),
                     )
                     .when(merge_controls, |bar| {
@@ -727,95 +830,6 @@ impl Workbench {
                             .child(format!("{count} / {MAX_HISTORY_PAGE} max")),
                     ),
             )
-            .when_some(picker_data, |pane, (mode, matches)| {
-                let available = matches.inventory_count;
-                let matched = matches.match_count;
-                let shown = matches.rows.len();
-                pane.child(
-                    div()
-                        .id("git-center-branch-picker")
-                        .h(px(194.0))
-                        .flex_shrink_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .px_3()
-                        .py_1()
-                        .border_b_1()
-                        .border_color(rgb(BORDER))
-                        .bg(rgb(PANEL))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div().flex_1().min_w_0()
-                                        .child(self.git_branch_picker_input.clone()),
-                                )
-                                .child(
-                                    icon_button(
-                                        "git-center-branch-picker-close",
-                                        UiIcon::Close,
-                                        "Close branch search without changing Git Graph",
-                                        false,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.git_branch_picker_mode = None;
-                                        this.git_branch_picker_input.update(cx, |input, cx| input.clear(cx));
-                                        cx.notify();
-                                    })),
-                                ),
-                        )
-                        .child(
-                            div().text_xs().text_color(rgb(MUTED)).child(format!(
-                                "{} · {matched} match(es) / {available} loaded refs · showing first {shown}{}",
-                                match mode {
-                                    GitGraphBranchPickerMode::Perspective => "Choose graph perspective",
-                                    GitGraphBranchPickerMode::MergeTarget => "Choose merged-into target",
-                                    GitGraphBranchPickerMode::Compare => "Compare local or remote branch with HEAD",
-                                },
-                                if available >= MAX_BRANCHES {
-                                    " (inventory cap reached)"
-                                } else {
-                                    ""
-                                },
-                            )),
-                        )
-                        .child(
-                            div().id("git-center-branch-picker-results")
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .flex()
-                                .flex_col()
-                                .when(matched == 0, |list| {
-                                    list.child(div().py_2().text_xs().text_color(rgb(MUTED))
-                                        .child("No matching loaded branches; try another name"))
-                                })
-                                .children(matches.rows.into_iter().enumerate().map(|(i, branch)| {
-                                    let name = branch.name;
-                                    let remote = branch.remote;
-                                    let label = format!(
-                                        "{}{} {} · {}",
-                                        if branch.favorite { "★ " } else { "" },
-                                        if remote { "Remote:" } else { "Local:" },
-                                        name,
-                                        branch.tip
-                                    );
-                                    gpui_kit::component::list::ListItem::new(("git-center-branch-picker-row", i))
-                                        .w_full().min_w_0().flex_shrink_0().px_2().py_1().text_xs()
-                                        .accessibility_label(label.clone())
-                                        .child(div().min_w_0().truncate().child(label))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.pick_git_center_searched_branch(
-                                                name.clone(), remote, mode, graph_generation, cx,
-                                            );
-                                        }))
-                                })),
-                        ),
-                )
-            })
             .when(full_search || topology_error.is_some(), |pane| {
                 pane.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(
                     if full_search {

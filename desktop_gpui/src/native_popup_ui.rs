@@ -861,14 +861,14 @@ impl Workbench {
             let owner_search = owner.clone();
             menu = menu.item(PopupMenuItem::new("Search all loaded branches…").on_click(
                 move |_, window, cx| {
-                    let _ = owner_search.update(cx, |view, cx| {
-                        view.open_git_center_branch_picker(
-                            GitGraphBranchPickerMode::Perspective,
-                            generation,
-                            cx,
-                        );
-                        window.focus(&view.git_branch_picker_input.read(cx).focus_handle(cx), cx);
-                    });
+                    let owner = owner_search.clone();
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                view.open_git_center_branch_picker(
+                                    GitGraphBranchPickerMode::Perspective, generation, window, cx,
+                                );
+                            });
+                        });
                 },
             ));
             menu = menu.label(format!(
@@ -977,14 +977,13 @@ impl Workbench {
             menu = menu.item(
                 PopupMenuItem::new("Search all merged-into targets…").on_click(
                     move |_, window, cx| {
-                        let _ = owner_search.update(cx, |view, cx| {
-                            view.open_git_center_branch_picker(
-                                GitGraphBranchPickerMode::MergeTarget,
-                                generation,
-                                cx,
-                            );
-                            window
-                                .focus(&view.git_branch_picker_input.read(cx).focus_handle(cx), cx);
+                        let owner = owner_search.clone();
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                view.open_git_center_branch_picker(
+                                    GitGraphBranchPickerMode::MergeTarget, generation, window, cx,
+                                );
+                            });
                         });
                     },
                 ),
@@ -1088,14 +1087,13 @@ impl Workbench {
             menu = menu.item(
                 PopupMenuItem::new("Search local or remote branches to compare...").on_click(
                     move |_, window, cx| {
-                        let _ = owner_search.update(cx, |view, cx| {
-                            view.open_git_center_branch_picker(
-                                GitGraphBranchPickerMode::Compare,
-                                generation,
-                                cx,
-                            );
-                            window
-                                .focus(&view.git_branch_picker_input.read(cx).focus_handle(cx), cx);
+                        let owner = owner_search.clone();
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                view.open_git_center_branch_picker(
+                                    GitGraphBranchPickerMode::Compare, generation, window, cx,
+                                );
+                            });
                         });
                     },
                 ),

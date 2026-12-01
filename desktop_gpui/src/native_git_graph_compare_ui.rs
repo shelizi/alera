@@ -2,6 +2,7 @@
 //! It does not replace an Editor buffer or own a Terminal/Host session.
 
 use super::*;
+use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction};
 
 /// Parsed once by the comparison background reader; uniform-list renders
 /// these owned rows without rescanning the Git patch on every GPUI frame.
@@ -43,36 +44,105 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
     rows
 }
 
-/// Return a bounded (hunk ordinal, virtual-list row) pair, not a raw scroll
-/// offset. Refuse underflow and overflow instead of wrapping to old results.
-pub(super) fn center_branch_hunk_target(
-    rows: &[CenterBranchPatchRow],
-    selected: Option<usize>,
-    next: bool,
-) -> Option<(usize, usize)> {
-    let positions = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(row, item)| item.hunk.map(|_| row))
-        .collect::<Vec<_>>();
-    if positions.is_empty() {
-        return None;
+/// Immutable patch and hunk index share the same lifetime. The worker builds
+/// this once; drawing the toolbar and moving to adjacent hunks are O(1).
+#[derive(Debug, Default)]
+pub(super) struct CenterBranchPatch {
+    rows: Vec<CenterBranchPatchRow>,
+    hunks: Vec<usize>,
+}
+
+impl CenterBranchPatch {
+    pub(super) fn parse(patch: &str) -> Self {
+        Self::from_rows(parse_center_branch_patch_rows(patch))
     }
-    let target = if next {
-        selected.map_or(Some(0), |index| index.checked_add(1))
-    } else {
-        selected.and_then(|index| index.checked_sub(1))
-    }?;
-    positions.get(target).map(|row| (target, *row))
+
+    fn from_rows(rows: Vec<CenterBranchPatchRow>) -> Self {
+        let hunks = rows.iter().enumerate()
+            .filter_map(|(index, row)| row.hunk.map(|_| index))
+            .collect();
+        Self { rows, hunks }
+    }
+
+    fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
+        if selected.is_some_and(|index| index >= self.hunks.len()) {
+            return None;
+        }
+        let target = if next {
+            selected.map_or(Some(0), |index| index.checked_add(1))
+        } else {
+            selected.and_then(|index| index.checked_sub(1))
+        }?;
+        self.hunks.get(target).copied().map(|row| (target, row))
+    }
 }
 
 impl Workbench {
+    pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_graph_compare_patch = Arc::new(CenterBranchPatch::default());
+        self.git_graph_compare_hunk = None;
+        self.git_graph_compare_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+    }
+
+    pub(super) fn comparison_snapshot_is_current(
+        &self, generation: u64, snapshot: &Arc<BranchFileComparison>, center: bool,
+    ) -> bool {
+        self.workspace_generation == generation
+            && self.git_graph_compare_center == center
+            && !self.git_branch_compare_loading
+            && (!center || self.git_history_tab_open)
+            && matches_comparison_snapshot(self.git_branch_comparison.as_ref(), snapshot)
+    }
+
+    pub(super) fn compared_file_snapshot_is_current(
+        &self, generation: u64, snapshot: &Arc<BranchFileComparison>, center: bool, index: usize,
+    ) -> bool {
+        self.comparison_snapshot_is_current(generation, snapshot, center)
+            && index < snapshot.files.len()
+    }
+
+    /// Both comparison surfaces use the same lazy Kit rows, exact snapshot
+    /// identity and separate scroll handles. Only the requested files clone
+    /// their display paths; the full comparison is shared by Arc.
+    pub(super) fn render_compared_file_list(
+        &self, snapshot: Arc<BranchFileComparison>, center: bool, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let generation = self.workspace_generation;
+        let selected_index = self.git_graph_compare_selected;
+        let count = snapshot.files.len();
+        let scroll = if center { &self.git_graph_compare_files_scroll } else { &self.git_sidebar_compare_files_scroll };
+        gpui::uniform_list(
+            if center { "git-center-compare-virtual-files" } else { "git-sidebar-compare-virtual-files" },
+            count,
+            cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                if !view.comparison_snapshot_is_current(generation, &snapshot, center) {
+                    return Vec::new();
+                }
+                range.filter_map(|index| snapshot.files.get(index).map(|file| (index, file)))
+                    .map(|(index, file)| {
+                        let row_snapshot = snapshot.clone();
+                        let owner = cx.entity().downgrade();
+                        compared_file_row(index, file, selected_index == Some(index), center,
+                            move |action, _, cx| {
+                                let _ = owner.update(cx, |view, cx| {
+                                    if !view.compared_file_snapshot_is_current(generation, &row_snapshot, center, index) {
+                                        return;
+                                    }
+                                    match action {
+                                        ComparedFileAction::Preview => view.preview_git_compared_file(index, false, cx),
+                                        ComparedFileAction::Original => view.open_git_compared_original_tab(index, cx),
+                                    }
+                                });
+                            })
+                    }).collect::<Vec<_>>()
+            }),
+        ).track_scroll(scroll).size_full().into_any_element()
+    }
     pub(super) fn close_center_branch_compare(&mut self, cx: &mut Context<Self>) {
         self.git_diff_request = self.git_diff_request.wrapping_add(1);
         self.git_graph_compare_center = false;
         self.git_graph_compare_selected = None;
-        self.git_graph_compare_rows = Arc::new(Vec::new());
-        self.git_graph_compare_hunk = None;
+        self.reset_center_branch_patch();
         self.git_branch_compare_loading = false;
         self.git_branch_comparison = None;
         self.git_diff_loading = false;
@@ -80,17 +150,21 @@ impl Workbench {
         cx.notify();
     }
 
-    fn jump_center_branch_compare_hunk(&mut self, next: bool, cx: &mut Context<Self>) {
-        if !self.git_graph_compare_center
+    fn jump_center_branch_compare_hunk(
+        &mut self, expected: &Arc<CenterBranchPatch>, generation: u64, next: bool, cx: &mut Context<Self>,
+    ) {
+        if self.workspace_generation != generation
+            || !self.git_graph_compare_center
+            || !self.git_history_tab_open
+            || self.git_branch_comparison.is_none()
             || self.git_diff_loading
             || self.git_branch_compare_loading
+            || !Arc::ptr_eq(expected, &self.git_graph_compare_patch)
         {
             return;
         }
-        if let Some((hunk, row)) = center_branch_hunk_target(
-            &self.git_graph_compare_rows,
-            self.git_graph_compare_hunk,
-            next,
+        if let Some((hunk, row)) = self.git_graph_compare_patch.hunk_target(
+            self.git_graph_compare_hunk, next,
         ) {
             self.git_graph_compare_hunk = Some(hunk);
             self.git_graph_compare_scroll
@@ -107,7 +181,9 @@ impl Workbench {
         let selected_index = self.git_graph_compare_selected;
         let loading = self.git_branch_compare_loading;
         let preview_loading = self.git_diff_loading;
-        let patch_rows = self.git_graph_compare_rows.clone();
+        let patch = self.git_graph_compare_patch.clone();
+        let previous_patch = patch.clone();
+        let next_patch = patch.clone();
         let generation = self.workspace_generation;
         let compact = self.mixed_panes.has_secondary();
         let summary = comparison
@@ -136,73 +212,14 @@ impl Workbench {
             .is_some_and(|c| c.direction == CompareDirection::SelectedToCurrent);
         let has_comparison = comparison.is_some();
         let file_count = comparison.as_ref().map_or(0, |c| c.files.len());
-        // Capture the immutable comparison once per frame, but build only
-        // rows requested by GPUI's viewport. Every index remains reachable.
-        let file_snapshot = Arc::new(comparison);
-        let list = gpui::uniform_list(
-            "git-center-compare-virtual-files",
-            file_count,
-            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                let Some(comparison) = file_snapshot.as_ref() else {
-                    return Vec::new();
-                };
-                range.filter_map(|index| comparison.files.get(index).map(|file| (index, file.clone())))
-                    .map(|(index, file)| {
-                let selected = selected_index == Some(index);
-                let status = file.status;
-                let path = file.display_path();
-                let source = comparison.source_oid.clone();
-                let target = comparison.target_oid.clone();
-                let original_source = source.clone();
-                let original_target = target.clone();
-                let original_file = file.clone();
-                gpui_kit::component::list::ListItem::new(("git-center-compare-file", index))
-                    .w_full().min_w_0().flex_shrink_0().h(px(25.0)).px_2().py_0()
-                    .selected(selected)
-                    .accessibility_label(format!("{status} · {path}"))
-                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                        .child(div().w(px(18.0)).flex_shrink_0().text_xs().text_color(rgb(TEXT)).child(status))
-                        .child(div().flex_1().min_w_0().truncate().text_xs()
-                            .text_color(rgb(if selected { TEXT } else { MUTED })).child(path))
-                        .when(status != "A", |item| {
-                            item.child(
-                                icon_button(
-                                    ("git-center-compare-original", index), UiIcon::Open,
-                                    "Open committed source-side original as a read-only tab", false,
-                                )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        if this.workspace_generation == generation
-                                            && this.git_branch_comparison.as_ref().is_some_and(|current| {
-                                                current.source_oid == original_source
-                                                    && current.target_oid == original_target
-                                                    && current.files.get(index) == Some(&original_file)
-                                            })
-                                        {
-                                            this.open_git_compared_original_tab(index, cx);
-                                        }
-                                    })),
-                            )
-                        }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.workspace_generation == generation
-                            && this.git_branch_comparison.as_ref().is_some_and(|current| {
-                                current.source_oid == source && current.target_oid == target
-                                    && current.files.get(index) == Some(&file)
-                            })
-                        {
-                            this.preview_git_compared_file(index, false, cx);
-                        }
-                    }))
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .size_full();
-        let patch_count = patch_rows.len();
-        let hunk_count = patch_rows.iter().filter(|row| row.hunk.is_some()).count();
-        let active_hunk = self.git_graph_compare_hunk.map_or(0, |index| index + 1);
-
+        let list = comparison.as_ref().map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
+            .unwrap_or_else(|| div().into_any_element());
+        let reverse_snapshot = comparison.clone();
+        let patch_count = if has_comparison { patch.rows.len() } else { 0 };
+        let hunk_count = if has_comparison { patch.hunks.len() } else { 0 };
+        let active_hunk = self.git_graph_compare_hunk.filter(|index| *index < hunk_count).map_or(0, |index| index + 1);
+        let previous_available = patch.hunk_target(self.git_graph_compare_hunk, false).is_some();
+        let next_available = patch.hunk_target(self.git_graph_compare_hunk, true).is_some();
         div()
             .id("git-center-branch-diff")
             .flex_1()
@@ -241,6 +258,8 @@ impl Workbench {
                             )
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
+                                    let Some(snapshot) = reverse_snapshot.as_ref() else { return; };
+                                    if !this.comparison_snapshot_is_current(generation, snapshot, true) { return; }
                                     let next = if reverse {
                                         CompareDirection::CurrentToSelected
                                     } else {
@@ -316,16 +335,16 @@ impl Workbench {
                                     UiIcon::ChevronUp,
                                     "Previous committed comparison hunk",
                                     false,
-                                ).on_click(cx.listener(|this, _, _, cx| {
-                                    this.jump_center_branch_compare_hunk(false, cx);
+                                ).disabled(!previous_available).on_click(cx.listener(move |this, _, _, cx| {
+                                    this.jump_center_branch_compare_hunk(&previous_patch, generation, false, cx);
                                 })))
                                 .child(icon_button(
                                     "git-center-compare-next-hunk",
                                     UiIcon::ChevronDown,
                                     "Next committed comparison hunk",
                                     false,
-                                ).on_click(cx.listener(|this, _, _, cx| {
-                                    this.jump_center_branch_compare_hunk(true, cx);
+                                ).disabled(!next_available).on_click(cx.listener(move |this, _, _, cx| {
+                                    this.jump_center_branch_compare_hunk(&next_patch, generation, true, cx);
                                 }))),
                         )
                     })
@@ -354,9 +373,16 @@ impl Workbench {
                             gpui::uniform_list(
                                 "git-center-compare-virtual-lines",
                                 patch_count,
-                                cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                                cx.processor(move |view, range: std::ops::Range<usize>, _, _| {
+                                    if view.workspace_generation != generation
+                                        || !view.git_graph_compare_center || !view.git_history_tab_open
+                                        || view.git_diff_loading || view.git_branch_comparison.is_none()
+                                        || !Arc::ptr_eq(&view.git_graph_compare_patch, &patch)
+                                    {
+                                        return Vec::new();
+                                    }
                                     range
-                                        .filter_map(|index| patch_rows.get(index))
+                                        .filter_map(|index| patch.rows.get(index))
                                         .map(|line| {
                                             div()
                                                 .h(px(21.0))
@@ -401,7 +427,7 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{center_branch_hunk_target, parse_center_branch_patch_rows};
+    use super::*;
 
     #[test]
     fn branch_patch_gutters_track_both_directions_and_header_resets() {
@@ -420,7 +446,8 @@ mod tests {
             "-before\n",
             "+after\n",
         );
-        let rows = parse_center_branch_patch_rows(patch);
+        let parsed = CenterBranchPatch::parse(patch);
+        let rows = &parsed.rows;
         let delete = rows.iter().find(|row| row.text == "-old").unwrap();
         assert_eq!((delete.old, delete.new), (Some(3), None));
         let add = rows.iter().find(|row| row.text == "+new").unwrap();
@@ -428,20 +455,95 @@ mod tests {
         let context = rows.iter().find(|row| row.text == " shared").unwrap();
         assert_eq!((context.old, context.new), (Some(4), Some(4)));
         assert_eq!(
-            center_branch_hunk_target(&rows, None, true).map(|t| t.0),
+            parsed.hunk_target(None, true).map(|t| t.0),
             Some(0)
         );
         assert_eq!(
-            center_branch_hunk_target(&rows, Some(0), true).map(|t| t.0),
+            parsed.hunk_target(Some(0), true).map(|t| t.0),
             Some(1)
         );
         assert_eq!(
-            center_branch_hunk_target(&rows, Some(1), false).map(|t| t.0),
+            parsed.hunk_target(Some(1), false).map(|t| t.0),
             Some(0)
         );
-        assert_eq!(center_branch_hunk_target(&rows, Some(1), true), None);
-        assert_eq!(center_branch_hunk_target(&rows, Some(0), false), None);
-        assert_eq!(center_branch_hunk_target(&rows, None, false), None);
+        assert_eq!(parsed.hunk_target(Some(1), true), None);
+        assert_eq!(parsed.hunk_target(Some(0), false), None);
+        assert_eq!(parsed.hunk_target(None, false), None);
+    }
+
+    #[test]
+    fn cached_hunk_index_matches_complete_scan_and_rejects_stale_ordinals() {
+        let mut patch = String::new();
+        for index in 0..2048 {
+            let line = index * 4 + 1;
+            patch.push_str(&format!("@@ -{line},2 +{line},2 @@\n-old\n+new\n ctx\n"));
+        }
+        let parsed = CenterBranchPatch::parse(&patch);
+        assert_eq!(parsed.rows.len(), 8192);
+        let expected = parsed.rows.iter().enumerate()
+            .filter_map(|(index, row)| row.hunk.map(|_| index)).collect::<Vec<_>>();
+        assert_eq!(parsed.hunks, expected);
+        assert_eq!(parsed.hunks.len(), 2048);
+        for (ordinal, &row) in expected.iter().enumerate() {
+            assert_eq!(parsed.hunk_target(if ordinal == 0 { None } else { Some(ordinal - 1) }, true), Some((ordinal, row)));
+            if ordinal + 1 < expected.len() {
+                assert_eq!(parsed.hunk_target(Some(ordinal + 1), false), Some((ordinal, row)));
+            }
+        }
+        for stale in [expected.len(), expected.len() + 1, usize::MAX] {
+            assert_eq!(parsed.hunk_target(Some(stale), false), None);
+            assert_eq!(parsed.hunk_target(Some(stale), true), None);
+        }
+        assert_eq!(parsed.hunk_target(Some(expected.len() - 1), true), None);
+    }
+
+    #[test]
+    #[ignore = "paired CPU benchmark of hunk navigation only"]
+    fn benchmark_cached_branch_hunk_navigation() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let mut text = String::new();
+        for index in 0..1024 {
+            let line = index * 8 + 1;
+            text.push_str(&format!("@@ -{line},4 +{line},4 @@\n-old\n+new\n a\n b\n c\n"));
+        }
+        let parsed = CenterBranchPatch::parse(&text);
+        let count = parsed.hunks.len();
+        let mut scan_times = Vec::new();
+        let mut indexed_times = Vec::new();
+        let reps = 1000usize;
+        let scan = || {
+            let start = Instant::now();
+            let mut result = 0usize;
+            for i in 0..reps {
+                let rows = black_box(&parsed.rows);
+                let positions = rows.iter().enumerate().filter_map(|(index, row)| row.hunk.map(|_| index)).collect::<Vec<_>>();
+                result ^= black_box(positions[(i % count + 1) % count]);
+            }
+            (start.elapsed().as_secs_f64() * 1000., result)
+        };
+        let indexed = || {
+            let start = Instant::now();
+            let mut result = 0usize;
+            for i in 0..reps {
+                let target = (i % count + 1) % count;
+                let selected = if target == 0 { None } else { Some(target - 1) };
+                result ^= black_box(black_box(&parsed).hunk_target(selected, true).unwrap().1);
+            }
+            (start.elapsed().as_secs_f64() * 1000., result)
+        };
+        for round in 0..7 {
+            let (old, new) = if round % 2 == 0 {
+                let old = scan(); let new = indexed(); (old, new)
+            } else {
+                let new = indexed(); let old = scan(); (old, new)
+            };
+            assert_eq!(old.1, new.1);
+            scan_times.push(old.0); indexed_times.push(new.0);
+        }
+        scan_times.sort_by(f64::total_cmp); indexed_times.sort_by(f64::total_cmp);
+        println!("BRANCH_HUNK_INDEX rows={} hunks={} lookups={reps} old_ms={:.6} new_ms={:.6}",
+            parsed.rows.len(), count, scan_times[3], indexed_times[3]);
     }
 
     #[test]
@@ -449,12 +551,13 @@ mod tests {
         let rename = "main -> topic\nold.txt -> renamed.txt [R]\n\n\
 diff --git a/old.txt b/renamed.txt\nsimilarity index 100%\n\
 rename from old.txt\nrename to renamed.txt\n";
-        let rows = parse_center_branch_patch_rows(rename);
+        let parsed = CenterBranchPatch::parse(rename);
+        let rows = &parsed.rows;
         assert!(rows.iter().all(|row| row.hunk.is_none()));
         assert!(rows
             .iter()
             .all(|row| row.old.is_none() && row.new.is_none()));
-        assert_eq!(center_branch_hunk_target(&rows, None, true), None);
+        assert_eq!(parsed.hunk_target(None, true), None);
         let huge = format!("@@ -1 +1 @@\n+{}\n", "界".repeat(6000));
         let rows = parse_center_branch_patch_rows(&huge);
         assert!(rows[1].text.chars().count() <= 4120);
