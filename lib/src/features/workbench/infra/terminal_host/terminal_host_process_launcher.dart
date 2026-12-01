@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:alera/src/core/build_flavor.dart';
 
 import 'package:alera/src/shared/infra/runtime/alera_cli_sidecar.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
+import 'package:alera/src/shared/infra/logging/log_redaction.dart';
 import 'package:path/path.dart' as p;
 import 'package:logging/logging.dart';
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
@@ -38,33 +41,107 @@ final class DefaultTerminalHostProcessLauncher._(
     required String token,
     required TerminalHostConfig config,
   }) async {
+    registerLogSecret(token);
     final command = await _cliResolver.resolve(runtimeDir: runtimeDir);
-    final process = await Process.start(
-      command.executable,
-      <String>[
-        ...command.prefixArguments,
-        aleraRuntimeHostCommand,
-        '--runtime-dir',
-        runtimeDir,
-        '--control-file',
-        controlFilePath,
-        '--token',
-        token,
-        '--empty-shutdown-delay-seconds',
-        config.emptyShutdownDelaySeconds.toString(),
-        '--detached-session-shutdown-delay-seconds',
-        config.detachedSessionShutdownDelaySeconds.toString(),
-        '--scrollback-bytes',
-        config.scrollbackBytes.toString(),
-        if (config.crashReporting) '--crash-reporting',
-      ],
-      workingDirectory: command.workingDirectory,
-      mode: ProcessStartMode.detached,
-      environment: await _terminalHostEnvironment(),
+    final logger = Logger('TerminalHostProcessLauncher');
+    final Process process;
+    try {
+      process = await Process.start(
+        command.executable,
+        <String>[
+          ...command.prefixArguments,
+          'runtime-host-launch',
+          '--runtime-dir',
+          runtimeDir,
+          '--control-file',
+          controlFilePath,
+          '--token',
+          token,
+          '--empty-shutdown-delay-seconds',
+          config.emptyShutdownDelaySeconds.toString(),
+          '--detached-session-shutdown-delay-seconds',
+          config.detachedSessionShutdownDelaySeconds.toString(),
+          '--scrollback-bytes',
+          config.scrollbackBytes.toString(),
+          if (config.crashReporting) '--crash-reporting',
+        ],
+        workingDirectory: command.workingDirectory,
+        // Only this short-lived bootstrap is attached. Its child supervisor
+        // owns the Host pipes and survives desktop exit.
+        mode: ProcessStartMode.normal,
+        environment: await _terminalHostEnvironment(),
+      );
+    } on ProcessException catch (error) {
+      // ProcessException includes the argument list (including the token).
+      throw ProcessException(
+        command.executable,
+        const <String>[],
+        redactLogText(error.message),
+        error.errorCode,
+      );
+    }
+    logger.info('spawned runtime host bootstrap pid=${process.pid}');
+    final List<Object> outcome;
+    try {
+      outcome =
+          await Future.wait<Object>(<Future<Object>>[
+            process.exitCode,
+            captureRuntimeHostLaunchOutput(process.stdout),
+            captureRuntimeHostLaunchOutput(process.stderr),
+          ], eagerError: true).timeout(
+            command.prefixArguments.isEmpty
+                ? const Duration(seconds: 15)
+                : const Duration(minutes: 2),
+          );
+    } on TimeoutException {
+      // Never kill an independently running Host or supervisor.
+      process.kill();
+      throw ProcessException(
+        command.executable,
+        const <String>[],
+        'Runtime Host launcher timed out; see terminal_host/logs/startup.log',
+      );
+    }
+    final code = outcome[0] as int;
+    for (final (name, index) in [('stdout', 1), ('stderr', 2)]) {
+      final output = outcome[index] as String;
+      if (output.isNotEmpty) {
+        logger.info('runtime host bootstrap $name: $output');
+      }
+    }
+    logger.info(
+      'runtime host bootstrap exited code=$code (0x${(code & 0xffffffff).toRadixString(16)})',
     );
-    Logger('TerminalHostProcessLauncher')
-        .info('spawned runtime host pid=${process.pid}');
+    if (code != 0) {
+      throw ProcessException(
+        command.executable,
+        const <String>[],
+        'Runtime Host launcher exited with code $code; see terminal_host/logs/startup.log',
+        code,
+      );
+    }
   }
+}
+
+/// Drain the entire stream, but retain only a bounded complete result. Do not
+/// log a truncated raw prefix: the cut could expose part of a secret.
+Future<String> captureRuntimeHostLaunchOutput(
+  Stream<List<int>> stream, {
+  int maxBytes = 64 * 1024,
+}) async {
+  final bytes = <int>[];
+  var overflow = false;
+  await for (final chunk in stream) {
+    if (overflow) continue;
+    if (bytes.length + chunk.length > maxBytes) {
+      bytes.clear();
+      overflow = true;
+    } else {
+      bytes.addAll(chunk);
+    }
+  }
+  if (overflow) return '[bootstrap output limit reached; output omitted]';
+  return redactLogText(utf8.decode(bytes, allowMalformed: true)).trim();
 }
 
 Future<Map<String, String>> _terminalHostEnvironment() async {

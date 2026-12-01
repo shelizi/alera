@@ -15,7 +15,7 @@ pub(crate) fn spawn_replacement_runtime_host(
     let owner = super::runtime_owner::current_owner_identity()?;
     let mut command = detached_windowless_async_command(executable);
     command
-        .arg("runtime-host")
+        .arg(crate::runtime_host_supervisor::SUPERVISE_COMMAND)
         .arg("--runtime-dir")
         .arg(&args.runtime_dir)
         .arg("--control-file")
@@ -47,6 +47,12 @@ pub(crate) fn spawn_replacement_runtime_host(
     if super::diagnostics::sentry_reporting::is_enabled() {
         command.arg("--crash-reporting");
     }
-    command.spawn()?;
+    let child = command.spawn()?;
+    super::diagnostics::startup_event(
+        std::path::Path::new(&args.runtime_dir),
+        "INFO",
+        "restart-supervisor-spawned",
+        &format!("replacement supervisor pid={:?}", child.id()),
+    );
     Ok(())
 }

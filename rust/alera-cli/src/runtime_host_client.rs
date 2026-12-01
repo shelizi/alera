@@ -164,7 +164,7 @@ impl RuntimeHostRpcClient {
         let executable = std::env::current_exe().context("failed to resolve current alera CLI")?;
         let mut command = detached_windowless_async_command(executable);
         command
-            .arg("runtime-host")
+            .arg(crate::runtime_host_supervisor::SUPERVISE_COMMAND)
             .arg("--runtime-dir")
             .arg(runtime_dir)
             .arg("--control-file")
@@ -203,7 +203,7 @@ impl RuntimeHostRpcClient {
             runtime_dir,
             "INFO",
             "client-spawned",
-            &format!("spawned host PID {child_pid:?}"),
+            &format!("spawned host supervisor PID {child_pid:?}"),
         );
         let mut child_exit = None;
         let deadline = Instant::now() + STARTUP_TIMEOUT;
@@ -222,7 +222,7 @@ impl RuntimeHostRpcClient {
                         runtime_dir,
                         "WARN",
                         "client-child-exited",
-                        &format!("host PID {child_pid:?} exited: {status}"),
+                        &format!("host supervisor PID {child_pid:?} exited: {status}"),
                     );
                     child_exit = Some(status);
                 }
@@ -232,7 +232,7 @@ impl RuntimeHostRpcClient {
             sleep(Duration::from_millis(100)).await;
         }
         let detail = child_exit
-            .map(|status| format!("; spawned host exited: {status}"))
+            .map(|status| format!("; spawned host supervisor exited: {status}"))
             .unwrap_or_default();
         let message = format!(
             "timed out waiting for alera runtime-host to start{detail}; see {}",

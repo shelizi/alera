@@ -1,8 +1,7 @@
 //! Runtime host diagnostics: file logging, redaction, and crash reporting.
 //!
-//! The sidecar is spawned detached (`ProcessStartMode.detached` from the app,
-//! `Stdio::null()` from the CLI), so anything printed to stderr is written to a
-//! closed descriptor. A log file is the only channel that survives.
+//! The detached supervisor preserves bounded stdout, stderr and exit status
+//! even when startup fails before the Host can initialize its own logging.
 
 pub mod jsonl_layer;
 pub mod panic_hook;
