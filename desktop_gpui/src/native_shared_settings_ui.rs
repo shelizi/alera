@@ -228,19 +228,6 @@ impl Workbench {
                 cx,
             );
         });
-        self.settings_editor_theme_search.update(cx, |search, cx| {
-            search.set_placeholder(
-                alera_gpui_desktop::native_i18n::tr(locale, "Search syntax themes"),
-                cx,
-            );
-        });
-        self.settings_terminal_theme_search
-            .update(cx, |search, cx| {
-                search.set_placeholder(
-                    alera_gpui_desktop::native_i18n::tr(locale, "Search terminal themes"),
-                    cx,
-                );
-            });
         self.install_native_settings(settings, cx);
         // The Host owns the selected syntax theme. Refresh already-open and
         // transferred Editors in both panes without changing file contents.

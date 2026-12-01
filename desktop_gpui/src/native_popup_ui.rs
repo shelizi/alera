@@ -696,6 +696,7 @@ impl Workbench {
     pub(super) fn kit_git_folder_menu(
         owner: gpui::WeakEntity<Self>,
         folder: FolderKey,
+        generation: u64,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
         &mut Window,
@@ -717,7 +718,9 @@ impl Workbench {
                 let folder = folder.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |view, cx| {
-                        view.run_git_folder_menu_action(folder.clone(), action, cx);
+                        if view.workspace_generation == generation {
+                            view.run_git_folder_menu_action(folder.clone(), action, cx);
+                        }
                     });
                 }));
             }
@@ -734,6 +737,7 @@ impl Workbench {
         owner: gpui::WeakEntity<Self>,
         row: alera_gpui_desktop::git_inspect::GitChangeRow,
         discard_armed: bool,
+        generation: u64,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
         &mut Window,
@@ -807,7 +811,9 @@ impl Workbench {
                 let row = row.clone();
                 menu = menu.item(PopupMenuItem::new(tr(locale, label)).on_click(move |_, window, cx| {
                     let _ = owner.update(cx, |view, cx| {
-                        view.run_git_change_menu_action(row.clone(), action, window, cx);
+                        if view.workspace_generation == generation {
+                            view.run_git_change_menu_action(row.clone(), action, window, cx);
+                        }
                     });
                 }));
             }

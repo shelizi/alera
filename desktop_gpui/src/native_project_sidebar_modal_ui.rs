@@ -891,20 +891,24 @@ impl Workbench {
                     )
                 })
                 .child(
-                    action_button(
-                        "sidebar-modal-branch-mode",
-                        if self.worktree_create_from_existing {
-                            "Use existing local branch (change)"
-                        } else {
-                            "Create new local branch (change)"
-                        },
-                        false,
-                        false,
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.worktree_create_from_existing = !view.worktree_create_from_existing;
-                        cx.notify();
-                    })),
+                    gpui_kit::component::button::ButtonGroup::new("sidebar-modal-branch-mode")
+                        .outline()
+                        .disabled(self.worktree_busy || self.mcp_workspace_create_busy)
+                        .child(Button::new("sidebar-modal-new-branch").label("Create new branch")
+                            .selected(!self.worktree_create_from_existing))
+                        .child(Button::new("sidebar-modal-existing-branch").label("Use existing branch")
+                            .selected(self.worktree_create_from_existing))
+                        .on_click(cx.listener(|view, selected: &Vec<usize>, _, cx| {
+                            if view.worktree_busy || view.mcp_workspace_create_busy {
+                                return;
+                            }
+                            match selected.as_slice() {
+                                [0] => view.worktree_create_from_existing = false,
+                                [1] => view.worktree_create_from_existing = true,
+                                _ => return,
+                            }
+                            cx.notify();
+                        })),
                 )
                 .child(
                     div()
@@ -913,6 +917,7 @@ impl Workbench {
                         .gap_2()
                         .child(
                             action_button("sidebar-modal-worktree-cancel", "Cancel", false, false)
+                                .disabled(self.worktree_busy || self.mcp_workspace_create_busy)
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     if new_workspace_only {
                                         view.cancel_sidebar_options_dialog(cx);
@@ -935,7 +940,8 @@ impl Workbench {
                                 true,
                                 false,
                             )
-                            .disabled(self.worktree_busy)
+                            .disabled(self.worktree_busy || self.mcp_workspace_create_busy)
+                            .loading(self.worktree_busy)
                             .on_click(cx.listener(
                                 |view, _, window, cx| {
                                     view.create_worktree_in_window(window, cx);

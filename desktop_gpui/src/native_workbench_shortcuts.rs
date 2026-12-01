@@ -516,6 +516,7 @@ impl Workbench {
     }
 
     pub(super) fn return_from_agent_dashboard(&mut self, cx: &mut Context<Self>) {
+        self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
         self.global_agent_history_open = false;
         cx.notify();

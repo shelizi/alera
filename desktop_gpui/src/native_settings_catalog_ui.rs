@@ -5,12 +5,191 @@
 use super::*;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use alera_gpui_desktop::settings_menu_catalog::{
-    matching_font_suggestions, matching_theme_choices, settings_operational_action,
+    matching_font_suggestions, settings_operational_action,
     settings_support_counts, shared_setting_row_path, PreviewRow, SettingsOperationalAction,
     SettingsSection, SettingsSupportCounts, APP_LANGUAGE_CHOICES, EDITOR_SYNTAX_THEME_CHOICES,
     TERMINAL_THEME_CHOICES,
 };
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{
+    searchable_list::{SearchableListItem, SearchableVec},
+    select::{Select, SelectEvent, SelectState},
+    switch::Switch,
+    IndexPath,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SettingsSelectChoice {
+    value: String,
+    label: gpui::SharedString,
+    legacy: bool,
+}
+
+impl SearchableListItem for SettingsSelectChoice {
+    type Value = String;
+
+    fn title(&self) -> gpui::SharedString {
+        self.label.clone()
+    }
+
+    fn value(&self) -> &String {
+        &self.value
+    }
+
+    fn disabled(&self) -> bool {
+        self.legacy
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        let label = self.label.to_lowercase();
+        let value = self.value.to_lowercase();
+        query.to_lowercase().split_whitespace().all(|term| {
+            label.contains(term) || value.contains(term)
+        })
+    }
+}
+
+fn settings_select_choices(
+    selected: &str,
+    choices: impl IntoIterator<Item = (String, gpui::SharedString)>,
+) -> Vec<SettingsSelectChoice> {
+    let mut choices = choices.into_iter().map(|(value, label)| {
+        SettingsSelectChoice { value, label, legacy: false }
+    }).collect::<Vec<_>>();
+    if !choices.iter().any(|choice| choice.value == selected) {
+        choices.insert(0, SettingsSelectChoice {
+            value: selected.to_owned(), label: selected.to_owned().into(), legacy: true,
+        });
+    }
+    choices
+}
+
+#[cfg(test)]
+mod native_select_binding_tests {
+    use super::*;
+
+    #[test]
+    fn theme_search_matches_case_insensitive_multiple_terms() {
+        let choice = SettingsSelectChoice {
+            value: "GitHub Dark Dimmed".into(),
+            label: "GitHub Dark Dimmed".into(),
+            legacy: false,
+        };
+        assert!(choice.matches("DIMMED github"));
+        assert!(choice.matches("  "));
+        assert!(!choice.matches("github light"));
+    }
+
+    #[test]
+    fn unknown_host_selection_is_preserved_but_not_writable() {
+        let choices = settings_select_choices("legacy-theme", [("dark".to_owned(), "Dark".into())]);
+        assert_eq!(choices[0].value, "legacy-theme");
+        assert!(choices[0].disabled());
+        assert!(!choices[1].disabled());
+        let known = settings_select_choices("dark", [("dark".to_owned(), "Dark".into())]);
+        assert_eq!(known.len(), 1);
+        assert!(!known[0].disabled());
+    }
+}
+
+type SettingsSelectDelegate = SearchableVec<SettingsSelectChoice>;
+
+#[derive(IntoElement)]
+struct NativeSettingsSelect {
+    owner: gpui::WeakEntity<Workbench>,
+    path: &'static str,
+    label: gpui::SharedString,
+    search_placeholder: gpui::SharedString,
+    choices: Vec<SettingsSelectChoice>,
+    selected: String,
+    searchable: bool,
+}
+
+struct NativeSettingsSelectBinding {
+    select: Entity<SelectState<SettingsSelectDelegate>>,
+    choices: Vec<SettingsSelectChoice>,
+    expected: String,
+    _subscription: gpui::Subscription,
+}
+
+impl NativeSettingsSelect {
+    fn new(
+        owner: gpui::WeakEntity<Workbench>,
+        path: &'static str,
+        label: impl Into<gpui::SharedString>,
+        search_placeholder: impl Into<gpui::SharedString>,
+        selected: &str,
+        choices: impl IntoIterator<Item = (String, gpui::SharedString)>,
+        searchable: bool,
+    ) -> Self {
+        // Preserve older Host values that are absent from today's catalog.
+        let choices = settings_select_choices(selected, choices);
+        Self {
+            owner, path, label: label.into(), search_placeholder: search_placeholder.into(),
+            choices, selected: selected.to_owned(), searchable,
+        }
+    }
+}
+
+impl gpui::RenderOnce for NativeSettingsSelect {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let owner = self.owner.clone();
+        let path = self.path;
+        let choices = self.choices.clone();
+        let expected = self.selected.clone();
+        let searchable = self.searchable;
+        let binding = window.use_keyed_state(format!("native-settings-select-{path}"), cx, |window, cx| {
+            let selected_index = choices.iter().position(|choice| choice.value == expected)
+                .map(|row| IndexPath::default().row(row));
+            let select = cx.new(|cx| SelectState::new(
+                SearchableVec::new(choices.clone()), selected_index, window, cx,
+            ).searchable(searchable));
+            let subscription = cx.subscribe_in(&select, window,
+                move |this: &mut NativeSettingsSelectBinding, _, event: &SelectEvent<SettingsSelectDelegate>, _, cx| {
+                    let SelectEvent::Confirm(Some(value)) = event else { return; };
+                    if value != &this.expected && this.choices.iter().any(|choice| {
+                        !choice.legacy && &choice.value == value
+                    }) {
+                        let _ = owner.update(cx, |view, cx| {
+                            let current = view.native_settings.get(path)
+                                .or_else(|| view.settings_extra_values.get(path).cloned());
+                            if view.settings_section.is_some()
+                                && view.shared_catalog_state() == CatalogHostState::Ready
+                                && current.as_ref().and_then(|value| value.as_str()) == Some(this.expected.as_str())
+                            {
+                                view.change_shared_desktop_setting(path, serde_json::json!(value), cx);
+                            }
+                        });
+                    }
+                    // A rejected or stale change cannot replace the Host value.
+                    cx.notify();
+                });
+            NativeSettingsSelectBinding { select, choices, expected, _subscription: subscription }
+        });
+        let replace_items = binding.read(cx).choices != self.choices;
+        let selection_changed = binding.read(cx).expected != self.selected
+            || binding.read(cx).select.read(cx).selected_value() != Some(&self.selected);
+        if replace_items || selection_changed {
+            binding.update(cx, |binding, cx| {
+                binding.expected = self.selected.clone();
+                if replace_items {
+                    binding.choices = self.choices;
+                    binding.select.update(cx, |state, cx| {
+                        state.set_items(SearchableVec::new(binding.choices.clone()), window, cx);
+                    });
+                }
+                binding.select.update(cx, |state, cx| {
+                    state.set_selected_value(&binding.expected, window, cx);
+                });
+            });
+        }
+        Select::new(&binding.read(cx).select)
+            .id(format!("native-settings-select-trigger-{path}"))
+            .accessibility_label(self.label)
+            .search_placeholder(self.search_placeholder)
+            .menu_max_h(px(320.0))
+            .w_full()
+    }
+}
 
 /// Fail-closed Host state for catalog rows backed by the shared Rust
 /// snapshot. Until the first snapshot installs, a row may only report that
@@ -485,29 +664,14 @@ impl Workbench {
                                 .children(
                                     project_choices.into_iter().enumerate().map(|(index, (id, name, root))| {
                                         let selected = Some(id.as_str()) == project_id;
-                                        div()
-                                            .id(("host-project-settings-choice", index))
-                                            .cursor_pointer()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .p_2()
-                                            .rounded_md()
-                                            .border_1()
-                                            .border_color(rgb(if selected { BORDER_ACTIVE } else { BORDER }))
-                                            .bg(rgb(if selected { ACTIVE } else { TOOLBAR }))
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(rgb(TEXT))
-                                                    .child(if selected { format!("✓ {name}") } else { name }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(root),
-                                            )
+                                        gpui_kit::component::list::ListItem::new(("host-project-settings-choice", index))
+                                            .w_full().min_w_0().p_2()
+                                            .selected(selected)
+                                            .disabled(busy || editing)
+                                            .accessibility_label(format!("{name} · {root}"))
+                                            .child(div().w_full().min_w_0().flex().flex_col().gap_1()
+                                                .child(div().text_sm().truncate().child(name))
+                                                .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(root)))
                                             .on_click(cx.listener(move |view, _, _, cx| {
                                                 view.select_host_project_settings_project(&id, cx);
                                             }))
@@ -620,18 +784,9 @@ impl Workbench {
                                 .gap_2()
                                 .children(choices.into_iter().enumerate().map(|(index, (label, choice))| {
                                     let selected = draft_provider.as_deref() == choice;
-                                    div()
-                                        .id(("host-project-config-provider", index))
-                                        .cursor_pointer()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(rgb(BORDER))
-                                        .bg(rgb(if selected { ACTIVE } else { TOOLBAR }))
-                                        .text_xs()
-                                        .text_color(rgb(if selected { TEXT } else { MUTED }))
-                                        .child(label)
+                                    native_components::choice_button(
+                                        ("host-project-config-provider", index), label, selected, !busy && editing,
+                                    )
                                         .on_click(cx.listener(move |view, _, _, cx| {
                                             if !view.project_settings_save_busy && view.project_settings_editing {
                                                 view.project_settings_draft_provider = choice.map(str::to_owned);
@@ -754,18 +909,9 @@ impl Workbench {
                     .flex_wrap()
                     .gap_2()
                     .children(OPTIONS.into_iter().enumerate().map(|(index, next)| {
-                        div()
-                            .id(("native-scrollback-choice", index))
-                            .cursor_pointer()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .bg(rgb(if current == next { ACTIVE } else { TOOLBAR }))
-                            .text_xs()
-                            .text_color(rgb(if current == next { TEXT } else { MUTED }))
-                            .child(format!("{next}"))
+                        native_components::choice_button(
+                            ("native-scrollback-choice", index), next.to_string(), current == next, !busy,
+                        )
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 if !view.native_scrollback_busy {
                                     view.change_native_scrollback_lines(next, cx);
@@ -780,16 +926,16 @@ impl Workbench {
                     .gap_2()
                     .child(
                         native_components::action_button(
-                            "native-scrollback-minus-100", "-100", busy || current <= 100, false
-                        ).on_click(cx.listener(|view, _, _, cx| {
+                            "native-scrollback-minus-100", "-100", false, false
+                        ).disabled(busy || current <= 100).on_click(cx.listener(|view, _, _, cx| {
                             let next = view.native_settings.terminal_scrollback_lines.saturating_sub(100).max(100);
                             view.change_native_scrollback_lines(next, cx);
                         })),
                     )
                     .child(
                         native_components::action_button(
-                            "native-scrollback-plus-100", "+100", busy || current >= 200_000, false
-                        ).on_click(cx.listener(|view, _, _, cx| {
+                            "native-scrollback-plus-100", "+100", false, false
+                        ).disabled(busy || current >= 200_000).on_click(cx.listener(|view, _, _, cx| {
                             let next = (view.native_settings.terminal_scrollback_lines + 100).min(200_000);
                             view.change_native_scrollback_lines(next, cx);
                         })),
@@ -874,6 +1020,7 @@ impl Workbench {
                 )
                 .on_click(cx.listener(|view, _, window, cx| {
                     view.dismiss_native_settings(window, cx);
+                    view.quota_hover_target = None;
                     view.quota_popover_account = None;
                     view.quota_usage_open = false;
                     view.quota_popover_open = true;
@@ -947,17 +1094,11 @@ impl Workbench {
                         let next = names.iter()
                             .filter(|item| item.as_str() != name)
                             .cloned().collect::<Vec<_>>();
-                        div()
-                            .id(("quick-open-exclusion-remove", index))
-                            .cursor_pointer()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .bg(rgb(TOOLBAR))
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .child(format!("{name}  ×"))
+                        native_components::compact_action(
+                            ("quick-open-exclusion-remove", index),
+                            format!("{name}  ×"),
+                            self.shared_catalog_state() == CatalogHostState::Ready,
+                        ).tooltip(format!("Remove {name} from excluded directories"))
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.change_shared_desktop_setting(
                                     PATH, serde_json::json!(next), cx,
@@ -1121,20 +1262,10 @@ impl Workbench {
             _ => None,
         };
         if let Some(choices) = theme_choices {
-            let theme_search_input = if path == "editor.themeName" {
-                self.settings_editor_theme_search.clone()
-            } else {
-                self.settings_terminal_theme_search.clone()
-            };
-            let theme_query = theme_search_input.read(cx).query().to_owned();
-            let matched_choices = matching_theme_choices(choices, &theme_query);
-            let matching_count = matched_choices.len();
             let terminal_palette = (path == "terminal.themeName")
                 .then(|| alera_gpui_desktop::terminal_theme::theme_for_name(selected));
             let editor_palette = (path == "editor.themeName")
                 .then(|| alera_gpui_desktop::editor_syntax_theme::palette_for_name(selected));
-            let owner = cx.entity().downgrade();
-            let selected_label = selected.to_owned();
             return div()
                 .rounded_lg()
                 .bg(rgb(PANEL))
@@ -1149,77 +1280,19 @@ impl Workbench {
                         .text_color(rgb(MUTED))
                         .child(tr(locale, row.detail)),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(if path == "editor.themeName" {
-                            tr(locale, "Search syntax themes")
-                        } else {
-                            tr(locale, "Search terminal themes")
-                        }),
-                )
-                .child(
-                    div()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .bg(rgb(TOOLBAR))
-                        .p_2()
-                        .child(theme_search_input),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(format!(
-                            "{matching_count}/{} · {}",
-                            choices.len(),
-                            tr(locale, "Theme Preset"),
-                        )),
-                )
-                .when(matching_count == 0, |panel| {
-                    panel.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(tr(locale, "No themes found.")),
-                    )
-                })
-                .child(
-                    native_components::select_trigger(
-                        ("native-shared-theme-select", row_index),
-                        selected_label,
-                        matching_count == 0,
-                    )
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for choice in matched_choices.iter().copied() {
-                            let owner = owner.clone();
-                            menu = menu.item(PopupMenuItem::new(choice).on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |view, cx| {
-                                    if view.shared_catalog_state() != CatalogHostState::Ready {
-                                        view.model.set_status(
-                                            "Rust Host settings are unavailable; refresh before editing",
-                                        );
-                                        cx.notify();
-                                    } else if view
-                                        .settings_extra_values
-                                        .get(path)
-                                        .and_then(serde_json::Value::as_str)
-                                        != Some(choice)
-                                    {
-                                        view.change_shared_desktop_setting(
-                                            path,
-                                            serde_json::json!(choice),
-                                            cx,
-                                        );
-                                    }
-                                });
-                            }));
-                        }
-                        menu.scrollable(true).max_h(px(320.0))
-                    }),
-                )
+                .child(NativeSettingsSelect::new(
+                    cx.entity().downgrade(),
+                    path,
+                    tr(locale, row.title),
+                    if path == "editor.themeName" {
+                        tr(locale, "Search syntax themes")
+                    } else {
+                        tr(locale, "Search terminal themes")
+                    },
+                    selected,
+                    choices.iter().map(|choice| (choice.to_string(), gpui::SharedString::from(*choice))),
+                    true,
+                ))
                 .children(terminal_palette.map(|palette| {
                     div()
                         .rounded_md()
@@ -1349,6 +1422,46 @@ impl Workbench {
             ],
             _ => &[],
         };
+        if path == "editor.externalEditor" {
+            return div()
+                .rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
+                .child(div().text_sm().child(tr(locale, row.title)))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, row.detail)))
+                .child(NativeSettingsSelect::new(
+                    cx.entity().downgrade(), path, tr(locale, row.title), "", selected,
+                    options.iter().map(|(value, caption)| (value.to_string(), gpui::SharedString::from(tr(locale, caption)))),
+                    false,
+                ))
+                .into_any_element();
+        }
+        if path == "terminal.cursorShape" {
+            return div()
+                .rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
+                .child(div().text_sm().child(tr(locale, row.title)))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, row.detail)))
+                .child(
+                    gpui_kit::component::button::ButtonGroup::new("native-terminal-cursor-shape")
+                        .outline()
+                        .children(options.iter().enumerate().map(|(index, (value, caption))| {
+                            Button::new(("native-shared-choice", row_index * 32 + index))
+                                .label(tr(locale, caption))
+                                .selected(selected == *value)
+                        }))
+                        .on_click(cx.listener(move |view, selected: &Vec<usize>, _, cx| {
+                            let [index] = selected.as_slice() else { return; };
+                            let Some((value, _)) = options.get(*index) else { return; };
+                            if view.shared_catalog_state() == CatalogHostState::Ready
+                                && view.settings_extra_values.get(path).and_then(serde_json::Value::as_str) != Some(*value)
+                            {
+                                view.change_shared_desktop_setting(path, serde_json::json!(value), cx);
+                            }
+                        })),
+                )
+                .when(!options.iter().any(|(value, _)| *value == selected), |panel| {
+                    panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!("Rust Host: {selected}")))
+                })
+                .into_any_element();
+        }
         div()
             .rounded_lg()
             .bg(rgb(PANEL))
@@ -1472,19 +1585,9 @@ impl Workbench {
                             .gap_1()
                             .children(suggestions.into_iter().enumerate().map(|(index, name)| {
                                 let label = name.clone();
-                                div()
-                                    .id(("installed-terminal-font-suggestion", index))
-                                    .cursor_pointer()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(rgb(BORDER))
-                                    .bg(rgb(TOOLBAR))
-                                    .hover(|style| style.bg(rgb(ACTIVE)))
-                                    .px_2()
-                                    .py_1()
-                                    .text_xs()
-                                    .text_color(rgb(TEXT))
-                                    .child(label)
+                                native_components::choice_button(
+                                    ("installed-terminal-font-suggestion", index), label, false, true,
+                                )
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.settings_font_family_input.update(cx, |input, cx| {
                                             input.set_query(&name, cx);
@@ -1501,18 +1604,12 @@ impl Workbench {
                     .children(options.iter().copied().enumerate().map(
                         |(index, (value, caption))| {
                             let active = selected == value;
-                            div()
-                                .id(("native-shared-choice", row_index * 32 + index))
-                                .cursor_pointer()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(rgb(BORDER))
-                                .bg(rgb(if active { ACTIVE } else { TOOLBAR }))
-                                .px_2()
-                                .py_1()
-                                .text_xs()
-                                .text_color(rgb(if active { TEXT } else { MUTED }))
-                                .child(tr(locale, caption))
+                            native_components::choice_button(
+                                ("native-shared-choice", row_index * 32 + index),
+                                tr(locale, caption),
+                                active,
+                                true,
+                            )
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if view
                                         .settings_extra_values

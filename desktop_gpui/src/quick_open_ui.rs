@@ -31,6 +31,21 @@ pub(super) fn quick_open_enter_accepts_match(key: &str, composing: bool, has_mat
         && (key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return"))
 }
 
+/// Only unmodified navigation keys belong to result lists. The Kit retains
+/// text editing, clipboard, undo and modifier chords.
+pub(super) fn search_navigation_key(key: &gpui::Keystroke) -> Option<&'static str> {
+    if key.modifiers != gpui::Modifiers::none() {
+        return None;
+    }
+    match key.key.as_str() {
+        "up" => Some("up"),
+        "down" => Some("down"),
+        "enter" | "return" => Some("enter"),
+        "escape" => Some("escape"),
+        _ => None,
+    }
+}
+
 /// Quick Open keyboard navigation targets the *current* result set.
 /// IME candidate selection owns Up/Down while a composition is active, and
 /// there is no synthetic selection when no files match the query.
@@ -179,8 +194,16 @@ macro_rules! watch_native_form {
                     EntityInputHandler::marked_text_range(state, window, cx).is_some()
                 });
                 if this.native_composing != composing {
-                    this.native_composing = composing;
-                    cx.notify();
+                    if composing {
+                        this.native_composing = true;
+                        cx.notify();
+                    } else {
+                        // Some platforms complete a candidate through unmark
+                        // without a separate Change event. The marker, not
+                        // our cached flag, defines whether the value is final.
+                        let value = state.read(cx).value().to_string();
+                        this.publish_committed_native_value(value, cx);
+                    }
                 }
             },
         ));
@@ -196,21 +219,13 @@ macro_rules! watch_native_form {
                         let composing = state.update(cx, |state, cx| {
                             EntityInputHandler::marked_text_range(state, window, cx).is_some()
                         });
-                        this.native_composing = composing;
-                        if !composing {
-                            if value.len() <= this.max_input_bytes && !value.contains('\0') {
-                                if this.text != value {
-                                    this.text = value;
-                                    cx.notify();
-                                } else {
-                                    // A composition can finish without changing its value.
-                                    cx.notify();
-                                }
-                            } else {
-                                let previous = this.text.clone();
-                                state.update(cx, |state, cx| state.set_value(previous, window, cx));
+                        if composing {
+                            if !this.native_composing {
+                                this.native_composing = true;
                                 cx.notify();
                             }
+                        } else {
+                            this.publish_committed_native_value(value, cx);
                         }
                     }
                     InputEvent::Blur => {
@@ -219,17 +234,20 @@ macro_rules! watch_native_form {
                         });
                         // GPUI focus changes share one HWND on Windows. Do not
                         // leak preedit into the next form or the Terminal PTY.
-                        if composing || this.native_composing {
+                        if composing {
                             let _ = crate::win_ime::cancel_focused_composition();
-                        }
-                        let value = state.read(cx).value().to_string();
-                        if composing || value != this.text {
+                            // Invalidate any queued Change from the canceled
+                            // composition before restoring our committed value.
+                            this.native_composing = false;
+                            this.native_value_dirty = true;
                             let previous = this.text.clone();
                             state.update(cx, |state, cx| state.set_value(previous, window, cx));
-                        }
-                        if this.native_composing {
-                            this.native_composing = false;
                             cx.notify();
+                        } else {
+                            // Do not undo a valid candidate that was already
+                            // unmarked immediately before the focus transfer.
+                            let value = state.read(cx).value().to_string();
+                            this.publish_committed_native_value(value, cx);
                         }
                     }
                     _ => {}
@@ -344,6 +362,80 @@ impl QuickOpenInput {
 
     pub fn composing(&self) -> bool {
         self.marked.is_some() || self.native_composing
+    }
+
+    /// Publish only text whose native marked range has ended. Invalid
+    /// commits are restored by the next render, and no action may use them
+    /// while the native widget and the committed adapter value disagree.
+    fn publish_committed_native_value(&mut self, value: String, cx: &mut Context<Self>) {
+        let was_composing = std::mem::take(&mut self.native_composing);
+        if value.len() > self.max_input_bytes
+            || value.contains('\0')
+            || (!self.multiline_mode && value.contains(['\r', '\n']))
+        {
+            self.native_value_dirty = true;
+            cx.notify();
+        } else if self.text != value {
+            self.text = value;
+            cx.notify();
+        } else if was_composing {
+            cx.notify();
+        }
+    }
+
+    /// Verify the authoritative standard widget before a form action. The
+    /// cached composing flag may lag an OS unmark_text callback. Reconcile
+    /// a completed edit, but reject this action if it saw a different value:
+    /// a result list or confirmation ticket must first be rebuilt for it.
+    pub(super) fn form_action_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.terminal_mode || self.marked.is_some() || self.native_value_dirty {
+            return false;
+        }
+        let (composing, value) = match self.native_form.as_ref() {
+            Some(NativeFormInput::Single(state)) => (
+                state.update(cx, |state, cx| {
+                    EntityInputHandler::marked_text_range(state, window, cx).is_some()
+                }),
+                state.read(cx).value(),
+            ),
+            Some(NativeFormInput::Multiline(state)) => (
+                state.update(cx, |state, cx| {
+                    EntityInputHandler::marked_text_range(state, window, cx).is_some()
+                }),
+                state.read(cx).value(),
+            ),
+            None => return !self.native_composing,
+        };
+        if composing {
+            if !self.native_composing {
+                self.native_composing = true;
+                cx.notify();
+            }
+            return false;
+        }
+        let matches_committed = value.as_ref() == self.text.as_str();
+        if !matches_committed || self.native_composing {
+            self.publish_committed_native_value(value.to_string(), cx);
+        }
+        matches_committed && !self.native_value_dirty
+    }
+
+    /// Expose the actual Kit input only in the isolated interaction fixture.
+    #[cfg(feature = "kit-interaction-smoke")]
+    #[allow(dead_code)]
+    pub(super) fn smoke_single_state(&self) -> Option<Entity<InputState>> {
+        match self.native_form.as_ref() {
+            Some(NativeFormInput::Single(state)) => Some(state.clone()),
+            _ => None,
+        }
+    }
+
+    /// Result navigation runs before the Kit keymap, only for the actual
+    /// focused single-line search widget.
+    pub(super) fn navigation_ready(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        matches!(self.native_form.as_ref(), Some(NativeFormInput::Single(_)))
+            && self.focus_handle(cx).is_focused(window)
+            && self.form_action_ready(window, cx)
     }
 
     /// In Terminal mode the input handler is a nonvisible IME sink; only
@@ -800,6 +892,27 @@ mod tests {
             "one  two three"
         );
         assert_eq!(normalize_input_text("中\0文\n第二行", true), "中文\n第二行");
+    }
+
+    #[test]
+    fn result_navigation_reserves_only_unmodified_search_keys() {
+        use super::search_navigation_key;
+        for key in ["up", "down", "enter", "return", "escape"] {
+            let mut stroke = gpui::Keystroke {
+                key: key.to_owned(), key_char: None, modifiers: gpui::Modifiers::none(),
+            };
+            assert!(search_navigation_key(&stroke).is_some(), "{key}");
+            stroke.modifiers.shift = true;
+            assert_eq!(search_navigation_key(&stroke), None);
+            stroke.modifiers.shift = false;
+            stroke.modifiers.control = true;
+            assert_eq!(search_navigation_key(&stroke), None);
+        }
+        for key in ["left", "right", "backspace", "tab", "a"] {
+            assert_eq!(search_navigation_key(&gpui::Keystroke {
+                key: key.to_owned(), key_char: None, modifiers: gpui::Modifiers::none(),
+            }), None);
+        }
     }
 
     #[test]

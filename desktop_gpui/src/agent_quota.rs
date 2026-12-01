@@ -390,10 +390,7 @@ pub fn status_bar_quotas<'a>(
 ) -> Vec<&'a QuotaSnapshot> {
     let mut visible: Vec<&QuotaSnapshot> = snapshots
         .iter()
-        .filter(|row| {
-            enabled_order.is_none_or(|order| order.iter().any(|p| p == &row.provider))
-                && !unpinned_keys.iter().any(|key| key == &row.pin_key())
-        })
+        .filter(|row| status_bar_quota_visible(row, enabled_order, unpinned_keys))
         .collect();
     visible.sort_by_key(|row| {
         let index = enabled_order
@@ -403,6 +400,36 @@ pub fn status_bar_quotas<'a>(
         (index, row.account_id != "default", row.account_id.clone())
     });
     visible
+}
+
+fn quota_account_key_matches(row: &QuotaSnapshot, key: &str) -> bool {
+    key.strip_prefix(row.provider.as_str())
+        .and_then(|rest| rest.strip_prefix(':'))
+        .is_some_and(|account| account == row.account_id)
+}
+
+fn status_bar_quota_visible(row: &QuotaSnapshot, enabled_order: Option<&[String]>, unpinned_keys: &[String]) -> bool {
+    enabled_order.is_none_or(|order| order.iter().any(|p| p == &row.provider))
+        && !unpinned_keys.iter().any(|key| match row.provider.as_str() {
+            "claude" | "opencode" => quota_account_key_matches(row, key),
+            "codex" if row.account_id != "default" => quota_account_key_matches(row, key),
+            _ => key == &row.provider,
+        })
+}
+
+/// Hover polling only needs membership, not a sorted vector of visible rows.
+/// Share the exact pin predicate with status-bar rendering, without allocating
+/// account keys or visiting the remaining rows once the target is found.
+pub fn status_bar_contains_quota(
+    snapshots: &[QuotaSnapshot],
+    enabled_order: Option<&[String]>,
+    unpinned_keys: &[String],
+    account_key: &str,
+) -> bool {
+    snapshots.iter().any(|row| {
+        quota_account_key_matches(row, account_key)
+            && status_bar_quota_visible(row, enabled_order, unpinned_keys)
+    })
 }
 
 fn short_label(provider: &str, label: &str) -> String {
@@ -776,6 +803,37 @@ mod tests {
             status_bar_account_label(&snapshots[4], &snapshots),
             Some("Go".into())
         );
+    }
+
+    #[test]
+    fn hover_membership_matches_rendered_quota_rows_for_every_pin_and_provider_filter() {
+        let rows = parse_quota_snapshots(&json!({"snapshots": [
+            {"provider":"claude","accountId":"default","status":"ok"},
+            {"provider":"claude","accountId":"work:team","status":"ok"},
+            {"provider":"codex","accountId":"default","status":"ok"},
+            {"provider":"codex","accountId":"work","status":"ok"},
+            {"provider":"agy","accountId":"default","status":"ok"},
+            {"provider":"opencode","accountId":"go","status":"ok"}
+        ]})).unwrap();
+        let providers = vec!["codex".to_owned(), "claude".to_owned(), "opencode".to_owned()];
+        let none: Vec<String> = Vec::new();
+        for order in [None, Some(providers.as_slice()), Some(none.as_slice())] {
+            for mask in 0..(1usize << rows.len()) {
+                let unpinned: Vec<_> = rows.iter().enumerate()
+                    .filter(|(i, _)| mask & (1 << i) != 0)
+                    .map(|(_, row)| row.pin_key()).collect();
+                // Compare against the original key semantics as well as the
+                // shared rendering predicate, not just two copies of it.
+                let rendered = status_bar_quotas(&rows, order, &unpinned);
+                for row in &rows {
+                    let expected = order.is_none_or(|order| order.contains(&row.provider))
+                        && !unpinned.contains(&row.pin_key());
+                    assert_eq!(status_bar_contains_quota(&rows, order, &unpinned, &row.key()), expected);
+                    assert_eq!(rendered.iter().any(|visible| visible.key() == row.key()), expected);
+                }
+                assert!(!status_bar_contains_quota(&rows, order, &unpinned, "claude:missing"));
+            }
+        }
     }
 
     #[test]

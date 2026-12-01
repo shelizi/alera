@@ -38,6 +38,55 @@ pub fn visible_worktree_rows(
     })
 }
 
+/// Immutable logical row positions; the renderer realizes only viewport rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarVirtualKind {
+    Project { group: usize },
+    Section { group: usize, workspace: usize },
+    Workspace { group: usize, workspace: usize },
+    Agent { group: usize, workspace: usize, agent: usize },
+    Error { group: usize },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SidebarVirtualRow {
+    pub kind: SidebarVirtualKind,
+    pub height: u16,
+}
+
+pub fn sidebar_section_title(row: &SidebarWorktreeRow) -> Option<&str> {
+    row.section_header.as_deref().filter(|section| {
+        !section.eq_ignore_ascii_case("Other workspaces") && !section.eq_ignore_ascii_case("Others")
+    })
+}
+
+/// Preserve full logical ordering and exact identities independently of UI realization.
+pub fn append_sidebar_virtual_group<I: IntoIterator<Item = bool>>(
+    output: &mut Vec<SidebarVirtualRow>,
+    group: usize,
+    collapsed: bool,
+    has_error: bool,
+    workspaces: &[(SidebarWorktreeRow, bool)],
+    mut agent_summaries: impl FnMut(&std::path::Path) -> I,
+) {
+    let mut push = |kind, height| output.push(SidebarVirtualRow { kind, height });
+    push(SidebarVirtualKind::Project { group }, 36);
+    if !collapsed {
+        for (workspace, (row, _)) in workspaces.iter().enumerate() {
+            if sidebar_section_title(row).is_some() {
+                push(SidebarVirtualKind::Section { group, workspace }, 22);
+            }
+            push(SidebarVirtualKind::Workspace { group, workspace }, 28);
+            for (agent, summary) in agent_summaries(&row.entry.path).into_iter().enumerate() {
+                push(SidebarVirtualKind::Agent { group, workspace, agent }, if summary { 44 } else { 28 });
+            }
+        }
+    }
+    if has_error {
+        push(SidebarVirtualKind::Error { group }, 26);
+    }
+}
+
 /// A cycle or stale parent cannot hide or infinitely recurse any checkout.
 /// Roots are ordered: main, pinned, section name, ungrouped, archived.
 pub fn order_worktree_rows(
@@ -864,6 +913,34 @@ mod tests {
             ]
         );
         assert_eq!(visible(&HashSet::new()).len(), rows.len());
+    }
+
+    #[test]
+    fn virtual_projection_preserves_order_sections_and_agent_heights() {
+        let rows = vec![
+            SidebarWorktreeRow { entry: git_entry("main", true), depth: 0, section_header: Some("Pinned".into()) },
+            SidebarWorktreeRow { entry: git_entry("child", false), depth: 1, section_header: None },
+            SidebarWorktreeRow { entry: git_entry("sibling", false), depth: 0, section_header: Some("Others".into()) },
+        ];
+        let visible: Vec<_> = visible_worktree_rows(rows.clone(), &HashSet::new()).collect();
+        let mut projection = Vec::new();
+        append_sidebar_virtual_group(&mut projection, 3, false, true, &visible, |_| [false, true]);
+        assert_eq!(projection.len(), 12);
+        assert_eq!(projection[0], SidebarVirtualRow { kind: SidebarVirtualKind::Project { group: 3 }, height: 36 });
+        assert_eq!(projection[1].kind, SidebarVirtualKind::Section { group: 3, workspace: 0 });
+        assert_eq!(projection[4], SidebarVirtualRow { kind: SidebarVirtualKind::Agent { group: 3, workspace: 0, agent: 1 }, height: 44 });
+        assert_eq!(projection[8].kind, SidebarVirtualKind::Workspace { group: 3, workspace: 2 });
+        assert_eq!(projection.last().unwrap().kind, SidebarVirtualKind::Error { group: 3 });
+        let collapsed = HashSet::from([PathBuf::from("main")]);
+        let visible: Vec<_> = visible_worktree_rows(rows, &collapsed).collect();
+        assert_eq!(visible.iter().map(|(row, _)| row.entry.path.as_path()).collect::<Vec<_>>(),
+            [std::path::Path::new("main"), std::path::Path::new("sibling")]);
+        projection.clear();
+        append_sidebar_virtual_group(&mut projection, 3, false, false, &visible, |_| [false, true]);
+        assert_eq!(projection.len(), 8);
+        projection.clear();
+        append_sidebar_virtual_group(&mut projection, 3, true, true, &visible, |_| -> [bool; 0] { panic!("collapsed project must not traverse agents") });
+        assert_eq!(projection.len(), 2);
     }
 
     fn git_entry(path: &str, primary: bool) -> WorktreeEntry {

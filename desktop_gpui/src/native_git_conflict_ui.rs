@@ -1002,19 +1002,11 @@ impl Workbench {
                             .child(heading),
                     )
                     .child(
-                        div()
-                            .id("close-three-way-git-conflict")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(tr(
-                                locale,
-                                if target == ConflictViewTarget::Transient {
-                                    "Close Preview"
-                                } else {
-                                    "Close tab"
-                                },
-                            ))
+                        native_components::compact_action(
+                            "close-three-way-git-conflict",
+                            tr(locale, if target == ConflictViewTarget::Transient { "Close Preview" } else { "Close tab" }),
+                            true,
+                        )
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.close_conflict_view(target, cx);
                             })),
@@ -1024,14 +1016,11 @@ impl Workbench {
                 target == ConflictViewTarget::Transient && matches!(result.as_ref(), Some(Ok(_))),
                 |outer| {
                     outer.child(
-                        div()
-                            .id("pin-three-way-conflict-to-tab")
-                            .cursor_pointer()
-                            .px_3()
-                            .py_2()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(tr(locale, "Pin conflict comparison to workspace tab"))
+                        native_components::compact_action(
+                            "pin-three-way-conflict-to-tab",
+                            tr(locale, "Pin conflict comparison to workspace tab"),
+                            true,
+                        )
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.pin_center_git_conflict(cx);
                             })),
@@ -1061,56 +1050,20 @@ impl Workbench {
                         selected_change.map_or(0, |index| index + 1),
                         change_count,
                     )))
-                    .child(if previous_available {
-                        div()
-                            .id("three-way-conflict-previous-change")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(tr(locale, "Previous difference"))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.jump_center_conflict_change(target, false, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child(tr(locale, "Previous difference"))
-                            .into_any_element()
-                    })
-                    .child(if next_available {
-                        div()
-                            .id("three-way-conflict-next-change")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(tr(locale, "Next difference"))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.jump_center_conflict_change(target, true, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child(tr(locale, "Next difference"))
-                            .into_any_element()
-                    })
+                    .child(native_components::compact_action("three-way-conflict-previous-change", tr(locale, "Previous difference"), previous_available)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.jump_center_conflict_change(target, false, cx);
+                        })))
+                    .child(native_components::compact_action("three-way-conflict-next-change", tr(locale, "Next difference"), next_available)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.jump_center_conflict_change(target, true, cx);
+                        })))
                     .child(if result.as_ref().is_some_and(|result| result.is_ok()) {
-                        div()
-                            .id("three-way-conflict-toggle-context")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(tr(
-                                locale,
-                                if collapse_unchanged {
-                                    "Show all lines"
-                                } else {
-                                    "Collapse unchanged lines"
-                                },
-                            ))
+                        native_components::compact_action(
+                            "three-way-conflict-toggle-context",
+                            tr(locale, if collapse_unchanged { "Show all lines" } else { "Collapse unchanged lines" }),
+                            true,
+                        )
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 view.toggle_conflict_context(target, cx);
                             }))
@@ -1175,22 +1128,10 @@ impl Workbench {
                                         _ => "Theirs version",
                                     },
                                 );
-                                div()
-                                    .id(("three-way-conflict-version", usize::from(role)))
-                                    .cursor_pointer()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(rgb(if selected {
-                                        BORDER_ACTIVE
-                                    } else {
-                                        BORDER
-                                    }))
-                                    .bg(rgb(if selected { ELEVATED } else { TOOLBAR }))
-                                    .text_sm()
-                                    .text_color(rgb(if selected { TEXT } else { MUTED }))
-                                    .child(label)
+                                native_components::choice_button(
+                                    ("three-way-conflict-version", usize::from(role)),
+                                    label, selected, true,
+                                )
                                     .on_click(cx.listener(move |view, _, _, cx| {
                                         view.select_center_conflict_version(target, role, cx);
                                     }))

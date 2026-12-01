@@ -60,8 +60,12 @@ impl AgentTaskPresentation {
         if show && !self.goal.is_empty() { self.goal.clone() } else { fallback.to_owned() }
     }
 
+    pub(super) fn has_inline_progress(&self, show: bool) -> bool {
+        show && !self.progress.is_empty()
+    }
+
     pub(super) fn inline_progress(&self, show: bool) -> Option<String> {
-        (show && !self.progress.is_empty()).then(|| self.progress.clone())
+        self.has_inline_progress(show).then(|| self.progress.clone())
     }
 
     pub(super) fn tooltip(&self, status: &str, locale: UiLocale) -> String {
@@ -239,17 +243,16 @@ fn summary_action(
     let report_at = report_at.map(str::to_owned);
     let key = report_at.clone().unwrap_or_else(|| "overall".into());
     let busy = pending.contains(&key);
-    let button = div()
-        .id(gpui::SharedString::from(format!("agent-context-generate-{id}")))
-        .text_xs().text_color(rgb(if busy { MUTED } else { ACCENT }))
-        .child(if busy { "Submitting…" } else if exists { "Regenerate summary" } else { "Generate summary" });
-    if busy {
-        button.into_any_element()
-    } else {
-        button.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+    native_components::compact_action(
+        format!("agent-context-generate-{id}"),
+        if exists { "Regenerate summary" } else { "Generate summary" },
+        !busy,
+    )
+        .loading(busy)
+        .on_click(cx.listener(move |this, _, _, cx| {
             this.generate_context_summary(selection.clone(), report_at.clone(), cx);
-        })).into_any_element()
-    }
+        }))
+        .into_any_element()
 }
 
 impl Workbench {
@@ -329,13 +332,12 @@ fn summary_text(
         .child(div().min_w_0().text_sm().child(text));
     if long {
         body = body.child(
-            div()
-                .id(gpui::SharedString::from(format!("agent-context-toggle-{id}")))
-                .text_xs()
-                .text_color(rgb(ACCENT))
-                .cursor_pointer()
-                .child(format!("{} {label} {}", if open { "Collapse" } else { "Expand" },
-                    if open { "▴" } else { "▾" }))
+            native_components::compact_action(
+                format!("agent-context-toggle-{id}"),
+                format!("{} {label}", if open { "Collapse" } else { "Expand" }),
+                true,
+            )
+                .child(icon(if open { UiIcon::ChevronUp } else { UiIcon::ChevronDown }, 12.0, ACCENT))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.agent_context_expanded.remove(&key) {
                         if this.agent_context_expanded.len() >= 32 {

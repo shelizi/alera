@@ -4,6 +4,9 @@
 //! It neither starts a Host nor attaches to idle Terminal output. Navigation
 //! reuses the existing verified Agent notice / draft-safe workspace switch.
 use super::*;
+use gpui_kit::component::checkbox::Checkbox;
+use crate::dashboard_lane_ui::{LaneRow, MeasuredLane};
+use std::borrow::Borrow;
 
 #[derive(Clone, Debug)]
 pub(super) struct GlobalHistoryPreview {
@@ -16,6 +19,22 @@ pub(super) struct GlobalHistoryPreview {
     project: String,
     workspace: String,
     native_id: String,
+}
+
+/// A recycled history card must not reinterpret an index in a newer search,
+/// even when the new result happens to carry the same source identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HistoryResultTarget {
+    revision: u64,
+    index: usize,
+    source: String,
+}
+
+impl HistoryResultTarget {
+    fn matches(&self, revision: u64, hits: &[GlobalHistoryPreview]) -> bool {
+        self.revision == revision
+            && hits.get(self.index).is_some_and(|hit| history_source_identity(hit) == self.source)
+    }
 }
 
 // Keep readable multi-line previews bounded without truncating to one line.
@@ -83,11 +102,13 @@ pub(super) fn dashboard_done_unread(
     })
 }
 
-fn sort_dashboard_done_peers(
-    sessions: &mut [TerminalSession],
+fn sort_dashboard_done_peers<T: Borrow<TerminalSession>>(
+    sessions: &mut [T],
     receipts: &HashMap<(String, String, String), String>,
 ) {
     sessions.sort_by(|a, b| {
+        let a = a.borrow();
+        let b = b.borrow();
         let group = |session: &TerminalSession| {
             alera_gpui_desktop::agent_status_visual::dashboard_status_group(
                 session.agent_state,
@@ -233,6 +254,20 @@ mod exact_history_resume_retry_tests {
             workspace: "workspace".into(),
             native_id: "550e8400-e29b-41d4-a716-446655440001".into(),
         }
+    }
+
+    #[test]
+    fn virtual_history_target_rejects_replaced_results_even_with_same_source() {
+        let first = sample();
+        let mut second = sample();
+        second.account = "different-account".into();
+        let target = HistoryResultTarget { revision: 41, index: 1, source: history_source_identity(&first) };
+        let rows = vec![second.clone(), first.clone()];
+        assert!(target.matches(41, &rows));
+        assert!(!target.matches(42, &rows));
+        assert!(!target.matches(41, &[first.clone(), second]));
+        assert!(!target.matches(41, &[]));
+        assert!(!target.matches(41, &[first]));
     }
 
     #[test]
@@ -492,6 +527,27 @@ mod gpui_dashboard_parity_tests {
     }
 
     #[test]
+    fn dashboard_creator_requires_current_project_workspace_agent_and_profile_choices() {
+        let projects = vec![("project".into(), "Project".into())];
+        let workspaces = vec![("workspace".into(), "Workspace".into())];
+        let agents = vec![("codex".into(), "Codex".into())];
+        let profiles = vec![(String::new(), "Default".into()), ("profile".into(), "Profile".into())];
+        let choices = [&projects, &workspaces, &agents, &profiles];
+        let selected = [Some("project"), Some("workspace"), Some("codex"), Some("")];
+        assert!(dashboard_create_choices_ready(&choices, &selected));
+        let mut changed = selected;
+        changed[3] = Some("profile");
+        assert!(dashboard_create_choices_ready(&choices, &changed));
+        for stage in 0..4 {
+            let mut stale = selected;
+            stale[stage] = Some("removed");
+            assert!(!dashboard_create_choices_ready(&choices, &stale));
+            stale[stage] = None;
+            assert!(!dashboard_create_choices_ready(&choices, &stale));
+        }
+    }
+
+    #[test]
     fn dashboard_direct_launch_verifies_same_host_identity_as_new_tab() {
         let receipt = GlobalAgentLaunchReceipt::Installed(
             alera_gpui_desktop::terminal::CreatedHostTerminal {
@@ -555,6 +611,44 @@ mod gpui_dashboard_parity_tests {
             agent_context: None,
             builtin_mcp_status: None,
         }
+    }
+
+    #[test]
+    fn measured_dashboard_board_preserves_identity_across_updates_and_status_moves() {
+        let mut sessions = vec![
+            running("a", "work", "tab-a", "2026-11-23T06:00:00Z"),
+            running("b", "work", "tab-b", "2026-11-23T06:00:00Z"),
+            running("c", "work", "tab-c", "2026-11-23T06:00:00Z"),
+        ];
+        let mut board = DashboardLaneBoard::new();
+        let filters = (String::new(), false, false);
+        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        let lane = &board.lanes[5];
+        assert_eq!(lane.rows.len(), 3);
+        let original = lane.rows.clone();
+        lane.list.scroll_to(gpui::ListOffset { item_ix: 1, offset_in_item: px(9.) });
+        // Same displayed content does not invalidate heights or copy sessions.
+        sessions[0].agent_updated_at = Some("2026-11-23T06:01:00Z".into());
+        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        assert!(std::rc::Rc::ptr_eq(&board.lanes[5].rows, &original));
+        // Move preceding Agent to another status; exact anchor remains b.
+        sessions[0].agent_state = Some(alera_gpui_desktop::terminal::AgentActivityState::Working);
+        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        assert_eq!(board.lanes[2].rows[0].key.handle, "a");
+        let lane = &board.lanes[5];
+        assert_eq!(lane.rows[lane.list.logical_scroll_top().item_ix].key.handle, "b");
+        assert_eq!(lane.list.logical_scroll_top().offset_in_item, px(9.));
+        // A recycled handle with another provider must not inherit the row key.
+        let old_b = lane.rows[0].key.clone();
+        sessions[1].agent_type = Some("codex".into());
+        assert!(!old_b.matches_session(&sessions[1]));
+        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        assert_ne!(board.lanes[5].rows[0].key, old_b);
+        assert_eq!(board.lanes[5].list.logical_scroll_top().offset_in_item, px(0.));
+        // Filter changes reset position, even when the row set is unchanged.
+        board.lanes[5].list.scroll_to(gpui::ListOffset { item_ix: 1, offset_in_item: px(3.) });
+        board.reconcile(&sessions.iter().collect::<Vec<_>>(), ("query".into(), false, false), None);
+        assert_eq!(board.lanes[5].list.logical_scroll_top().item_ix, 0);
     }
 
     #[test]
@@ -641,11 +735,13 @@ fn dashboard_session_is_pinned(
 
 /// Flutter uses this exact ordering: state columns first, then persisted
 /// Agent pins, then newest Host update within each column.
-fn sort_dashboard_sessions(
-    sessions: &mut [TerminalSession],
+fn sort_dashboard_sessions<T: Borrow<TerminalSession>>(
+    sessions: &mut [T],
     pins: &HashMap<(String, String), HostTabPinSnapshot>,
 ) {
     sessions.sort_by(|a, b| {
+        let a = a.borrow();
+        let b = b.borrow();
         let a_group = alera_gpui_desktop::agent_status_visual::dashboard_status_group(
             a.agent_state,
             a.interrupted,
@@ -942,8 +1038,7 @@ impl Workbench {
         self.global_agent_history_resume_armed = None;
         self.global_agent_history_request = self.global_agent_history_request.wrapping_add(1);
         let ticket = self.global_agent_history_request;
-        self.global_agent_history_results.clear();
-        self.global_agent_history_located.clear();
+        self.replace_global_agent_history_results(Vec::new());
         self.global_agent_history_status = "Scanning registered Worktrees; preview only…".into();
         cx.notify();
         cx.spawn(async move |view, cx| {
@@ -975,7 +1070,7 @@ impl Workbench {
                                     ""
                                 }
                             );
-                            view.global_agent_history_results = hits;
+                            view.replace_global_agent_history_results(hits);
                         }
                         Err(message) => {
                             view.global_agent_history_status = message.into();
@@ -1017,8 +1112,7 @@ impl Workbench {
                 }
                 view.global_agent_history_busy = false;
                 if result.is_ok() {
-                    view.global_agent_history_results.clear();
-                    view.global_agent_history_located.clear();
+                    view.replace_global_agent_history_results(Vec::new());
                     view.global_agent_history_consent = false;
                     view.global_agent_history_resume_armed = None;
                     view.global_agent_history_status =
@@ -1038,6 +1132,151 @@ impl Workbench {
 impl Workbench {
     /// Deliberately locate an existing Host-pinned Tab without creating a
     /// terminal or trusting stale UI/session inventory after app restart.
+    /// A late callback must never reinterpret an old result index after the
+    /// history search has replaced or reordered previews.
+    fn replace_global_agent_history_results(&mut self, hits: Vec<GlobalHistoryPreview>) {
+        self.global_agent_history_results_revision = self.global_agent_history_results_revision.wrapping_add(1);
+        self.global_agent_history_results_list.reset(hits.len());
+        self.global_agent_history_results = hits;
+        self.global_agent_history_located.clear();
+        self.global_agent_history_resume_expanded = None;
+        self.global_agent_history_resume_armed = None;
+    }
+
+    fn history_result_is_current(&self, target: &HistoryResultTarget) -> bool {
+        self.global_agent_history_open
+            && self.global_agent_history_consent
+            && target.matches(self.global_agent_history_results_revision, &self.global_agent_history_results)
+    }
+
+    /// A located badge adds/removes an action button, changing the card height.
+    /// Re-measure all matching source cards, including off-screen duplicates.
+    fn remeasure_history_source(&self, source: &str) {
+        for (index, hit) in self.global_agent_history_results.iter().enumerate() {
+            if history_source_identity(hit) == source {
+                self.global_agent_history_results_list.remeasure_items(index..index + 1);
+            }
+        }
+    }
+
+    fn history_resume_dialog_is_current(&self, target: &HistoryResultTarget, ticket: u64) -> bool {
+        self.global_agent_history_resume_dialog_ticket == ticket
+            && self.global_agent_history_resume_expanded.as_deref() == Some(target.source.as_str())
+            && self.history_result_is_current(target)
+    }
+
+    fn dismiss_history_resume_dialog(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        // A delayed close notification from an old dialog may not disarm a
+        // newer one. Closing does not cancel a submitted Host mutation.
+        if self.global_agent_history_resume_dialog_ticket == ticket {
+            self.global_agent_history_resume_expanded = None;
+            self.global_agent_history_resume_armed = None;
+            cx.notify();
+        }
+    }
+
+    fn open_history_resume_dialog(
+        &mut self, target: HistoryResultTarget, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if !self.history_result_is_current(&target)
+            || self.global_agent_history_busy
+            || window.has_active_dialog(cx)
+            || self.global_agent_history_results[target.index].account.is_empty()
+        {
+            return;
+        }
+        self.global_agent_history_resume_dialog_ticket = self.global_agent_history_resume_dialog_ticket.wrapping_add(1);
+        let ticket = self.global_agent_history_resume_dialog_ticket;
+        self.global_agent_history_resume_expanded = Some(target.source.clone());
+        self.global_agent_history_resume_armed = None;
+        let owner = cx.entity().downgrade();
+        let first_focus = std::cell::Cell::new(true);
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let content = owner.upgrade().map(|entity| {
+                entity.update(cx, |view, cx| {
+                    if first_focus.replace(false) && view.history_resume_dialog_is_current(&target, ticket) {
+                        window.focus(&view.global_agent_history_resume_profile_input.read(cx).focus_handle(cx), cx);
+                    }
+                    view.render_history_resume_dialog(&target, ticket, cx)
+                })
+            }).unwrap_or_else(|| div().into_any_element());
+            let cancel_owner = owner.clone();
+            let close_owner = owner.clone();
+            dialog
+                .title("Resume exact Session")
+                .w(px(520.0))
+                .centered()
+                .close_button(true)
+                .overlay_closable(true)
+                // Enter never submits a mutation. Escape/cancel must not steal
+                // an in-progress IME candidate from the Profile input.
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, window, cx| {
+                    cancel_owner.update(cx, |view, cx| {
+                        if view.global_agent_history_resume_dialog_ticket == ticket
+                            && view.global_agent_history_resume_expanded.is_some()
+                            && !view.global_agent_history_resume_profile_input.clone().update(cx, |input, cx| input.form_action_ready(window, cx))
+                        {
+                            return false;
+                        }
+                        view.dismiss_history_resume_dialog(ticket, cx);
+                        true
+                    }).unwrap_or(true)
+                })
+                .on_close(move |_, _, cx| {
+                    let _ = close_owner.update(cx, |view, cx| view.dismiss_history_resume_dialog(ticket, cx));
+                })
+                .child(content)
+        });
+        cx.notify();
+    }
+
+    fn render_history_resume_dialog(
+        &self, target: &HistoryResultTarget, ticket: u64, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let current = self.history_resume_dialog_is_current(target, ticket);
+        let mut content = div().flex().flex_col().gap_2().min_w_0();
+        if current {
+            let hit = &self.global_agent_history_results[target.index];
+            let profile = self.global_agent_history_resume_profile_input.read(cx).query().trim().to_owned();
+            let armed = self.global_agent_history_resume_armed.as_deref()
+                == Some(history_resume_identity(hit, &profile).as_str());
+            let resume_target = target.clone();
+            content = content
+                .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(hit.title.clone()))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                    "{} · {} · {}", hit.provider, hit.account, hit.native_id
+                )))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                    "Project {} / Worktree {}", hit.project, hit.workspace
+                )))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(
+                    "Official CLI Profile ID from Settings · verify account/Worktree · confirm twice to resume",
+                ))
+                .child(self.global_agent_history_resume_profile_input.clone())
+                .child(native_components::action_button(
+                    "global-history-exact-resume",
+                    if armed { "Confirm exact Resume of this Session" } else { "Resume exact Session…" },
+                    !armed, armed,
+                ).disabled(self.global_agent_history_busy).loading(self.global_agent_history_busy)
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if view.history_resume_dialog_is_current(&resume_target, ticket) {
+                            view.resume_global_agent_history(resume_target.index, window, cx);
+                        }
+                    })))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.global_agent_history_status.clone()));
+        } else {
+            content = content.child(div().text_sm().child("History result changed. Close this dialog and select a current result."));
+        }
+        content.child(native_components::compact_action("global-history-resume-close", "Close", true)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                if view.global_agent_history_resume_dialog_ticket == ticket {
+                    view.dismiss_history_resume_dialog(ticket, cx);
+                    window.close_dialog(cx);
+                }
+            }))).into_any_element()
+    }
+
     fn locate_global_agent_history(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.global_agent_history_busy || !self.global_agent_history_consent {
             return;
@@ -1093,13 +1332,14 @@ impl Workbench {
                 {
                     Ok(LocatedHistoryTab::Found { workspace, tab_id }) => {
                         view.global_agent_history_located
-                            .insert(source_key, (workspace, tab_id.clone()));
+                            .insert(source_key.clone(), (workspace, tab_id.clone()));
                         format!("Existing Tab {tab_id} verified. Choose Open verified running Tab to navigate; no Agent started")
                     }
                     Ok(LocatedHistoryTab::Missing) =>
                         "No verified existing Tab. Use confirmed Resume only if you intend to create one".into(),
                     Err(_) => "Existing Tab lookup unavailable or source changed; no Agent started".into(),
                 };
+                view.remeasure_history_source(&source_key);
                 cx.notify();
             })
             .ok();
@@ -1176,6 +1416,7 @@ impl Workbench {
                         if workspace == &expected_workspace && tab_id == &expected_tab
                 ) {
                     view.global_agent_history_located.remove(&source_key);
+                    view.remeasure_history_source(&source_key);
                     view.global_agent_history_status =
                         "Original Host account or Tab changed. Find it again; no Agent started"
                             .into();
@@ -1233,7 +1474,7 @@ impl Workbench {
         .detach();
     }
 
-    fn resume_global_agent_history(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn resume_global_agent_history(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.global_agent_history_busy || !self.global_agent_history_consent {
             return;
         }
@@ -1246,14 +1487,14 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let input = self.global_agent_history_resume_profile_input.read(cx);
-        if input.composing() {
+        let input = self.global_agent_history_resume_profile_input.clone();
+        if !input.update(cx, |input, cx| input.form_action_ready(window, cx)) {
             self.global_agent_history_status =
                 "Finish IME composition before selecting a Profile".into();
             cx.notify();
             return;
         }
-        let profile = input.query().trim().to_owned();
+        let profile = input.read(cx).query().trim().to_owned();
         if profile.is_empty() || profile.len() > 256 || profile.chars().any(char::is_control) {
             self.global_agent_history_status =
                 "Enter the matching official CLI Profile ID from Settings".into();
@@ -1338,6 +1579,44 @@ pub(super) struct OriginalConversationMessage {
     timestamp: Option<String>,
 }
 
+const ORIGINAL_CONVERSATION_LIMIT: usize = 360;
+
+/// Add older messages without rebuilding the measured layout of surviving
+/// messages. An existing logical reading anchor follows the same message;
+/// when the retained-window cap evicts that message, clamp to the last row.
+fn prepend_original_conversation(
+    current: &mut Vec<OriginalConversationMessage>,
+    list: &gpui::ListState,
+    origin: &mut i64,
+    mut older: Vec<OriginalConversationMessage>,
+) -> usize {
+    let count = older.len();
+    if count == 0 {
+        return 0;
+    }
+    let old_count = current.len();
+    let old_anchor = list.logical_scroll_top();
+    older.append(current);
+    let combined_count = older.len();
+    let dropped = combined_count.saturating_sub(ORIGINAL_CONVERSATION_LIMIT);
+    older.truncate(ORIGINAL_CONVERSATION_LIMIT);
+    *current = older;
+    *origin = origin.saturating_sub(count as i64);
+    list.splice(0..0, count);
+    if dropped != 0 {
+        list.splice(current.len()..combined_count, 0);
+    }
+    if old_count != 0 {
+        let target_index = old_anchor.item_ix.saturating_add(count);
+        let last = current.len().saturating_sub(1);
+        list.scroll_to(gpui::ListOffset {
+            item_ix: target_index.min(last),
+            offset_in_item: if target_index <= last { old_anchor.offset_in_item } else { px(0.) },
+        });
+    }
+    dropped
+}
+
 fn parse_original_conversation_page(
     reply: &serde_json::Value,
     previous_before: Option<u64>,
@@ -1396,6 +1675,56 @@ mod original_conversation_tests {
     use super::*;
     use serde_json::json;
 
+    fn conversation_messages(range: std::ops::Range<i32>) -> Vec<OriginalConversationMessage> {
+        range.map(|index| OriginalConversationMessage {
+            role: if index % 2 == 0 { "user" } else { "assistant" }.into(),
+            text: index.to_string(),
+            timestamp: None,
+        }).collect()
+    }
+
+    #[test]
+    fn prepend_preserves_exact_reading_anchor_and_retained_message_identity() {
+        let mut messages = conversation_messages(0..300);
+        let list = gpui::ListState::new(messages.len(), gpui::ListAlignment::Top, px(64.0));
+        let mut origin = 0;
+        list.scroll_to(gpui::ListOffset { item_ix: 18, offset_in_item: px(12.) });
+        assert_eq!(prepend_original_conversation(&mut messages, &list, &mut origin, conversation_messages(-60..0)), 0);
+        assert_eq!(messages.len(), 360);
+        assert_eq!(list.item_count(), 360);
+        assert_eq!(origin, -60);
+        assert_eq!(list.logical_scroll_top().item_ix, 78);
+        assert_eq!(list.logical_scroll_top().offset_in_item, px(12.));
+        assert_eq!(messages[78].text, "18");
+        assert_eq!(origin + 78, 18);
+        assert_eq!(messages.first().unwrap().text, "-60");
+        assert_eq!(messages.last().unwrap().text, "299");
+        assert_eq!(prepend_original_conversation(&mut messages, &list, &mut origin, Vec::new()), 0);
+        assert_eq!(list.logical_scroll_top().item_ix, 78);
+    }
+
+    #[test]
+    fn prepend_cap_clamps_evicted_anchor_and_retains_contiguous_older_window() {
+        let mut messages = conversation_messages(0..360);
+        let list = gpui::ListState::new(messages.len(), gpui::ListAlignment::Top, px(64.));
+        let mut origin = 0;
+        list.scroll_to(gpui::ListOffset { item_ix: 350, offset_in_item: px(14.) });
+        assert_eq!(prepend_original_conversation(&mut messages, &list, &mut origin, conversation_messages(-60..0)), 60);
+        assert_eq!(messages.len(), 360);
+        assert_eq!(list.item_count(), 360);
+        assert_eq!(list.logical_scroll_top().item_ix, 359);
+        assert_eq!(list.logical_scroll_top().offset_in_item, px(0.));
+        assert_eq!(messages[359].text, "299");
+        assert_eq!(origin + 359, 299);
+        // An empty initial provider page can still advance its cursor.
+        let mut empty = Vec::new();
+        let empty_list = gpui::ListState::new(0, gpui::ListAlignment::Top, px(64.));
+        let mut empty_origin = 0;
+        assert_eq!(prepend_original_conversation(&mut empty, &empty_list, &mut empty_origin, conversation_messages(-2..0)), 0);
+        assert_eq!(empty_list.item_count(), 2);
+        assert_eq!(empty[0].text, "-2");
+    }
+
     #[test]
     fn native_conversation_read_requires_read_only_source_and_text() {
         let good = json!({"source":"nativeProvider","readOnly":true,"hasMore":true,
@@ -1438,14 +1767,32 @@ pub(super) struct GlobalAgentPromptTarget {
 }
 
 impl GlobalAgentPromptTarget {
-    fn is_live(&self, sessions: &[alera_gpui_desktop::terminal::TerminalSession]) -> bool {
-        sessions.iter().any(|session| {
-            session.running
-                && session.handle == self.handle
-                && session.workspace_id == self.workspace_id
-                && session.tab_id == self.tab_id
-                && session.agent_type.as_deref() == Some(self.agent_type.as_str())
-        })
+    fn from_session(session: &TerminalSession) -> Self {
+        Self {
+            handle: session.handle.clone(),
+            workspace_id: session.workspace_id.clone(),
+            tab_id: session.tab_id.clone(),
+            agent_type: session.agent_type.clone().unwrap_or_default(),
+        }
+    }
+
+    fn matches_session(&self, session: &TerminalSession) -> bool {
+        session.running
+            && session.handle == self.handle
+            && session.workspace_id == self.workspace_id
+            && session.tab_id == self.tab_id
+            && session.agent_type.as_deref() == Some(self.agent_type.as_str())
+    }
+
+    fn is_live(&self, sessions: &[TerminalSession]) -> bool {
+        sessions.iter().any(|session| self.matches_session(session))
+    }
+
+    fn dashboard_card_id(&self) -> String {
+        // JSON array is unambiguous even for identities with separators.
+        format!("global-agent-card:{}", serde_json::json!([
+            self.handle, self.workspace_id, self.tab_id, self.agent_type
+        ]))
     }
 }
 
@@ -1800,14 +2147,176 @@ fn dashboard_installed_choices(agents: &[InstalledAgentCli]) -> Vec<(String, Str
         .collect()
 }
 
+// The UI must not enable launch on a stale catalog selection. The Host-side
+// launch validation still performs its own authoritative identity checks.
+fn dashboard_create_choices_ready(
+    choices: &[&Vec<(String, String)>; 4],
+    selected: &[Option<&str>; 4],
+) -> bool {
+    choices.iter().zip(selected).all(|(choices, selected)| {
+        choices.iter().any(|(id, _)| Some(id.as_str()) == *selected)
+    })
+}
+
 impl Workbench {
-    fn close_original_conversation(&mut self) {
+    fn reset_original_conversation_messages(&mut self) {
+        self.global_agent_transcript_messages.clear();
+        self.global_agent_transcript_list.reset(0);
+        self.global_agent_transcript_message_origin = 0;
+    }
+
+    pub(super) fn close_original_conversation(&mut self) {
         self.global_agent_transcript_request = self.global_agent_transcript_request.wrapping_add(1);
         self.global_agent_transcript_target = None;
-        self.global_agent_transcript_messages.clear();
+        self.reset_original_conversation_messages();
         self.global_agent_transcript_before = None;
         self.global_agent_transcript_busy = false;
         self.global_agent_transcript_status.clear();
+    }
+
+    fn original_conversation_dialog_is_current(
+        &self, target: &GlobalAgentPromptTarget, ticket: u64,
+    ) -> bool {
+        self.global_agent_transcript_dialog_ticket == ticket
+            && self.global_agent_transcript_target.as_ref() == Some(target)
+            && !self.global_agent_history_open
+    }
+
+    fn dismiss_original_conversation_dialog(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        if self.global_agent_transcript_dialog_ticket == ticket
+            && self.global_agent_transcript_target.is_some()
+        {
+            self.close_original_conversation();
+            cx.notify();
+        }
+    }
+
+    fn open_original_conversation_dialog(
+        &mut self, target: GlobalAgentPromptTarget, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx)
+            || self.global_agent_history_open
+            || self.terminals.session_list_is_stale()
+            || !target.is_live(&self.terminals.sessions)
+            || !matches!(target.agent_type.as_str(), "claude" | "codex")
+        {
+            return;
+        }
+        self.close_original_conversation();
+        self.global_agent_control_armed = None;
+        self.global_agent_transcript_dialog_ticket = self.global_agent_transcript_dialog_ticket.wrapping_add(1);
+        let ticket = self.global_agent_transcript_dialog_ticket;
+        self.global_agent_transcript_target = Some(target.clone());
+        self.load_original_conversation(target.clone(), false, cx);
+        let owner = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let viewport = window.viewport_size();
+            let width = (f32::from(viewport.width) - 48.).clamp(280., 900.);
+            let height = (f32::from(viewport.height) - 140.).clamp(200., 680.);
+            let content = owner.upgrade().map(|entity| {
+                entity.update(cx, |view, cx| view.render_original_conversation_dialog(&target, ticket, height, cx))
+            }).unwrap_or_else(|| div().into_any_element());
+            let cancel_owner = owner.clone();
+            let close_owner = owner.clone();
+            dialog.title("Original provider conversation · read only")
+                .w(px(width))
+                .centered()
+                .close_button(true)
+                .overlay_closable(true)
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, _, cx| {
+                    let _ = cancel_owner.update(cx, |view, cx| view.dismiss_original_conversation_dialog(ticket, cx));
+                    true
+                })
+                .on_close(move |_, _, cx| {
+                    let _ = close_owner.update(cx, |view, cx| view.dismiss_original_conversation_dialog(ticket, cx));
+                })
+                .child(content)
+        });
+        cx.notify();
+    }
+
+    fn render_original_conversation_dialog(
+        &self, target: &GlobalAgentPromptTarget, ticket: u64, height: f32, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let current = self.original_conversation_dialog_is_current(target, ticket);
+        let mut content = div().w_full().min_w_0().h(px(height)).min_h_0().flex().flex_col().gap_2();
+        if current {
+            let live = !self.terminals.session_list_is_stale() && target.is_live(&self.terminals.sessions);
+            let ready = live && !self.global_agent_transcript_busy;
+            let count = self.global_agent_transcript_messages.len();
+            let request = self.global_agent_transcript_request;
+            let origin = self.global_agent_transcript_message_origin;
+            let row_target = target.clone();
+            let older_target = target.clone();
+            let latest_target = target.clone();
+            content = content
+                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                    "{} · Worktree {} · Tab {}", target.agent_type, target.workspace_id, target.tab_id
+                )))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.global_agent_transcript_status.clone()))
+                .when(!live, |body| body.child(div().text_xs().text_color(rgb(MUTED)).child(
+                    "Live Agent identity is no longer confirmed. Existing read-only messages are retained; reload is disabled."
+                )))
+                .child(div().w_full().flex().items_center().gap_2()
+                    .child(native_components::compact_action(
+                        "global-agent-original-older", "Load older native messages",
+                        ready && self.global_agent_transcript_before.is_some(),
+                    ).on_click(cx.listener(move |view, _, _, cx| {
+                        if view.original_conversation_dialog_is_current(&older_target, ticket) {
+                            view.load_original_conversation(older_target.clone(), true, cx);
+                        }
+                    })))
+                    .child(native_components::compact_action(
+                        "global-agent-original-latest", "Latest page", ready,
+                    ).on_click(cx.listener(move |view, _, _, cx| {
+                        if view.original_conversation_dialog_is_current(&latest_target, ticket) {
+                            view.load_original_conversation(latest_target.clone(), false, cx);
+                        }
+                    })))
+                    .child(div().flex_1())
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} messages")))
+                )
+                .child(if count == 0 {
+                    div().flex_1().min_h_0().flex().items_center().justify_center().text_sm().text_color(rgb(MUTED))
+                        .child(if self.global_agent_transcript_busy { "Loading…" } else { "No original user/assistant messages in this page" })
+                        .into_any_element()
+                } else {
+                    gpui::list(self.global_agent_transcript_list.clone(),
+                        cx.processor(move |view, index: usize, _, _cx| {
+                            if !view.original_conversation_dialog_is_current(&row_target, ticket)
+                                || view.global_agent_transcript_request != request
+                                || view.global_agent_transcript_message_origin != origin
+                            {
+                                return div().into_any_element();
+                            }
+                            let Some(message) = view.global_agent_transcript_messages.get(index) else {
+                                return div().into_any_element();
+                            };
+                            let role = if message.role == "user" { "You" } else { "Agent" };
+                            let stable_index = origin.saturating_add(index as i64);
+                            div().id(format!("global-agent-original-message:{ticket}:{stable_index}"))
+                                .w_full().min_w_0().pb_2()
+                                .child(div().w_full().min_w_0().px_2().py_2().rounded_md().bg(rgb(PANEL))
+                                    .flex().flex_col().gap_1()
+                                    .child(div().text_xs().text_color(rgb(MUTED)).child(
+                                        message.timestamp.as_deref().map_or_else(|| role.to_owned(), |time| format!("{role} · {time}"))
+                                    ))
+                                    .child(div().w_full().min_w_0().text_sm().child(message.text.clone())))
+                                .into_any_element()
+                        }),
+                    ).flex_1().min_h_0().w_full().into_any_element()
+                });
+        } else {
+            content = content.child(div().flex_1().text_sm().child("Original conversation changed or was closed. Select an Agent again."));
+        }
+        content.child(native_components::compact_action("global-agent-original-close", "Close", true)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                if view.global_agent_transcript_dialog_ticket == ticket {
+                    view.dismiss_original_conversation_dialog(ticket, cx);
+                    window.close_dialog(cx);
+                }
+            }))).into_any_element()
     }
 
     /// Explicit-click, read-only provider transcript page. This never calls
@@ -1818,7 +2327,10 @@ impl Workbench {
         older: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.global_agent_transcript_busy {
+        if self.global_agent_transcript_busy
+            || self.global_agent_transcript_target.as_ref() != Some(&target)
+            || self.global_agent_history_open
+        {
             return;
         }
         if self.terminals.session_list_is_stale()
@@ -1851,8 +2363,8 @@ impl Workbench {
             return;
         };
         if !older {
-            self.close_original_conversation();
-            self.global_agent_transcript_target = Some(target.clone());
+            self.reset_original_conversation_messages();
+            self.global_agent_transcript_before = None;
         }
         self.global_agent_transcript_busy = true;
         self.global_agent_transcript_status =
@@ -1876,29 +2388,35 @@ impl Workbench {
                 match result {
                     Ok(reply) => match parse_original_conversation_page(&reply, before) {
                         Ok((messages, next_before)) => {
-                            if older {
-                                // Show earlier messages above the current page;
-                                // bound retained plaintext to 360 visible entries.
-                                let mut combined = messages;
-                                combined.extend(view.global_agent_transcript_messages.drain(..));
-                                combined.truncate(360);
-                                view.global_agent_transcript_messages = combined;
+                            let dropped = if older {
+                                prepend_original_conversation(
+                                    &mut view.global_agent_transcript_messages,
+                                    &view.global_agent_transcript_list,
+                                    &mut view.global_agent_transcript_message_origin,
+                                    messages,
+                                )
                             } else {
+                                view.global_agent_transcript_list.reset(messages.len());
+                                view.global_agent_transcript_message_origin = 0;
                                 view.global_agent_transcript_messages = messages;
-                            }
+                                0
+                            };
                             view.global_agent_transcript_before = next_before;
-                            view.global_agent_transcript_status =
-                                "Original provider-native dialogue · read only · live Terminal unchanged".into();
+                            view.global_agent_transcript_status = if dropped > 0 {
+                                format!("Original provider-native dialogue · read only · retained {ORIGINAL_CONVERSATION_LIMIT} messages; {dropped} newer messages removed from this view (Latest page restores recent history)")
+                            } else {
+                                "Original provider-native dialogue · read only · live Terminal unchanged".into()
+                            };
                         }
                         Err(_) => {
-                            view.global_agent_transcript_messages.clear();
+                            view.reset_original_conversation_messages();
                             view.global_agent_transcript_before = None;
                             view.global_agent_transcript_status =
                                 "Native history response was invalid; nothing was sent to Agent".into();
                         }
                     },
                     Err(_) => {
-                        view.global_agent_transcript_messages.clear();
+                        view.reset_original_conversation_messages();
                         view.global_agent_transcript_before = None;
                         view.global_agent_transcript_status =
                             "Original history unavailable: the saved Claude/Codex Tab lacks a unique Host-verified native Session source".into();
@@ -1911,6 +2429,167 @@ impl Workbench {
 }
 
 impl Workbench {
+    /// Popup selection only arms an action. The standard confirmation dialog
+    /// must confirm the exact same target, and a cancelled or superseded
+    /// request is never promoted into a new control operation.
+    fn open_dashboard_control_confirmation(
+        &mut self,
+        target: GlobalAgentPromptTarget,
+        terminate: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) || !self.global_agent_maximized || self.global_agent_history_open {
+            return;
+        }
+        self.global_agent_control_armed = None;
+        self.confirm_global_agent_control(target.clone(), terminate, cx);
+        if self.global_agent_control_armed.as_ref() != Some(&(target.clone(), terminate)) {
+            return;
+        }
+        let owner = cx.entity().downgrade();
+        let title = if terminate { "Terminate Agent session?" } else { "Interrupt Agent turn?" };
+        let description = if terminate {
+            "This ends the Host PTY and may erase its retained Terminal history. Use Hide to preserve it instead."
+        } else {
+            "Only the current Agent turn is interrupted. The Terminal session stays running."
+        };
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let confirm_owner = owner.clone();
+            let confirm_target = target.clone();
+            let close_owner = owner.clone();
+            let close_target = target.clone();
+            dialog.confirm()
+                .title(title)
+                .description(description)
+                .ok_text(if terminate { "Terminate session" } else { "Interrupt turn" })
+                .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                .on_ok(move |_, _, cx| {
+                    let _ = confirm_owner.update(cx, |view, cx| {
+                        if view.global_agent_maximized && !view.global_agent_history_open
+                            && view.global_agent_control_armed.as_ref() == Some(&(confirm_target.clone(), terminate)) {
+                            view.confirm_global_agent_control(confirm_target.clone(), terminate, cx);
+                        }
+                    });
+                    true
+                })
+                .on_close(move |_, _, cx| {
+                    let _ = close_owner.update(cx, |view, cx| {
+                        if view.global_agent_control_armed.as_ref() == Some(&(close_target.clone(), terminate)) {
+                            view.global_agent_control_armed = None;
+                            view.global_agent_control_status = "Agent control cancelled".into();
+                            cx.notify();
+                        }
+                    });
+                })
+        });
+    }
+
+    fn dashboard_more_menu(
+        owner: gpui::WeakEntity<Self>,
+        target: GlobalAgentPromptTarget,
+    ) -> impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu + 'static {
+        move |mut menu, _, cx| {
+            let Some(entity) = owner.upgrade() else { return menu; };
+            let view = entity.read(cx);
+            let key = (target.handle.clone(), target.workspace_id.clone(), target.tab_id.clone());
+            let current = view.terminals.sessions.iter().find(|row| {
+                dashboard_identity(row) == key && row.agent_type.as_deref() == Some(target.agent_type.as_str())
+            });
+            let live = !view.terminals.session_list_is_stale() && target.is_live(&view.terminals.sessions);
+            let busy = view.global_agent_control_busy || view.global_agent_submit_busy;
+            let hidden = view.global_agent_hidden.contains(&key);
+            if let Some(generation) = current.and_then(dashboard_completion).map(str::to_owned) {
+                let unread = view.agent_completion_acknowledgements.get(&key) != Some(&generation);
+                let receipt_owner = owner.clone();
+                let receipt_target = target.clone();
+                let receipt_key = key.clone();
+                menu = menu.item(PopupMenuItem::new(if unread { "Mark as read" } else { "Mark as unread" })
+                    .disabled(!live)
+                    .on_click(move |_, _, cx| {
+                        let _ = receipt_owner.update(cx, |view, cx| {
+                            if view.terminals.session_list_is_stale() || !receipt_target.is_live(&view.terminals.sessions) {
+                                return;
+                            }
+                            let current = view.terminals.sessions.iter().find(|row| dashboard_identity(row) == receipt_key);
+                            if current.and_then(dashboard_completion) != Some(generation.as_str()) {
+                                return;
+                            }
+                            if unread {
+                                view.agent_completion_acknowledgements.insert(receipt_key.clone(), generation.clone());
+                            } else {
+                                view.agent_completion_acknowledgements.remove(&receipt_key);
+                            }
+                            view.global_agent_control_armed = None;
+                            cx.notify();
+                        });
+                    }));
+            }
+            if matches!(target.agent_type.as_str(), "claude" | "codex") {
+                let original_owner = owner.clone();
+                let original_target = target.clone();
+                menu = menu.item(PopupMenuItem::new("Original conversation · read only")
+                    .disabled(!live || view.global_agent_transcript_busy)
+                    .on_click(move |_, window, cx| {
+                        let owner = original_owner.clone();
+                        let target = original_target.clone();
+                        // Let the dropdown restore focus before opening the independent modal.
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                view.open_original_conversation_dialog(target, window, cx);
+                            });
+                        });
+                    }));
+            }
+            let hide_owner = owner.clone();
+            let hide_target = target.clone();
+            menu = menu.item(PopupMenuItem::new(if hidden { "Show" } else { "Hide" })
+                .disabled(!live)
+                .on_click(move |_, _, cx| {
+                    let _ = hide_owner.update(cx, |view, cx| {
+                        if view.terminals.session_list_is_stale() || !hide_target.is_live(&view.terminals.sessions) {
+                            return;
+                        }
+                        if view.global_agent_hidden.contains(&key) != hidden {
+                            return;
+                        }
+                        view.global_agent_control_armed = None;
+                        if hidden {
+                            view.global_agent_hidden.remove(&key);
+                        } else {
+                            view.global_agent_hidden.insert(key.clone());
+                            if view.global_agent_target.as_ref().is_some_and(|target| {
+                                target.handle == key.0 && target.workspace_id == key.1 && target.tab_id == key.2
+                            }) {
+                                view.global_agent_target = None;
+                                view.global_agent_submit_status = "Hidden card; direct input target cleared".into();
+                            }
+                        }
+                        cx.notify();
+                    });
+                }));
+            menu = menu.separator();
+            for (terminate, label) in [(false, "Interrupt turn…"), (true, "Terminate session…")] {
+                let action_owner = owner.clone();
+                let action_target = target.clone();
+                menu = menu.item(PopupMenuItem::new(label)
+                    .disabled(!live || busy)
+                    .on_click(move |_, window, cx| {
+                        let owner = action_owner.clone();
+                        let target = action_target.clone();
+                        // The menu dismisses after its callback. Open the modal
+                        // only after that dismissal has restored prior focus.
+                        window.defer(cx, move |window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                view.open_dashboard_control_confirmation(target, terminate, window, cx);
+                            });
+                        });
+                    }));
+            }
+            menu
+        }
+    }
+
     /// Both interrupt and terminate require two deliberate clicks on the SAME
     /// live Host identity. Switching target or hiding a card disarms the action.
     fn confirm_global_agent_control(
@@ -1932,9 +2611,9 @@ impl Workbench {
         if self.global_agent_control_armed.as_ref() != Some(&(target.clone(), terminate)) {
             self.global_agent_control_armed = Some((target, terminate));
             self.global_agent_control_status = if terminate {
-                "Click Confirm Terminate again: this ends the Host PTY and may erase its retained Terminal history. Hide Card to preserve it"
+                "Confirm in the dialog: termination ends the Host PTY and may erase its retained Terminal history. Hide Card to preserve it"
             } else {
-                "Click Confirm Interrupt again: only the Agent's current turn is interrupted; the PTY stays running"
+                "Confirm in the dialog: only the Agent's current turn is interrupted; the PTY stays running"
             }.into();
             cx.notify();
             return;
@@ -1992,6 +2671,7 @@ impl Workbench {
 
 impl Workbench {
     fn open_global_agent_create(&mut self, cx: &mut Context<Self>) {
+        self.global_agent_create_picker = None;
         self.global_agent_create_open = true;
         if self.runtime_bridge.is_none() {
             self.runtime_bridge = RuntimeCliBridge::discover().ok();
@@ -2078,6 +2758,7 @@ impl Workbench {
     /// Launch without switching the editor or stealing another pane's focus.
     /// A durable per-worktree marker is reserved before the Host RPC.
     fn launch_global_agent(&mut self, cx: &mut Context<Self>) {
+        self.global_agent_create_picker = None;
         if self.global_agent_create_busy || self.global_agent_create_journal.is_some() {
             self.global_agent_create_status =
                 "Previous Agent creation is still pending. Inspect Host sessions; do not retry"
@@ -2458,32 +3139,16 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
         let selected = view.global_agent_history_provider.as_deref() == choice;
         let next = choice.map(str::to_owned);
         chips = chips.child(
-            div()
-                .id(("global-history-provider-chip", index))
-                .cursor_pointer()
-                .px_3()
-                .py_2()
-                .rounded_md()
-                .bg(rgb(if selected { ELEVATED } else { PANEL }))
-                .border_1()
-                .border_color(rgb(BORDER))
-                .text_xs()
-                .font_weight(if selected {
-                    gpui::FontWeight::BOLD
-                } else {
-                    gpui::FontWeight::NORMAL
-                })
-                .child(label)
+            native_components::choice_button(
+                ("global-history-provider-chip", index), label, selected, !busy,
+            )
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if view.global_agent_history_busy || view.global_agent_history_provider == next
                     {
                         return;
                     }
                     view.global_agent_history_provider = next.clone();
-                    view.global_agent_history_results.clear();
-                    view.global_agent_history_located.clear();
-                    view.global_agent_history_resume_expanded = None;
-                    view.global_agent_history_resume_armed = None;
+                    view.replace_global_agent_history_results(Vec::new());
                     view.global_agent_history_clear_armed = false;
                     view.global_agent_history_status =
                         "Provider changed. Search again to refresh previews.".into();
@@ -2508,46 +3173,36 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                     .text_sm().child("History"))
                 .child(div().flex_1())
                 .child(
-                    div().id("global-history-return-to-live")
-                        .text_xs().cursor_pointer().text_color(rgb(TEXT))
-                        .child("← Agents")
+                    native_components::compact_action("global-history-return-to-live", "← Agents", true)
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.agent_navigation.cancel();
                             view.global_agent_history_open = false;
                             view.global_agent_history_filters_expanded = false;
-                            view.global_agent_history_clear_armed = false;
-                            view.global_agent_history_resume_expanded = None;
+                            view.clear_dashboard_popup_state();
                             cx.notify();
                         })),
                 ),
         )
         .child(
+            gpui_kit::component::collapsible::Collapsible::new()
+                .open(view.global_agent_history_filters_expanded)
+                .gap_2()
+                .child(
             div().w_full().flex().items_center().gap_2()
                 .child(div().flex_1().min_w_0().child(view.global_agent_history_input.clone()))
                 .child(
-                    div().id("global-history-search")
-                        .cursor_pointer().rounded_md().bg(rgb(ELEVATED))
-                        .border_1().border_color(rgb(BORDER))
-                        .px_3().py_2()
-                        .text_xs()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(rgb(if busy || !consented { MUTED } else { TEXT }))
-                        .child(if busy { "Searching…" } else { "Search" })
+                    native_components::action_button("global-history-search", "Search", true, false)
+                        .loading(busy)
+                        .disabled(busy || !consented)
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.search_global_agent_history(cx);
                         })),
                 )
                 .child(
-                    div().id("global-history-advanced-toggle")
-                        .cursor_pointer().flex_shrink_0().rounded_md()
-                        .border_1().border_color(rgb(BORDER))
-                        .bg(rgb(if view.global_agent_history_filters_expanded || filter_count > 0 {
-                            ELEVATED
-                        } else {
-                            PANEL
-                        }))
-                        .px_3().py_2().text_xs().text_color(rgb(TEXT))
-                        .child(filter_label)
+                    native_components::choice_button(
+                        "global-history-advanced-toggle", filter_label,
+                        view.global_agent_history_filters_expanded || filter_count > 0, true,
+                    ).flex_shrink_0()
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.global_agent_history_filters_expanded =
                                 !view.global_agent_history_filters_expanded;
@@ -2560,9 +3215,8 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                             cx.notify();
                         })),
                 ),
-        )
-        .when(view.global_agent_history_filters_expanded, |list| {
-            list.child(
+                )
+                .content(
                 div().id("global-history-advanced-filters")
                     .w_full().p_2().rounded_md().bg(rgb(PANEL))
                     .flex().flex_col().gap_2()
@@ -2570,10 +3224,8 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                         div().w_full().flex().items_center().gap_2()
                             .child(chips)
                             .child(
-                                div().id("global-history-reset-filters")
-                                    .cursor_pointer().flex_shrink_0().text_xs()
-                                    .text_color(rgb(if busy { MUTED } else { TEXT }))
-                                    .child("Reset Filters")
+                                native_components::compact_action("global-history-reset-filters", "Reset Filters", !busy)
+                                    .flex_shrink_0()
                                     .on_click(cx.listener(|view, _, _, cx| {
                                         if view.global_agent_history_busy {
                                             return;
@@ -2586,10 +3238,7 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                                         ] {
                                             input.update(cx, |input, cx| input.clear(cx));
                                         }
-                                        view.global_agent_history_results.clear();
-                                        view.global_agent_history_located.clear();
-                                        view.global_agent_history_resume_expanded = None;
-                                        view.global_agent_history_resume_armed = None;
+                                        view.replace_global_agent_history_results(Vec::new());
                                         view.global_agent_history_clear_armed = false;
                                         view.global_agent_history_status =
                                             "Filters reset. Search again to refresh previews.".into();
@@ -2603,24 +3252,22 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                             .child(div().flex_1().min_w_0().child(view.global_agent_history_workspace_input.clone()))
                             .child(div().flex_1().min_w_0().child(view.global_agent_history_account_input.clone())),
                     ),
-            )
-        })
+                ),
+        )
         .child(
-            div().id("global-history-consent").text_xs().cursor_pointer()
-                .text_color(rgb(if consented { TEXT } else { MUTED }))
-                .child(if consented {
-                    "☑ Local index on · private SQLite, not encrypted"
+            Checkbox::new("global-history-consent")
+                .label(if consented {
+                    "Local index on · private SQLite, not encrypted"
                 } else {
-                    "☐ Enable local index · private SQLite, not encrypted"
+                    "Enable local index · private SQLite, not encrypted"
                 })
-                .on_click(cx.listener(|view, _, _, cx| {
+                .checked(consented)
+                .disabled(busy)
+                .on_change(cx.listener(|view, checked: &bool, _, cx| {
                     if view.global_agent_history_busy { return; }
-                    view.global_agent_history_consent = !view.global_agent_history_consent;
+                    view.global_agent_history_consent = *checked;
                     if !view.global_agent_history_consent {
-                        view.global_agent_history_results.clear();
-                        view.global_agent_history_located.clear();
-                        view.global_agent_history_resume_armed = None;
-                        view.global_agent_history_resume_expanded = None;
+                        view.replace_global_agent_history_results(Vec::new());
                     }
                     cx.notify();
                 })),
@@ -2631,14 +3278,11 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                     .child(format!("{} results", view.global_agent_history_results.len())))
                 .child(div().flex_1())
                 .child(
-                    div().id("global-history-clear")
-                        .cursor_pointer().text_xs()
-                        .text_color(rgb(if view.global_agent_history_clear_armed { TEXT } else { MUTED }))
-                        .child(if view.global_agent_history_clear_armed {
-                            "Confirm clear · originals kept"
-                        } else {
-                            "Clear cache…"
-                        })
+                    native_components::action_button(
+                        "global-history-clear",
+                        if view.global_agent_history_clear_armed { "Confirm clear · originals kept" } else { "Clear cache…" },
+                        false, view.global_agent_history_clear_armed,
+                    ).disabled(busy)
                         .on_click(cx.listener(|view, _, _, cx| {
                             if view.global_agent_history_busy { return; }
                             if !view.global_agent_history_clear_armed {
@@ -2663,154 +3307,114 @@ fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElem
                     .child(view.global_agent_history_status.clone()),
             )
         });
-    let mut results = div()
-        .id("global-history-results-scroll")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .py_2();
-    let profile = view
-        .global_agent_history_resume_profile_input
-        .read(cx)
-        .query()
-        .trim()
-        .to_owned();
-    for (index, hit) in view.global_agent_history_results.iter().enumerate() {
-        let source_key = history_source_identity(hit);
-        let resume_open =
-            view.global_agent_history_resume_expanded.as_deref() == Some(source_key.as_str());
-        let mut card = div()
-            .id(("global-history-preview", index))
-            .bg(rgb(ELEVATED))
-            .rounded_md()
-            .px_2()
-            .py_2()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(hit.title.clone()),
-            )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                "{} · {} · {}",
-                hit.provider, hit.account, hit.native_id
-            )))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                "Project {} / Worktree {}",
-                hit.project, hit.workspace
-            )))
-            .child(div().text_xs().child(hit.goal.clone()))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(hit.progress.clone()),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(format!("Matched: {} · preview only", hit.match_field)),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(if hit.account.is_empty() {
-                        "Preview only · source account unavailable"
-                    } else {
-                        "Exact Resume available · Host verifies source account, UUID and Worktree"
-                    }),
-            );
-        if !hit.account.is_empty() {
-            card = card.child(
-                div()
-                    .id(("global-history-locate-existing", index))
-                    .text_xs()
-                    .cursor_pointer()
-                    .text_color(rgb(if busy || !consented { MUTED } else { TEXT }))
-                    .child("Find existing verified Tab (read only)")
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.locate_global_agent_history(index, cx);
-                    })),
-            );
-            if view
-                .global_agent_history_located
-                .contains_key(&history_source_identity(hit))
-            {
-                card = card.child(
-                    div()
-                        .id(("global-history-open-verified", index))
-                        .text_xs()
-                        .cursor_pointer()
-                        .text_color(rgb(if busy || !consented { MUTED } else { TEXT }))
-                        .child("Open verified running Tab")
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.open_located_global_agent_history(index, cx);
-                        })),
-                );
+    let revision = view.global_agent_history_results_revision;
+    let results = gpui::list(
+        view.global_agent_history_results_list.clone(),
+        cx.processor(move |view, index: usize, _, cx| {
+            if revision != view.global_agent_history_results_revision {
+                return div().into_any_element();
             }
-            let identity = history_resume_identity(hit, &profile);
-            let armed =
-                view.global_agent_history_resume_armed.as_deref() == Some(identity.as_str());
-            card = card.child(
-                div()
-                    .id(("global-history-resume-toggle", index))
-                    .text_xs()
-                    .cursor_pointer()
-                    .text_color(rgb(TEXT))
-                    .child(if resume_open {
-                        "▴ Hide Resume options"
-                    } else {
-                        "▾ Resume Session…"
-                    })
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.global_agent_history_resume_expanded =
-                            if view.global_agent_history_resume_expanded.as_deref()
-                                == Some(source_key.as_str())
-                            {
-                                None
-                            } else {
-                                Some(source_key.clone())
-                            };
-                        view.global_agent_history_resume_armed = None;
-                        cx.notify();
-                    })),
-            );
-            if resume_open {
-                card = card.child(
-                    div().text_xs().text_color(rgb(MUTED)).child(
-                        "Official CLI Profile ID from Settings · verify account/Worktree · confirm twice to resume",
-                    ),
-                )
-                .child(view.global_agent_history_resume_profile_input.clone());
-                card = card.child(
-                    div()
-                        .id(("global-history-exact-resume", index))
-                        .text_xs()
-                        .cursor_pointer()
-                        .text_color(rgb(if busy || !consented { MUTED } else { TEXT }))
-                        .child(if armed {
-                            "Confirm exact Resume of this Session"
-                        } else {
-                            "Resume exact Session…"
-                        })
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.resume_global_agent_history(index, cx);
-                        })),
-                );
-            }
-        }
-        results = results.child(card);
-    }
+            render_history_result_card(view, revision, index, cx)
+        }),
+    ).flex_1().min_h_0().w_full().py_2();
     list.child(results).into_any_element()
 }
+
+fn render_history_result_card(
+    view: &Workbench, revision: u64, index: usize, cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
+    let Some(hit) = view.global_agent_history_results.get(index) else {
+        return div().into_any_element();
+    };
+    let busy = view.global_agent_history_busy;
+    let consented = view.global_agent_history_consent;
+    let source_key = history_source_identity(hit);
+    let target = HistoryResultTarget { revision, index, source: source_key.clone() };
+    let mut card = div()
+        .id(format!("global-history-preview:{revision}:{index}"))
+        .w_full().min_w_0().bg(rgb(ELEVATED))
+        .rounded_md()
+        .px_2()
+        .py_2()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_sm()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(hit.title.clone()),
+        )
+        .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+            "{} · {} · {}",
+            hit.provider, hit.account, hit.native_id
+        )))
+        .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+            "Project {} / Worktree {}",
+            hit.project, hit.workspace
+        )))
+        .child(div().text_xs().child(hit.goal.clone()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(hit.progress.clone()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(format!("Matched: {} · preview only", hit.match_field)),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .child(if hit.account.is_empty() {
+                    "Preview only · source account unavailable"
+                } else {
+                    "Exact Resume available · Host verifies source account, UUID and Worktree"
+                }),
+        );
+    if !hit.account.is_empty() {
+        let locate_target = target.clone();
+        card = card.child(
+            native_components::compact_action(
+                ("global-history-locate-existing", index),
+                "Find existing verified Tab (read only)", !busy && consented,
+            )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view.history_result_is_current(&locate_target) {
+                        view.locate_global_agent_history(index, cx);
+                    }
+                })),
+        );
+        if view.global_agent_history_located.contains_key(&source_key) {
+            let open_target = target.clone();
+            card = card.child(
+                native_components::compact_action(
+                    ("global-history-open-verified", index),
+                    "Open verified running Tab", !busy && consented,
+                )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if view.history_result_is_current(&open_target) {
+                            view.open_located_global_agent_history(index, cx);
+                        }
+                    })),
+            );
+        }
+        let resume_target = target.clone();
+        card = card.child(native_components::compact_action(
+            ("global-history-resume-toggle", index), "Resume Session…", !busy && consented,
+        ).on_click(cx.listener(move |view, _, window, cx| {
+            view.open_history_resume_dialog(resume_target.clone(), window, cx);
+        })));
+    }
+    // Keep the spacing outside each measured card so variable heights
+    // and wrapping are accounted for by GPUI, not estimated from text.
+    div().w_full().min_w_0().pb_2().child(card).into_any_element()
+}
+
 
 /// Overlay above the center Dashboard. This is a real, separately polled VT
 /// viewer for the original PTY; it never selects a different Workspace/Tab.
@@ -3049,12 +3653,7 @@ pub(super) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
                                 }),
                         )
                         .child(
-                            div()
-                                .id("global-agent-inspector-close")
-                                .cursor_pointer()
-                                .text_sm()
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .child("× Close")
+                            native_components::compact_action("global-agent-inspector-close", "× Close", true)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.close_global_agent_inspector(cx);
                                 })),
@@ -3081,6 +3680,66 @@ pub(super) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
                 ),
         )
         .into_any_element()
+}
+
+/// Cache only the content that determines a card's height. Updates to
+/// timestamps, pin state and unread indicators do not invalidate measurements.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DashboardCardLayout {
+    goal: String,
+    progress: String,
+    has_timeline: bool,
+    expanded_timeline: Option<Vec<(String, String, String)>>,
+}
+
+impl DashboardCardLayout {
+    fn from_session(session: &TerminalSession, expanded: bool) -> Self {
+        let context = session.agent_context.as_ref();
+        let goal = context.map(|c| c.goal.trim()).filter(|s| !s.is_empty())
+            .unwrap_or("No overall goal reported");
+        let progress = context.map(|c| c.progress.trim()).filter(|s| !s.is_empty())
+            .unwrap_or("No progress report");
+        let timeline = context.map(|c| c.timeline.as_slice()).unwrap_or_default();
+        Self {
+            goal: dashboard_card_preview(goal, 360, 6),
+            progress: dashboard_card_preview(progress, 520, 8),
+            has_timeline: !timeline.is_empty(),
+            expanded_timeline: (expanded && !timeline.is_empty()).then(|| {
+                timeline.iter().take(16).map(|event| (
+                    event.kind.clone(), event.at.clone(), event.text.clone()
+                )).collect()
+            }),
+        }
+    }
+}
+
+pub(super) struct DashboardLaneBoard {
+    lanes: [MeasuredLane<GlobalAgentPromptTarget, DashboardCardLayout>; 6],
+    filters: Option<(String, bool, bool)>,
+}
+
+impl DashboardLaneBoard {
+    pub(super) fn new() -> Self {
+        Self { lanes: std::array::from_fn(|_| MeasuredLane::new()), filters: None }
+    }
+
+    fn reconcile(&mut self, sessions: &[&TerminalSession], filters: (String, bool, bool),
+        expanded: Option<&GlobalAgentPromptTarget>) {
+        let reset = self.filters.as_ref() != Some(&filters);
+        self.filters = Some(filters);
+        let mut rows: [_; 6] = std::array::from_fn(|_| Vec::new());
+        for &session in sessions {
+            let rank = alera_gpui_desktop::agent_status_visual::dashboard_status_group(
+                session.agent_state, session.interrupted,
+            ).0;
+            let key = GlobalAgentPromptTarget::from_session(session);
+            let layout = DashboardCardLayout::from_session(session, expanded == Some(&key));
+            rows[usize::from(rank)].push(LaneRow { key, layout });
+        }
+        for (lane, next) in self.lanes.iter_mut().zip(rows) {
+            lane.reconcile(next, reset);
+        }
+    }
 }
 
 pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElement {
@@ -3155,7 +3814,6 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             search.split_whitespace().all(|term| text.contains(term))
         })
         .take(128)
-        .cloned()
         .collect::<Vec<_>>();
     // Match Flutter Kanban ordering: status columns, then persisted Host Tab
     // pins at the top of their own column, then most recently updated Agents.
@@ -3174,13 +3832,16 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             .border_1()
             .border_color(rgb(BORDER))
             .child(
-                div()
-                    .id("global-agent-refresh-launch-choices")
-                    .cursor_pointer()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Refresh choices ↻")
+                native_components::compact_action(
+                    "global-agent-refresh-launch-choices",
+                    "Refresh choices",
+                    !view.global_agent_create_busy
+                        && !view.mcp_host_workspaces_loading
+                        && !view.installed_agent_clis_loading
+                        && !view.agent_profiles_loading,
+                ).child(icon(UiIcon::Refresh, 12.0, MUTED))
                     .on_click(cx.listener(|view, _, _, cx| {
+                        view.global_agent_create_picker = None;
                         view.refresh_mcp_host_workspaces(cx);
                         view.refresh_installed_agent_clis(cx);
                         view.refresh_agent_profiles(cx);
@@ -3258,92 +3919,87 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     || choices[stage - 1]
                         .iter()
                         .any(|(id, _)| Some(id.as_str()) == selected[stage - 1]));
-            selectors = selectors.child(
-                div()
-                    .id(("global-create-select", stage))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .px_2()
-                    .py_1()
-                    .text_xs()
-                    .text_color(rgb(if enabled { TEXT } else { MUTED }))
-                    .when(enabled, |element| element.cursor_pointer())
-                    .child(format!(
-                        "{}: {} ▾",
-                        labels[stage],
-                        current.map(|(_, name)| name.as_str()).unwrap_or("Select")
-                    ))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        if !enabled
-                            || view.global_agent_create_busy
+            let open = enabled && view.global_agent_create_picker == Some(stage as u8);
+            let trigger = native_components::select_trigger(
+                ("global-create-select", stage),
+                format!(
+                    "{}: {}",
+                    labels[stage],
+                    current.map(|(_, name)| name.as_str()).unwrap_or("Select")
+                ),
+                open,
+            ).disabled(!enabled);
+            if !enabled {
+                selectors = selectors.child(trigger);
+                continue;
+            }
+            let stage = stage as u8;
+            let mut picker = gpui_kit::component::popover::Popover::new(("global-create-picker", stage as usize))
+                .trigger(trigger)
+                .open(open)
+                .w(px(320.0))
+                .on_open_change(cx.listener(move |view, next: &bool, window, cx| {
+                    if *next {
+                        if view.global_agent_create_busy
                             || view.global_agent_create_journal.is_some()
+                            || !view.global_agent_create_open
+                            || !view.global_agent_maximized
+                            || view.global_agent_history_open
                         {
                             return;
                         }
-                        let stage = stage as u8;
-                        if view.global_agent_create_picker == Some(stage) {
-                            view.global_agent_create_picker = None;
-                        } else {
-                            view.global_agent_create_picker = Some(stage);
-                            view.global_agent_create_filter_input
-                                .update(cx, |input, cx| input.clear(cx));
-                            window.focus(
-                                &view
-                                    .global_agent_create_filter_input
-                                    .read(cx)
-                                    .focus_handle(cx),
-                                cx,
-                            );
-                        }
-                        cx.notify();
-                    })),
-            );
-        }
-        form = form.child(selectors);
-        if let Some(stage) = view
-            .global_agent_create_picker
-            .filter(|stage| (*stage as usize) < stage_count)
-        {
-            let query = view
-                .global_agent_create_filter_input
-                .read(cx)
-                .query()
-                .trim()
-                .to_lowercase();
-            let mut options = div()
-                .id("global-create-options")
-                .max_h(px(150.0))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap_1();
-            let mut count = 0;
-            for (index, (id, name)) in choices[stage as usize].iter().enumerate() {
-                if !query
-                    .split_whitespace()
-                    .all(|term| name.to_lowercase().contains(term))
-                {
-                    continue;
-                }
-                count += 1;
-                let id = id.clone();
-                let current = selected[stage as usize] == Some(id.as_str());
-                options = options.child(
-                    div()
-                        .id(("global-create-option", index))
-                        .cursor_pointer()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .bg(rgb(if current { ELEVATED } else { BG }))
-                        .child(name.clone())
+                        view.global_agent_create_picker = Some(stage);
+                        view.global_agent_create_filter_input
+                            .update(cx, |input, cx| input.clear(cx));
+                        cx.defer_in(window, move |view, window, cx| {
+                            if view.global_agent_create_picker == Some(stage)
+                                && view.global_agent_create_open
+                                && view.global_agent_maximized
+                                && !view.global_agent_history_open
+                                && !view.global_agent_create_busy
+                                && view.global_agent_create_journal.is_none()
+                            {
+                                window.focus(&view.global_agent_create_filter_input.read(cx).focus_handle(cx), cx);
+                            }
+                        });
+                    } else if view.global_agent_create_picker == Some(stage) {
+                        view.global_agent_create_picker = None;
+                    }
+                    cx.notify();
+                }));
+            if open {
+                let query = view.global_agent_create_filter_input.read(cx)
+                    .query().trim().to_lowercase();
+                let mut options = div()
+                    .id(("global-create-options", stage as usize))
+                    .max_h(px(220.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap_1();
+                let mut count = 0;
+                for (index, (id, name)) in choices[stage as usize].iter().enumerate() {
+                    if !query.split_whitespace().all(|term| name.to_lowercase().contains(term)) {
+                        continue;
+                    }
+                    count += 1;
+                    let id = id.clone();
+                    let current = selected[stage as usize] == Some(id.as_str());
+                    options = options.child(
+                        gpui_kit::component::list::ListItem::new(("global-create-option", index))
+                        .w_full().min_w_0().text_sm()
+                        .selected(current)
+                        .accessibility_label(name.clone())
+                        .child(div().min_w_0().truncate().child(name.clone()))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            if view.global_agent_create_busy
+                            // Guard against a queued click from a dismissed or
+                            // replaced picker as well as a concurrent launch.
+                            if view.global_agent_create_picker != Some(stage)
+                                || view.global_agent_create_busy
                                 || view.global_agent_create_journal.is_some()
+                                || !view.global_agent_create_open
+                                || !view.global_agent_maximized
+                                || view.global_agent_history_open
                             {
                                 return;
                             }
@@ -3374,20 +4030,22 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                             view.global_agent_create_picker = None;
                             cx.notify();
                         })),
+                    );
+                }
+                if count == 0 {
+                    options = options.child(
+                        div().text_xs().text_color(rgb(MUTED)).child("No matching choices"),
+                    );
+                }
+                picker = picker.child(
+                    div().flex().flex_col().gap_2()
+                        .child(view.global_agent_create_filter_input.clone())
+                        .child(options),
                 );
             }
-            if count == 0 {
-                options = options.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child("No matching choices"),
-                );
-            }
-            form = form
-                .child(view.global_agent_create_filter_input.clone())
-                .child(options);
+            selectors = selectors.child(picker);
         }
+        form = form.child(selectors);
         if view.installed_agent_clis_loading || agents.is_empty() {
             form = form.child(div().text_xs().text_color(rgb(MUTED)).child(
                 if view.installed_agent_clis_loading {
@@ -3409,21 +4067,16 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         }
         form = form
             .child(
-                div()
-                    .id("global-agent-create-submit")
-                    .cursor_pointer()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(if view.global_agent_create_busy {
-                        MUTED
-                    } else {
-                        TEXT
-                    }))
-                    .child(if view.global_agent_create_busy {
-                        "Launching Agent…"
-                    } else {
-                        "Launch in selected Worktree"
-                    })
+                native_components::action_button(
+                    "global-agent-create-submit", "Launch in selected Worktree", true, false,
+                )
+                    .loading(view.global_agent_create_busy)
+                    .disabled(locked || view.agent_launch_busy
+                        || view.terminal_create_flow.is_active()
+                        || view.mcp_host_workspaces_loading
+                        || view.installed_agent_clis_loading
+                        || (view.global_agent_create_profile.is_some() && view.agent_profiles_loading)
+                        || !dashboard_create_choices_ready(&choices, &selected))
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.launch_global_agent(cx);
                     })),
@@ -3438,40 +4091,38 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         if view.global_agent_create_journal.is_some() {
             form = form
                 .child(
-                    div()
-                        .id("global-agent-create-recheck")
-                        .cursor_pointer()
-                        .text_xs()
-                        .child("Recheck existing Host sessions (no duplicate launch)")
+                    native_components::compact_action(
+                        "global-agent-create-recheck",
+                        "Recheck existing Host sessions (no duplicate launch)",
+                        !view.terminal_list_loading && !view.global_agent_create_busy,
+                    ).loading(view.terminal_list_loading)
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.global_agent_create_ack_armed = false;
                             view.refresh_terminals(cx);
                         })),
                 )
                 .child(
-                    div()
-                        .id("global-agent-create-acknowledge")
-                        .cursor_pointer()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(if view.global_agent_create_ack_armed {
+                    native_components::action_button(
+                        "global-agent-create-acknowledge",
+                        if view.global_agent_create_ack_armed {
                             "Confirm acknowledge (does NOT stop PTY)"
                         } else {
                             "Acknowledge uncertain launch after inspection"
-                        })
+                        },
+                        false, view.global_agent_create_ack_armed,
+                    ).disabled(view.global_agent_create_busy)
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.acknowledge_global_agent_create(cx);
                         })),
                 );
         }
         form = form.child(
-            div()
-                .id("global-agent-create-close")
-                .cursor_pointer()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child("Hide creator (keeps pending Host operation)")
+            native_components::compact_action(
+                "global-agent-create-close", "Hide creator (keeps pending Host operation)", true,
+            )
                 .on_click(cx.listener(|view, _, _, cx| {
+                    view.global_agent_create_picker = None;
+                    view.global_agent_create_ack_armed = false;
                     view.global_agent_create_open = false;
                     cx.notify();
                 })),
@@ -3533,42 +4184,19 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                         .gap_2()
                         .overflow_x_scroll()
                         .child(
-                            div()
-                                .id("global-agent-refresh")
-                                .cursor_pointer()
-                                .px_2()
-                                .py_2()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("↻")
+                            icon_button("global-agent-refresh", UiIcon::Refresh, "Refresh Agents", false)
+                                .disabled(view.terminal_list_loading)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.refresh_terminals(cx);
                                     view.refresh_host_tab_pins(cx);
                                 })),
                         )
                         .child(
-                            div()
-                                .id("global-agent-needs-review-toggle")
-                                .cursor_pointer()
-                                .px_2()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(if view.global_agent_needs_review_only {
-                                    ELEVATED
-                                } else {
-                                    BG
-                                }))
-                                .text_xs()
-                                .text_color(rgb(if view.global_agent_needs_review_only {
-                                    TEXT
-                                } else {
-                                    MUTED
-                                }))
-                                .child(if view.global_agent_needs_review_only {
-                                    "All".to_owned()
-                                } else {
-                                    format!("Needs you · {needs_review_count}")
-                                })
+                            native_components::choice_button(
+                                "global-agent-needs-review-toggle",
+                                if view.global_agent_needs_review_only { "All".to_owned() } else { format!("Needs you · {needs_review_count}") },
+                                view.global_agent_needs_review_only, true,
+                            )
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.global_agent_needs_review_only =
                                         !view.global_agent_needs_review_only;
@@ -3581,23 +4209,11 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                         )
                         .when(!view.global_agent_hidden.is_empty(), |actions| {
                             actions.child(
-                                div()
-                                    .id("global-agent-show-hidden")
-                                    .cursor_pointer()
-                                    .px_2()
-                                    .py_2()
-                                    .rounded_md()
-                                    .text_xs()
-                                    .text_color(rgb(if view.global_agent_show_hidden {
-                                        TEXT
-                                    } else {
-                                        MUTED
-                                    }))
-                                    .child(if view.global_agent_show_hidden {
-                                        "Visible".to_owned()
-                                    } else {
-                                        format!("Hidden · {}", view.global_agent_hidden.len())
-                                    })
+                                native_components::choice_button(
+                                    "global-agent-show-hidden",
+                                    if view.global_agent_show_hidden { "Visible".to_owned() } else { format!("Hidden · {}", view.global_agent_hidden.len()) },
+                                    view.global_agent_show_hidden, true,
+                                )
                                     .on_click(cx.listener(|view, _, _, cx| {
                                         view.global_agent_show_hidden =
                                             !view.global_agent_show_hidden;
@@ -3606,31 +4222,16 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                             )
                         })
                         .child(
-                            div()
-                                .id("global-agent-open-history")
-                                .cursor_pointer()
-                                .px_2()
-                                .py_2()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("History")
+                            native_components::compact_action("global-agent-open-history", "History", true)
                                 .on_click(cx.listener(|view, _, _, cx| {
+                                    view.clear_dashboard_popup_state();
                                     view.global_agent_history_open = true;
                                     view.global_agent_history_filters_expanded = false;
                                     cx.notify();
                                 })),
                         )
                         .child(
-                            div()
-                                .id("global-agent-launch-current-workspace")
-                                .cursor_pointer()
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .bg(rgb(ELEVATED))
-                                .text_xs()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("+ Agent")
+                            native_components::action_button("global-agent-launch-current-workspace", "+ Agent", true, false)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.open_global_agent_create(cx);
                                 })),
@@ -3675,629 +4276,18 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             .into_any_element();
     }
 
-    // Seed every lane before projecting cards, including when the filtered
-    // inventory is empty. A status transition cannot move a lane's position.
-    let mut sections: Vec<(u8, String, usize, Vec<gpui::AnyElement>)> =
-        alera_gpui_desktop::agent_status_visual::DASHBOARD_STATUS_GROUPS
-            .iter()
-            .map(|&(rank, label)| (rank, label.to_owned(), 0, Vec::new()))
-            .collect();
-    for (index, session) in sessions.iter().enumerate() {
-        let (group_rank, _) =
-            alera_gpui_desktop::agent_status_visual::dashboard_status_group(
-                session.agent_state,
-                session.interrupted,
-            );
-        sections[usize::from(group_rank)].2 += 1;
-        if view.global_agent_collapsed_groups.contains(&group_rank) {
-            continue;
-        }
-        let agent = session.agent_type.clone().unwrap_or_default();
-        let goal = session
-            .agent_context
-            .as_ref()
-            .map(|context| context.goal.trim())
-            .filter(|text| !text.is_empty())
-            .unwrap_or("No overall goal reported")
-            .to_owned();
-        let progress = session
-            .agent_context
-            .as_ref()
-            .map(|context| context.progress.trim())
-            .filter(|text| !text.is_empty())
-            .unwrap_or("No progress report")
-            .to_owned();
-        let session_id = session.handle.clone();
-        let workspace_id = session.workspace_id.clone();
-        let tab_id = session.tab_id.clone();
-        // Use the shared RuntimeStore catalog, never raw Host UUIDs as the
-        // primary card title. This matches Flutter's Project / Worktree labels.
-        let (project_label, workspace_label) = view
-            .runtime_catalog
-            .as_ref()
-            .and_then(|catalog| {
-                catalog
-                    .workspaces
-                    .iter()
-                    .find(|workspace| workspace.id == workspace_id)
-                    .map(|workspace| {
-                        let project = catalog
-                            .projects
-                            .iter()
-                            .find(|project| project.id == workspace.project_id)
-                            .map(|project| project.name.clone())
-                            .unwrap_or_else(|| workspace.name.clone());
-                        (project, workspace.name.clone())
-                    })
-            })
-            .unwrap_or_else(|| {
-                let short_id: String = workspace_id.chars().take(8).collect();
-                (agent.clone(), format!("Worktree {short_id}"))
-            });
-        let action_identity = (session_id.clone(), workspace_id.clone(), tab_id.clone());
-        let done_generation = dashboard_completion(session).map(str::to_owned);
-        let done_unread = dashboard_done_unread(session, &view.agent_completion_acknowledgements);
-        let receipt_identity = action_identity.clone();
-        let receipt_generation = done_generation.clone();
-        let more_actions_visible =
-            view.global_agent_actions_expanded.as_ref() == Some(&action_identity);
-        let more_actions_key = action_identity.clone();
-        let agent_type = agent.clone();
-        let inspect_target = GlobalAgentPromptTarget {
-            handle: session_id.clone(),
-            workspace_id: workspace_id.clone(),
-            tab_id: tab_id.clone(),
-            agent_type: agent_type.clone(),
-        };
-        let card_id = session_id.clone();
-        let card_workspace = workspace_id.clone();
-        let card_tab = tab_id.clone();
-        let is_hidden = view.global_agent_hidden.contains(&(
-            card_id.clone(),
-            card_workspace.clone(),
-            card_tab.clone(),
-        ));
-        let is_pinned = dashboard_session_is_pinned(session, &view.host_pin_snapshots);
-        let pin_pending =
-            view.global_agent_pin_pending
-                .as_ref()
-                .is_some_and(|(handle, owner, tab)| {
-                    handle == &session_id && owner == &workspace_id && tab == &tab_id
-                });
-        let pin_target = GlobalAgentPromptTarget {
-            handle: session_id.clone(),
-            workspace_id: workspace_id.clone(),
-            tab_id: tab_id.clone(),
-            agent_type: agent.clone(),
-        };
-        let interrupt_target = GlobalAgentPromptTarget {
-            handle: session_id.clone(),
-            workspace_id: workspace_id.clone(),
-            tab_id: tab_id.clone(),
-            agent_type: agent.clone(),
-        };
-        let terminate_target = interrupt_target.clone();
-        let interrupt_armed =
-            view.global_agent_control_armed.as_ref() == Some(&(interrupt_target.clone(), false));
-        let terminate_armed =
-            view.global_agent_control_armed.as_ref() == Some(&(terminate_target.clone(), true));
-        let control_busy = view.global_agent_control_busy;
-        let timeline_identity = (session_id.clone(), workspace_id.clone(), tab_id.clone());
-        let timeline_expanded =
-            view.global_agent_expanded_timeline.as_ref() == Some(&timeline_identity);
-        let timeline_events = session
-            .agent_context
-            .as_ref()
-            .map(|context| context.timeline.clone())
-            .unwrap_or_default();
-        let mut timeline_panel = div().flex().flex_col().gap_1();
-        if !timeline_events.is_empty() {
-            timeline_panel = timeline_panel.child(
-                div()
-                    .id(("global-agent-timeline-toggle", index))
-                    .cursor_pointer()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!(
-                        "{} Timeline ({})",
-                        if timeline_expanded { "▾" } else { "▸" },
-                        timeline_events.len()
-                    ))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if view.global_agent_expanded_timeline.as_ref() == Some(&timeline_identity)
-                        {
-                            view.global_agent_expanded_timeline = None;
-                        } else {
-                            view.global_agent_expanded_timeline = Some(timeline_identity.clone());
-                        }
-                        cx.notify();
-                    })),
-            );
-            if timeline_expanded {
-                for (event_index, event) in timeline_events.iter().take(16).enumerate() {
-                    let label = match event.kind.as_str() {
-                        "goal" => "Goal",
-                        "instruction" => "Follow-up",
-                        "report" => "Agent report",
-                        _ => "Update",
-                    };
-                    timeline_panel = timeline_panel.child(
-                        div()
-                            .id(("global-agent-timeline-item", index * 16 + event_index))
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .px_2()
-                            .py_2()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(format!("{label} · {}", event.at)),
-                            )
-                            .child(div().min_w_0().text_xs().child(event.text.clone())),
-                    );
-                }
-            }
-        }
-
-        let original_target = GlobalAgentPromptTarget {
-            handle: session_id.clone(),
-            workspace_id: workspace_id.clone(),
-            tab_id: tab_id.clone(),
-            agent_type: agent.clone(),
-        };
-        let selected_original =
-            view.global_agent_transcript_target.as_ref() == Some(&original_target);
-        let original_button_target = original_target.clone();
-        let older_button_target = original_target.clone();
-        let latest_button_target = original_target.clone();
-        let mut original_panel = div().flex().flex_col().gap_2();
-        if selected_original {
-            original_panel = original_panel
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("Original provider conversation · read only"),
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            div()
-                                .id(("global-agent-original-close", index))
-                                .text_xs()
-                                .cursor_pointer()
-                                .child("Close ×")
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.close_original_conversation();
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(view.global_agent_transcript_status.clone()),
-                );
-            if view.global_agent_transcript_busy {
-                original_panel =
-                    original_panel.child(div().text_xs().text_color(rgb(MUTED)).child("Loading…"));
-            }
-            let mut messages = div()
-                .id(("global-agent-original-list", index))
-                .max_h(px(430.0))
-                .min_h_0()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap_2();
-            for (message_index, message) in view.global_agent_transcript_messages.iter().enumerate()
-            {
-                let role = if message.role == "user" {
-                    "You"
-                } else {
-                    "Agent"
-                };
-                messages =
-                    messages.child(
-                        div()
-                            .id(("global-agent-original-message", index * 64 + message_index))
-                            .w_full()
-                            .min_w_0()
-                            .px_2()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(
-                                message.timestamp.as_deref().map_or_else(
-                                    || role.to_owned(),
-                                    |time| format!("{role} · {time}"),
-                                ),
-                            ))
-                            .child(div().min_w_0().text_sm().child(message.text.clone())),
-                    );
-            }
-            original_panel = original_panel.child(messages).child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .id(("global-agent-original-older", index))
-                            .text_xs()
-                            .cursor_pointer()
-                            .text_color(rgb(
-                                if view.global_agent_transcript_before.is_some()
-                                    && !view.global_agent_transcript_busy
-                                {
-                                    TEXT
-                                } else {
-                                    MUTED
-                                },
-                            ))
-                            .child("Load older native messages")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.load_original_conversation(
-                                    older_button_target.clone(),
-                                    true,
-                                    cx,
-                                );
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id(("global-agent-original-latest", index))
-                            .text_xs()
-                            .cursor_pointer()
-                            .child("Latest page")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.load_original_conversation(
-                                    latest_button_target.clone(),
-                                    false,
-                                    cx,
-                                );
-                            })),
-                    ),
-            );
-        }
-
-        sections[usize::from(group_rank)].3.push(
-            div()
-                .id(("global-agent-session-row", index))
-                .w_full()
-                .min_w_0()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(if done_unread { 0x36936A } else { BORDER }))
-                .bg(rgb(if done_unread { 0x20382D } else { ELEVATED }))
-                .px_3()
-                .py_3()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_sm()
-                                .truncate()
-                                .child(project_label),
-                        )
-                        .child(
-                            div()
-                                .id(("global-agent-pin-card", index))
-                                .text_xs()
-                                .cursor_pointer()
-                                .text_color(rgb(if pin_pending { MUTED } else { TEXT }))
-                                .font_weight(if is_pinned {
-                                    gpui::FontWeight::BOLD
-                                } else {
-                                    gpui::FontWeight::NORMAL
-                                })
-                                .child(if pin_pending {
-                                    "Saving…"
-                                } else if is_pinned {
-                                    "📌 Unpin"
-                                } else {
-                                    "📌 Pin"
-                                })
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.toggle_dashboard_agent_pin(pin_target.clone(), cx);
-                                })),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .truncate()
-                        .child(format!(
-                            "{} · {}{}",
-                            workspace_label,
-                            agent,
-                            if done_unread {
-                                " · ● Unread"
-                            } else if done_generation.is_some() {
-                                " · Read"
-                            } else {
-                                ""
-                            }
-                        )),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .text_sm()
-                        .child(dashboard_card_preview(&goal, 360, 6)),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .text_sm()
-                        .text_color(rgb(MUTED))
-                        .child(dashboard_card_preview(&progress, 520, 8)),
-                )
-                .when(!timeline_events.is_empty(), |card| {
-                    card.child(timeline_panel)
-                })
-                .when(selected_original, |card| card.child(original_panel))
-                // Mount secondary actions only on demand; the default
-                // footer stays a single row and reserves no hidden space.
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            div()
-                                .id(("global-agent-inspect", index))
-                                .cursor_pointer()
-                                .text_xs()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child("Inspect")
-                                .on_click(cx.listener(move |view, _, window, cx| {
-                                    view.open_global_agent_inspector(
-                                        inspect_target.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id(("global-agent-open", index))
-                                .cursor_pointer()
-                                .text_xs()
-                                .child("Open Agent")
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    // Read fresh Host state again; never navigate from a stale
-                                    // copied row or a recycled handle.
-                                    if view.terminals.session_list_is_stale() {
-                                        view.terminals.status =
-                                            "Host Agent inventory is stale; refresh before opening"
-                                                .into();
-                                        cx.notify();
-                                        return;
-                                    }
-                                    let current =
-                                        view.terminals.sessions.iter().find(|candidate| {
-                                            candidate.running
-                                                && candidate.handle == session_id
-                                                && candidate.workspace_id == workspace_id
-                                                && candidate.tab_id == tab_id
-                                                && candidate.agent_type.as_deref()
-                                                    == Some(agent_type.as_str())
-                                        });
-                                    if current.is_some() {
-                                        view.agent_navigation.begin(
-                                            AgentNavigationTarget {
-                                                session_id: session_id.clone(),
-                                                workspace_id: workspace_id.clone(),
-                                                tab_id: tab_id.clone(),
-                                                agent_type: agent_type.clone(),
-                                            },
-                                            AgentNavigationSource::Dashboard,
-                                        );
-                                        // Keep the Dashboard visible until the Host's
-                                        // exact Tab selection is confirmed by navigation.
-                                        cx.notify();
-                                    } else {
-                                        view.terminals.status =
-                                            "Global Agent selection no longer matches the Host"
-                                                .into();
-                                        cx.notify();
-                                    }
-                                })),
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            div()
-                                .id(("global-agent-more", index))
-                                .cursor_pointer()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child(if more_actions_visible {
-                                    "▴ Less"
-                                } else {
-                                    "⋯ More"
-                                })
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.global_agent_control_armed = None;
-                                    if view.global_agent_actions_expanded.as_ref()
-                                        == Some(&more_actions_key)
-                                    {
-                                        view.global_agent_actions_expanded = None;
-                                    } else {
-                                        view.global_agent_actions_expanded =
-                                            Some(more_actions_key.clone());
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .when(more_actions_visible, |card| {
-                    card.child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .when(done_generation.is_some(), |actions| {
-                                actions.child(
-                                    div()
-                                        .id(("global-agent-done-receipt", index))
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .child(if done_unread {
-                                            "Mark as read"
-                                        } else {
-                                            "Mark as unread"
-                                        })
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            if view.terminals.session_list_is_stale() {
-                                                return;
-                                            }
-                                            let current =
-                                                view.terminals.sessions.iter().find(|session| {
-                                                    dashboard_identity(session) == receipt_identity
-                                                });
-                                            if current.and_then(dashboard_completion)
-                                                != receipt_generation.as_deref()
-                                            {
-                                                return;
-                                            }
-                                            if done_unread {
-                                                if let Some(generation) = &receipt_generation {
-                                                    view.agent_completion_acknowledgements.insert(
-                                                        receipt_identity.clone(),
-                                                        generation.clone(),
-                                                    );
-                                                }
-                                            } else {
-                                                view.agent_completion_acknowledgements
-                                                    .remove(&receipt_identity);
-                                            }
-                                            cx.notify();
-                                        })),
-                                )
-                            })
-                            .when(matches!(agent.as_str(), "claude" | "codex"), |actions| {
-                                actions.child(
-                                    div()
-                                        .id(("global-agent-original-open", index))
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child("Original conversation · read only")
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.load_original_conversation(
-                                                original_button_target.clone(),
-                                                false,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .id(("global-agent-hide-card", index))
-                                    .cursor_pointer()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(if is_hidden { "Show" } else { "Hide" })
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        let key = (
-                                            card_id.clone(),
-                                            card_workspace.clone(),
-                                            card_tab.clone(),
-                                        );
-                                        if view.global_agent_hidden.contains(&key) {
-                                            view.global_agent_hidden.remove(&key);
-                                        } else {
-                                            view.global_agent_hidden.insert(key.clone());
-                                            view.global_agent_control_armed = None;
-                                            // A card hidden from the dashboard cannot remain
-                                            // an invisible destination for subsequent input.
-                                            if view.global_agent_target.as_ref().is_some_and(
-                                                |target| {
-                                                    target.handle == key.0
-                                                        && target.workspace_id == key.1
-                                                        && target.tab_id == key.2
-                                                },
-                                            ) {
-                                                view.global_agent_target = None;
-                                                view.global_agent_submit_status =
-                                                    "Hidden card; direct input target cleared"
-                                                        .into();
-                                            }
-                                        }
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id(("global-agent-interrupt", index))
-                                    .cursor_pointer()
-                                    .text_xs()
-                                    .text_color(rgb(if control_busy { MUTED } else { TEXT }))
-                                    .child(if interrupt_armed {
-                                        "Confirm Interrupt Turn (keeps PTY)"
-                                    } else {
-                                        "Interrupt Turn · confirmation required"
-                                    })
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.confirm_global_agent_control(
-                                            interrupt_target.clone(),
-                                            false,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id(("global-agent-terminate", index))
-                                    .cursor_pointer()
-                                    .text_xs()
-                                    .text_color(rgb(if control_busy { MUTED } else { TEXT }))
-                                    .child(if terminate_armed {
-                                        "Confirm Terminate Session (ends PTY)"
-                                    } else {
-                                        "Terminate Session · confirmation required"
-                                    })
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.confirm_global_agent_control(
-                                            terminate_target.clone(),
-                                            true,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    )
-                })
-                .into_any_element(),
-        );
-    }
+    // Keep each status lane stable, even when it has no cards. Logical rows
+    // are lightweight identities/layout data; build only the measured viewport.
+    let mut lanes = view.global_agent_dashboard_lanes.borrow_mut();
+    lanes.reconcile(&sessions,
+        (search, view.global_agent_show_hidden, view.global_agent_needs_review_only),
+        view.global_agent_expanded_timeline.as_ref());
+    let sections = alera_gpui_desktop::agent_status_visual::DASHBOARD_STATUS_GROUPS
+        .iter().map(|&(rank, label)| {
+            let lane = &lanes.lanes[usize::from(rank)];
+            (rank, label, lane.rows.clone(), lane.list.clone())
+        }).collect::<Vec<_>>();
+    drop(lanes);
     // Every status has its own fixed-width scroll lane. Collapse hides cards
     // only; it does not move other statuses.
     let mut board = div()
@@ -4308,32 +4298,15 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         .overflow_x_scroll()
         .flex()
         .gap_3();
-    for (rank, label, count, cards) in sections {
+    for (rank, label, rows, state) in sections {
+        let count = rows.len();
         let collapsed = view.global_agent_collapsed_groups.contains(&rank);
-        let header = div()
-            .id(("global-agent-state-section", rank as usize))
+        let header = native_components::compact_action(
+            ("global-agent-state-section", rank as usize),
+            format!("{label} · {count}"), true,
+        )
             .w_full()
-            .px_3()
-            .py_1()
-            .cursor_pointer()
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("{} {}", if collapsed { "▸" } else { "▾" }, label)),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(format!("{count}")),
-            )
+            .child(icon(if collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown }, 13.0, MUTED))
             .on_click(cx.listener(move |view, _, _, cx| {
                 if !view.global_agent_collapsed_groups.insert(rank) {
                     view.global_agent_collapsed_groups.remove(&rank);
@@ -4355,21 +4328,301 @@ pub(super) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             .border_color(rgb(BORDER))
             .bg(rgb(PANEL))
             .child(header);
-        if !collapsed {
+        if !collapsed && count != 0 {
             column = column.child(
                 div()
                     .id(("global-agent-status-cards", rank as usize))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .p_2()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .children(cards),
+                    .flex_1().min_h_0().w_full().p_2().flex().flex_col()
+                    .child(gpui::list(state,
+                        cx.processor(move |view, index: usize, _, cx| {
+                            let current = {
+                                let lanes = view.global_agent_dashboard_lanes.borrow();
+                                std::rc::Rc::ptr_eq(&lanes.lanes[usize::from(rank)].rows, &rows)
+                            };
+                            if !current || view.global_agent_history_open
+                                || view.global_agent_collapsed_groups.contains(&rank)
+                                || view.terminals.session_list_is_stale()
+                            {
+                                return div().into_any_element();
+                            }
+                            let Some(row) = rows.get(index) else {
+                                return div().into_any_element();
+                            };
+                            let Some(session) = view.terminals.sessions.iter().find(|session| {
+                                row.key.matches_session(session)
+                                    && alera_gpui_desktop::agent_status_visual::dashboard_status_group(
+                                        session.agent_state, session.interrupted,
+                                    ).0 == rank
+                            }) else {
+                                return div().into_any_element();
+                            };
+                            render_dashboard_agent_card(view, session, &row.key, &row.layout, cx)
+                        })
+                    ).flex_1().min_h_0().w_full()),
             );
         }
         board = board.child(column);
     }
     list.child(board).into_any_element()
+}
+
+fn render_dashboard_agent_card(
+    view: &Workbench,
+    session: &TerminalSession,
+    layout_key: &GlobalAgentPromptTarget,
+    layout: &DashboardCardLayout,
+    cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
+    let agent = session.agent_type.clone().unwrap_or_default();
+
+    let session_id = session.handle.clone();
+    let workspace_id = session.workspace_id.clone();
+    let tab_id = session.tab_id.clone();
+    // Use the shared RuntimeStore catalog, never raw Host UUIDs as the
+    // primary card title. This matches Flutter's Project / Worktree labels.
+    let (project_label, workspace_label) = view
+        .runtime_catalog
+        .as_ref()
+        .and_then(|catalog| {
+            catalog
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.id == workspace_id)
+                .map(|workspace| {
+                    let project = catalog
+                        .projects
+                        .iter()
+                        .find(|project| project.id == workspace.project_id)
+                        .map(|project| project.name.clone())
+                        .unwrap_or_else(|| workspace.name.clone());
+                    (project, workspace.name.clone())
+                })
+        })
+        .unwrap_or_else(|| {
+            let short_id: String = workspace_id.chars().take(8).collect();
+            (agent.clone(), format!("Worktree {short_id}"))
+        });
+    let done_generation = dashboard_completion(session).map(str::to_owned);
+    let done_unread = dashboard_done_unread(session, &view.agent_completion_acknowledgements);
+    let agent_type = agent.clone();
+    let inspect_target = GlobalAgentPromptTarget {
+        handle: session_id.clone(),
+        workspace_id: workspace_id.clone(),
+        tab_id: tab_id.clone(),
+        agent_type: agent_type.clone(),
+    };
+    let is_pinned = dashboard_session_is_pinned(session, &view.host_pin_snapshots);
+    let pin_pending =
+        view.global_agent_pin_pending
+            .as_ref()
+            .is_some_and(|(handle, owner, tab)| {
+                handle == &session_id && owner == &workspace_id && tab == &tab_id
+            });
+    let pin_target = GlobalAgentPromptTarget {
+        handle: session_id.clone(),
+        workspace_id: workspace_id.clone(),
+        tab_id: tab_id.clone(),
+        agent_type: agent.clone(),
+    };
+    let more_target = inspect_target.clone();
+    let timeline_identity = GlobalAgentPromptTarget::from_session(session);
+    let timeline_expanded =
+        view.global_agent_expanded_timeline.as_ref() == Some(&timeline_identity);
+    let timeline_events = session
+        .agent_context
+        .as_ref()
+        .map(|context| context.timeline.as_slice())
+        .unwrap_or_default();
+    let mut timeline_panel = gpui_kit::component::collapsible::Collapsible::new()
+        .open(timeline_expanded)
+        .gap_1();
+    if !timeline_events.is_empty() {
+        timeline_panel = timeline_panel.child(
+            native_components::compact_action(
+                "global-agent-timeline-toggle",
+                format!("Timeline ({})", timeline_events.len()),
+                true,
+            )
+                .child(icon(if timeline_expanded { UiIcon::ChevronUp } else { UiIcon::ChevronDown }, 12.0, MUTED))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view.terminals.session_list_is_stale() || !timeline_identity.is_live(&view.terminals.sessions) {
+                        return;
+                    }
+                    if view.global_agent_expanded_timeline.as_ref() == Some(&timeline_identity) {
+                        view.global_agent_expanded_timeline = None;
+                    } else {
+                        view.global_agent_expanded_timeline = Some(timeline_identity.clone());
+                    }
+                    cx.notify();
+                })),
+        );
+        if timeline_expanded {
+            timeline_panel = timeline_panel.content(
+                div().flex().flex_col().gap_1().children(
+                    timeline_events.iter().take(16).enumerate().map(|(event_index, event)| {
+                        let label = match event.kind.as_str() {
+                            "goal" => "Goal",
+                            "instruction" => "Follow-up",
+                            "report" => "Agent report",
+                            _ => "Update",
+                        };
+                        div()
+                            .id(("global-agent-timeline-item", event_index))
+                            .rounded_md().bg(rgb(PANEL)).px_2().py_2()
+                            .flex().flex_col().gap_1()
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{label} · {}", event.at)))
+                            .child(div().min_w_0().text_xs().child(event.text.clone()))
+                    }),
+                ),
+            );
+        }
+    }
+
+    div()
+        .id(layout_key.dashboard_card_id())
+        .w_full().min_w_0().pb_2()
+        .child(div()
+            .id("global-agent-session-row")
+            .w_full()
+            .min_w_0()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(if done_unread { 0x36936A } else { BORDER }))
+            .bg(rgb(if done_unread { 0x20382D } else { ELEVATED }))
+            .px_3()
+            .py_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_sm()
+                            .truncate()
+                            .child(project_label),
+                    )
+                    .child(
+                        icon_button("global-agent-pin-card",
+                            if is_pinned { UiIcon::PinOff } else { UiIcon::Pin },
+                            if is_pinned { "Unpin Agent" } else { "Pin Agent" },
+                            is_pinned,
+                        ).disabled(pin_pending).loading(pin_pending)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.toggle_dashboard_agent_pin(pin_target.clone(), cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .truncate()
+                    .child(format!(
+                        "{} · {}{}",
+                        workspace_label,
+                        agent,
+                        if done_unread {
+                            " · ● Unread"
+                        } else if done_generation.is_some() {
+                            " · Read"
+                        } else {
+                            ""
+                        }
+                    )),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_sm()
+                    .child(layout.goal.clone()),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child(layout.progress.clone()),
+            )
+            .when(!timeline_events.is_empty(), |card| {
+                card.child(timeline_panel)
+            })
+
+            // Mount secondary actions only on demand; the default
+            // footer stays a single row and reserves no hidden space.
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        native_components::compact_action("global-agent-inspect", "Inspect", true)
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                view.open_global_agent_inspector(
+                                    inspect_target.clone(),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .child(
+                        native_components::compact_action("global-agent-open", "Open Agent", true)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                // Read fresh Host state again; never navigate from a stale
+                                // copied row or a recycled handle.
+                                if view.terminals.session_list_is_stale() {
+                                    view.terminals.status =
+                                        "Host Agent inventory is stale; refresh before opening"
+                                            .into();
+                                    cx.notify();
+                                    return;
+                                }
+                                let current =
+                                    view.terminals.sessions.iter().find(|candidate| {
+                                        candidate.running
+                                            && candidate.handle == session_id
+                                            && candidate.workspace_id == workspace_id
+                                            && candidate.tab_id == tab_id
+                                            && candidate.agent_type.as_deref()
+                                                == Some(agent_type.as_str())
+                                    });
+                                if current.is_some() {
+                                    view.agent_navigation.begin(
+                                        AgentNavigationTarget {
+                                            session_id: session_id.clone(),
+                                            workspace_id: workspace_id.clone(),
+                                            tab_id: tab_id.clone(),
+                                            agent_type: agent_type.clone(),
+                                        },
+                                        AgentNavigationSource::Dashboard,
+                                    );
+                                    // Keep the Dashboard visible until the Host's
+                                    // exact Tab selection is confirmed by navigation.
+                                    cx.notify();
+                                } else {
+                                    view.terminals.status =
+                                        "Global Agent selection no longer matches the Host"
+                                            .into();
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        native_components::compact_action("global-agent-more", "⋯ More", true)
+                            .dropdown_menu(Workbench::dashboard_more_menu(cx.entity().downgrade(), more_target)),
+                    ),
+            )
+        )
+        .into_any_element()
 }

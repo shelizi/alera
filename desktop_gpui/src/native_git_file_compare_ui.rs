@@ -352,25 +352,9 @@ impl Workbench {
                             )),
                     )
                     .child(
-                        div()
-                            .id(format!("pinned-compare-content-toggle-{instance}"))
-                            .px_2()
-                            .py_1()
-                            .bg(rgb(PANEL))
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .text_xs()
-                            .text_color(rgb(if tab.full_available() { TEXT } else { MUTED }))
-                            .child(tr(
-                                locale,
-                                if full {
-                                    "Differences only"
-                                } else {
-                                    "Full file"
-                                },
-                            ))
+                        native_components::compact_action(format!("pinned-compare-content-toggle-{instance}"), tr(locale, if full { "Differences only" } else { "Full file" }), tab.full_available())
                             .when(tab.full_available(), |button| {
-                                button.cursor_pointer().on_click(cx.listener(
+                                button.on_click(cx.listener(
                                     move |view, _, _, cx| {
                                         if view.workspace_generation == generation {
                                             if let Some(tab) =
@@ -385,24 +369,7 @@ impl Workbench {
                             }),
                     )
                     .child(
-                        div()
-                            .id(format!("pinned-compare-layout-toggle-{instance}"))
-                            .cursor_pointer()
-                            .px_2()
-                            .py_1()
-                            .bg(rgb(PANEL))
-                            .border_1()
-                            .border_color(rgb(BORDER))
-                            .text_xs()
-                            .text_color(rgb(TEXT))
-                            .child(tr(
-                                locale,
-                                if split {
-                                    "Unified view"
-                                } else {
-                                    "Side-by-side view"
-                                },
-                            ))
+                        native_components::compact_action(format!("pinned-compare-layout-toggle-{instance}"), tr(locale, if split { "Unified view" } else { "Side-by-side view" }), true)
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 if view.workspace_generation == generation {
                                     if let Some(tab) = view.git_compare_tabs.get_mut(instance) {
@@ -587,17 +554,7 @@ impl Workbench {
                     )
                     .when(valid, |bar| {
                         bar.child(
-                            div()
-                                .id("git-file-compare-pin-to-workbench")
-                                .cursor_pointer()
-                                .px_2()
-                                .py_1()
-                                .bg(rgb(TOOLBAR))
-                                .border_1()
-                                .border_color(rgb(BORDER))
-                                .text_xs()
-                                .text_color(rgb(TEXT))
-                                .child(tr(locale, "Pin comparison in workbench"))
+                            native_components::compact_action("git-file-compare-pin-to-workbench", tr(locale, "Pin comparison in workbench"), true)
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     view.pin_git_file_comparison_snapshot(
                                         generation, ticket, window, cx,
@@ -607,25 +564,9 @@ impl Workbench {
                     })
                     .when(valid, |bar| {
                         bar.child(
-                            div()
-                                .id("git-file-compare-content-toggle")
-                                .px_2()
-                                .py_1()
-                                .bg(rgb(TOOLBAR))
-                                .border_1()
-                                .border_color(rgb(BORDER))
-                                .text_xs()
-                                .text_color(rgb(if full_available { TEXT } else { MUTED }))
-                                .child(tr(
-                                    locale,
-                                    if full {
-                                        "Differences only"
-                                    } else {
-                                        "Full file"
-                                    },
-                                ))
+                            native_components::compact_action("git-file-compare-content-toggle", tr(locale, if full { "Differences only" } else { "Full file" }), full_available)
                                 .when(full_available, |toggle| {
-                                    toggle.cursor_pointer().on_click(cx.listener(
+                                    toggle.on_click(cx.listener(
                                         move |view, _, _, cx| {
                                             if view.workspace_generation == generation
                                                 && view.git_file_compare_ticket == ticket
@@ -641,24 +582,7 @@ impl Workbench {
                     })
                     .when(valid, |bar| {
                         bar.child(
-                            div()
-                                .id("git-file-compare-layout-toggle")
-                                .cursor_pointer()
-                                .px_2()
-                                .py_1()
-                                .bg(rgb(TOOLBAR))
-                                .border_1()
-                                .border_color(rgb(BORDER))
-                                .text_xs()
-                                .text_color(rgb(TEXT))
-                                .child(tr(
-                                    locale,
-                                    if split {
-                                        "Unified view"
-                                    } else {
-                                        "Side-by-side view"
-                                    },
-                                ))
+                            native_components::compact_action("git-file-compare-layout-toggle", tr(locale, if split { "Unified view" } else { "Side-by-side view" }), true)
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation
                                         && view.git_file_compare_ticket == ticket
@@ -845,16 +769,10 @@ impl Workbench {
                     let selected_branch = branch.clone();
                     let selected_path = relative.clone();
                     let selected_owner = owner.clone();
-                    div()
-                        .id(("git-file-compare-branch", i))
-                        .flex()
-                        .items_center()
-                        .px_3()
-                        .h(px(30.0))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(rgb(ACTIVE)))
-                        .text_sm()
-                        .child(selected_branch.clone())
+                    gpui_kit::component::list::ListItem::new(("git-file-compare-branch", i))
+                        .w_full().min_w_0().px_3().py_0().h(px(30.0)).text_sm()
+                        .accessibility_label(selected_branch.clone())
+                        .child(div().min_w_0().truncate().child(selected_branch.clone()))
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
                             let _ = selected_owner.update(cx, |view, cx| {

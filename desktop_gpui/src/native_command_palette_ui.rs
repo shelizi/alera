@@ -2,6 +2,7 @@
 //! never a shortcut string, shell command, synthetic key event or arbitrary
 //! action name. A modal ticket and live mixed-pane identity fence every run.
 use super::*;
+use gpui_kit::component::list::ListItem;
 use alera_gpui_desktop::command_palette::{
     palette_matches, PaletteMatch, PaletteOrigin, PaletteSelection,
 };
@@ -11,7 +12,7 @@ pub(super) struct NativeCommandPalette {
     input: Entity<QuickOpenInput>,
     origin: PaletteOrigin,
     selection: PaletteSelection,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
 }
 
 #[derive(Clone, Copy)]
@@ -236,7 +237,7 @@ impl Workbench {
             input: input.clone(),
             origin,
             selection,
-            scroll: ScrollHandle::new(),
+            scroll: UniformListScrollHandle::new(),
         });
         self.explorer_context_menu = None;
         self.mixed_tab_context = None;
@@ -254,7 +255,7 @@ impl Workbench {
                 let enabled = view.palette_enabled_ids(&palette.origin, &results, cx);
                 if let Some(palette) = view.command_palette.as_mut() {
                     palette.selection.reset(&query, &enabled);
-                    palette.scroll.scroll_to_item(0);
+                    palette.scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
                 }
             }
             cx.notify();
@@ -349,11 +350,11 @@ impl Workbench {
         if !window.has_active_dialog(cx) {
             return;
         }
-        let input = palette.input.read(cx);
-        if !input.focus_handle(cx).is_focused(window) || input.composing() {
+        let input = palette.input.clone();
+        if !input.update(cx, |input, cx| input.navigation_ready(window, cx)) {
             return;
         }
-        let query = input.query().to_owned();
+        let query = input.read(cx).query().to_owned();
         let origin = palette.origin.clone();
         if !origin.matches(&self.palette_origin()) {
             self.close_command_palette(ticket, window, cx);
@@ -440,60 +441,53 @@ impl Workbench {
         }
     }
 
-    fn palette_key_down(
+    /// The Kit Input's own Up/Down actions can consume the keys before
+    /// bubbling. Route only focused palette navigation before keymap dispatch.
+    pub(super) fn handle_palette_navigation(
         &mut self,
-        ticket: u64,
-        event: &gpui::KeyDownEvent,
+        key: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(palette) = self
-            .command_palette
-            .as_ref()
-            .filter(|palette| palette.ticket == ticket)
-        else {
-            return;
-        };
-        let input = palette.input.read(cx);
-        if input.composing() {
-            return;
+    ) -> bool {
+        let Some(palette) = self.command_palette.as_ref() else { return false; };
+        if !window.has_active_dialog(cx) {
+            return false;
         }
-        if event.keystroke.modifiers != gpui::Modifiers::none() {
-            return;
+        let input = palette.input.clone();
+        if !input.update(cx, |input, cx| input.navigation_ready(window, cx)) {
+            return false;
         }
-        let key = event.keystroke.key.as_str();
+        let ticket = palette.ticket;
         if key == "escape" {
             self.close_command_palette(ticket, window, cx);
-            cx.stop_propagation();
-            return;
+            return true;
         }
-        if !input.focus_handle(cx).is_focused(window) || !matches!(key, "up" | "down" | "enter") {
-            return;
+        if !matches!(key, "up" | "down" | "enter") {
+            return false;
         }
-        let query = input.query().to_owned();
+        let query = input.read(cx).query().to_owned();
         let results = self.palette_results(&query);
         let enabled = self.palette_enabled_ids(&palette.origin, &results, cx);
         let selection_changed = palette.selection.query() != query;
-        let palette = self.command_palette.as_mut().expect("ticket checked above");
+        let palette = self.command_palette.as_mut().expect("active palette checked above");
         if selection_changed {
+            // Do not execute an Enter against a just-replaced result set.
             palette.selection.reset(&query, &enabled);
-            palette.scroll.scroll_to_item(0);
+            palette.scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         } else if key == "enter" {
             if let Some(id) = palette.selection.selected() {
                 self.execute_palette_command(ticket, &query, id, window, cx);
             }
         } else {
-            let selected = palette
-                .selection
-                .move_by(if key == "up" { -1 } else { 1 }, &enabled);
+            let selected = palette.selection.move_by(if key == "up" { -1 } else { 1 }, &enabled);
             if let Some(index) =
                 selected.and_then(|id| results.iter().position(|entry| entry.definition.id == id))
             {
-                palette.scroll.scroll_to_item(index);
+                palette.scroll.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
             }
         }
         cx.notify();
-        cx.stop_propagation();
+        true
     }
 
     fn render_command_palette(
@@ -521,12 +515,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_2()
-            .child(palette.input.clone())
-            .on_key_down(
-                cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
-                    view.palette_key_down(ticket, event, window, cx)
-                }),
-            );
+            .child(palette.input.clone());
         if origin_changed {
             body = body.child(div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(tr(
                 locale,
@@ -546,17 +535,17 @@ impl Workbench {
             );
         } else {
             body = body.child(
-                div()
-                    .id("native-command-palette-results")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&palette.scroll)
-                    .children(results.into_iter().map(|entry| {
+                gpui::uniform_list(
+                    "native-command-palette-results", results.len(),
+                    cx.processor({
+                        let selection_current = palette.selection.query() == query;
+                        move |_, range: std::ops::Range<usize>, _, cx| {
+                            range.map(|index| {
+                                let entry = &results[index];
                         let id = entry.definition.id;
                         let available = enabled.contains(&id);
                         let is_selected =
-                            available && selected == Some(id) && palette.selection.query() == query;
+                            available && selected == Some(id) && selection_current;
                         let description = if id == "closeTab" {
                             tr(locale, "Close the active tab.")
                         } else if id == "findReferences" {
@@ -565,62 +554,33 @@ impl Workbench {
                                 "Find whole identifiers in saved files (text search)",
                             )
                         } else {
-                            entry.description
+                            entry.description.clone()
                         };
                         let binding = if entry.binding.is_empty() {
                             tr(locale, "No shortcut")
                         } else {
-                            entry.binding
+                            entry.binding.clone()
                         };
                         let displayed_query = query.clone();
-                        div()
-                            .id(format!("native-command-{id}"))
-                            .w_full()
-                            .min_w_0()
-                            .px_3()
-                            .py_2()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .rounded_sm()
-                            .when(is_selected, |row| row.bg(rgb(ACTIVE)))
-                            .when(available, |row| {
-                                row.cursor_pointer().hover(|style| style.bg(rgb(ACTIVE)))
-                            })
-                            .child(icon(UiIcon::Keyboard, 16.0, MUTED))
+                        ListItem::new(format!("native-command-{id}"))
+                            .w_full().min_w_0().h(px(56.0)).px_3().py_1().rounded_sm()
+                            .selected(is_selected)
+                            .disabled(!available)
+                            .accessibility_label(format!("{} · {}", entry.label, binding))
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
+                                div().w_full().min_w_0().flex().items_center().gap_3()
+                                    .child(icon(UiIcon::Keyboard, 16.0, MUTED))
                                     .child(
-                                        div()
-                                            .text_sm()
-                                            .truncate()
-                                            .text_color(rgb(if available { TEXT } else { MUTED }))
-                                            .child(entry.label),
+                                        div().flex_1().min_w_0().flex().flex_col().gap_1()
+                                            .child(div().text_sm().truncate().child(entry.label.clone()))
+                                            .child(div().text_xs().truncate().text_color(rgb(MUTED)).child(description)),
                                     )
                                     .child(
-                                        div()
-                                            .text_xs()
-                                            .truncate()
-                                            .text_color(rgb(MUTED))
-                                            .child(description),
+                                        div().text_xs().text_color(rgb(MUTED)).max_w(px(160.0)).truncate()
+                                            .child(if available { binding } else {
+                                                tr(locale, "Unavailable in current context")
+                                            }),
                                     ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .max_w(px(160.0))
-                                    .truncate()
-                                    .child(if available {
-                                        binding
-                                    } else {
-                                        tr(locale, "Unavailable in current context")
-                                    }),
                             )
                             .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
                                 window.prevent_default()
@@ -636,7 +596,10 @@ impl Workbench {
                                     );
                                 }
                             }))
-                    })),
+                            }).collect::<Vec<_>>()
+                        }
+                    }),
+                ).track_scroll(&palette.scroll).flex_1().min_h_0().w_full(),
             );
         }
         body = body.child(

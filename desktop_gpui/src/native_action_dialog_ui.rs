@@ -5,6 +5,7 @@
 use super::*;
 use alera_gpui_desktop::native_i18n::tr;
 use native_components::action_button;
+use gpui_kit::component::list::ListItem;
 
 /// Keep filename and directory independently readable in narrow Quick Open
 /// dialogs. The full relative path remains available in the row tooltip.
@@ -364,12 +365,7 @@ impl Workbench {
                                         .items_center()
                                         .gap_3()
                                         .child(if can_previous {
-                                            div()
-                                                .id("dialog-git-diff-previous-page")
-                                                .cursor_pointer()
-                                                .text_sm()
-                                                .text_color(rgb(TEXT))
-                                                .child("Previous")
+                                            native_components::compact_action("dialog-git-diff-previous-page", "Previous", true)
                                                 .on_click(move |_, _, cx| {
                                                     let _ = previous_owner.update(cx, |view, cx| {
                                                         if git_dialog_file_source_matches(
@@ -387,12 +383,7 @@ impl Workbench {
                                                 .child("Previous").into_any_element()
                                         })
                                         .child(if can_next {
-                                            div()
-                                                .id("dialog-git-diff-next-page")
-                                                .cursor_pointer()
-                                                .text_sm()
-                                                .text_color(rgb(TEXT))
-                                                .child("Next")
+                                            native_components::compact_action("dialog-git-diff-next-page", "Next", true)
                                                 .on_click(move |_, _, cx| {
                                                     let _ = next_owner.update(cx, |view, cx| {
                                                         if git_dialog_file_source_matches(
@@ -441,12 +432,7 @@ impl Workbench {
                                         .children(hunk_targets.into_iter().map(|(row, old, new)| {
                                             let jump_scroll = patch_scroll.clone();
                                             let notify_owner = owner.clone();
-                                            div()
-                                                .id(("git-diff-hunk-jump", row))
-                                                .cursor_pointer()
-                                                .text_xs()
-                                                .text_color(rgb(0x83b7ed))
-                                                .child(format!("-{old} / +{new}"))
+                                            native_components::compact_action(("git-diff-hunk-jump", row), format!("-{old} / +{new}"), true)
                                                 .on_click(move |_, _, cx| {
                                                     jump_scroll.scroll_to_item(row);
                                                     let _ = notify_owner
@@ -525,8 +511,9 @@ impl Workbench {
                     });
                     true
                 })
-                // Enter is handled by the real QuickOpen result selection.
-                // Do not silently dismiss the dialog with the default OK.
+                // The focused search input owns navigation and composition.
+                // Default dialog Escape/Enter must not consume IME candidates.
+                .keyboard(false)
                 .on_ok(|_, _, _| false)
                 .child(content)
         });
@@ -589,15 +576,7 @@ impl Workbench {
         });
     }
 
-    pub(super) fn render_quick_open_dialog(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        let input = self.quick_open.clone()?;
-        let input_for_enter = input.clone();
-        if self.settings_section.is_some() || self.explorer_action.is_some() {
-            return None;
-        }
+    fn quick_open_matches(&self, query: &str) -> Vec<PathBuf> {
         let excluded = self
             .settings_extra_values
             .get("editor.quickOpenExcludedDirectories")
@@ -614,14 +593,105 @@ impl Workbench {
                     .map(|name| (*name).to_owned())
                     .collect()
             });
-        let matches = self
+        self
             .file_index
             .as_ref()
-            .map(|index| index.search_with_exclusions(input.read(cx).query(), 18, &excluded))
-            .unwrap_or_default();
+            .map(|index| index.search_with_exclusions(query, 18, &excluded))
+            .unwrap_or_default()
+    }
+
+    fn quick_open_input_is_current(
+        &self,
+        input_id: gpui::EntityId,
+        generation: u64,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.workspace_generation == generation
+            && self.settings_section.is_none()
+            && self.explorer_action.is_none()
+            && window.has_active_dialog(cx)
+            && self.quick_open.as_ref().is_some_and(|input| {
+                input.entity_id() == input_id
+                    && input.read(cx).query() == query
+                    && input.update(cx, |input, cx| input.navigation_ready(window, cx))
+            })
+    }
+
+    fn choose_quick_open_result(
+        &mut self,
+        input_id: gpui::EntityId,
+        generation: u64,
+        query: &str,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quick_open_input_is_current(input_id, generation, query, window, cx)
+            && self.quick_open_matches(query).iter().any(|candidate| candidate == path)
+        {
+            self.choose_quick_open_path(path, window, cx);
+        }
+    }
+
+    pub(super) fn handle_quick_open_navigation(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(input) = self.quick_open.as_ref() else { return false; };
+        let input_id = input.entity_id();
+        let generation = self.workspace_generation;
+        let query = input.read(cx).query().to_owned();
+        if !self.quick_open_input_is_current(input_id, generation, &query, window, cx) {
+            return false;
+        }
+        if key == "escape" {
+            self.close_quick_open_dialog(window, cx);
+            return true;
+        }
+        if !matches!(key, "up" | "down" | "enter") {
+            return false;
+        }
+        if self.quick_open_selection_query != query {
+            self.quick_open_selection_query = query;
+            self.quick_open_selected_index = 0;
+            self.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+            cx.notify();
+            return true;
+        }
+        let matches = self.quick_open_matches(&query);
+        let count = matches.len();
+        if let Some(next) = crate::quick_open_ui::quick_open_move_selection(
+            key, false, self.quick_open_selected_index, count,
+        ) {
+            self.quick_open_selected_index = next;
+            self.quick_open_results_scroll.scroll_to_item(next, gpui::ScrollStrategy::Nearest);
+            cx.notify();
+        } else if crate::quick_open_ui::quick_open_enter_accepts_match(key, false, count > 0) {
+            if let Some(path) = matches.get(self.quick_open_selected_index.min(count.saturating_sub(1))) {
+                self.choose_quick_open_result(input_id, generation, &query, path, window, cx);
+            }
+        }
+        true
+    }
+
+    pub(super) fn render_quick_open_dialog(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let input = self.quick_open.clone()?;
+        if self.settings_section.is_some() || self.explorer_action.is_some() {
+            return None;
+        }
+        let query = input.read(cx).query().to_owned();
+        let input_id = input.entity_id();
+        let generation = self.workspace_generation;
+        let matches = self.quick_open_matches(&query);
         let count = matches.len();
         let selected_index = self.quick_open_selected_index.min(count.saturating_sub(1));
-        let selected_match = matches.get(selected_index).cloned();
         let total = self
             .file_index
             .as_ref()
@@ -644,38 +714,22 @@ impl Workbench {
             .child(div().child(input))
             .child(div().text_xs().text_color(rgb(MUTED)).child(indexed))
             .child(
-                div()
-                    .id("native-quick-open-results")
-                    .track_scroll(&self.quick_open_results_scroll)
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(matches.into_iter().enumerate().map(|(index, path)| {
+                gpui::uniform_list(
+                    "native-quick-open-results", count,
+                    cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                        range.map(|index| {
+                            let path = matches[index].clone();
                         let (filename, parent, full_path) =
                             quick_open_display_parts(&path, &workspace);
-                        div()
-                            .id(("native-quick-open-result", index))
-                            .w_full()
-                            .min_w_0()
-                            .h(px(28.0))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .cursor_pointer()
-                            .rounded_sm()
-                            .hover(|style| style.bg(rgb(ACTIVE)))
-                            .text_sm()
-                            .text_color(rgb(TEXT))
+                        let displayed_query = query.clone();
+                        ListItem::new(("native-quick-open-result", index))
+                            .w_full().min_w_0().h(px(28.0)).px_2().py_0().rounded_sm().text_sm()
+                            .selected(index == selected_index)
+                            .accessibility_label(full_path.clone())
                             .tooltip(move |window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(full_path.clone())
                                     .build(window, cx)
                             })
-                            .child(div().w(px(16.0)).child(if index == selected_index {
-                                "✓"
-                            } else {
-                                ""
-                            }))
                             .child(
                                 div()
                                     .min_w_0()
@@ -696,39 +750,16 @@ impl Workbench {
                                         )
                                     }),
                             )
+                            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
                             .on_click(cx.listener(move |view, _, window, cx| {
-                                view.choose_quick_open_path(&path, window, cx);
+                                view.choose_quick_open_result(input_id, generation, &displayed_query, &path, window, cx);
                             }))
-                    })),
+                        }).collect::<Vec<_>>()
+                    }),
+                ).track_scroll(&self.quick_open_results_scroll).flex_1().min_h_0().w_full(),
             );
-        let content = content.on_key_down(cx.listener(
-            move |view, event: &gpui::KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
-                let composing = input_for_enter.read(cx).composing();
-                if let Some(next) = crate::quick_open_ui::quick_open_move_selection(
-                    key,
-                    composing,
-                    view.quick_open_selected_index,
-                    count,
-                ) {
-                    view.quick_open_selected_index = next;
-                    view.quick_open_results_scroll.scroll_to_item(next);
-                    cx.notify();
-                    cx.stop_propagation();
-                    return;
-                }
-                if crate::quick_open_ui::quick_open_enter_accepts_match(
-                    key,
-                    composing,
-                    selected_match.is_some(),
-                ) {
-                    if let Some(path) = &selected_match {
-                        view.choose_quick_open_path(path, window, cx);
-                    }
-                    cx.stop_propagation();
-                }
-            },
-        ));
         Some(content.into_any_element())
     }
 

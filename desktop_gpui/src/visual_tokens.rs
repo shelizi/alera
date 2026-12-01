@@ -352,7 +352,15 @@ mod tests {
         // Status never alters the separate 6px Tab attention slot or the
         // selected Workspace Session row.
         assert!(source.contains(".w(px(TAB_ATTENTION_DOT_SIZE))"));
-        assert!(source.contains(".when(selected, |row| row.bg(rgb(ACTIVE)))"));
+        // Kit owns row backgrounds. Check the actual session row binding and
+        // both theme branches instead of requiring the old hand-painted div.
+        let row = source.split("project-tree-session:{workspace_id}:{tab_id}:{handle}")
+            .nth(1).expect("session row");
+        let row = row.split(".on_click(").next().expect("session row chrome");
+        assert!(row.contains(".selected(selected)"));
+        let theme = include_str!("native_ui_theme.rs");
+        assert!(theme.contains("colors.list_active = rgb(ACTIVE).into();"));
+        assert!(theme.contains("colors.accent = rgb(ACTIVE).into();"));
     }
 
     #[test]
@@ -399,35 +407,18 @@ mod tests {
     #[test]
     fn git_original_and_explorer_preview_tabs_share_classic_chip_padding() {
         let source = include_str!("main.rs");
-        // Secondary Tab types must not retain the old nested 4px + 4px
-        // padding while mixed Host/Editor chips use Classic's 6px inset.
-        for (outer_id, inner_id) in [
-            (
-                r#".id(("git-original-tab", index))"#,
-                r#".id(("git-original-tab-select", index))"#,
-            ),
-            (
-                r#".id(("file-preview-tab", index))"#,
-                r#".id(("file-tab", index))"#,
-            ),
+        let shell = include_str!("native_components.rs");
+        let chrome = shell.split_once("fn tab_chip_shell(").unwrap().1
+            .split_once("fn action_button(").unwrap().0;
+        assert!(chrome.contains(".px(px(TAB_CHIP_HORIZONTAL_PADDING))"));
+        for (outer, inner) in [
+            (r#"tab_chip_shell(("git-original-tab", index), active)"#, r#".id(("git-original-tab-select", index))"#),
+            (r#"tab_chip_shell(("file-preview-tab", index), selected)"#, r#".id(("file-tab", index))"#),
         ] {
-            let tab = source.split_once(outer_id).unwrap().1;
-            let outer = tab.split_once(".child(").unwrap().0;
-            assert!(
-                outer.contains(".px(px(TAB_CHIP_HORIZONTAL_PADDING))"),
-                "{outer_id}: chip has wrong horizontal inset"
-            );
-            let selection = tab
-                .split_once(inner_id)
-                .unwrap()
-                .1
-                .split_once(".cursor_pointer()")
-                .unwrap()
-                .0;
-            assert!(
-                !selection.contains(".px_1()"),
-                "{inner_id}: old nested padding drifts from Classic"
-            );
+            let tab = source.split_once(outer).unwrap().1;
+            let selection = tab.split_once(inner).unwrap().1
+                .split_once(".cursor_pointer()").unwrap().0;
+            assert!(!selection.contains(".px_1()"), "{inner}: duplicate chip inset");
         }
     }
 
@@ -450,14 +441,11 @@ mod tests {
             .split_once("fn sync_mixed_tabs(")
             .unwrap()
             .0;
-        let outer = chip
-            .split_once(".id((chip_id, index))")
-            .unwrap()
-            .1
-            .split_once(".child(")
-            .unwrap()
-            .0;
-        assert!(outer.contains(".px(px(TAB_CHIP_HORIZONTAL_PADDING))"));
+        assert!(chip.contains("tab_chip_shell((chip_id, index), selected)"));
+        let shell = include_str!("native_components.rs");
+        let chrome = shell.split_once("fn tab_chip_shell(").unwrap().1
+            .split_once("fn action_button(").unwrap().0;
+        assert!(chrome.contains(".px(px(TAB_CHIP_HORIZONTAL_PADDING))"));
         let focus = chip
             .split_once(".id((focus_id, index))")
             .unwrap()
@@ -469,8 +457,8 @@ mod tests {
             !focus.contains(".px_1()"),
             "Nested chip padding makes the icon 8px from the edge instead of Classic 6px"
         );
-        assert!(chip.contains(".h(px(32.0))"));
-        assert!(chip.contains(".mr_2()"));
+        assert!(chrome.contains(".h(px(32.0))"));
+        assert!(chrome.contains(".mr_2()"));
     }
 
     #[test]
@@ -1090,7 +1078,8 @@ mod tests {
 
     #[test]
     fn terminal_panes_use_full_viewport_without_original_conversation_panel() {
-        let source = include_str!("main.rs");
+        // Source fixtures must work for both LF and Windows CRLF checkouts.
+        let source = include_str!("main.rs").replace("\r\n", "\n");
         assert!(!source.contains("native-original-conversation-"));
         assert!(!source.contains("inline_original"));
         assert!(source.contains("primary_width,\n            primary_height,"));

@@ -23,6 +23,7 @@ impl Workbench {
         // The large Commit Graph is a central workbench tab, not a sidebar
         // preview. Opening from Source Control must leave the Dashboard page
         // before selecting GitHistory, without touching any running Agent.
+        self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
         self.global_agent_history_open = false;
         self.git_history_tab_open = true;
@@ -802,17 +803,10 @@ impl Workbench {
                                         name,
                                         branch.tip
                                     );
-                                    div()
-                                        .id(("git-center-branch-picker-row", i))
-                                        .min_w_0()
-                                        .flex_shrink_0()
-                                        .px_2()
-                                        .py_1()
-                                        .cursor_pointer()
-                                        .hover(|style| style.bg(rgb(ACTIVE)))
-                                        .text_xs()
-                                        .text_color(rgb(TEXT))
-                                        .child(label)
+                                    gpui_kit::component::list::ListItem::new(("git-center-branch-picker-row", i))
+                                        .w_full().min_w_0().flex_shrink_0().px_2().py_1().text_xs()
+                                        .accessibility_label(label.clone())
+                                        .child(div().min_w_0().truncate().child(label))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.pick_git_center_searched_branch(
                                                 name.clone(), remote, mode, graph_generation, cx,

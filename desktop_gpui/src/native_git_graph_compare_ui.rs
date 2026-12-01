@@ -135,65 +135,70 @@ impl Workbench {
             .as_ref()
             .is_some_and(|c| c.direction == CompareDirection::SelectedToCurrent);
         let has_comparison = comparison.is_some();
-        let files = comparison
-            .as_ref()
-            .map(|c| c.files.clone())
-            .unwrap_or_default();
-        let file_count = files.len();
-        let list = files
-            .into_iter()
-            .enumerate()
-            .map(|(index, file)| {
+        let file_count = comparison.as_ref().map_or(0, |c| c.files.len());
+        // Capture the immutable comparison once per frame, but build only
+        // rows requested by GPUI's viewport. Every index remains reachable.
+        let file_snapshot = Arc::new(comparison);
+        let list = gpui::uniform_list(
+            "git-center-compare-virtual-files",
+            file_count,
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                let Some(comparison) = file_snapshot.as_ref() else {
+                    return Vec::new();
+                };
+                range.filter_map(|index| comparison.files.get(index).map(|file| (index, file.clone())))
+                    .map(|(index, file)| {
                 let selected = selected_index == Some(index);
                 let status = file.status;
-                div()
-                    .id(("git-center-compare-file", index))
-                    .min_w_0()
-                    .flex_shrink_0()
-                    .h(px(25.0))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .when(selected, |item| item.bg(rgb(ACTIVE)))
-                    .hover(|style| style.bg(rgb(ELEVATED)))
-                    .child(
-                        div()
-                            .w(px(18.0))
-                            .text_xs()
-                            .text_color(rgb(TEXT))
-                            .child(status),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(rgb(if selected { TEXT } else { MUTED }))
-                            .child(file.display_path()),
-                    )
-                    .when(status != "A", |item| {
-                        item.child(
-                            icon_button(
-                                ("git-center-compare-original", index),
-                                UiIcon::Open,
-                                "Open committed source-side original as a read-only tab",
-                                false,
+                let path = file.display_path();
+                let source = comparison.source_oid.clone();
+                let target = comparison.target_oid.clone();
+                let original_source = source.clone();
+                let original_target = target.clone();
+                let original_file = file.clone();
+                gpui_kit::component::list::ListItem::new(("git-center-compare-file", index))
+                    .w_full().min_w_0().flex_shrink_0().h(px(25.0)).px_2().py_0()
+                    .selected(selected)
+                    .accessibility_label(format!("{status} · {path}"))
+                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                        .child(div().w(px(18.0)).flex_shrink_0().text_xs().text_color(rgb(TEXT)).child(status))
+                        .child(div().flex_1().min_w_0().truncate().text_xs()
+                            .text_color(rgb(if selected { TEXT } else { MUTED })).child(path))
+                        .when(status != "A", |item| {
+                            item.child(
+                                icon_button(
+                                    ("git-center-compare-original", index), UiIcon::Open,
+                                    "Open committed source-side original as a read-only tab", false,
+                                )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        if this.workspace_generation == generation
+                                            && this.git_branch_comparison.as_ref().is_some_and(|current| {
+                                                current.source_oid == original_source
+                                                    && current.target_oid == original_target
+                                                    && current.files.get(index) == Some(&original_file)
+                                            })
+                                        {
+                                            this.open_git_compared_original_tab(index, cx);
+                                        }
+                                    })),
                             )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.open_git_compared_original_tab(index, cx);
-                                },
-                            )),
-                        )
-                    })
+                        }))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.preview_git_compared_file(index, false, cx);
+                        if this.workspace_generation == generation
+                            && this.git_branch_comparison.as_ref().is_some_and(|current| {
+                                current.source_oid == source && current.target_oid == target
+                                    && current.files.get(index) == Some(&file)
+                            })
+                        {
+                            this.preview_git_compared_file(index, false, cx);
+                        }
                     }))
-            })
-            .collect::<Vec<_>>();
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .size_full();
         let patch_count = patch_rows.len();
         let hunk_count = patch_rows.iter().filter(|row| row.hunk.is_some()).count();
         let active_hunk = self.git_graph_compare_hunk.map_or(0, |index| index + 1);
@@ -269,11 +274,11 @@ impl Workbench {
                         .id("git-center-compare-files")
                         .h(px(if compact { 76.0 } else { 112.0 }))
                         .flex_shrink_0()
-                        .overflow_y_scroll()
+                        .min_w_0()
                         .px_2()
                         .border_b_1()
                         .border_color(rgb(BORDER))
-                        .children(list),
+                        .child(list),
                 )
             })
             .when(file_count == 0 && !loading && has_comparison, |panel| {

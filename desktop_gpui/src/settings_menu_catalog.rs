@@ -433,10 +433,22 @@ mod shared_row_tests {
             totals.editable >= 20,
             "Host-backed controls unexpectedly missing"
         );
-        assert_eq!(
-            totals.actions, 6,
-            "exactly the six connected Native action handlers may be clickable"
-        );
+        // Assert the exact connected action contract, not merely a lower
+        // bound: adding an unsupported clickable row must still fail.
+        let expected_actions = [
+            ("projects", "Projects", SettingsOperationalAction::ManageProjects),
+            ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
+            ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
+            ("keyboard", "Search shortcuts", SettingsOperationalAction::SearchNativeKeyboardShortcuts),
+            ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
+            ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
+            ("terminal", "Scrollback Lines", SettingsOperationalAction::ConfigureNativeScrollback),
+        ];
+        assert_eq!(totals.actions, expected_actions.len());
+        for (section, title, action) in expected_actions {
+            assert_eq!(settings_operational_action(section, title), Some(action));
+            assert_eq!(settings_row_support(section, title), SettingsRowSupport::OperationalAction);
+        }
         assert_eq!(
             totals.read_only, 3,
             "safety rows must not gain write controls"

@@ -2,6 +2,7 @@
 //! Native's own settings JSON is intentionally never read or written here.
 use super::*;
 use alera_gpui_desktop::history_sync_bridge::{valid_agy_account_id, AgyAccountRegistration};
+use gpui_kit::component::radio::{Radio, RadioGroup};
 
 enum HistorySyncChange {
     Mode(HistorySyncMode),
@@ -629,38 +630,27 @@ impl Workbench {
                 "Only accounts with the same nonempty group share history.",
             ),
         ];
-        content =
-            content
-                .child(div().text_sm().child("Sharing mode"))
-                .children(modes.into_iter().enumerate().map(
-                    |(index, (mode, title, description))| {
-                        let selected = snapshot.history_sync.mode == mode;
-                        div()
-                            .id(("native-history-sync-mode", index))
-                            .cursor_pointer()
-                            .rounded_md()
-                            .p_3()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .bg(rgb(if selected { ACTIVE } else { PANEL }))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT))
-                                    .child(format!("{} {title}", if selected { "●" } else { "○" })),
-                            )
+        let selected_mode = modes.iter().position(|(mode, _, _)| snapshot.history_sync.mode == *mode);
+        let choices = modes.map(|(mode, _, _)| mode);
+        content = content
+            .child(div().text_sm().child("Sharing mode"))
+            .child(
+                RadioGroup::vertical("native-history-sync-mode")
+                    .selected_index(selected_mode)
+                    .children(modes.into_iter().enumerate().map(|(index, (_, title, description))| {
+                        Radio::new(("history-sync-mode-choice", index))
+                            .label(title)
+                            .tooltip(description)
                             .child(div().text_xs().text_color(rgb(MUTED)).child(description))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                if !selected {
-                                    view.change_shared_history_sync(
-                                        HistorySyncChange::Mode(mode),
-                                        cx,
-                                    );
-                                }
-                            }))
-                    },
-                ));
+                    }))
+                    .on_change(cx.listener(move |view, index: &usize, _, cx| {
+                        if let Some(mode) = choices.get(*index).copied() {
+                            if selected_mode != Some(*index) {
+                                view.change_shared_history_sync(HistorySyncChange::Mode(mode), cx);
+                            }
+                        }
+                    })),
+            );
         if snapshot.history_sync.mode == HistorySyncMode::Groups {
             content = content
                 .child(div().text_sm().child("Account groups"))

@@ -25,6 +25,22 @@ pub struct WorktreeContentMatch {
     pub hit: ContentMatch,
 }
 
+/// Fixed single-line content fields, plus optional reference file headers.
+/// Shared by the native renderer and its geometry/interaction fixtures.
+pub const CONTENT_RESULT_ROW_HEIGHT: f32 = 72.0;
+pub const REFERENCE_RESULT_ROW_HEIGHT: f32 = 48.0;
+pub const REFERENCE_HEADER_HEIGHT: f32 = 32.0;
+
+/// A file header belongs to the exact checkout and relative file, not the
+/// current viewport's first row. This also handles a viewport beginning mid-file.
+pub fn reference_starts_file(matches: &[WorktreeContentMatch], index: usize) -> bool {
+    matches.get(index).is_some_and(|hit| {
+        index == 0 || matches.get(index - 1).is_none_or(|previous| {
+            previous.root != hit.root || previous.hit.path != hit.hit.path
+        })
+    })
+}
+
 /// A linked checkout may physically live inside its primary checkout's
 /// .worktrees/ directory. Containment is NOT ownership: route by the exact
 /// registered Worktree root from the search result.
@@ -162,6 +178,27 @@ mod tests {
     use super::*;
     use git2::{Repository, Signature};
     use std::fs;
+
+    #[test]
+    fn reference_headers_are_absolute_to_the_logical_result_set() {
+        let hit = |root: &str, path: &str, line| WorktreeContentMatch {
+            root: root.into(), branch: None,
+            hit: ContentMatch { path: path.into(), line, column: 1, snippet: "needle".into() },
+        };
+        let rows = [
+            hit("first", "same.rs", 1),
+            hit("first", "same.rs", 2),
+            hit("first", "other.rs", 1),
+            hit("second", "other.rs", 1),
+            hit("second", "other.rs", 2),
+        ];
+        let headers: Vec<_> = (0..rows.len()).filter(|i| reference_starts_file(&rows, *i)).collect();
+        assert_eq!(headers, [0, 2, 3]);
+        assert!(!reference_starts_file(&rows, 1));
+        assert!(!reference_starts_file(&rows, 4));
+        assert!(!reference_starts_file(&rows, usize::MAX));
+        assert!(!reference_starts_file(&[], 0));
+    }
 
     fn two_worktrees_with_same_relative_file() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();

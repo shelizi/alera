@@ -14,6 +14,7 @@ mod native_git_graph_compare_ui;
 mod native_git_graph_rows_ui;
 mod native_git_graph_ui;
 mod native_global_agents_ui;
+mod dashboard_lane_ui;
 mod native_history_sync_ui;
 mod native_host_pins_ui;
 mod native_host_title_ui;
@@ -168,7 +169,7 @@ use alera_gpui_desktop::visual_tokens::{
     mixed_pane_content_heights, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
     AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT, ELEVATED, MUTED, PANEL,
     PROJECTS_COLLAPSED_WIDTH, RESIZE_CHROME, SECTION_HEADER_HEIGHT, SIDEBAR_RESIZE_HANDLE_WIDTH,
-    STATUS_BAR_HEIGHT, TAB_ATTENTION_DOT_SIZE, TAB_CHIP_HORIZONTAL_PADDING, TAB_STRIP_HEIGHT,
+    STATUS_BAR_HEIGHT, TAB_ATTENTION_DOT_SIZE, TAB_STRIP_HEIGHT,
     TAB_STRIP_LEADING_PADDING, TERMINAL_INNER_SPLIT_HEADER_HEIGHT, TEXT, TOOLBAR,
 };
 use alera_gpui_desktop::vt_screen::StyledRow;
@@ -199,7 +200,12 @@ use gpui::{
     PathPromptOptions, ScrollHandle, UniformListScrollHandle, Window, WindowBounds, WindowOptions,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::Disableable as _;
+use gpui_kit::component::{
+    button::ButtonGroup,
+    resizable::{resize_handle, HandleEdge},
+    tab::{Tab, TabBar},
+    Disableable as _, Selectable as _, Sizable as _,
+};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::IconName;
 use gpui_kit::component::WindowExt as _;
@@ -942,9 +948,9 @@ struct Workbench {
     /// dropping its existing dirty buffer, tab identity, or undo history.
     explorer_preview_active: bool,
     explorer_keyboard_focus: gpui::FocusHandle,
-    /// Persistent GPUI viewport handle; keyboard movement reveals its real
-    /// variable-height row in the current filtered/tree/flat presentation.
-    explorer_scroll: ScrollHandle,
+    /// Persistent GPUI virtual viewport shared by the filtered/tree/flat
+    /// presentations; keyboard movement can reveal an unpainted logical row.
+    explorer_scroll: UniformListScrollHandle,
     explorer_clipboard: Option<ExplorerClipboardBatch>,
     explorer_drop_busy: bool,
     explorer_drop_request: u64,
@@ -970,6 +976,8 @@ struct Workbench {
     sidebar_order_busy: bool,
     sidebar_sort_error: Option<String>,
     sidebar_reorder_hold: Arc<Mutex<SidebarReorderHoldGate>>,
+    sidebar_tree_scroll: gpui_kit::base::VirtualListScrollHandle,
+    sidebar_tree_scroll_query: String,
     runtime_catalog_error: Option<String>,
     project_settings_project_id: Option<String>,
     /// Explicit Settings-only selection; never changes the active workspace.
@@ -1023,7 +1031,7 @@ struct Workbench {
     command_palette_ticket: u64,
     quick_open_selected_index: usize,
     quick_open_selection_query: String,
-    quick_open_results_scroll: ScrollHandle,
+    quick_open_results_scroll: UniformListScrollHandle,
     explorer_filter_input: Entity<QuickOpenInput>,
     file_index: Option<Arc<WorkspaceFileIndex>>,
     file_index_loading: bool,
@@ -1035,14 +1043,16 @@ struct Workbench {
     content_worktrees_searched: usize,
     content_worktrees_skipped: usize,
     content_loading: bool,
-    content_matches: Vec<WorktreeContentMatch>,
+    content_matches: Arc<Vec<WorktreeContentMatch>>,
+    content_results_scroll: UniformListScrollHandle,
     content_truncated: bool,
     content_error: Option<String>,
     content_searched_query: String,
     content_request: u64,
     /// Textual identifier occurrences, intentionally NOT LSP semantic references.
     references_symbol: Option<String>,
-    references_matches: Vec<WorktreeContentMatch>,
+    references_matches: Arc<Vec<WorktreeContentMatch>>,
+    references_results_scroll: gpui_kit::base::VirtualListScrollHandle,
     references_loading: bool,
     references_error: Option<String>,
     references_truncated: bool,
@@ -1062,6 +1072,8 @@ struct Workbench {
     git_trash_loading: bool,
     git_trash_request: u64,
     git_sidebar_options: GitSidebarOptions,
+    git_sidebar_scroll: UniformListScrollHandle,
+    git_sidebar_scroll_filter: String,
     /// Source Control keeps changed files here; clicking them opens a center diff.
 
     /// Keep infrequent Git/remote operations out of the primary Source Control workflow.
@@ -1226,6 +1238,7 @@ struct Workbench {
     quota_enabled_order: Option<Vec<String>>,
     quota_popover_open: bool,
     quota_popover_account: Option<String>,
+    quota_hover_target: Option<native_agent_quota_ui::QuotaHoverTarget>,
     quota_usage_open: bool,
     quota_usage_days: u8,
     quota_usage_loading: bool,
@@ -1282,8 +1295,6 @@ struct Workbench {
     keyboard_recording: Option<native_keyboard_settings_ui::ShortcutRecording>,
     keyboard_recording_error: Option<String>,
     /// Classic-style searchable theme pickers. Query is UI-only, not Host data.
-    settings_editor_theme_search: Entity<QuickOpenInput>,
-    settings_terminal_theme_search: Entity<QuickOpenInput>,
     settings_exclusion_input: Entity<QuickOpenInput>,
     /// Editable Classic-compatible font draft. Only explicit Apply writes Host CAS.
     settings_font_family_input: Entity<QuickOpenInput>,
@@ -1355,9 +1366,15 @@ struct Workbench {
     global_agent_history_request: u64,
     global_agent_history_status: String,
     global_agent_history_results: Vec<native_global_agents_ui::GlobalHistoryPreview>,
+    global_agent_history_results_revision: u64,
+    global_agent_history_results_list: gpui::ListState,
+    global_agent_history_resume_dialog_ticket: u64,
     /// Original provider-native dialogue remains separate from live PTY output.
     global_agent_transcript_target: Option<native_global_agents_ui::GlobalAgentPromptTarget>,
     global_agent_transcript_messages: Vec<native_global_agents_ui::OriginalConversationMessage>,
+    global_agent_transcript_list: gpui::ListState,
+    global_agent_transcript_message_origin: i64,
+    global_agent_transcript_dialog_ticket: u64,
     global_agent_transcript_before: Option<u64>,
     global_agent_transcript_busy: bool,
     global_agent_transcript_request: u64,
@@ -1383,12 +1400,12 @@ struct Workbench {
     global_agent_maximized: bool,
     /// Collapsed status sections only affect rendering; Host sessions remain live.
     global_agent_collapsed_groups: HashSet<u8>,
+    global_agent_dashboard_lanes: std::cell::RefCell<native_global_agents_ui::DashboardLaneBoard>,
     /// Review-only view never writes to Host or hides waiting Agent PTYs.
     global_agent_needs_review_only: bool,
     /// At most one expanded live context timeline; avoids unbounded UI cache.
-    global_agent_expanded_timeline: Option<(String, String, String)>,
+    global_agent_expanded_timeline: Option<native_global_agents_ui::GlobalAgentPromptTarget>,
     /// Secondary actions remain discoverable without making each Kanban card enormous.
-    global_agent_actions_expanded: Option<(String, String, String)>,
     /// Shared by the sidebar and the Dashboard; keyed by exact Host identity
     /// and completion epoch, not by the most recent background update.
     agent_completion_acknowledgements: HashMap<(String, String, String), String>,
@@ -1795,7 +1812,7 @@ impl Workbench {
                     let _ = tree.refresh();
                 }
                 self.file_index = None;
-                self.content_matches.clear();
+                self.clear_content_search_matches();
                 self.persist_session();
                 self.model.set_status(
                     tr(
@@ -1816,7 +1833,7 @@ impl Workbench {
                     let _ = tree.refresh();
                 }
                 self.file_index = None;
-                self.content_matches.clear();
+                self.clear_content_search_matches();
                 self.model.set_status(
                     tr(
                         self.settings_menu_locale,
@@ -1865,7 +1882,7 @@ impl Workbench {
         self.file_index = None;
         self.file_index_loading = false;
         self.file_index_request = self.file_index_request.wrapping_add(1);
-        self.content_matches.clear();
+        self.clear_content_search_matches();
         match result {
             Ok(paths) => {
                 self.explorer_multi_selection.clear();
@@ -2309,7 +2326,7 @@ impl Workbench {
         self.file_index = None;
         self.file_index_loading = false;
         self.file_index_request = self.file_index_request.wrapping_add(1);
-        self.content_matches.clear();
+        self.clear_content_search_matches();
         self.content_searched_query.clear();
         self.explorer_multi_selection.clear();
         self.explorer_selection = None;
@@ -2407,7 +2424,7 @@ impl Workbench {
                     }
                 }
                 self.file_index = None;
-                self.content_matches.clear();
+                self.clear_content_search_matches();
                 self.content_searched_query.clear();
                 self.explorer_multi_selection.clear();
                 self.explorer_selection = target.clone();
@@ -2693,6 +2710,7 @@ impl Workbench {
             GitSidebarViewMode::Tree => GitSidebarViewMode::Flat,
         };
         self.clear_git_change_selection();
+        self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -2702,6 +2720,7 @@ impl Workbench {
             GitSidebarGroupMode::Unified => GitSidebarGroupMode::ByArea,
         };
         self.clear_git_change_selection();
+        self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         cx.notify();
     }
 
@@ -5672,6 +5691,7 @@ impl Workbench {
     fn focus_git_original_tab(&mut self, instance: u64, cx: &mut Context<Self>) {
         if self.git_original_tabs.activate(instance) {
             self.mixed_panes.focus_pane(PaneSlot::Primary);
+            self.clear_dashboard_popup_state();
             self.global_agent_maximized = false;
             self.global_agent_history_open = false;
             self.git_original_active = true;
@@ -6062,9 +6082,10 @@ impl Workbench {
                 .explorer_multi_selection
                 .visible_row_index(&path, &visible)
             {
-                // GPUI resolves this against actual painted children. Do not
-                // guess 32px rows: filtered results can have a second line.
-                self.explorer_scroll.scroll_to_item(index);
+                // Resolve against the complete virtual list, including rows
+                // that have not been painted. Keep already visible rows still.
+                self.explorer_scroll
+                    .scroll_to_item(index, gpui::ScrollStrategy::Nearest);
             }
             self.explorer_selection = Some(path);
             self.explorer_delete_confirmed = false;
@@ -6315,14 +6336,16 @@ impl Workbench {
         let input = cx.new(QuickOpenInput::new);
         self.quick_open_selected_index = 0;
         self.quick_open_selection_query.clear();
-        self.quick_open_results_scroll.scroll_to_item(0);
-        let observed = input.clone();
-        cx.observe(&input, move |view, _, cx| {
+        self.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        cx.observe(&input, |view, observed, cx| {
+            if !view.quick_open.as_ref().is_some_and(|current| current.entity_id() == observed.entity_id()) {
+                return;
+            }
             let query = observed.read(cx).query().to_owned();
             if view.quick_open_selection_query != query {
                 view.quick_open_selection_query = query;
                 view.quick_open_selected_index = 0;
-                view.quick_open_results_scroll.scroll_to_item(0);
+                view.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
             }
             cx.notify();
         })
@@ -6404,9 +6427,23 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Only dismiss transient controls. Keep the search results, drafts and
+    /// durable uncertain-launch/Resume request IDs intact across navigation.
+    fn clear_dashboard_popup_state(&mut self) {
+        if self.global_agent_transcript_target.is_some() {
+            self.close_original_conversation();
+        }
+        self.global_agent_create_picker = None;
+        self.global_agent_create_ack_armed = false;
+        self.global_agent_history_resume_expanded = None;
+        self.global_agent_history_resume_armed = None;
+        self.global_agent_history_clear_armed = false;
+    }
+
     /// Show the global Dashboard inside the center workspace, preserving
     /// both existing sidebars and the selected Editor/Terminal tabs.
     fn open_global_agent_dashboard(&mut self, cx: &mut Context<Self>) {
+        self.clear_dashboard_popup_state();
         self.global_agent_maximized = true;
         self.global_agent_history_open = false;
         self.refresh_terminals(cx);
@@ -6417,6 +6454,7 @@ impl Workbench {
     /// Search historical Agent sessions in the center content area, without
     /// expanding/overwriting the user's right sidebar or starting any Agent.
     fn open_global_agent_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_dashboard_popup_state();
         self.global_agent_maximized = true;
         self.global_agent_history_open = true;
         self.global_agent_history_filters_expanded = false;
@@ -6556,7 +6594,7 @@ impl Workbench {
         let workspace_generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
         self.references_symbol = Some(symbol.clone());
-        self.references_matches.clear();
+        self.clear_reference_search_matches();
         self.references_truncated = false;
         self.references_error = None;
         self.references_loading = true;
@@ -6580,12 +6618,12 @@ impl Workbench {
                 view.references_loading = false;
                 match result {
                     Ok(found) => {
-                        view.references_matches = found.matches;
+                        view.references_matches = Arc::new(found.matches);
                         view.references_truncated = found.truncated;
                         view.references_error = None;
                     }
                     Err(error) => {
-                        view.references_matches.clear();
+                        view.clear_reference_search_matches();
                         view.references_truncated = false;
                         view.references_error =
                             Some(format!("Text reference scan failed: {error}"));
@@ -6599,10 +6637,20 @@ impl Workbench {
         cx.notify();
     }
 
+    fn clear_content_search_matches(&mut self) {
+        self.content_matches = Arc::default();
+        self.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+    }
+
+    fn clear_reference_search_matches(&mut self) {
+        self.references_matches = Arc::default();
+        self.references_results_scroll.set_offset(gpui::point(px(0.), px(0.)));
+    }
+
     fn clear_text_references(&mut self, cx: &mut Context<Self>) {
         self.references_request = self.references_request.wrapping_add(1);
         self.references_symbol = None;
-        self.references_matches.clear();
+        self.clear_reference_search_matches();
         self.references_loading = false;
         self.references_error = None;
         self.references_truncated = false;
@@ -6623,7 +6671,7 @@ impl Workbench {
         };
         self.content_request = self.content_request.wrapping_add(1);
         let ticket = self.content_request;
-        self.content_matches.clear();
+        self.clear_content_search_matches();
         self.content_truncated = false;
         self.content_error = None;
         self.content_worktrees_searched = 0;
@@ -6653,14 +6701,14 @@ impl Workbench {
                 view.content_loading = false;
                 match result {
                     Ok(results) => {
-                        view.content_matches = results.matches;
+                        view.content_matches = Arc::new(results.matches);
                         view.content_truncated = results.truncated;
                         view.content_worktrees_searched = results.searched_worktrees;
                         view.content_worktrees_skipped = results.skipped_worktrees;
                         view.content_error = None;
                     }
                     Err(error) => {
-                        view.content_matches.clear();
+                        view.clear_content_search_matches();
                         view.content_truncated = false;
                         view.content_error = Some(format!("Content search failed: {error}"));
                     }
@@ -7452,7 +7500,7 @@ impl Workbench {
         self.tree = WorkspaceTree::new_with_options(&canonical, self.explorer_visibility).ok();
         self.explorer_multi_selection = ExplorerMultiSelection::new(&canonical);
         // Never inherit a remote worktree's vertical list position.
-        self.explorer_scroll.scroll_to_item(0);
+        self.explorer_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.explorer_preview_active = false;
         self.explorer_filter_input
             .update(cx, |input, cx| input.clear(cx));
@@ -7484,14 +7532,14 @@ impl Workbench {
         self.content_worktrees_searched = 0;
         self.content_worktrees_skipped = 0;
         self.content_loading = false;
-        self.content_matches.clear();
+        self.clear_content_search_matches();
         self.content_error = None;
         self.content_truncated = false;
         self.content_searched_query.clear();
         self.content_request = self.content_request.wrapping_add(1);
         self.references_request = self.references_request.wrapping_add(1);
         self.references_symbol = None;
-        self.references_matches.clear();
+        self.clear_reference_search_matches();
         self.references_loading = false;
         self.references_error = None;
         self.references_truncated = false;
@@ -7509,6 +7557,7 @@ impl Workbench {
         self.git_trash_request = self.git_trash_request.wrapping_add(1);
         self.git_sidebar_options.collapsed_sections.clear();
         self.git_sidebar_options.collapsed_folders.clear();
+        self.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_loading = false;
         self.git_refresh_gate.reset();
         self.git_history = None;
@@ -11196,17 +11245,7 @@ impl Workbench {
         let for_close = identity.clone();
         let for_drop = identity.clone();
         let drag_caption = title.clone();
-        div()
-            .id((chip_id, index))
-            .h(px(32.0))
-            .mr_2()
-            .px(px(TAB_CHIP_HORIZONTAL_PADDING))
-            .flex()
-            .items_center()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(if selected { BORDER_ACTIVE } else { BORDER }))
-            .bg(rgb(if selected { ELEVATED } else { TOOLBAR }))
+        native_components::tab_chip_shell((chip_id, index), selected)
             .child(
                 div()
                     .id((focus_id, index))
@@ -11629,6 +11668,7 @@ impl Workbench {
         }
         // A real Editor/Terminal/Git tab leaves the center Dashboard without
         // touching the Agent Host session or unsaved editor contents.
+        self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
         self.global_agent_history_open = false;
         // Selecting or dragging an actual Tab is a newer user focus intent.
@@ -12457,10 +12497,9 @@ impl Workbench {
 
         if self.focus_detached_host_triple(&notice.session_id, &notice.workspace_id, &notice.tab_id, cx) {
             self.agent_navigation.cancel();
+            self.clear_dashboard_popup_state();
             self.global_agent_maximized = false;
-            if source == AgentNavigationSource::History {
-                self.global_agent_history_open = false;
-            }
+            self.global_agent_history_open = false;
             cx.notify();
             return;
         }
@@ -12950,7 +12989,7 @@ impl Workbench {
                     // thread: fast while Settings is open, bounded otherwise.
                     let settings_refresh_secs =
                         alera_gpui_desktop::agent_quota::shared_quota_pin_poll_seconds(
-                            view.settings_section.is_some(), view.quota_popover_open,
+                            view.settings_section.is_some(), view.quota_surface_visible(),
                         );
                     if view.settings_shared_last_refresh.elapsed()
                         >= Duration::from_secs(settings_refresh_secs)
@@ -13256,12 +13295,7 @@ impl Render for Workbench {
         } else {
             "Select a text file from Explorer on the right to preview or edit it.\n\nThis GPUI preview keeps project management on the left, Terminal in the center, and Explorer/Git on the right. Full terminal PTY ownership stays with Alera Runtime Host.".into()
         };
-        let entries = self.model.entries().to_vec();
-        let tree_rows = self
-            .tree
-            .as_ref()
-            .map(|tree| tree.rows().to_vec())
-            .unwrap_or_default();
+
         let explorer_filter_input = self.explorer_filter_input.clone();
         let explorer_filter_query = self
             .explorer_filter_input
@@ -13282,6 +13316,12 @@ impl Render for Workbench {
         let explorer_filter_empty = explorer_filter_results.is_empty();
         let explorer_git_badges = ExplorerGitBadges::from_snapshot(self.git_snapshot.as_ref());
         let tree_mode = self.tree_mode && self.tree.is_some();
+        let tree_rows = if tree_mode && !explorer_filter_active {
+            self.tree.as_ref().map(|tree| tree.rows().to_vec()).unwrap_or_default()
+        } else { Vec::new() };
+        let entries = if !tree_mode && !explorer_filter_active {
+            self.model.entries().to_vec()
+        } else { Vec::new() };
         let tree_truncated = self.tree.as_ref().is_some_and(WorkspaceTree::truncated);
         let explorer_multi_selection = self.explorer_multi_selection.clone();
         let explorer_drag_selection: Arc<Vec<PathBuf>> =
@@ -13452,7 +13492,7 @@ impl Render for Workbench {
             sidebar_sort.project_key(group, rows.iter().map(|row| row.entry.path.as_path()),
                 runtime_catalog.as_deref(), self.sidebar_order_prefs.as_ref())
         });
-        project_tree_rows.truncate(45);
+        // The virtualized view no longer truncates the loaded project groups.
 
         let sidebar_all_projects_collapsed = !project_tree_rows.is_empty()
             && project_tree_rows.iter().all(|(_, _, collapsed, _)| *collapsed);
@@ -13850,13 +13890,7 @@ impl Render for Workbench {
             && !content_loading
             && self.content_error.is_none()
             && !self.content_searched_query.is_empty();
-        let content_results: Vec<_> = self
-            .content_matches
-            .iter()
-            .take(80)
-            .cloned()
-            .enumerate()
-            .collect();
+        let content_results = Arc::clone(&self.content_matches);
         let content_status = if content_loading {
             if content_search_all {
                 "Searching registered Git worktrees…".to_string()
@@ -13869,7 +13903,7 @@ impl Render for Workbench {
             "Enter text and click Search".to_string()
         } else {
             format!(
-                "{} match(es) · {} worktree(s){}{}{}",
+                "{} match(es) · {} worktree(s){}{}",
                 content_results_total,
                 content_worktrees_searched,
                 if self.content_truncated {
@@ -13882,11 +13916,7 @@ impl Render for Workbench {
                 } else {
                     ""
                 },
-                if content_results_total > 80 {
-                    " · showing first 80"
-                } else {
-                    ""
-                }
+
             )
         };
         let reference_count = self.references_matches.len();
@@ -13904,32 +13934,17 @@ impl Render for Workbench {
             "No textual occurrences found in saved workspace files.".to_owned()
         } else {
             format!(
-                "{reference_count} text match(es){}{}",
+                "{reference_count} text match(es){}",
                 if reference_truncated {
                     " · partial results"
                 } else {
                     ""
                 },
-                if reference_count > 80 {
-                    " · showing first 80"
-                } else {
-                    ""
-                },
+
             )
         };
-        let mut prior_reference_path: Option<PathBuf> = None;
-        let reference_rows: Vec<_> = self
-            .references_matches
-            .iter()
-            .take(80)
-            .cloned()
-            .enumerate()
-            .map(|(i, hit)| {
-                let new_file = prior_reference_path.as_ref() != Some(&hit.hit.path);
-                prior_reference_path = Some(hit.hit.path.clone());
-                (i, hit, new_file)
-            })
-            .collect();
+        let reference_rows = Arc::clone(&self.references_matches);
+        let search_generation = self.workspace_generation;
         let git_filter_input = self.git_filter_input.clone();
         let git_filter = self.git_filter_input.read(cx).query().to_owned();
         let git_all_changes = self
@@ -14756,42 +14771,22 @@ impl Render for Workbench {
                                             } else {
                                                 div().flex_1().min_h_0().flex().flex_col().gap_1()
                                             .child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .child(
-                                                        div()
-                                                            .id("content-scope-current")
-                                                            .cursor_pointer()
-                                                            .px_2()
-                                                            .py_1()
-                                                            .text_xs()
-                                                            .bg(rgb(if content_search_all { PANEL } else { ACTIVE }))
-                                                            .child("Current worktree")
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                if this.workspace_replace.is_none() && this.content_search_scope != WorktreeContentScope::Current {
-                                                                    this.content_search_scope = WorktreeContentScope::Current;
-                                                                    this.search_project_contents(cx);
-                                                                }
-                                                            })),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .id("content-scope-all-worktrees")
-                                                            .cursor_pointer()
-                                                            .px_2()
-                                                            .py_1()
-                                                            .text_xs()
-                                                            .bg(rgb(if content_search_all { ACTIVE } else { PANEL }))
-                                                            .child("All Git worktrees")
-                                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                                if this.workspace_replace.is_none() && this.content_search_scope != WorktreeContentScope::AllWorktrees {
-                                                                    this.content_search_scope = WorktreeContentScope::AllWorktrees;
-                                                                    this.search_project_contents(cx);
-                                                                }
-                                                            })),
-                                                    ),
+                                                ButtonGroup::new("content-search-scope")
+                                                    .small()
+                                                    .outline()
+                                                    .child(Button::new("content-scope-current").label("Current worktree").selected(!content_search_all))
+                                                    .child(Button::new("content-scope-all-worktrees").label("All Git worktrees").selected(content_search_all))
+                                                    .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
+                                                        let next = match selected.as_slice() {
+                                                            [0] => WorktreeContentScope::Current,
+                                                            [1] => WorktreeContentScope::AllWorktrees,
+                                                            _ => return,
+                                                        };
+                                                        if this.workspace_replace.is_none() && this.content_search_scope != next {
+                                                            this.content_search_scope = next;
+                                                            this.search_project_contents(cx);
+                                                        }
+                                                    })),
                                             )
                                             .child(
                                                 div()
@@ -14802,10 +14797,14 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("content-search-results")
-                                                    .flex_1()
-                                                    .min_h_0()
-                                                    .overflow_y_scroll()
-                                                    .children(content_results.into_iter().map(|(i, hit)| {
+                                                    .flex_1().min_h_0().flex().flex_col()
+                                                    .when(content_results_total > 0, |results| results.child(gpui::uniform_list(
+                                                        "content-search-virtual",
+                                                        content_results.len(),
+                                                        cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                                                            range.map(|i| {
+                                                                let hit = content_results[i].clone();
+                                                                let snapshot = Arc::clone(&content_results);
                                                         let file_name = hit.hit.path.file_name()
                                                             .map(|part| part.to_string_lossy().into_owned())
                                                             .unwrap_or_else(|| hit.hit.path.display().to_string());
@@ -14816,15 +14815,10 @@ impl Render for Workbench {
                                                             "{}:{}:{} · {}",
                                                             hit.hit.path.display(), hit.hit.line, hit.hit.column, owner_label
                                                         );
-                                                        div()
-                                                            .id(("content-search-result", i))
-                                                            .cursor_pointer()
-                                                            .min_w_0()
-                                                            .px_1()
-                                                            .py_2()
-                                                            .border_b_1()
-                                                            .border_color(rgb(BORDER))
-                                                            .hover(|style| style.bg(rgb(ACTIVE)))
+                                                        gpui_kit::component::list::ListItem::new(("content-search-result", i))
+                                                            .w_full().min_w_0().h(px(alera_gpui_desktop::worktree_content_search::CONTENT_RESULT_ROW_HEIGHT)).px_1().py_1()
+                                                            .accessibility_label(full_path.clone())
+                                                            .border_b_1().border_color(rgb(BORDER))
                                                             .tooltip(move |window, cx| {
                                                                 gpui_kit::component::tooltip::Tooltip::new(full_path.clone())
                                                                     .build(window, cx)
@@ -14848,9 +14842,15 @@ impl Render for Workbench {
                                                                         .text_color(rgb(MUTED)).child(owner_label)),
                                                             )
                                                             .on_click(cx.listener(move |this, _, window, cx| {
-                                                                this.open_content_search_hit(&hit, window, cx);
+                                                                if this.workspace_generation == search_generation
+                                                                    && Arc::ptr_eq(&this.content_matches, &snapshot)
+                                                                {
+                                                                    this.open_content_search_hit(&hit, window, cx);
+                                                                }
                                                             }))
-                                                    }))
+                                                            }).collect::<Vec<_>>()
+                                                        }),
+                                                    ).track_scroll(&self.content_results_scroll).flex_1().min_h_0().w_full()))
                                                     .when(content_no_results, |results| results.child(
                                                         div()
                                                             .px_2()
@@ -14871,16 +14871,28 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .id("explorer-scroll")
                                     .when(self.right_sidebar_view != RightSidebarView::Explorer, |v| v.hidden())
-                                    .track_scroll(&self.explorer_scroll)
+                                    .flex()
+                                    .flex_col()
                                     .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
                                         this.import_explorer_drop(paths.paths().to_vec(), None, cx);
                                     }))
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                         if this.explorer_context_menu.take().is_some() { cx.notify(); }
                                     }))
-                                    .overflow_y_scroll()
-                                    .children(if explorer_filter_active {
-                                        explorer_filter_results.into_iter().enumerate().map(|(i, hit)| {
+                                    .when(explorer_filter_active && explorer_filter_empty,
+                                        |view| view.child(div().px_3().py_3().text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(tr(self.settings_menu_locale, if index_loading { "Indexing workspace files…" } else { "No matching files or folders" }))))
+                                    .child({
+                                        // Snapshot the logical rows, but build Kit elements only
+                                        // for the range requested by GPUI's viewport.
+                                        let workspace_root = workspace_root.clone();
+                                        let explorer_locale = self.settings_menu_locale;
+                                        let list = if explorer_filter_active {
+                                            let count = explorer_filter_results.len();
+                                            gpui::uniform_list("explorer-filter-virtual", count,
+                                                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                                                    range.filter_map(|i| explorer_filter_results.get(i).cloned().map(|hit| (i, hit))).map(|(i, hit)| {
                                             let path = hit.path;
                                             let clicked_path = path.clone();
                                             let context_path = path.clone();
@@ -14897,7 +14909,7 @@ impl Render for Workbench {
                                                 explorer_drag_selection.as_ref(),
                                             );
                                             let drag_caption = if drag_payload.len() > 1 {
-                                                tr(self.settings_menu_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
+                                                tr(explorer_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
                                             } else {
                                                 format!("Move {label}")
                                             };
@@ -14912,30 +14924,23 @@ impl Render for Workbench {
                                                 .filter(|p| !p.as_os_str().is_empty())
                                                 .map(|p| p.display().to_string())
                                                 .unwrap_or_default();
-                                            div()
-                                                .id(("explorer-filter-result", i))
-                                                .px_2()
-                                                .h(px(28.0))
-                                                .min_w_0()
+                                            gpui_kit::component::list::ListItem::new(("explorer-filter-result", i))
+                                                .w_full().min_w_0().px_2().py_0().h(px(28.0)).selected(selected)
+                                                .accessibility_label(full_relative.clone())
                                                 .tooltip(move |window, cx| {
                                                     gpui_kit::component::tooltip::Tooltip::new(full_relative.clone())
                                                         .build(window, cx)
                                                 })
-                                                .flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .cursor_pointer()
-                                                .bg(rgb(if selected { ACTIVE } else { PANEL }))
-                                                .hover(|style| style.bg(rgb(ACTIVE)))
-                                                .child(row_icon)
+                                                .child(div().w_full().min_w_0().flex().items_center().gap_2().child(row_icon)
                                                 .child(div().min_w_0().flex_1().flex().items_center().gap_2()
                                                     .child(div().min_w_0().flex_1().truncate().text_sm().child(label))
                                                     .when(!parent_label.is_empty(), |row| {
                                                         row.child(div().min_w_0().max_w(px(180.0)).truncate()
                                                             .text_xs().text_color(rgb(MUTED)).child(parent_label))
                                                     }))
-                                                .child(explorer_status_badge(status_badge))
+                                                .child(explorer_status_badge(status_badge)))
                                                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                                                    if this.workspace_generation != explorer_drag_generation { return; }
                                                     this.explorer_context_menu = None;
                                                     let modifiers = event.modifiers();
                                                     if this.select_explorer_row(
@@ -14979,9 +14984,14 @@ impl Render for Workbench {
                                                     cx.entity().downgrade(),
                                                     Some(context_path),
                                                 ))
-                                        }).collect::<Vec<_>>()
-                                    } else if tree_mode {
-                                        tree_rows.into_iter().enumerate().map(|(i, item)| {
+                                                    }).collect::<Vec<_>>()
+                                                }),
+                                            )
+                                        } else if tree_mode {
+                                            let count = tree_rows.len();
+                                            gpui::uniform_list("explorer-tree-virtual", count,
+                                                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                                                    range.filter_map(|i| tree_rows.get(i).cloned().map(|item| (i, item))).map(|(i, item)| {
                                             let relative = item.relative_path.clone();
                                             let row_path = workspace_root.join(&relative);
                                             let context_path = row_path.clone();
@@ -14992,7 +15002,7 @@ impl Render for Workbench {
                                                 explorer_drag_selection.as_ref(),
                                             );
                                             let drag_caption = if drag_payload.len() > 1 {
-                                                tr(self.settings_menu_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
+                                                tr(explorer_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
                                             } else {
                                                 format!("Move {}", item.name)
                                             };
@@ -15004,29 +15014,20 @@ impl Render for Workbench {
                                             let status_badge = explorer_git_badges.get(&row_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, item.expanded, 15.0, if selected { TEXT } else { MUTED });
                                             let row_label = item.name;
-                                            div()
-                                                .id(("explorer-tree-row", i))
-                                                .pl(px(8.0 + item.depth as f32 * 16.0))
-                                                .pr_2()
-                                                .h(px(28.0))
-                                                .flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .cursor_pointer()
-                                                .bg(rgb(if selected { ACTIVE } else { PANEL }))
-                                                .hover(|style| style.bg(rgb(ACTIVE)))
+                                            gpui_kit::component::list::ListItem::new(("explorer-tree-row", i))
+                                                .w_full().min_w_0()
+                                                .pl(px(8.0 + item.depth as f32 * 16.0)).pr_2().py_0().h(px(28.0))
+                                                .selected(selected)
+                                                .accessibility_label(relative.display().to_string())
+                                                .child(div().w_full().min_w_0().flex().items_center().gap_1()
                                                 .child(if is_directory {
                                                     let arrow_path = relative.clone();
-                                                    div()
-                                                        .id(("explorer-folder-arrow", i))
-                                                        .w(px(20.0))
-                                                        .h(px(24.0))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .cursor_pointer()
-                                                        .child(icon(if item.expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
+                                                    sidebar_icon_button(("explorer-folder-arrow", i),
+                                                        if item.expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
+                                                        if item.expanded { "Collapse folder" } else { "Expand folder" }, false)
+                                                        .w(px(20.0)).h(px(24.0))
                                                         .on_click(cx.listener(move |this, _, _, cx| {
+                                                            if this.workspace_generation != explorer_drag_generation { return; }
                                                             if let Some(tree) = &mut this.tree {
                                                                 if let Err(error) = tree.toggle(&arrow_path) {
                                                                     this.model.set_status(format!("Cannot expand folder: {error}"));
@@ -15041,8 +15042,9 @@ impl Render for Workbench {
                                                 })
                                                 .child(row_icon)
                                                 .child(div().flex_1().min_w_0().truncate().text_sm().child(row_label))
-                                                .child(explorer_status_badge(status_badge))
+                                                .child(explorer_status_badge(status_badge)))
                                                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                                                    if this.workspace_generation != explorer_drag_generation { return; }
                                                     this.explorer_context_menu = None;
                                                     let clicked = this.model.root().join(&relative);
                                                     let modifiers = event.modifiers();
@@ -15086,9 +15088,14 @@ impl Render for Workbench {
                                                     cx.entity().downgrade(),
                                                     Some(context_path),
                                                 ))
-                                        }).collect::<Vec<_>>()
-                                    } else {
-                                        entries.into_iter().enumerate().map(|(i, item)| {
+                                                    }).collect::<Vec<_>>()
+                                                }),
+                                            )
+                                        } else {
+                                            let count = entries.len();
+                                            gpui::uniform_list("explorer-flat-virtual", count,
+                                                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                                                    range.filter_map(|i| entries.get(i).cloned().map(|item| (i, item))).map(|(i, item)| {
                                             let is_directory = item.is_directory;
                                             let file_path = item.path.clone();
                                             let context_path = file_path.clone();
@@ -15099,7 +15106,7 @@ impl Render for Workbench {
                                                 explorer_drag_selection.as_ref(),
                                             );
                                             let drag_caption = if drag_payload.len() > 1 {
-                                                tr(self.settings_menu_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
+                                                tr(explorer_locale, "Move {count} Explorer items").replace("{count}", &drag_payload.len().to_string())
                                             } else {
                                                 format!("Move {}", item.name)
                                             };
@@ -15109,21 +15116,17 @@ impl Render for Workbench {
                                             let selected = explorer_multi_selection.contains(&file_path);
                                             let status_badge = explorer_git_badges.get(&file_path);
                                             let row_icon = explorer_file_icon_element(&item.name, is_directory, false, 15.0, if selected { TEXT } else { MUTED });
-                                            div()
-                                                .id(i)
-                                                .pl_2()
-                                                .pr_2()
-                                                .h(px(28.0))
-                                                .flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .cursor_pointer()
-                                                .bg(rgb(if selected { ACTIVE } else { PANEL }))
-                                                .hover(|style| style.bg(rgb(ACTIVE)))
-                                                .child(row_icon)
-                                                .child(div().flex_1().min_w_0().truncate().text_sm().child(item.name))
-                                                .child(explorer_status_badge(status_badge))
+                                            gpui_kit::component::list::ListItem::new(("explorer-flat-row", i))
+                                                .w_full().min_w_0().px_2().py_0().h(px(28.0))
+                                                .selected(selected)
+                                                .accessibility_label(file_path.display().to_string())
+                                                .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                                                    .child(row_icon)
+                                                    .child(div().flex_1().min_w_0().truncate().text_sm().child(item.name))
+                                                    .child(explorer_status_badge(status_badge)))
                                                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                                                    if this.workspace_generation != explorer_drag_generation
+                                                        || !this.model.entries().get(i).is_some_and(|entry| entry.path == file_path) { return; }
                                                     this.explorer_context_menu = None;
                                                     let modifiers = event.modifiers();
                                                     if this.select_explorer_row(
@@ -15162,13 +15165,13 @@ impl Render for Workbench {
                                                     cx.entity().downgrade(),
                                                     Some(context_path),
                                                 ))
-                                        }).collect::<Vec<_>>()
+                                                    }).collect::<Vec<_>>()
+                                                }),
+                                            )
+                                        };
+                                        list.track_scroll(&self.explorer_scroll).flex_1().min_h_0().w_full()
                                     })
-                                    .when(explorer_filter_active && explorer_filter_empty,
-                                        |view| view.child(div().px_3().py_3().text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child(tr(self.settings_menu_locale, if index_loading { "Indexing workspace files…" } else { "No matching files or folders" }))))
-                                    .when(tree_mode && tree_truncated, |view| {
+                                    .when(!explorer_filter_active && tree_mode && tree_truncated, |view| {
                                         view.child(div().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Tree limited to 4,000 visible items")))
                                     })
                                     .context_menu(Self::kit_explorer_context_menu(
@@ -15221,12 +15224,22 @@ impl Render for Workbench {
                                     .child(div().px_3().py_2().text_xs().text_color(rgb(MUTED))
                                         .child(reference_status))
                                     .child(
-                                        div()
-                                            .id("reference-results-scroll")
-                                            .flex_1()
-                                            .min_h_0()
-                                            .overflow_y_scroll()
-                                            .children(reference_rows.into_iter().map(|(i, hit, file_header)| {
+                                        {
+                                            use alera_gpui_desktop::worktree_content_search::{
+                                                reference_starts_file, REFERENCE_RESULT_ROW_HEIGHT, REFERENCE_HEADER_HEIGHT,
+                                            };
+                                            let sizes = std::rc::Rc::new((0..reference_rows.len()).map(|i| {
+                                                gpui::size(px(0.), px(REFERENCE_RESULT_ROW_HEIGHT + if reference_starts_file(&reference_rows, i) {
+                                                    REFERENCE_HEADER_HEIGHT
+                                                } else { 0. }))
+                                            }).collect::<Vec<_>>());
+                                            gpui_kit::base::v_virtual_list(
+                                                cx.entity(), "reference-results-scroll", sizes,
+                                                move |_, range, _, cx| {
+                                                    range.map(|i| {
+                                                        let hit = reference_rows[i].clone();
+                                                        let file_header = reference_starts_file(&reference_rows, i);
+                                                        let snapshot = Arc::clone(&reference_rows);
                                                 let path = hit.hit.path.clone();
                                                 let file_name = path.file_name()
                                                     .map(|value| value.to_string_lossy().to_string())
@@ -15236,11 +15249,12 @@ impl Render for Workbench {
                                                 let position = format!("{}:{}", hit.hit.line, hit.hit.column);
                                                 div()
                                                     .id(("reference-row", i))
-                                                    .min_w_0()
+                                                    .w_full().min_w_0().flex().flex_col()
+                                                    .h(px(REFERENCE_RESULT_ROW_HEIGHT + if file_header { REFERENCE_HEADER_HEIGHT } else { 0. }))
                                                     .when(file_header, |row| row.child(
                                                         div()
                                                             .id(("reference-file-header", i))
-                                                            .px_2().py_2()
+                                                            .h(px(REFERENCE_HEADER_HEIGHT)).px_2().py_0()
                                                             .bg(rgb(PANEL))
                                                             .border_b_1()
                                                             .border_color(rgb(BORDER))
@@ -15255,20 +15269,23 @@ impl Render for Workbench {
                                                                     .build(window, cx)
                                                             })
                                                     ))
-                                                    .child(div()
-                                                        .id(("reference-match", i))
-                                                        .px_3().py_2()
-                                                        .cursor_pointer()
-                                                        .hover(|style| style.bg(rgb(ACTIVE)))
-                                                        .flex()
-                                                        .flex_col()
-                                                        .gap_1()
-                                                        .child(div().text_xs().text_color(rgb(MUTED)).child(position))
-                                                        .child(div().min_w_0().truncate().text_xs().child(snippet))
+                                                    .child(gpui_kit::component::list::ListItem::new(("reference-match", i))
+                                                        .w_full().min_w_0().h(px(REFERENCE_RESULT_ROW_HEIGHT)).px_3().py_1()
+                                                        .accessibility_label(format!("{} · {}", path.display(), position))
+                                                        .child(div().w_full().min_w_0().flex().flex_col().gap_1()
+                                                            .child(div().text_xs().text_color(rgb(MUTED)).child(position))
+                                                            .child(div().min_w_0().truncate().text_xs().child(snippet)))
                                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                                            this.open_reference_hit(&hit, window, cx);
+                                                            if this.workspace_generation == search_generation
+                                                                && Arc::ptr_eq(&this.references_matches, &snapshot)
+                                                            {
+                                                                this.open_reference_hit(&hit, window, cx);
+                                                            }
                                                         })))
-                                            })),
+                                                    }).collect::<Vec<_>>()
+                                                },
+                                            ).track_scroll(&self.references_results_scroll).flex_1().min_h_0().w_full()
+                                        },
                                     ),
                             )
                             .child(
@@ -15306,15 +15323,9 @@ impl Render for Workbench {
                                             .flex().flex_col().gap_2()
                                             .child(div().text_xs().text_color(rgb(MUTED)).child(url))
                                             .child(
-                                                div()
-                                                    .id("pr-open-browser")
-                                                    .cursor_pointer()
-                                                    .rounded_md()
-                                                    .bg(rgb(ACTIVE))
-                                                    .hover(|style| style.bg(rgb(ELEVATED)))
-                                                    .px_3().py_2()
-                                                    .text_sm()
-                                                    .child("Open Pull Requests in browser")
+                                                native_components::action_button(
+                                                    "pr-open-browser", "Open Pull Requests in browser", true, false,
+                                                )
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.open_pull_requests_in_browser(cx);
                                                     })),
@@ -15787,12 +15798,9 @@ impl Render for Workbench {
                                                 .flex_col()
                                                 .gap_1()
                                                 .py_1()
-                                                .child(div()
-                                                    .id(("git-conflict-preview-path", index))
-                                                    .cursor_pointer()
-                                                    .text_xs()
-                                                    .text_color(rgb(if selected { TEXT } else { MUTED }))
-                                                    .child(format!("{} {}", if selected { "▸" } else { "·" }, path))
+                                                .child(gpui_kit::component::list::ListItem::new(("git-conflict-preview-path", index))
+                                                    .selected(selected).text_xs().accessibility_label(path.clone())
+                                                    .child(path)
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         this.git_conflict_selected = Some(path_for_select.clone());
                                                         this.git_conflict_confirm_armed = false;
@@ -15802,21 +15810,17 @@ impl Render for Workbench {
                                                     .flex()
                                                     .items_center()
                                                     .gap_3()
-                                                    .child(div()
-                                                        .id(("git-conflict-pick-ours", index))
-                                                        .cursor_pointer()
-                                                        .text_xs()
-                                                        .text_color(rgb(if choice == Some(GitConflictChoice::Ours) { TEXT } else { MUTED }))
-                                                        .child(if choice == Some(GitConflictChoice::Ours) { "● Ours" } else { "○ Ours" })
+                                                    .child(native_components::choice_button(
+                                                        ("git-conflict-pick-ours", index), "Ours",
+                                                        choice == Some(GitConflictChoice::Ours), !git_action_busy,
+                                                    )
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             this.choose_git_conflict_side(path_for_ours.clone(), GitConflictChoice::Ours, cx);
                                                         })))
-                                                    .child(div()
-                                                        .id(("git-conflict-pick-theirs", index))
-                                                        .cursor_pointer()
-                                                        .text_xs()
-                                                        .text_color(rgb(if choice == Some(GitConflictChoice::Theirs) { TEXT } else { MUTED }))
-                                                        .child(if choice == Some(GitConflictChoice::Theirs) { "● Theirs" } else { "○ Theirs" })
+                                                    .child(native_components::choice_button(
+                                                        ("git-conflict-pick-theirs", index), "Theirs",
+                                                        choice == Some(GitConflictChoice::Theirs), !git_action_busy,
+                                                    )
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             this.choose_git_conflict_side(path_for_theirs.clone(), GitConflictChoice::Theirs, cx);
                                                         })))
@@ -15833,12 +15837,11 @@ impl Render for Workbench {
                                         .text_xs()
                                         .text_color(rgb(TEXT))
                                         .child(git_conflict_detail.unwrap_or_else(|| "Select a conflicted file to review its base, ours and theirs".into())))
-                                    .child(div()
-                                        .id("git-conflict-resolved-merge")
-                                        .cursor_pointer()
-                                        .text_xs()
-                                        .text_color(rgb(if git_action_busy { MUTED } else { TEXT }))
-                                        .child(if git_conflict_armed { "Confirm Resolved Merge" } else { "Merge selected sides" })
+                                    .child(native_components::action_button(
+                                        "git-conflict-resolved-merge",
+                                        if git_conflict_armed { "Confirm Resolved Merge" } else { "Merge selected sides" },
+                                        !git_conflict_armed, git_conflict_armed,
+                                    ).disabled(git_action_busy)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.confirm_git_conflict_merge(cx);
                                         })))
@@ -15899,15 +15902,20 @@ impl Render for Workbench {
                                     .flex_1()
                                     .min_h(px(240.0))
                                     .max_h(px(640.0))
-                                    .overflow_y_scroll()
+                                    .flex()
+                                    .flex_col()
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                         window.focus(&this.git_keyboard_focus, cx);
                                     }))
-                                    .on_drop(cx.listener(|this, drag: &ExplorerDragBatch, _, cx| {
+                                    .on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
+                                        cx.stop_propagation();
+                                        if this.workspace_generation != git_drag_generation { return; }
                                         let root = this.model.root().to_path_buf();
                                         this.drop_explorer_batch(drag, &root, cx);
                                     }))
-                                    .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                                    .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
+                                        cx.stop_propagation();
+                                        if this.workspace_generation != git_drag_generation { return; }
                                         this.import_explorer_drop(paths.paths().to_vec(), None, cx);
                                     }))
                                     .when(git_sidebar_matches == 0, |list| list.child(
@@ -15918,7 +15926,16 @@ impl Render for Workbench {
                                                 "No matching files"
                                             }))
                                     ))
-                                    .children(git_sidebar_entries.into_iter().enumerate().map(|(i, entry)| {
+                                    .child({
+                                        // Keep logical selection and bulk operations independent
+                                        // of the viewport. Only construct the requested Kit rows.
+                                        let count = git_sidebar_entries.len();
+                                        gpui::uniform_list(
+                                            "git-changes-virtual",
+                                            count,
+                                            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                                                range.filter_map(|i| git_sidebar_entries.get(i).cloned().map(|entry| (i, entry)))
+                                                    .map(|(i, entry)| {
                                         let (change, depth) = match entry {
                                             GitSidebarEntry::Section { key, total, matching, expanded } => {
                                                 let label = if let Some(area) = key { area.title() } else { "ALL CHANGES" };
@@ -15930,10 +15947,10 @@ impl Render for Workbench {
                                                 let actions = section_actions(&git_all_changes, key);
                                                 let stage_paths = actions.stage;
                                                 let unstage_paths = actions.unstage;
-                                                return div().id(("git-group-section", i))
-                                                    .flex().items_center().gap_2().h(px(30.0)).px_2().text_xs()
-                                                    .cursor_pointer().text_color(rgb(TEXT))
-                                                    .hover(|style| style.bg(rgb(ACTIVE)))
+                                                return gpui_kit::component::list::ListItem::new(("git-group-section", i))
+                                                    .w_full().min_w_0().h(px(28.0)).px_2().py_0().text_xs()
+                                                    .accessibility_label(caption.clone())
+                                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                                     .child(icon(if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
                                                     .child(div().flex_1().min_w_0().truncate().child(caption))
                                                     .when(!stage_paths.is_empty(), |row| row.child(
@@ -15941,6 +15958,7 @@ impl Render for Workbench {
                                                             format!("Stage all {label} changes"), false)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 cx.stop_propagation();
+                                                                if this.workspace_generation != git_drag_generation { return; }
                                                                 this.run_git_action(GitUiAction::StageMany(stage_paths.clone()), cx);
                                                             }))
                                                     ))
@@ -15949,10 +15967,12 @@ impl Render for Workbench {
                                                             format!("Unstage all {label} changes"), false)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 cx.stop_propagation();
+                                                                if this.workspace_generation != git_drag_generation { return; }
                                                                 this.run_git_action(GitUiAction::UnstageMany(unstage_paths.clone()), cx);
                                                             }))
-                                                    ))
+                                                    )))
                                                     .on_click(cx.listener(move |this, _, _, cx| {
+                                                        if this.workspace_generation != git_drag_generation { return; }
                                                         this.toggle_git_sidebar_section(key, cx);
                                                     }))
                                                     .into_any_element();
@@ -15986,22 +16006,25 @@ impl Render for Workbench {
                                                 } else {
                                                     format!("{name} ({matching}/{total})")
                                                 };
-                                                return div().id(("git-group-folder", i))
-                                                    .flex().items_center().gap_2().h(px(28.0)).text_xs()
+                                                return gpui_kit::component::list::ListItem::new(("git-group-folder", i))
+                                                    .w_full().min_w_0().h(px(28.0)).py_0().pr_1().text_xs()
                                                     .pl(px(8.0 + depth as f32 * 14.0))
-                                                    .cursor_pointer().text_color(rgb(MUTED))
-                                                    .bg(rgb(if folder_selected { ACTIVE } else { PANEL }))
-                                                    .hover(|style| style.bg(rgb(ACTIVE)))
-                                                    .child(div().id(("git-folder-toggle", i))
-                                                        .cursor_pointer()
-                                                        .child(icon(if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
+                                                    .selected(folder_selected)
+                                                    .accessibility_label(caption.clone())
+                                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                                                    .child(sidebar_icon_button(("git-folder-toggle", i),
+                                                        if expanded { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
+                                                        if expanded { "Collapse folder" } else { "Expand folder" }, false)
+                                                        .w(px(18.0)).h(px(24.0))
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             cx.stop_propagation();
+                                                            if this.workspace_generation != git_drag_generation { return; }
                                                             this.toggle_git_sidebar_folder(folder_for_toggle.clone(), cx);
                                                         })))
                                                     .child(folder_icon)
-                                                    .child(div().flex_1().min_w_0().truncate().child(caption))
+                                                    .child(div().flex_1().min_w_0().truncate().child(caption)))
                                                     .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                                                        if this.workspace_generation != git_drag_generation { return; }
                                                         let modifiers = event.modifiers();
                                                         this.select_git_sidebar_item(
                                                             GitSidebarSelectionItem::Folder(folder_for_click.clone()),
@@ -16021,16 +16044,19 @@ impl Render for Workbench {
                                                     })
                                                     .on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
                                                         cx.stop_propagation();
+                                                        if this.workspace_generation != git_drag_generation { return; }
                                                         this.drop_explorer_batch(drag, &folder_drop_target, cx);
                                                     }))
                                                     .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
                                                         cx.stop_propagation();
+                                                        if this.workspace_generation != git_drag_generation { return; }
                                                         this.import_explorer_drop(paths.paths().to_vec(), Some(external_folder_target.clone()), cx);
                                                     }))
                                                     .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, _, window, cx| {
+                                                        if this.workspace_generation != git_drag_generation { return; }
                                                         this.focus_git_context_row(GitSidebarSelectionItem::Folder(folder_for_context.clone()), folder_context_visible.as_ref(), window, cx);
                                                     }))
-                                                    .context_menu(Self::kit_git_folder_menu(cx.entity().downgrade(), folder_for_menu))
+                                                    .context_menu(Self::kit_git_folder_menu(cx.entity().downgrade(), folder_for_menu, git_drag_generation))
                                                     .into_any_element();
                                             }
                                             GitSidebarEntry::File { change, depth } => (change, depth),
@@ -16042,7 +16068,7 @@ impl Render for Workbench {
                                         let context_row = change.clone();
                                         let visible_for_context = Arc::clone(&git_visible_items);
                                         let discard_armed = change.area == alera_gpui_desktop::git_inspect::GitChangeArea::Changes &&
-                                            self.git_discard_armed.as_ref().is_some_and(|paths| paths.contains(&change.relative));
+                                            this.git_discard_armed.as_ref().is_some_and(|paths| paths.contains(&change.relative));
                                         let visible_for_click = Arc::clone(&git_visible_items);
                                         let display_name = if git_tree_mode {
                                             change.relative.file_name().unwrap_or_default().to_string_lossy().into_owned()
@@ -16081,17 +16107,12 @@ impl Render for Workbench {
                                         let external_file_drop_parent = file_drop_parent.clone();
                                         let stage_path = relative.clone();
                                         let unstage_path = relative.clone();
-                                        div()
-                                            .id(("git-change-file", i))
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .h(px(28.0))
-                                            .pl(px(8.0 + depth as f32 * 14.0))
-                                            .pr_1()
-                                            .text_xs()
-                                            .bg(rgb(if selected { ACTIVE } else { PANEL }))
-                                            .hover(|style| style.bg(rgb(ACTIVE)))
+                                        gpui_kit::component::list::ListItem::new(("git-change-file", i))
+                                            .w_full().min_w_0().h(px(28.0)).py_0()
+                                            .pl(px(8.0 + depth as f32 * 14.0)).pr_1().text_xs()
+                                            .selected(selected)
+                                            .accessibility_label(tooltip_path.clone())
+                                            .child(div().w_full().min_w_0().flex().items_center().gap_1()
                                             .child(div()
                                                 .id(("git-change-preview", i))
                                                 .flex_1()
@@ -16113,6 +16134,7 @@ impl Render for Workbench {
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .text_color(rgb(status_color)).child(status_label))
                                                 .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                                                    if this.workspace_generation != git_drag_generation { return; }
                                                     let modifiers = event.modifiers();
                                                     let multi = modifiers.control || modifiers.platform;
                                                     this.select_git_sidebar_item(GitSidebarSelectionItem::File(clicked_row.clone()), visible_for_click.as_ref(), multi, modifiers.shift);
@@ -16132,42 +16154,46 @@ impl Render for Workbench {
                                                 })
                                                 .on_drop(cx.listener(move |this, drag: &ExplorerDragBatch, _, cx| {
                                                     cx.stop_propagation();
+                                                    if this.workspace_generation != git_drag_generation { return; }
                                                     this.drop_explorer_batch(drag, &file_drop_parent, cx);
                                                 }))
                                                 .on_drop(cx.listener(move |this, paths: &gpui::ExternalPaths, _, cx| {
                                                     cx.stop_propagation();
+                                                    if this.workspace_generation != git_drag_generation { return; }
                                                     this.import_explorer_drop(paths.paths().to_vec(), Some(external_file_drop_parent.clone()), cx);
                                                 }))
                                                 .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, _, window, cx| {
+                                                    if this.workspace_generation != git_drag_generation { return; }
                                                     this.focus_git_context_row(GitSidebarSelectionItem::File(context_row.clone()), visible_for_context.as_ref(), window, cx);
                                                 }))
-                                                .context_menu(Self::kit_git_change_menu(cx.entity().downgrade(), menu_row, discard_armed)))
+                                                .context_menu(Self::kit_git_change_menu(cx.entity().downgrade(), menu_row, discard_armed, git_drag_generation)))
                                             .when(can_stage, |row| row.child(sidebar_icon_button(("git-stage-file", i), UiIcon::GitStage, "Stage this file for commit", false)
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if this.workspace_generation != git_drag_generation { return; }
                                                     this.run_git_action(GitUiAction::Stage(stage_path.clone()), cx);
                                                 }))))
                                             .when(can_unstage, |row| row.child(sidebar_icon_button(("git-unstage-file", i), UiIcon::GitUnstage, "Unstage this file (keep working edits)", false)
                                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                                    if this.workspace_generation != git_drag_generation { return; }
                                                     this.run_git_action(GitUiAction::Unstage(unstage_path.clone()), cx);
-                                                }))))
+                                                })))))
                                             .into_any_element()
-                                    })),
+                                                    }).collect::<Vec<_>>()
+                                            }),
+                                        )
+                                        .track_scroll(&self.git_sidebar_scroll)
+                                        .flex_1().min_h_0().w_full()
+                                    }),
                             )
                                     )
                             // Classic docks Git History after the changed-file list.
                             .child(
-                                div()
-                                    .id("git-history-footer-toggle")
-                                    .h(px(SECTION_HEADER_HEIGHT))
-                                    .mt_2()
-                                    .px_2()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .border_t_1()
-                                    .border_color(rgb(BORDER))
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(rgb(ACTIVE)))
+                                gpui_kit::component::list::ListItem::new("git-history-footer-toggle")
+                                    .w_full().min_w_0().h(px(SECTION_HEADER_HEIGHT))
+                                    .mt_2().px_2().py_0()
+                                    .accessibility_label(tr(self.settings_menu_locale, "Commits"))
+                                    .border_t_1().border_color(rgb(BORDER))
+                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                     .child(icon(if git_graph_open { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
                                     .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
                                         .child(tr(self.settings_menu_locale, "Commits")))
@@ -16183,7 +16209,7 @@ impl Render for Workbench {
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             cx.stop_propagation();
                                             this.refresh_git_history(cx);
-                                        })))
+                                        }))))
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_git_history(cx))),
                             )
                             .child(if git_graph_open {
@@ -16404,12 +16430,7 @@ impl Render for Workbench {
                                                     git_graph_scope.as_deref().unwrap_or("Workspace"),
                                                     git_graph_file.as_deref().unwrap_or("All files"),
                                                 )))
-                                            .child(div()
-                                                .id("git-graph-clear-path-scope")
-                                                .cursor_pointer()
-                                                .text_xs()
-                                                .text_color(rgb(TEXT))
-                                                .child("Clear path filter")
+                                            .child(native_components::compact_action("git-graph-clear-path-scope", "Clear path filter", true)
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.git_history_options.file_path = None;
                                                     this.git_history_options.git_diff_root = None;
@@ -16423,12 +16444,7 @@ impl Render for Workbench {
                                         .flex()
                                         .items_center()
                                         .gap_3()
-                                        .child(div()
-                                            .id("git-graph-toggle-remotes")
-                                            .text_xs()
-                                            .cursor_pointer()
-                                            .text_color(rgb(TEXT))
-                                            .child(if git_graph_all_branches { "Remote branches: On" } else { "Remote branches: Off" })
+                                        .child(native_components::choice_button("git-graph-toggle-remotes", if git_graph_all_branches { "Remote branches: On" } else { "Remote branches: Off" }, git_graph_all_branches, true)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.git_history_options.all_branches = !this.git_history_options.all_branches;
                                                 if !this.git_history_options.all_branches {
@@ -16440,12 +16456,7 @@ impl Render for Workbench {
                                                 if this.git_history_tab_open { this.save_mixed_pane_layout(cx); }
                                                 this.refresh_git_history(cx);
                                             })))
-                                        .child(div()
-                                            .id("git-graph-toggle-favorites")
-                                            .text_xs()
-                                            .cursor_pointer()
-                                            .text_color(rgb(TEXT))
-                                            .child(if git_graph_favorites_only { "★ Favorites only" } else { "☆ All branches" })
+                                        .child(native_components::choice_button("git-graph-toggle-favorites", if git_graph_favorites_only { "★ Favorites only" } else { "☆ All branches" }, git_graph_favorites_only, true)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.git_history_options.favorites_only = !this.git_history_options.favorites_only;
                                                 if this.git_history_options.favorites_only {
@@ -16454,32 +16465,24 @@ impl Render for Workbench {
                                                 if this.git_history_tab_open { this.save_mixed_pane_layout(cx); }
                                                 this.refresh_git_history(cx);
                                             })))
-                                        .child(div()
-                                            .id("git-graph-clear-ref")
-                                            .text_xs()
-                                            .cursor_pointer()
-                                            .text_color(rgb(TEXT))
-                                            .child(if git_graph_selected_ref.is_some() { "Clear selected ref" } else { "All commits" })
+                                        .child(native_components::compact_action("git-graph-clear-ref", if git_graph_selected_ref.is_some() { "Clear selected ref" } else { "All commits" }, git_graph_selected_ref.is_some())
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.set_git_history_ref(None, cx);
                                             }))))
-                                    .child(div().flex().items_center().gap_1()
-                                        .children([
-                                            GitGraphRefTab::All,
-                                            GitGraphRefTab::Local,
-                                            GitGraphRefTab::Remote,
-                                            GitGraphRefTab::Tags,
-                                        ].into_iter().enumerate().map(|(index, tab)| {
-                                            div().id(("git-graph-ref-tab", index))
-                                                .px_2().py_1().text_xs()
-                                                .cursor_pointer()
-                                                .bg(rgb(if tab == git_graph_ref_tab { ACTIVE } else { PANEL }))
-                                                .text_color(rgb(if tab == git_graph_ref_tab { TEXT } else { MUTED }))
-                                                .hover(|style| style.bg(rgb(ACTIVE)))
-                                                .child(tab.label())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.select_git_graph_ref_tab(tab, cx);
-                                                }))
+                                    .child(TabBar::new("git-graph-ref-tabs")
+                                        .segmented().small().min_w_0().w_full()
+                                        .selected_index(match git_graph_ref_tab {
+                                            GitGraphRefTab::All => 0,
+                                            GitGraphRefTab::Local => 1,
+                                            GitGraphRefTab::Remote => 2,
+                                            GitGraphRefTab::Tags => 3,
+                                        })
+                                        .children([GitGraphRefTab::All, GitGraphRefTab::Local, GitGraphRefTab::Remote, GitGraphRefTab::Tags]
+                                            .into_iter().map(|tab| Tab::new().label(tab.label())))
+                                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                            if let Some(tab) = [GitGraphRefTab::All, GitGraphRefTab::Local, GitGraphRefTab::Remote, GitGraphRefTab::Tags].get(*index) {
+                                                this.select_git_graph_ref_tab(*tab, cx);
+                                            }
                                         })))
                                     .when(git_ref_results_empty, |panel| panel.child(
                                         div().text_xs().text_color(rgb(MUTED))
@@ -16510,23 +16513,19 @@ impl Render for Workbench {
                                                 .flex()
                                                 .items_center()
                                                 .gap_2()
-                                                .child(div()
-                                                    .id(("git-graph-favorite", index))
-                                                    .cursor_pointer()
-                                                    .text_xs()
-                                                    .text_color(rgb(TEXT))
-                                                    .child(if favorite { "★" } else { "☆" })
+                                                .child(native_components::choice_button(
+                                                    ("git-graph-favorite", index),
+                                                    if favorite { "★" } else { "☆" },
+                                                    favorite, true,
+                                                ).tooltip(if favorite { "Remove favorite" } else { "Add favorite" })
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         this.toggle_git_history_favorite(favorite_name.clone(), cx);
                                                     })))
-                                                .child(div()
-                                                    .id(("git-graph-branch-select", index))
-                                                    .flex_1()
-                                                    .cursor_pointer()
-                                                    .text_xs()
-                                                    .text_color(rgb(if row.current || selected { TEXT } else { MUTED }))
-                                                    .hover(|style| style.bg(rgb(ACTIVE)))
-                                                    .child(label)
+                                                .child(gpui_kit::component::list::ListItem::new(("git-graph-branch-select", index))
+                                                    .flex_1().min_w_0().py_0().h(px(26.0)).text_xs()
+                                                    .selected(selected)
+                                                    .accessibility_label(label.clone())
+                                                    .child(div().min_w_0().truncate().child(label))
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         this.git_merge_armed = None;
                                                         this.set_git_history_ref(Some(reference.clone()), cx);
@@ -16551,11 +16550,11 @@ impl Render for Workbench {
                                                 .children(git_tag_rows.into_iter().enumerate().map(|(index, tag)| {
                                                     let reference = format!("refs/tags/{}", tag.name);
                                                     let selected = git_graph_selected_ref.as_deref() == Some(reference.as_str());
-                                                    div().id(("git-graph-tag", index))
-                                                        .cursor_pointer().text_xs()
-                                                        .text_color(rgb(if selected { TEXT } else { MUTED }))
-                                                        .hover(|style| style.bg(rgb(ACTIVE)))
-                                                        .child(format!("◇ {} · {}", tag.name, tag.tip))
+                                                    gpui_kit::component::list::ListItem::new(("git-graph-tag", index))
+                                                        .w_full().min_w_0().py_0().h(px(26.0)).text_xs()
+                                                        .selected(selected)
+                                                        .accessibility_label(format!("Tag {} · {}", tag.name, tag.tip))
+                                                        .child(div().min_w_0().truncate().child(format!("◇ {} · {}", tag.name, tag.tip)))
                                                         .on_click(cx.listener(move |this, _, _, cx| {
                                                             this.set_git_history_ref(Some(reference.clone()), cx);
                                                         }))
@@ -16756,22 +16755,26 @@ impl Render for Workbench {
                     .child(
                         div()
                             .id("right-sidebar-resize-handle")
+                            .relative()
                             .when(!self.right_sidebar_visible, |handle| handle.hidden())
                             .w(px(SIDEBAR_RESIZE_HANDLE_WIDTH))
                             .flex_shrink_0()
                             .h_full()
-                            .bg(rgb(BORDER))
-                            .cursor(gpui::CursorStyle::ResizeLeftRight)
-                            .hover(|style| style.bg(rgb(BORDER_ACTIVE)))
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                                this.sidebar_resize_drag = Some(SidebarResizeDrag {
-                                    side: SidebarResizeSide::Context,
-                                    start_x: f32::from(event.position.x),
-                                    start_width: this.right_sidebar_width,
-                                });
-                                cx.stop_propagation();
-                                cx.notify();
-                            })),
+                            .when(self.right_sidebar_visible, |divider| divider.child(
+                                // Kit owns the hit band, cursor and hover/pressed visuals.
+                                // Keep Workbench's clamped width and Host persistence.
+                                resize_handle::<(), Workbench>("right-sidebar-kit-resize-band", gpui::Axis::Horizontal)
+                                    .inside(HandleEdge::Leading)
+                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                                        this.sidebar_resize_drag = Some(SidebarResizeDrag {
+                                            side: SidebarResizeSide::Context,
+                                            start_x: f32::from(event.position.x),
+                                            start_width: this.right_sidebar_width,
+                                        });
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    })),
+                            )),
                     )
                     .child(
                         // Central page routing: only one child owns the center
@@ -16800,14 +16803,9 @@ impl Render for Workbench {
                                         .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Dashboard"))
                                         .child(div().flex_1())
                                         .child(
-                                            div()
-                                                .id("global-agent-return-workspace")
-                                                .cursor_pointer()
-                                                .px_2()
-                                                .py_2()
-                                                .text_xs()
-                                                .text_color(rgb(MUTED))
-                                                .child("← Workspace")
+                                            native_components::compact_action(
+                                                "global-agent-return-workspace", "← Workspace", true,
+                                            )
                                                 .on_click(cx.listener(|view, _, _, cx| {
                                                     view.return_from_agent_dashboard(cx);
                                                 })),
@@ -16901,12 +16899,7 @@ impl Render for Workbench {
                                                 let id = tab.instance;
                                                 let active = active_git_original.as_ref().is_some_and(|selected| selected.instance == id);
                                                 let title = tab.title();
-                                                div()
-                                                    .id(("git-original-tab", index))
-                                                    .h(px(32.0)).mr_2().px(px(TAB_CHIP_HORIZONTAL_PADDING))
-                                                    .flex().items_center().rounded_md().border_1()
-                                                    .border_color(rgb(if active { BORDER_ACTIVE } else { BORDER }))
-                                                    .bg(rgb(if active { ELEVATED } else { TOOLBAR }))
+                                                native_components::tab_chip_shell(("git-original-tab", index), active)
                                                     .child(div()
                                                         .id(("git-original-tab-select", index))
                                                         .min_w_0().max_w(px(210.0)).flex()
@@ -16930,17 +16923,7 @@ impl Render for Workbench {
                                             .children(tabs.into_iter().map(|(index, title, transient)| {
                                                 let selected = showing_explorer_preview && active_tab == Some(index);
                                                 let file_icon = explorer_file_icon_element(&title, false, false, 12.0, if selected { TEXT } else { MUTED });
-                                                div()
-                                                    .id(("file-preview-tab", index))
-                                                    .h(px(32.0))
-                                                    .mr_2()
-                                                    .px(px(TAB_CHIP_HORIZONTAL_PADDING))
-                                                    .flex()
-                                                    .items_center()
-                                                    .rounded_md()
-                                                    .border_1()
-                                                    .border_color(rgb(if selected { BORDER_ACTIVE } else { BORDER }))
-                                                    .bg(rgb(if selected { ELEVATED } else { TOOLBAR }))
+                                                native_components::tab_chip_shell(("file-preview-tab", index), selected)
                                                     .child(
                                                         div()
                                                             .id(("file-tab", index))
@@ -16971,6 +16954,7 @@ impl Render for Workbench {
                                                                 } else {
                                                                     this.mixed_panes.focus_pane(PaneSlot::Primary);
                                                                     this.explorer_preview_active = true;
+                                                                    this.clear_dashboard_popup_state();
                                                                     this.global_agent_maximized = false;
                                                                     this.global_agent_history_open = false;
                                                                     this.center_view = CenterView::Editor;
@@ -17997,22 +17981,26 @@ impl Render for Workbench {
                     .child(
                         div()
                             .id("projects-sidebar-resize-handle")
+                            .relative()
                             .when(self.projects_sidebar_collapsed, |handle| handle.hidden())
                             .w(px(SIDEBAR_RESIZE_HANDLE_WIDTH))
                             .flex_shrink_0()
                             .h_full()
-                            .bg(rgb(BORDER))
-                            .cursor(gpui::CursorStyle::ResizeLeftRight)
-                            .hover(|style| style.bg(rgb(BORDER_ACTIVE)))
-                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                                this.sidebar_resize_drag = Some(SidebarResizeDrag {
-                                    side: SidebarResizeSide::Projects,
-                                    start_x: f32::from(event.position.x),
-                                    start_width: this.projects_sidebar_width,
-                                });
-                                cx.stop_propagation();
-                                cx.notify();
-                            })),
+                            .when(!self.projects_sidebar_collapsed, |divider| divider.child(
+                                // Kit owns the hit band, cursor and hover/pressed visuals.
+                                // Keep Workbench's clamped width and Host persistence.
+                                resize_handle::<(), Workbench>("projects-sidebar-kit-resize-band", gpui::Axis::Horizontal)
+                                    .inside(HandleEdge::Leading)
+                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                                        this.sidebar_resize_drag = Some(SidebarResizeDrag {
+                                            side: SidebarResizeSide::Projects,
+                                            start_x: f32::from(event.position.x),
+                                            start_width: this.projects_sidebar_width,
+                                        });
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    })),
+                            )),
                     )
                     .child(
                         div()
@@ -18128,12 +18116,7 @@ impl Render for Workbench {
                                                     .items_center()
                                                     .gap_2()
                                                     .child(
-                                                        div()
-                                                            .id("project-catalog-details")
-                                                            .cursor_pointer()
-                                                            .text_xs()
-                                                            .text_color(rgb(MUTED))
-                                                            .child("Details")
+                                                        native_components::compact_action("project-catalog-details", "Details", true)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.model.set_status(format!(
                                                                     "Classic catalog query failed: {error}"
@@ -18162,11 +18145,10 @@ impl Render for Workbench {
                                             .child(div().text_xs().text_color(rgb(MUTED)).child("Rename Classic project / Workspace"))
                                             .child(input)
                                             .child(div().flex().gap_3()
-                                                .child(div().id("sidebar-rename-confirm").cursor_pointer().text_sm()
-                                                    .child("Save display name")
+                                                .child(native_components::action_button("sidebar-rename-confirm", "Save display name", true, false)
+                                                    .disabled(worktree_busy).loading(worktree_busy)
                                                     .on_click(cx.listener(|this, _, _, cx| this.submit_sidebar_rename(cx))))
-                                                .child(div().id("sidebar-rename-cancel").cursor_pointer().text_sm()
-                                                    .child("Cancel")
+                                                .child(native_components::compact_action("sidebar-rename-cancel", "Cancel", !worktree_busy)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.sidebar_rename_target = None;
                                                         this.sidebar_rename_input = None;
@@ -18181,11 +18163,10 @@ impl Render for Workbench {
                                             .child(div().text_xs().text_color(rgb(MUTED)).child("New Classic tag / workspace section"))
                                             .child(input)
                                             .child(div().flex().gap_3()
-                                                .child(div().id("sidebar-create-confirm").cursor_pointer().text_sm()
-                                                    .child("Create")
+                                                .child(native_components::action_button("sidebar-create-confirm", "Create", true, false)
+                                                    .disabled(worktree_busy).loading(worktree_busy)
                                                     .on_click(cx.listener(|this, _, _, cx| this.submit_sidebar_create(cx))))
-                                                .child(div().id("sidebar-create-cancel").cursor_pointer().text_sm()
-                                                    .child("Cancel")
+                                                .child(native_components::compact_action("sidebar-create-cancel", "Cancel", !worktree_busy)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.sidebar_create_target = None;
                                                         this.sidebar_create_input = None;
@@ -18208,383 +18189,413 @@ impl Render for Workbench {
                                         div().h(px(0.0)).into_any_element()
                                     })
                                     .child(
-                                        div()
-                                            .id("project-tree-scroll")
-                                            .flex_1()
-                                            .min_h_0()
-                                            .overflow_y_scroll()
-                                            .children(project_tree_rows.into_iter().map(|(index, group, collapsed, rows)| {
-                                                let fold_root = group.root.clone();
-                                                let current = group.is_active;
-                                                let project_metadata = sidebar_catalog_index.projects_at(&group.root).first().copied();
-                                                let menu_project_id = project_metadata.map(|project| project.id.clone());
-                                                let project_context_root = group.root.clone();
-                                                let worktree_project_root = group.root.clone();
-                                                let git_project = !group.worktrees.is_empty();
-                                                let title = project_metadata.map(|project| project.name.clone())
-                                                    .unwrap_or_else(|| group.label.clone());
-                                                let project_drag_id = menu_project_id.clone().unwrap_or_default();
-                                                let project_drop_id = menu_project_id.clone();
-                                                let project_drop_visible_ids = visible_project_ids.clone();
-                                                let project_drag_caption = title.clone();
-                                                let project_hold_key = format!("project:{project_drag_id}");
-                                                let project_press_key = project_hold_key.clone();
-                                                let project_preview_key = project_hold_key.clone();
-                                                let project_press_gate = sidebar_reorder_hold.clone();
-                                                let project_preview_gate = sidebar_reorder_hold.clone();
-                                                let project_drag_gate = sidebar_reorder_hold.clone();
-                                                let project_hint = sidebar_reorder_hint.clone();
-                                                let project_preview_hint = sidebar_reorder_hint.clone();
-                                                let can_reorder_project = menu_project_id.is_some() && !sidebar_search_active && !sidebar_filtered
-                                                    && sidebar_order_prefs.as_ref()
-                                                        .is_some_and(|prefs| prefs.project_is_manual());
-                                                let project_workspace_count = rows.len();
-                                                let project_create_root = group.root.clone();
-                                                let visible_worktree_ids: Vec<String> = rows.iter()
-                                                    .filter_map(|row| sidebar_catalog_index.workspaces_at(&row.entry.path).first()
-                                                        .map(|workspace| workspace.id.clone()))
-                                                    .collect();
-                                                let error = group.error;
-                                                div()
-                                                    .id(("project-tree-group", index))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap_1()
-                                                    .py_1()
-                                                    .child(
-                                                        div()
-                                                            .id("project-context-header")
-                                                            .flex()
-                                                            .items_center()
-                                                            .gap_1()
-                                                            .cursor_pointer()
-                                                            .child(icon(UiIcon::Folder, 14.0, MUTED))
-                                                            .child(
-                                                                div()
-                                                                    .id(("project-tree-open", index))
-                                                                    .flex_1()
-                                                                    .min_w_0()
-                                                                    .px_1()
-                                                                    .py_1()
-                                                                    .truncate()
-                                                                    .rounded_md()
-                                                                    .bg(rgb(if current { ACTIVE } else { PANEL }))
-                                                                    .hover(|style| style.bg(rgb(ACTIVE)))
-                                                                    .cursor_pointer()
-                                                                    .text_sm()
-                                                                    .text_color(rgb(TEXT))
-                                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                                    .child(title)
-                                                                    .on_drop(cx.listener(move |this, drag: &SidebarOrderDrag, _, cx| {
-                                                                        this.drop_sidebar_order(
-                                                                            drag, SidebarOrderKind::Project, project_drop_id.clone(),
-                                                                            project_drop_visible_ids.clone(), cx,
-                                                                        );
-                                                                    })))
-                                                            .when(can_reorder_project, |row| row.child(
-                                                                div()
-                                                                    .id(("project-reorder-grip", index))
-                                                                    .w(px(26.0)).h(px(28.0))
-                                                                    .flex().items_center().justify_center()
-                                                                    .rounded_md()
-                                                                    .hover(|style| style.bg(rgb(ELEVATED)))
-                                                                    .tooltip(move |window, cx| {
-                                                                        gpui_kit::component::tooltip::Tooltip::new(project_hint.clone()).build(window, cx)
-                                                                    })
-                                                                    .child(icon(UiIcon::GripVertical, 14.0, MUTED))
-                                                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, _| {
-                                                                        if let Ok(mut gate) = project_press_gate.lock() {
-                                                                            gate.press(&project_press_key, Instant::now());
-                                                                        }
-                                                                    }))
-                                                                    .on_drag(
-                                                                        SidebarOrderDrag {
-                                                                            kind: SidebarOrderKind::Project,
-                                                                            id: project_drag_id,
-                                                                            generation: sidebar_drag_generation,
-                                                                            hold: project_drag_gate,
-                                                                        },
-                                                                        move |_, _, _, cx| {
-                                                                            let ready = project_preview_gate.lock()
-                                                                                .map(|mut gate| gate.drag_started(&project_preview_key, Instant::now()))
-                                                                                .unwrap_or(false);
-                                                                            let caption = if ready {
-                                                                                format!("↕ {}", project_drag_caption)
-                                                                            } else {
-                                                                                project_preview_hint.clone()
-                                                                            };
-                                                                            cx.new(|_| TerminalTabDragPreview { label: caption })
-                                                                        },
-                                                                    ),
-                                                            ))
-                                                            .when(group.is_saved, |header| header.child(icon(UiIcon::Pin, 12.0, MUTED)))
-                                                            .child(div().text_xs().text_color(rgb(MUTED)).child(project_workspace_count.to_string()))
-                                                            .child(icon(if collapsed { UiIcon::ChevronDown } else { UiIcon::ChevronUp }, 14.0, MUTED))
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                if !sidebar_search_active && !this.collapsed_project_roots.remove(&fold_root) {
-                                                                    this.collapsed_project_roots.insert(fold_root.clone());
-                                                                }
-                                                                cx.notify();
-                                                            }))
-                                                            .when(git_project, |row| row.child(icon_button(("project-create-worktree", index), UiIcon::Add,
-                                                                "New Workspace in This Project", false)
-                                                                .on_click(cx.listener(move |view, _, window, cx| {
-                                                                    cx.stop_propagation();
-                                                                    view.open_new_sidebar_workspace(Some(project_create_root.clone()), window, cx);
-                                                                }))))
-                                                            .context_menu(Self::sidebar_project_context_menu(
-                                                                cx.entity().downgrade(), project_context_root,
-                                                                menu_project_id, !current, git_project,
-                                                            )),
-                                                    )
-                                                    .children(visible_worktree_rows(rows, if sidebar_search_active {
+                                        {
+                                            use alera_gpui_desktop::workspace_sidebar_order::{
+                                                append_sidebar_virtual_group, sidebar_section_title, SidebarVirtualKind,
+                                            };
+                                            let mut virtual_rows = Vec::new();
+                                            let mut project_metadata_by_root = HashMap::new();
+                                            let mut workspace_metadata_by_path = HashMap::new();
+                                            let mut sidebar_agent_counts = HashMap::new();
+                                            let groups: Vec<_> = project_tree_rows.into_iter().enumerate()
+                                                .map(|(group_pos, (index, group, collapsed, rows))| {
+                                                    if let Some(project) = sidebar_catalog_index.projects_at(&group.root).first() {
+                                                        project_metadata_by_root.insert(group.root.clone(), (**project).clone());
+                                                    }
+                                                    let workspace_count = rows.len();
+                                                    let visible_worktree_ids: Vec<String> = rows.iter()
+                                                        .filter_map(|row| sidebar_catalog_index.workspaces_at(&row.entry.path).first()
+                                                            .map(|workspace| workspace.id.clone()))
+                                                        .collect();
+                                                    let workspaces: Vec<_> = if collapsed {
+                                                        Vec::new()
+                                                    } else {
+                                                        visible_worktree_rows(rows, if sidebar_search_active {
                                                             &empty_worktree_collapses
                                                         } else {
                                                             &self.collapsed_worktree_paths
-                                                        })
-                                                        .take(if collapsed { 0 } else { 96 })
-                                                        .enumerate().map(|(child_index, (row, has_children))| {
-                                                        let entry = row.entry;
-                                                        // Classic displays explicit custom sections,
-                                                        // not an "Other workspaces" label beneath every project.
-                                                        let section_header = row.section_header.filter(|section| {
-                                                            !section.eq_ignore_ascii_case("Other workspaces")
-                                                                && !section.eq_ignore_ascii_case("Others")
-                                                        });
-                                                        let depth = row.depth;
-                                                        let is_primary_workspace = entry.is_primary;
-                                                        let target = entry.path.clone();
-                                                        let sidebar_agents = sidebar_agents_by_workspace
-                                                            .get(&target).cloned().unwrap_or_default();
-                                                        let workspace_agent_state = sidebar_agents.iter()
-                                                            .find_map(|(_, _, _, _, state, _, _)| *state);
-                                                        let workspace_done_unread = sidebar_agents.iter().any(|(_, _, _, _, _, unread, _)| *unread);
-                                                        let mut sibling_agent_counts: HashMap<String, usize> = HashMap::new();
-                                                        for (_, _, _, kind, _, _, _) in &sidebar_agents {
-                                                            *sibling_agent_counts.entry(kind.clone()).or_default() += 1;
+                                                        }).collect()
+                                                    };
+                                                    if !collapsed {
+                                                        for (row, _) in &workspaces {
+                                                            if let Some(workspace) = sidebar_catalog_index.workspaces_at(&row.entry.path).first() {
+                                                                workspace_metadata_by_path.insert(row.entry.path.clone(), (**workspace).clone());
+                                                            }
+                                                            if let Some(agents) = sidebar_agents_by_workspace.get(&row.entry.path) {
+                                                                let mut counts = HashMap::new();
+                                                                for (_, _, _, kind, _, _, _) in agents {
+                                                                    *counts.entry(kind.clone()).or_insert(0usize) += 1;
+                                                                }
+                                                                sidebar_agent_counts.insert(row.entry.path.clone(), counts);
+                                                            }
                                                         }
-                                                        let active = workspace_root == target;
-                                                        let menu_root = worktree_project_root.clone();
-                                                        let menu_path = target.clone();
-                                                        let fold_path = target.clone();
-                                                        let children_collapsed = !sidebar_search_active
-                                                            && self.collapsed_worktree_paths.contains(&target);
-                                                        let menu_catalog = sidebar_menu_catalog.clone();
-                                                        let menu_confirmation = sidebar_pending_action.clone();
-                                                        let metadata = sidebar_catalog_index.workspaces_at(&target).first().copied();
-                                                        let workspace_drop_id = metadata.map(|workspace| workspace.id.clone());
-                                                        let workspace_drag_id = workspace_drop_id.clone().unwrap_or_default();
-                                                        let workspace_drop_visible = visible_worktree_ids.clone();
-                                                        let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
-                                                        let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
-                                                        let label = metadata.map(|workspace| workspace.name.clone())
-                                                            .unwrap_or_else(|| entry.branch.unwrap_or_else(|| {
-                                                                if entry.detached { "Detached HEAD".into() } else { "Unnamed".into() }
-                                                            }));
-                                                        let workspace_drag_caption = label.clone();
-                                                        let workspace_hold_key = format!("workspace:{workspace_drag_id}");
-                                                        let workspace_press_key = workspace_hold_key.clone();
-                                                        let workspace_preview_key = workspace_hold_key.clone();
-                                                        let workspace_press_gate = sidebar_reorder_hold.clone();
-                                                        let workspace_preview_gate = sidebar_reorder_hold.clone();
-                                                        let workspace_drag_gate = sidebar_reorder_hold.clone();
-                                                        let workspace_hint = sidebar_reorder_hint.clone();
-                                                        let workspace_preview_hint = sidebar_reorder_hint.clone();
-                                                        let can_reorder_workspace = metadata.is_some() && !sidebar_search_active && !sidebar_filtered
-                                                            && sidebar_order_prefs.as_ref()
-                                                                .is_some_and(|prefs| prefs.workspace_is_manual());
-                                                        div()
-                                                            .id(gpui::SharedString::from(format!("project-tree-worktree:{}", menu_path.display())))
-                                                            .flex().flex_col()
-                                                            .child(if let Some(section) = section_header {
-                                                                div().pl_3().pt_1().text_xs()
-                                                                    .text_color(rgb(MUTED))
-                                                                    .child(section).into_any_element()
-                                                            } else { div().h(px(0.0)).into_any_element() })
-                                                            .child(div()
-                                                            .id("project-worktree-header")
-                                                            .flex().items_center()
-                                                            .child(div()
-                                                            .id(("project-tree-worktree", index * 128 + child_index))
-                                                            .flex_1().min_w_0()
-                                                            .pl(px(10.0 + depth.min(8) as f32 * 12.0))
-                                                            .pr_1()
-                                                            .py_1()
-                                                            .rounded_md()
-                                                            .bg(rgb(if active { ACTIVE } else { PANEL }))
-                                                            .hover(|style| style.bg(rgb(ACTIVE)))
-                                                            .cursor_pointer()
-                                                            .text_sm()
-                                                            .text_color(rgb(if active && !workspace_archived { TEXT } else { MUTED }))
-                                                            .child(
-                                                                div().min_w_0().w_full().flex().items_center().gap_2()
-                                                                    .child(
-                                                                        div().w(px(12.0)).h(px(12.0)).flex_shrink_0()
-                                                                            .flex().items_center().justify_center()
-                                                                            .child(if workspace_done_unread && matches!(workspace_agent_state, Some(AgentVisualState::Done)) {
-                                                                                div().w(px(10.0)).h(px(10.0)).rounded_full().bg(rgb(AGENT_WAITING)).into_any_element()
-                                                                            } else if let Some(state) = workspace_agent_state {
-                                                                                native_agent_quota_ui::agent_run_indicator(state, 10.0)
-                                                                            } else {
-                                                                                div().w(px(8.0)).h(px(8.0)).rounded_full()
-                                                                                    .bg(rgb(if active { AGENT_DONE } else { MUTED }))
-                                                                                    .into_any_element()
-                                                                            }),
-                                                                    )
-                                                                    .child(div().flex_1().min_w_0().truncate()
-                                                                        .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL })
-                                                                        .child(label))
-                                                                    .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
-                                                                    .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
-                                                            )
-                                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                                this.switch_workspace(target.clone(), cx);
-                                                            }))
-                                                            .on_drop(cx.listener(move |this, drag: &SidebarOrderDrag, _, cx| {
-                                                                this.drop_sidebar_order(
-                                                                    drag, SidebarOrderKind::Workspace, workspace_drop_id.clone(),
-                                                                    workspace_drop_visible.clone(), cx,
-                                                                );
-                                                            })))
-                                                            .when(has_children && !sidebar_search_active, |row| row.child(
-                                                                icon_button(("workspace-toggle-children", index * 128 + child_index),
-                                                                    if children_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown },
-                                                                    "Expand or Collapse Child Worktrees", false)
-                                                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                                                        if !view.collapsed_worktree_paths.remove(&fold_path) {
-                                                                            view.collapsed_worktree_paths.insert(fold_path.clone());
-                                                                        }
-                                                                        cx.notify();
-                                                                    })),
-                                                            ))
-                                                            .when(can_reorder_workspace, |row| row.child(
+                                                    }
+                                                    append_sidebar_virtual_group(
+                                                        &mut virtual_rows, group_pos, collapsed, group.error.is_some(),
+                                                        &workspaces, |path| sidebar_agents_by_workspace.get(path).into_iter().flatten()
+                                                            .map(|(_, _, _, _, _, _, task)| task.has_inline_progress(show_agent_task_summaries)),
+                                                    );
+                                                    (index, group, collapsed, workspace_count, visible_worktree_ids, workspaces)
+                                                }).collect();
+                                            let sizes = std::rc::Rc::new(virtual_rows.iter().map(|row| {
+                                                gpui::size(px(0.), px(row.height as f32))
+                                            }).collect::<Vec<_>>());
+                                            let workspace_root = workspace_root.clone();
+                                            gpui_kit::base::v_virtual_list(
+                                                cx.entity(), "project-tree-scroll", sizes,
+                                                move |this, range, _, cx| {
+                                                    range.map(|row_index| {
+                                                        let virtual_row = virtual_rows[row_index];
+                                                        let height = virtual_row.height as f32;
+                                                        match virtual_row.kind {
+                                                            SidebarVirtualKind::Project { group: group_pos } => {
+                                                                let (index, group, collapsed, workspace_count, _, _) = &groups[group_pos];
+                                                                let index = *index;
+                                                                let fold_root = group.root.clone();
+                                                                let current = group.is_active;
+                                                                let project_metadata = project_metadata_by_root.get(&group.root);
+                                                                let menu_project_id = project_metadata.map(|project| project.id.clone());
+                                                                let project_context_root = group.root.clone();
+
+                                                                let git_project = !group.worktrees.is_empty();
+                                                                let title = project_metadata.map(|project| project.name.clone())
+                                                                    .unwrap_or_else(|| group.label.clone());
+                                                                let project_drag_id = menu_project_id.clone().unwrap_or_default();
+                                                                let project_drop_id = menu_project_id.clone();
+                                                                let project_drop_visible_ids = visible_project_ids.clone();
+                                                                let project_drag_caption = title.clone();
+                                                                let project_hold_key = format!("project:{project_drag_id}");
+                                                                let project_press_key = project_hold_key.clone();
+                                                                let project_preview_key = project_hold_key.clone();
+                                                                let project_press_gate = sidebar_reorder_hold.clone();
+                                                                let project_preview_gate = sidebar_reorder_hold.clone();
+                                                                let project_drag_gate = sidebar_reorder_hold.clone();
+                                                                let project_hint = sidebar_reorder_hint.clone();
+                                                                let project_preview_hint = sidebar_reorder_hint.clone();
+                                                                let can_reorder_project = menu_project_id.is_some() && !sidebar_search_active && !sidebar_filtered
+                                                                    && sidebar_order_prefs.as_ref()
+                                                                        .is_some_and(|prefs| prefs.project_is_manual());
+                                                                let project_workspace_count = *workspace_count;
+                                                                let project_create_root = group.root.clone();
                                                                 div()
-                                                                    .id(("workspace-reorder-grip", index * 128 + child_index))
-                                                                    .w(px(26.0)).h(px(27.0))
-                                                                    .flex().items_center().justify_center()
-                                                                    .rounded_md()
-                                                                    .hover(|style| style.bg(rgb(ELEVATED)))
-                                                                    .tooltip(move |window, cx| {
-                                                                        gpui_kit::component::tooltip::Tooltip::new(workspace_hint.clone()).build(window, cx)
-                                                                    })
-                                                                    .child(icon(UiIcon::GripVertical, 14.0, MUTED))
-                                                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, _| {
-                                                                        if let Ok(mut gate) = workspace_press_gate.lock() {
-                                                                            gate.press(&workspace_press_key, Instant::now());
-                                                                        }
-                                                                    }))
-                                                                    .on_drag(
-                                                                        SidebarOrderDrag {
-                                                                            kind: SidebarOrderKind::Workspace,
-                                                                            id: workspace_drag_id,
-                                                                            generation: sidebar_drag_generation,
-                                                                            hold: workspace_drag_gate,
-                                                                        },
-                                                                        move |_, _, _, cx| {
-                                                                            let ready = workspace_preview_gate.lock()
-                                                                                .map(|mut gate| gate.drag_started(&workspace_preview_key, Instant::now()))
-                                                                                .unwrap_or(false);
-                                                                            let caption = if ready {
-                                                                                format!("↕ {}", workspace_drag_caption)
-                                                                            } else {
-                                                                                workspace_preview_hint.clone()
-                                                                            };
-                                                                            cx.new(|_| TerminalTabDragPreview { label: caption })
-                                                                        },
-                                                                    ),
-                                                            ))
-                                                            .context_menu(Self::sidebar_workspace_context_menu(
-                                                                cx.entity().downgrade(), menu_root, menu_path,
-                                                                metadata.cloned(), menu_catalog, menu_confirmation,
-                                                                is_primary_workspace, active,
-                                                            )))
-                                                            .children(sidebar_agents.into_iter().enumerate().map(
-                                                                |(_agent_index, (handle, workspace_id, tab_id, agent_type, visual_state, done_unread, task))| {
-                                                                    let provider_name = if agent_type == "terminal" { "Terminal" } else { native_agent_quota_ui::classic_agent_display_name(&agent_type) };
-                                                                    let duplicate = sibling_agent_counts.get(&agent_type).copied().unwrap_or(0) > 1;
-                                                                    let agent_caption = if duplicate {
-                                                                        format!("{} · {}", provider_name, tab_id.chars().take(6).collect::<String>())
-                                                                    } else {
-                                                                        provider_name.to_owned()
-                                                                    };
-                                                                    let host_title = self.host_pin_snapshots.get(&(workspace_id.clone(), tab_id.clone()))
-                                                                        .filter(|snapshot| snapshot.terminal_session_id.as_deref() == Some(handle.as_str()));
-                                                                    let manual_title = host_title.is_some_and(|snapshot| snapshot.manual_title);
-                                                                    let fallback_title = host_title.and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&agent_caption);
-                                                                    let agent_caption = task.title(show_agent_task_summaries && !manual_title, fallback_title);
-                                                                    let summary = task.inline_progress(show_agent_task_summaries);
-                                                                    let agent_tooltip = if done_unread {
-                                                                        format!("{} · {}", provider_name, tr(agent_ui_locale, "Done (Unread)"))
-                                                                    } else { visual_state.map(|state| state.tooltip(&agent_type, agent_ui_locale))
-                                                                        .unwrap_or_else(|| format!("Open {provider_name}")) };
-                                                                    let mut agent_tooltip = task.tooltip(&agent_tooltip, agent_ui_locale);
-                                                                    if let Some(status) = host_title.and_then(|snapshot| snapshot.title_generation.as_ref()).and_then(|generation| generation.status_label()) {
-                                                                        agent_tooltip.push_str(&format!("\n{}", tr(agent_ui_locale, status)));
-                                                                    }
-                                                                    let agent_title_menu = (handle.clone(), workspace_id.clone(), tab_id.clone());
-                                                                    let has_title_menu = agent_type != "terminal" && host_title.is_some_and(|snapshot| snapshot.title_generation.is_some());
-                                                                    let selected = active_sidebar_session.as_ref().is_some_and(|(h, w, t)|
-                                                                        h == &handle && w == &workspace_id && t == &tab_id);
-                                                                    let closing = self.host_tab_closing.contains(&(handle.clone(), workspace_id.clone(), tab_id.clone()));
-                                                                    let row = div()
-                                                                        .id(gpui::SharedString::from(format!("project-tree-session:{workspace_id}:{tab_id}:{handle}")))
-                                                                        .ml(px(24.0 + depth.min(8) as f32 * 12.0))
-                                                                        .px_2()
-                                                                        .py_1()
-                                                                        .flex()
-                                                                        .items_center()
-                                                                        .gap_2()
-                                                                        .rounded_md()
-                                                                        .when(selected, |row| row.bg(rgb(ACTIVE)))
+                                                                .id(gpui::SharedString::from(format!("project-context-header:{}", group.root.display())))
+                                                                .h(px(height)).w_full().min_w_0().py_1()
+                                                                .flex()
+                                                                .items_center()
+                                                                .gap_1()
+                                                                .cursor_pointer()
+                                                                .child(icon(UiIcon::Folder, 14.0, MUTED))
+                                                                .child(
+                                                                    gpui_kit::component::list::ListItem::new(("project-tree-open", index))
+                                                                        .flex_1().min_w_0().px_1().py_1().text_sm()
                                                                         .cursor_pointer()
-                                                                        .hover(|style| style.bg(rgb(ACTIVE)))
+                                                                        .selected(current)
+                                                                        .accessibility_label(title.clone())
+                                                                        .child(div().min_w_0().truncate()
+                                                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                                            .child(title))
+                                                                        .on_drop(cx.listener(move |this, drag: &SidebarOrderDrag, _, cx| {
+                                                                            this.drop_sidebar_order(
+                                                                                drag, SidebarOrderKind::Project, project_drop_id.clone(),
+                                                                                project_drop_visible_ids.clone(), cx,
+                                                                            );
+                                                                        })))
+                                                                .when(can_reorder_project, |row| row.child(
+                                                                    div()
+                                                                        .id(("project-reorder-grip", index))
+                                                                        .w(px(26.0)).h(px(28.0))
+                                                                        .flex().items_center().justify_center()
+                                                                        .rounded_md()
+                                                                        .hover(|style| style.bg(rgb(ELEVATED)))
                                                                         .tooltip(move |window, cx| {
-                                                                            native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)
+                                                                            gpui_kit::component::tooltip::Tooltip::new(project_hint.clone()).build(window, cx)
                                                                         })
-                                                                        .child(if agent_type == "terminal" { icon(UiIcon::Terminal, 14.0, MUTED).into_any_element() } else { native_agent_quota_ui::quota_provider_icon(&agent_type, 14.0) })
+                                                                        .child(icon(UiIcon::GripVertical, 14.0, MUTED))
+                                                                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, _| {
+                                                                            if let Ok(mut gate) = project_press_gate.lock() {
+                                                                                gate.press(&project_press_key, Instant::now());
+                                                                            }
+                                                                        }))
+                                                                        .on_drag(
+                                                                            SidebarOrderDrag {
+                                                                                kind: SidebarOrderKind::Project,
+                                                                                id: project_drag_id,
+                                                                                generation: sidebar_drag_generation,
+                                                                                hold: project_drag_gate,
+                                                                            },
+                                                                            move |_, _, _, cx| {
+                                                                                let ready = project_preview_gate.lock()
+                                                                                    .map(|mut gate| gate.drag_started(&project_preview_key, Instant::now()))
+                                                                                    .unwrap_or(false);
+                                                                                let caption = if ready {
+                                                                                    format!("↕ {}", project_drag_caption)
+                                                                                } else {
+                                                                                    project_preview_hint.clone()
+                                                                                };
+                                                                                cx.new(|_| TerminalTabDragPreview { label: caption })
+                                                                            },
+                                                                        ),
+                                                                ))
+                                                                .when(group.is_saved, |header| header.child(icon(UiIcon::Pin, 12.0, MUTED)))
+                                                                .child(div().text_xs().text_color(rgb(MUTED)).child(project_workspace_count.to_string()))
+                                                                .child(icon(if *collapsed { UiIcon::ChevronDown } else { UiIcon::ChevronUp }, 14.0, MUTED))
+                                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                                    if !sidebar_search_active && !this.collapsed_project_roots.remove(&fold_root) {
+                                                                        this.collapsed_project_roots.insert(fold_root.clone());
+                                                                    }
+                                                                    cx.notify();
+                                                                }))
+                                                                .when(git_project, |row| row.child(icon_button(("project-create-worktree", index), UiIcon::Add,
+                                                                    "New Workspace in This Project", false)
+                                                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                                                        cx.stop_propagation();
+                                                                        view.open_new_sidebar_workspace(Some(project_create_root.clone()), window, cx);
+                                                                    }))))
+                                                                .context_menu(Self::sidebar_project_context_menu(
+                                                                    cx.entity().downgrade(), project_context_root,
+                                                                    menu_project_id, !current, git_project,
+                                                                )).into_any_element()
+                                                            }
+                                                            SidebarVirtualKind::Section { group, workspace } => {
+                                                                let (row, _) = &groups[group].5[workspace];
+                                                                div().w_full().min_w_0().h(px(height)).pl_3()
+                                                                    .flex().items_center().text_xs().text_color(rgb(MUTED))
+                                                                    .child(div().flex_1().min_w_0().truncate().child(sidebar_section_title(row).unwrap_or_default().to_owned()))
+                                                                    .into_any_element()
+                                                            }
+                                                            SidebarVirtualKind::Workspace { group: group_pos, workspace: child_index } => {
+                                                                let (index, group, _, _, visible_worktree_ids, workspaces) = &groups[group_pos];
+                                                                let index = *index;
+                                                                let (row, has_children) = &workspaces[child_index];
+                                                                let entry = row.entry.clone();
+
+                                                                let depth = row.depth;
+                                                                let is_primary_workspace = entry.is_primary;
+                                                                let target = entry.path.clone();
+                                                                let sidebar_agents = sidebar_agents_by_workspace
+                                                                    .get(&target).map(Vec::as_slice).unwrap_or_default();
+                                                                let workspace_agent_state = sidebar_agents.iter()
+                                                                    .find_map(|(_, _, _, _, state, _, _)| *state);
+                                                                let workspace_done_unread = sidebar_agents.iter().any(|(_, _, _, _, _, unread, _)| *unread);
+
+                                                                let active = workspace_root == target;
+                                                                let menu_root = group.root.clone();
+                                                                let menu_path = target.clone();
+                                                                let fold_path = target.clone();
+                                                                let children_collapsed = !sidebar_search_active
+                                                                    && this.collapsed_worktree_paths.contains(&target);
+                                                                let menu_catalog = sidebar_menu_catalog.clone();
+                                                                let menu_confirmation = sidebar_pending_action.clone();
+                                                                let metadata = workspace_metadata_by_path.get(&target);
+                                                                let workspace_drop_id = metadata.map(|workspace| workspace.id.clone());
+                                                                let workspace_drag_id = workspace_drop_id.clone().unwrap_or_default();
+                                                                let workspace_drop_visible = visible_worktree_ids.clone();
+                                                                let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
+                                                                let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
+                                                                let label = metadata.map(|workspace| workspace.name.clone())
+                                                                    .unwrap_or_else(|| entry.branch.unwrap_or_else(|| {
+                                                                        if entry.detached { "Detached HEAD".into() } else { "Unnamed".into() }
+                                                                    }));
+                                                                let workspace_drag_caption = label.clone();
+                                                                let workspace_hold_key = format!("workspace:{workspace_drag_id}");
+                                                                let workspace_press_key = workspace_hold_key.clone();
+                                                                let workspace_preview_key = workspace_hold_key.clone();
+                                                                let workspace_press_gate = sidebar_reorder_hold.clone();
+                                                                let workspace_preview_gate = sidebar_reorder_hold.clone();
+                                                                let workspace_drag_gate = sidebar_reorder_hold.clone();
+                                                                let workspace_hint = sidebar_reorder_hint.clone();
+                                                                let workspace_preview_hint = sidebar_reorder_hint.clone();
+                                                                let can_reorder_workspace = metadata.is_some() && !sidebar_search_active && !sidebar_filtered
+                                                                    && sidebar_order_prefs.as_ref()
+                                                                        .is_some_and(|prefs| prefs.workspace_is_manual());
+                                                                div()
+                                                                .id(gpui::SharedString::from(format!("project-worktree-header:{}", target.display())))
+                                                                .w_full().min_w_0().h(px(height))
+                                                                .flex().items_center()
+                                                                .child(gpui_kit::component::list::ListItem::new(("project-tree-worktree", index * 128 + child_index))
+                                                                .flex_1().min_w_0()
+                                                                .pl(px(10.0 + depth.min(8) as f32 * 12.0))
+                                                                .pr_1().py_0().h(px(height))
+                                                                .selected(active)
+                                                                .accessibility_label(format!("{} · {}", label, target.display()))
+                                                                .cursor_pointer()
+                                                                .text_sm()
+                                                                .text_color(rgb(if active && !workspace_archived { TEXT } else { MUTED }))
+                                                                .child(
+                                                                    div().min_w_0().w_full().flex().items_center().gap_2()
                                                                         .child(
                                                                             div().w(px(12.0)).h(px(12.0)).flex_shrink_0()
                                                                                 .flex().items_center().justify_center()
-                                                                                .child(if done_unread {
+                                                                                .child(if workspace_done_unread && matches!(workspace_agent_state, Some(AgentVisualState::Done)) {
                                                                                     div().w(px(10.0)).h(px(10.0)).rounded_full().bg(rgb(AGENT_WAITING)).into_any_element()
-                                                                                } else if let Some(state) = visual_state {
+                                                                                } else if let Some(state) = workspace_agent_state {
                                                                                     native_agent_quota_ui::agent_run_indicator(state, 10.0)
                                                                                 } else {
-                                                                                    div().w(px(7.0)).h(px(7.0)).rounded_full()
-                                                                                        .bg(rgb(MUTED)).into_any_element()
+                                                                                    div().w(px(8.0)).h(px(8.0)).rounded_full()
+                                                                                        .bg(rgb(if active { AGENT_DONE } else { MUTED }))
+                                                                                        .into_any_element()
                                                                                 }),
                                                                         )
-                                                                        .child(div().flex_1().min_w_0().flex().flex_col()
-                                                                            .child(div().truncate().text_xs()
-                                                                                .text_color(rgb(if selected { TEXT } else { MUTED })).child(agent_caption))
-                                                                            .when_some(summary, |row, text| row.child(
-                                                                                div().truncate().text_xs().text_color(rgb(MUTED)).child(text)
-                                                                            )))
-                                                                        .when(closing, |row| row.child(div().text_xs().text_color(rgb(MUTED)).child("...")))
+                                                                        .child(div().flex_1().min_w_0().truncate()
+                                                                            .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL })
+                                                                            .child(label))
+                                                                        .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
+                                                                        .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
+                                                                )
+                                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                                    this.switch_workspace(target.clone(), cx);
+                                                                }))
+                                                                .on_drop(cx.listener(move |this, drag: &SidebarOrderDrag, _, cx| {
+                                                                    this.drop_sidebar_order(
+                                                                        drag, SidebarOrderKind::Workspace, workspace_drop_id.clone(),
+                                                                        workspace_drop_visible.clone(), cx,
+                                                                    );
+                                                                })))
+                                                                .when(*has_children && !sidebar_search_active, |row| row.child(
+                                                                    icon_button(("workspace-toggle-children", index * 128 + child_index),
+                                                                        if children_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown },
+                                                                        "Expand or Collapse Child Worktrees", false)
                                                                         .on_click(cx.listener(move |view, _, _, cx| {
-                                                                            view.open_sidebar_agent_tab(
-                                                                                handle.clone(), workspace_id.clone(),
-                                                                                tab_id.clone(), agent_type.clone(), cx,
-                                                                            );
-                                                                        }));
-                                                                    if has_title_menu {
-                                                                        row.context_menu(Self::kit_sidebar_agent_title_menu(
-                                                                            cx.entity().downgrade(), agent_title_menu.0, agent_title_menu.1, agent_title_menu.2,
-                                                                        )).into_any_element()
-                                                                    } else {
-                                                                        row.into_any_element()
-                                                                    }
-                                                                },
-                                                            ))
-                                                    }))
-                                                    .child(if let Some(error) = error {
-                                                        div().text_xs().text_color(rgb(MUTED))
-                                                            .child(format!("Git unavailable: {error}"))
-                                                            .into_any_element()
-                                                    } else {
-                                                        div().h(px(0.0)).into_any_element()
-                                                    })
-                                            })),
+                                                                            if !view.collapsed_worktree_paths.remove(&fold_path) {
+                                                                                view.collapsed_worktree_paths.insert(fold_path.clone());
+                                                                            }
+                                                                            cx.notify();
+                                                                        })),
+                                                                ))
+                                                                .when(can_reorder_workspace, |row| row.child(
+                                                                    div()
+                                                                        .id(("workspace-reorder-grip", index * 128 + child_index))
+                                                                        .w(px(26.0)).h(px(27.0))
+                                                                        .flex().items_center().justify_center()
+                                                                        .rounded_md()
+                                                                        .hover(|style| style.bg(rgb(ELEVATED)))
+                                                                        .tooltip(move |window, cx| {
+                                                                            gpui_kit::component::tooltip::Tooltip::new(workspace_hint.clone()).build(window, cx)
+                                                                        })
+                                                                        .child(icon(UiIcon::GripVertical, 14.0, MUTED))
+                                                                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, _| {
+                                                                            if let Ok(mut gate) = workspace_press_gate.lock() {
+                                                                                gate.press(&workspace_press_key, Instant::now());
+                                                                            }
+                                                                        }))
+                                                                        .on_drag(
+                                                                            SidebarOrderDrag {
+                                                                                kind: SidebarOrderKind::Workspace,
+                                                                                id: workspace_drag_id,
+                                                                                generation: sidebar_drag_generation,
+                                                                                hold: workspace_drag_gate,
+                                                                            },
+                                                                            move |_, _, _, cx| {
+                                                                                let ready = workspace_preview_gate.lock()
+                                                                                    .map(|mut gate| gate.drag_started(&workspace_preview_key, Instant::now()))
+                                                                                    .unwrap_or(false);
+                                                                                let caption = if ready {
+                                                                                    format!("↕ {}", workspace_drag_caption)
+                                                                                } else {
+                                                                                    workspace_preview_hint.clone()
+                                                                                };
+                                                                                cx.new(|_| TerminalTabDragPreview { label: caption })
+                                                                            },
+                                                                        ),
+                                                                ))
+                                                                .context_menu(Self::sidebar_workspace_context_menu(
+                                                                    cx.entity().downgrade(), menu_root, menu_path,
+                                                                    metadata.cloned(), menu_catalog, menu_confirmation,
+                                                                    is_primary_workspace, active,
+                                                                )).into_any_element()
+                                                            }
+                                                            SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {
+                                                                let (index, _, _, _, _, workspaces) = &groups[group_pos];
+                                                                let (row, _) = &workspaces[workspace];
+                                                                let depth = row.depth;
+                                                                let (handle, workspace_id, tab_id, agent_type, visual_state, done_unread, task) =
+                                                                    sidebar_agents_by_workspace[&row.entry.path][agent].clone();
+                                                                let provider_name = if agent_type == "terminal" { "Terminal" } else { native_agent_quota_ui::classic_agent_display_name(&agent_type) };
+                                                                let duplicate = sidebar_agent_counts.get(&row.entry.path).and_then(|counts| counts.get(&agent_type)).copied().unwrap_or(0) > 1;
+                                                                let agent_caption = if duplicate {
+                                                                    format!("{} · {}", provider_name, tab_id.chars().take(6).collect::<String>())
+                                                                } else {
+                                                                    provider_name.to_owned()
+                                                                };
+                                                                let host_title = this.host_pin_snapshots.get(&(workspace_id.clone(), tab_id.clone()))
+                                                                    .filter(|snapshot| snapshot.terminal_session_id.as_deref() == Some(handle.as_str()));
+                                                                let manual_title = host_title.is_some_and(|snapshot| snapshot.manual_title);
+                                                                let fallback_title = host_title.and_then(|snapshot| snapshot.title.as_deref()).unwrap_or(&agent_caption);
+                                                                let agent_caption = task.title(show_agent_task_summaries && !manual_title, fallback_title);
+                                                                let summary = task.inline_progress(show_agent_task_summaries);
+                                                                let agent_tooltip = if done_unread {
+                                                                    format!("{} · {}", provider_name, tr(agent_ui_locale, "Done (Unread)"))
+                                                                } else { visual_state.map(|state| state.tooltip(&agent_type, agent_ui_locale))
+                                                                    .unwrap_or_else(|| format!("Open {provider_name}")) };
+                                                                let mut agent_tooltip = task.tooltip(&agent_tooltip, agent_ui_locale);
+                                                                if let Some(status) = host_title.and_then(|snapshot| snapshot.title_generation.as_ref()).and_then(|generation| generation.status_label()) {
+                                                                    agent_tooltip.push_str(&format!("\n{}", tr(agent_ui_locale, status)));
+                                                                }
+                                                                let agent_title_menu = (handle.clone(), workspace_id.clone(), tab_id.clone());
+                                                                let has_title_menu = agent_type != "terminal" && host_title.is_some_and(|snapshot| snapshot.title_generation.is_some());
+                                                                let selected = active_sidebar_session.as_ref().is_some_and(|(h, w, t)|
+                                                                    h == &handle && w == &workspace_id && t == &tab_id);
+                                                                let closing = this.host_tab_closing.contains(&(handle.clone(), workspace_id.clone(), tab_id.clone()));
+                                                                let row = gpui_kit::component::list::ListItem::new(
+                                                                    format!("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"))
+                                                                    .w_full().min_w_0().h(px(height))
+                                                                    .px_2().py_0()
+                                                                    .selected(selected)
+                                                                    .accessibility_label(agent_caption.clone())
+                                                                    .cursor_pointer()
+                                                                    .tooltip(move |window, cx| {
+                                                                        native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)
+                                                                    })
+                                                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                                                                    .child(if agent_type == "terminal" { icon(UiIcon::Terminal, 14.0, MUTED).into_any_element() } else { native_agent_quota_ui::quota_provider_icon(&agent_type, 14.0) })
+                                                                    .child(
+                                                                        div().w(px(12.0)).h(px(12.0)).flex_shrink_0()
+                                                                            .flex().items_center().justify_center()
+                                                                            .child(if done_unread {
+                                                                                div().w(px(10.0)).h(px(10.0)).rounded_full().bg(rgb(AGENT_WAITING)).into_any_element()
+                                                                            } else if let Some(state) = visual_state {
+                                                                                native_agent_quota_ui::agent_run_indicator(state, 10.0)
+                                                                            } else {
+                                                                                div().w(px(7.0)).h(px(7.0)).rounded_full()
+                                                                                    .bg(rgb(MUTED)).into_any_element()
+                                                                            }),
+                                                                    )
+                                                                    .child(div().flex_1().min_w_0().flex().flex_col()
+                                                                        .child(div().truncate().text_xs()
+                                                                            .text_color(rgb(if selected { TEXT } else { MUTED })).child(agent_caption))
+                                                                        .when_some(summary, |row, text| row.child(
+                                                                            div().truncate().text_xs().text_color(rgb(MUTED)).child(text)
+                                                                        )))
+                                                                    .when(closing, |row| row.child(div().text_xs().text_color(rgb(MUTED)).child("..."))))
+                                                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                                                        view.open_sidebar_agent_tab(
+                                                                            handle.clone(), workspace_id.clone(),
+                                                                            tab_id.clone(), agent_type.clone(), cx,
+                                                                        );
+                                                                    }));
+                                                                let row = if has_title_menu {
+                                                                    row.context_menu(Self::kit_sidebar_agent_title_menu(
+                                                                        cx.entity().downgrade(), agent_title_menu.0, agent_title_menu.1, agent_title_menu.2,
+                                                                    )).into_any_element()
+                                                                } else {
+                                                                    row.into_any_element()
+                                                                };
+                                                                div().w_full().min_w_0().h(px(height)).pl(px(24.0 + depth.min(8) as f32 * 12.0)).child(row).into_any_element()
+                                                            }
+                                                            SidebarVirtualKind::Error { group } => {
+                                                                let error = format!("Git unavailable: {}", groups[group].1.error.as_deref().unwrap_or_default());
+                                                                div().id(("project-tree-error", group)).w_full().min_w_0().h(px(height))
+                                                                    .px_2().flex().items_center().text_xs().text_color(rgb(MUTED))
+                                                                    .child(div().min_w_0().truncate().child(error.clone()))
+                                                                    .tooltip(move |window, cx| {
+                                                                        native_agent_context_ui::build_agent_tooltip(error.clone(), window, cx)
+                                                                    }).into_any_element()
+                                                            }
+                                                        }
+                                                    }).collect::<Vec<_>>()
+                                                },
+                                            ).track_scroll(&self.sidebar_tree_scroll).flex_1().min_h_0().w_full()
+                                        }
                                     ),
                             )
                             .child(
@@ -18637,25 +18648,17 @@ impl Render for Workbench {
                                             .justify_between()
                                             .gap_1()
                                             .child(
-                                                div()
-                                                    .id(("saved-project-open", index))
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .cursor_pointer()
-                                                    .text_sm()
-                                                    .text_color(rgb(if active { TEXT } else { MUTED }))
-                                                    .child(format!("{} {title}", if active { "●" } else { "○" }))
+                                                gpui_kit::component::list::ListItem::new(("saved-project-open", index))
+                                                    .flex_1().min_w_0().h(px(28.0)).py_0().text_sm()
+                                                    .selected(active)
+                                                    .accessibility_label(path.display().to_string())
+                                                    .child(div().min_w_0().truncate().child(title))
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         this.switch_workspace(open_path.clone(), cx);
                                                     })),
                                             )
                                             .child(
-                                                div()
-                                                    .id(("saved-project-unpin", index))
-                                                    .cursor_pointer()
-                                                    .text_xs()
-                                                    .text_color(rgb(MUTED))
-                                                    .child("×")
+                                                sidebar_icon_button(("saved-project-unpin", index), UiIcon::Close, "Unpin project", false)
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         this.unpin_project(&unpin_path, cx);
                                                     })),
@@ -18672,24 +18675,13 @@ impl Render for Workbench {
                                         let title = path.file_name()
                                             .map(|name| name.to_string_lossy().to_string())
                                             .unwrap_or_else(|| path.display().to_string());
-                                        div()
-                                            .id(("project-workspace", index))
-                                            .cursor_pointer()
-                                            .px_1()
-                                            .py_1()
-                                            .hover(|style| style.bg(rgb(ACTIVE)))
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(rgb(if active { TEXT } else { MUTED }))
-                                                    .child(format!("{} {title}", if active { "●" } else { "○" })),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(path.display().to_string()),
-                                            )
+                                        gpui_kit::component::list::ListItem::new(("project-workspace", index))
+                                            .w_full().min_w_0().px_1().py_1()
+                                            .selected(active)
+                                            .accessibility_label(path.display().to_string())
+                                            .child(div().w_full().min_w_0().flex().flex_col().gap_1()
+                                                .child(div().text_sm().truncate().child(title))
+                                                .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(path.display().to_string())))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.switch_workspace(path.clone(), cx);
                                             }))
@@ -18710,23 +18702,15 @@ impl Render for Workbench {
                                             .flex()
                                             .gap_2()
                                             .child(
-                                                div()
-                                                    .id("worktree-refresh")
-                                                    .cursor_pointer()
-                                                    .text_sm()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(if worktree_loading { "Loading…" } else { "↻" })
+                                                sidebar_icon_button("worktree-refresh", UiIcon::Refresh, "Refresh worktrees", false)
+                                                    .disabled(worktree_loading || worktree_busy).loading(worktree_loading)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.refresh_worktrees(cx);
                                                     })),
                                             )
                                             .child(
-                                                div()
-                                                    .id("worktree-add-toggle")
-                                                    .cursor_pointer()
-                                                    .text_sm()
-                                                    .text_color(rgb(TEXT))
-                                                    .child("+ New")
+                                                native_components::choice_button("worktree-add-toggle", "+ New", worktree_create_input.is_some(),
+                                                    !worktree_busy && !self.mcp_workspace_create_busy)
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.toggle_worktree_creator(cx);
                                                     })),
@@ -18744,27 +18728,26 @@ impl Render for Workbench {
                                             .unwrap_or(workspace_root.as_path()).display())))
                                     .child(input)
                                     .child(
-                                        div().id("worktree-create-branch-mode")
-                                            .cursor_pointer().text_xs().text_color(rgb(MUTED))
-                                            .child(if worktree_create_from_existing {
-                                                "Use existing local branch · change"
-                                            } else {
-                                                "Create new local branch · change"
-                                            })
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.worktree_create_from_existing = !this.worktree_create_from_existing;
+                                        ButtonGroup::new("worktree-create-branch-mode").small().outline()
+                                            .disabled(worktree_busy || self.mcp_workspace_create_busy)
+                                            .child(Button::new("worktree-new-branch").label("New branch").selected(!worktree_create_from_existing))
+                                            .child(Button::new("worktree-existing-branch").label("Existing branch").selected(worktree_create_from_existing))
+                                            .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
+                                                if this.worktree_busy || this.mcp_workspace_create_busy { return; }
+                                                match selected.as_slice() {
+                                                    [0] => this.worktree_create_from_existing = false,
+                                                    [1] => this.worktree_create_from_existing = true,
+                                                    _ => return,
+                                                }
                                                 cx.notify();
                                             }))
                                     )
                                     .child(
-                                        div()
-                                            .id("worktree-create-confirm")
-                                            .cursor_pointer()
-                                            .text_sm()
-                                            .text_color(rgb(TEXT))
-                                            .child(if worktree_busy { "Creating…" } else if worktree_create_from_existing {
-                                                "Checkout existing branch into Worktree"
-                                            } else { "Create branch + Worktree" })
+                                        native_components::action_button(
+                                            "worktree-create-confirm",
+                                            if worktree_create_from_existing { "Checkout existing branch into Worktree" } else { "Create branch + Worktree" },
+                                            true, false,
+                                        ).loading(worktree_busy).disabled(worktree_busy || self.mcp_workspace_create_busy)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.create_worktree(cx);
                                             })),
@@ -18800,25 +18783,21 @@ impl Render for Workbench {
                                                     .justify_between()
                                                     .items_center()
                                                     .child(
-                                                        div()
-                                                            .id(("worktree-open", index))
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .cursor_pointer()
-                                                            .text_sm()
-                                                            .text_color(rgb(if is_active { TEXT } else { MUTED }))
-                                                            .child(format!("{} {label}", if is_active { "●" } else { "○" }))
+                                                        gpui_kit::component::list::ListItem::new(("worktree-open", index))
+                                                            .flex_1().min_w_0().py_0().h(px(28.0)).text_sm()
+                                                            .selected(is_active)
+                                                            .accessibility_label(format!("{} · {}", label, target.display()))
+                                                            .child(div().min_w_0().truncate().child(label))
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.switch_workspace(open_path.clone(), cx);
                                                             })),
                                                     )
                                                     .child(if removable {
-                                                        div()
-                                                            .id(("worktree-remove", index))
-                                                            .cursor_pointer()
-                                                            .text_xs()
-                                                            .text_color(rgb(if is_confirm { TEXT } else { MUTED }))
-                                                            .child(if is_confirm { "Confirm" } else { "Remove" })
+                                                        native_components::action_button(
+                                                            ("worktree-remove", index),
+                                                            if is_confirm { "Confirm" } else { "Remove" },
+                                                            false, is_confirm,
+                                                        ).disabled(worktree_busy || self.mcp_workspace_create_busy)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.remove_worktree(remove_path.clone(), cx);
                                                             }))
@@ -18856,19 +18835,9 @@ impl Render for Workbench {
                                     .items_center()
                                     .gap_1()
                                     .child(
-                                        div()
-                                            .id("projects-footer-add-project")
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_md()
-                                            .cursor_pointer()
-                                            .hover(|style| style.bg(rgb(ACTIVE)))
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
+                                        Button::new("projects-footer-add-project").outline().small()
                                             .child(icon(UiIcon::NewFolder, 15.0, TEXT))
-                                            .border_1().border_color(rgb(BORDER))
-                                            .child(div().text_xs().child(tr(self.settings_menu_locale, "Add Project")))
+                                            .label(tr(self.settings_menu_locale, "Add Project"))
                                             .on_click(cx.listener(|view, _, _, cx| {
                                                 view.pick_workspace(cx);
                                             })),
@@ -19280,12 +19249,15 @@ fn main() {
                         // otherwise the source-control file list never repaints.
                         let git_filter_input =
                             cx.new(|cx| QuickOpenInput::with_placeholder("Filter files...", cx));
-                        cx.observe(&git_filter_input, |view: &mut Workbench, _, cx| {
-                            // No invisible selection may survive into a bulk mutation.
-                            view.git_selected_changes.clear();
-                            view.git_selected_folders.clear();
-                            view.git_selection_anchor = None;
-                            view.git_discard_armed = None;
+                        cx.observe(&git_filter_input, |view: &mut Workbench, input, cx| {
+                            let query = input.read(cx).query().to_owned();
+                            // Focus and caret changes are not filter changes.
+                            // Keep selection and viewport stable until the logical set changes.
+                            if query != view.git_sidebar_scroll_filter {
+                                view.git_sidebar_scroll_filter = query;
+                                view.clear_git_change_selection();
+                                view.git_sidebar_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                            }
                             cx.notify();
                         })
                         .detach();                        let explorer_filter_input =
@@ -19325,7 +19297,14 @@ fn main() {
                         let sidebar_search_input = cx.new(|cx| {
                             QuickOpenInput::with_placeholder("Search workspaces", cx)
                         });
-                        cx.observe(&sidebar_search_input, |_, _, cx| cx.notify())
+                        cx.observe(&sidebar_search_input, |view: &mut Workbench, input, cx| {
+                            let query = input.read(cx).query().trim().to_owned();
+                            if query != view.sidebar_tree_scroll_query {
+                                view.sidebar_tree_scroll_query = query;
+                                view.sidebar_tree_scroll.set_offset(gpui::point(px(0.), px(0.)));
+                            }
+                            cx.notify();
+                        })
                             .detach();
                         let global_agent_search_input = cx.new(|cx| {
                             QuickOpenInput::with_placeholder("Search Agents", cx)
@@ -19376,16 +19355,6 @@ fn main() {
                         });
                         cx.observe(&settings_shortcut_search, |_, _, cx| cx.notify())
                             .detach();
-                        let settings_editor_theme_search = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Search syntax themes...", cx)
-                        });
-                        cx.observe(&settings_editor_theme_search, |_, _, cx| cx.notify())
-                            .detach();
-                        let settings_terminal_theme_search = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Search terminal themes...", cx)
-                        });
-                        cx.observe(&settings_terminal_theme_search, |_, _, cx| cx.notify())
-                            .detach();
                         let settings_exclusion_input = cx.new(|cx| {
                             QuickOpenInput::with_placeholder(
                                 "Add directory name (e.g. generated)",
@@ -19416,7 +19385,7 @@ fn main() {
                             explorer_multi_selection: ExplorerMultiSelection::new(model.root()),
                             explorer_preview_active: false,
                             explorer_keyboard_focus: cx.focus_handle(),
-                            explorer_scroll: ScrollHandle::new(),
+                            explorer_scroll: UniformListScrollHandle::new(),
                             explorer_clipboard: None,
                             explorer_drop_busy: false,
                             explorer_drop_request: 0,
@@ -19469,6 +19438,8 @@ fn main() {
                             sidebar_order_busy: false,
                             sidebar_sort_error: None,
                             sidebar_reorder_hold: Arc::new(Mutex::new(SidebarReorderHoldGate::default())),
+                            sidebar_tree_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
+                            sidebar_tree_scroll_query: String::new(),
                             runtime_catalog_error: None,
                             project_settings_project_id: None,
                             project_settings_selected_project_id: None,
@@ -19521,7 +19492,7 @@ fn main() {
                             command_palette_ticket: 0,
                             quick_open_selected_index: 0,
                             quick_open_selection_query: String::new(),
-                            quick_open_results_scroll: ScrollHandle::new(),
+                            quick_open_results_scroll: UniformListScrollHandle::new(),
                             explorer_filter_input,
                             file_index: None,
                             file_index_loading: false,
@@ -19535,13 +19506,15 @@ fn main() {
                             content_worktrees_searched: 0,
                             content_worktrees_skipped: 0,
                             content_loading: false,
-                            content_matches: Vec::new(),
+                            content_matches: Arc::default(),
+                            content_results_scroll: UniformListScrollHandle::new(),
                             content_truncated: false,
                             content_error: None,
                             content_searched_query: String::new(),
                             content_request: 0,
                             references_symbol: None,
-                            references_matches: Vec::new(),
+                            references_matches: Arc::default(),
+                            references_results_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
                             references_loading: false,
                             references_error: None,
                             references_truncated: false,
@@ -19561,6 +19534,8 @@ fn main() {
                             git_trash_loading: false,
                             git_trash_request: 0,
                             git_sidebar_options: GitSidebarOptions::default(),
+                            git_sidebar_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_scroll_filter: String::new(),
 
                             git_advanced_actions_open: false,
                             git_history: None,
@@ -19726,6 +19701,7 @@ fn main() {
                             .as_deref()
                                 == Ok("1"),
                             quota_popover_account: None,
+                            quota_hover_target: None,
                             quota_usage_open: false,
                             quota_usage_days: 7,
                             quota_usage_loading: false,
@@ -19789,8 +19765,6 @@ fn main() {
                             keyboard_settings: Default::default(),
                             keyboard_recording: None,
                             keyboard_recording_error: None,
-                            settings_editor_theme_search,
-                            settings_terminal_theme_search,
                             settings_exclusion_input,
                             settings_font_family_input,
                             settings_font_family_last_synced: String::new(),
@@ -19883,8 +19857,14 @@ fn main() {
                             global_agent_history_request: 0,
                             global_agent_history_status: "Native history search is off until you explicitly opt in".into(),
                             global_agent_history_results: Vec::new(),
+                            global_agent_history_results_revision: 0,
+                            global_agent_history_results_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(48.0)),
+                            global_agent_history_resume_dialog_ticket: 0,
                             global_agent_transcript_target: None,
                             global_agent_transcript_messages: Vec::new(),
+                            global_agent_transcript_list: gpui::ListState::new(0, gpui::ListAlignment::Top, px(64.0)),
+                            global_agent_transcript_message_origin: 0,
+                            global_agent_transcript_dialog_ticket: 0,
                             global_agent_transcript_before: None,
                             global_agent_transcript_busy: false,
                             global_agent_transcript_request: 0,
@@ -19905,9 +19885,9 @@ fn main() {
                             global_agent_show_hidden: false,
                             global_agent_maximized: false,
                             global_agent_collapsed_groups: HashSet::new(),
+                            global_agent_dashboard_lanes: std::cell::RefCell::new(native_global_agents_ui::DashboardLaneBoard::new()),
                             global_agent_needs_review_only: false,
                             global_agent_expanded_timeline: None,
-                            global_agent_actions_expanded: None,
                             agent_completion_acknowledgements: HashMap::new(),
                             global_agent_search_input,
                             global_agent_create_filter_input,
@@ -19988,14 +19968,28 @@ fn main() {
                         workbench.refresh_agent_quotas(false, None, cx);
                         workbench
                     });
-                    // Only the settings recorder intercepts keystrokes; all normal
-                    // key dispatch uses GPUI's versioned Keymap.
+                    // Only the settings recorder and the focused search modal's
+                    // bare navigation keys run before Kit's versioned keymap.
+                    // Detached windows and normal editing keep native dispatch.
                     let recorder = view.downgrade();
                     let recorder_window = window.window_handle();
                     cx.intercept_keystrokes(move |event, window, cx| {
-                        if window.window_handle() == recorder_window
-                            && recorder.upgrade().is_some_and(|view| view.read(cx).keyboard_recording.is_some())
-                            && recorder.update(cx, |view, cx| view.capture_keyboard_recording(event, cx)).unwrap_or(false) {
+                        if window.window_handle() != recorder_window {
+                            return;
+                        }
+                        let Some(owner) = recorder.upgrade() else { return; };
+                        let recording = owner.read(cx).keyboard_recording.is_some();
+                        let handled = if recording {
+                            owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
+                        } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
+                            owner.update(cx, |view, cx| {
+                                view.handle_palette_navigation(key, window, cx)
+                                    || view.handle_quick_open_navigation(key, window, cx)
+                            })
+                        } else {
+                            false
+                        };
+                        if handled {
                             cx.stop_propagation();
                         }
                     }).detach();

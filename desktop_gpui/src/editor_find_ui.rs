@@ -2,6 +2,7 @@
 use super::*;
 use crate::quick_open_ui::QuickOpenInput;
 use alera_gpui_desktop::editor_search::EditorSearch;
+use gpui_kit::component::{button::Button, Sizable as _};
 
 actions!(
     alera_gpui_editor_find,
@@ -50,9 +51,7 @@ impl EditorFindUi {
 
     fn composing(&self, window: &mut Window, cx: &mut App) -> bool {
         [&self.query, &self.replacement].into_iter().any(|input| {
-            input.update(cx, |input, cx| {
-                input.marked_text_range(window, cx).is_some()
-            })
+            !input.update(cx, |input, cx| input.form_action_ready(window, cx))
         })
     }
 }
@@ -66,7 +65,11 @@ impl NativeEditor {
     }
 
     pub(super) fn show_find(&mut self, _: &ShowFind, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.find_ready(window, cx) {
+        // Hidden search fields may still have a pending programmatic value
+        // update. Mount them first rather than blocking Ctrl+F indefinitely.
+        if self.tabs.document().is_none_or(|doc| doc.marked().is_some())
+            || (self.find.visible && !self.find_ready(window, cx))
+        {
             return;
         }
         self.stop_drag();
@@ -294,16 +297,8 @@ fn replace_document(
     }
 }
 
-fn find_button(id: &'static str, label: &'static str, enabled: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .px_2()
-        .py_1()
-        .rounded_sm()
-        .bg(rgb(PANEL_BG))
-        .text_color(rgb(if enabled { EDITOR_TEXT } else { MUTED_TEXT }))
-        .when(enabled, |button| button.cursor_pointer())
-        .child(label)
+fn find_button(id: &'static str, label: &'static str, enabled: bool) -> Button {
+    Button::new(id).outline().small().label(label).disabled(!enabled)
 }
 
 #[cfg(test)]

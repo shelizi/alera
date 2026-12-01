@@ -9,10 +9,36 @@ use alera_gpui_desktop::agent_quota::{
 use alera_gpui_desktop::agent_status_visual::{AgentStateSummary, AgentVisualState};
 use alera_gpui_desktop::native_i18n::tr;
 use alera_gpui_desktop::visual_tokens::FAINT;
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover, progress::Progress, spinner::Spinner, Sizable as _};
 use std::io;
 use std::sync::OnceLock;
+
+/// Keep passive hover previews independent from keyboard-focused popovers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum QuotaHoverTarget {
+    Overview,
+    Account(String),
+}
+
+fn update_quota_hover_target(
+    active: &mut Option<QuotaHoverTarget>,
+    target: QuotaHoverTarget,
+    open: bool,
+    pinned: bool,
+) -> bool {
+    if open && !pinned {
+        if active.as_ref() == Some(&target) {
+            return false;
+        }
+        *active = Some(target);
+        true
+    } else if active.as_ref() == Some(&target) {
+        *active = None;
+        true
+    } else {
+        false
+    }
+}
 
 /// Display provider names as Classic does, instead of Host abbreviations.
 /// Unknown providers keep their original identity and artwork lookup.
@@ -268,6 +294,30 @@ mod quota_ui_tests {
         AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, ELEVATED, FAINT, TEXT,
     };
     use std::sync::OnceLock;
+
+    #[test]
+    fn delayed_hover_close_does_not_clear_newer_account() {
+        use super::{update_quota_hover_target, QuotaHoverTarget};
+        let a = QuotaHoverTarget::Account("claude:a".into());
+        let b = QuotaHoverTarget::Account("codex:b".into());
+        let mut active = None;
+        assert!(update_quota_hover_target(&mut active, a.clone(), true, false));
+        assert!(update_quota_hover_target(&mut active, b.clone(), true, false));
+        assert!(!update_quota_hover_target(&mut active, a, false, false));
+        assert_eq!(active, Some(b.clone()));
+        assert!(update_quota_hover_target(&mut active, b, false, false));
+        assert_eq!(active, None);
+    }
+
+    #[test]
+    fn pinned_quota_popover_rejects_late_hover_open() {
+        use super::{update_quota_hover_target, QuotaHoverTarget};
+        let mut active = None;
+        assert!(!update_quota_hover_target(&mut active, QuotaHoverTarget::Overview, true, true));
+        assert_eq!(active, None);
+        assert!(update_quota_hover_target(&mut active, QuotaHoverTarget::Overview, true, false));
+        assert!(!update_quota_hover_target(&mut active, QuotaHoverTarget::Overview, true, false));
+    }
 
     #[test]
     fn nested_sidebar_agent_names_match_classic_without_losing_unknown_provider() {
@@ -595,21 +645,13 @@ fn quota_hover_value_label(reading: &QuotaReading) -> String {
     }
 }
 
-/// 4px pill. Classic draws the track in `surfaceVariant` on the elevated card.
-fn quota_usage_bar(fraction: f32, color: u32) -> gpui::Div {
-    div()
-        .w_full()
-        .h(px(4.0))
-        .rounded_full()
-        .overflow_hidden()
-        .bg(rgb(PANEL))
-        .child(
-            div()
-                .w(gpui::relative(fraction.clamp(0.0, 1.0)))
-                .h_full()
-                .rounded_full()
-                .bg(rgb(color)),
-        )
+/// Use the Kit's accessible, themed four-pixel progress indicator.
+fn quota_usage_bar(id: impl Into<gpui::ElementId>, label: String, fraction: f32, color: u32) -> Progress {
+    Progress::new(id)
+        .with_size(px(4.0))
+        .value(fraction.clamp(0.0, 1.0) * 100.0)
+        .color(rgb(color))
+        .accessibility_label(label)
 }
 
 /// Status bar uses 8px labels. The all-accounts overview uses 9px. Neither draws a bar.
@@ -635,7 +677,7 @@ fn quota_inline_reading(status: &str, reading: &QuotaReading, label_size: f32) -
         .into_any_element()
 }
 
-fn quota_hover_reading(status: &str, reading: &QuotaReading) -> gpui::AnyElement {
+fn quota_hover_reading(index: usize, status: &str, reading: &QuotaReading) -> gpui::AnyElement {
     let color = quota_reading_color(status, reading);
     let fraction = reading
         .remaining_percent
@@ -674,7 +716,11 @@ fn quota_hover_reading(status: &str, reading: &QuotaReading) -> gpui::AnyElement
                 )),
         )
         .when_some(fraction, |column, fraction| {
-            column.child(quota_usage_bar(fraction, color))
+            column.child(quota_usage_bar(
+                ("quota-remaining-progress", index),
+                format!("{} remaining", reading.full_label),
+                fraction, color,
+            ))
         })
         .child(quota_mono_label(
             9.0,
@@ -725,7 +771,10 @@ fn claude_extra_usage_progress_element(
                         .child(format!("Monthly limit {}", progress.limit_text())),
                 ),
         )
-        .child(quota_usage_bar(progress.used_fraction, color))
+        .child(quota_usage_bar(
+            "quota-extra-spend-progress", "Monthly extra usage spent".into(),
+            progress.used_fraction, color,
+        ))
         .child(
             div()
                 .flex()
@@ -783,6 +832,7 @@ impl Workbench {
         self.quota_error = None;
         self.quota_loading = false;
         self.quota_last_refresh = Instant::now();
+        self.quota_hover_target = None;
         self.quota_popover_open = true;
         self.quota_popover_account = (std::env::var("ALERA_GPUI_QUOTA_VISUAL_FIXTURE").as_deref()
             == Ok("agy"))
@@ -821,19 +871,14 @@ impl Workbench {
         owner: gpui::WeakEntity<Self>,
     ) -> gpui::AnyElement {
         let tooltip = quota_pin_tooltip(pinned, settings_row);
-        div()
-            .id(id)
-            .cursor_pointer()
+        Button::new(id)
+            .ghost()
+            .compact()
             .w(px(22.0))
             .h(px(22.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_sm()
-            .hover(|style| style.bg(rgb(ACTIVE)))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx)
-            })
+            .p_0()
+            .toggled(pinned)
+            .tooltip(tooltip)
             .child(icon(
                 quota_pin_icon(pinned),
                 12.0,
@@ -1077,6 +1122,28 @@ impl Workbench {
         .detach();
     }
 
+    fn change_quota_hover(
+        &mut self, target: QuotaHoverTarget, open: bool, cx: &mut Context<Self>,
+    ) {
+        if update_quota_hover_target(&mut self.quota_hover_target, target, open, self.quota_popover_open) {
+            cx.notify();
+        }
+    }
+
+    /// A removed or unpinned account's hover state must not retain fast polling.
+    pub(super) fn quota_surface_visible(&self) -> bool {
+        self.quota_popover_open || match self.quota_hover_target.as_ref() {
+            Some(QuotaHoverTarget::Overview) => true,
+            Some(QuotaHoverTarget::Account(key)) => {
+                alera_gpui_desktop::agent_quota::status_bar_contains_quota(
+                    &self.quota_snapshots, self.quota_enabled_order.as_deref(),
+                    &self.quota_unpinned_keys(), key,
+                )
+            }
+            None => false,
+        }
+    }
+
     pub(super) fn render_native_quota_status(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let has_data = !self.quota_snapshots.is_empty();
         let empty_status = if self.quota_loading {
@@ -1088,156 +1155,126 @@ impl Workbench {
         };
         let unpinned_keys = self.quota_unpinned_keys();
         let chips = alera_gpui_desktop::agent_quota::status_bar_quotas(
-            &self.quota_snapshots,
-            self.quota_enabled_order.as_deref(),
-            &unpinned_keys,
-        )
-        .into_iter()
-        .enumerate()
-        .map(|(index, snapshot)| {
+            &self.quota_snapshots, self.quota_enabled_order.as_deref(), &unpinned_keys,
+        ).into_iter().map(|snapshot| {
             let readings = snapshot.readings();
             let account_key = snapshot.key();
-            let click_account_key = account_key.clone();
+            let click_key = account_key.clone();
+            let hover_target = QuotaHoverTarget::Account(account_key.clone());
+            let active = !self.quota_popover_open
+                && self.quota_hover_target.as_ref() == Some(&hover_target);
             let profile_label = status_bar_account_label(snapshot, &self.quota_snapshots);
             let reading_chips = if readings.is_empty() {
                 vec![quota_mono_label(
-                    10.0,
-                    gpui::FontWeight::NORMAL,
-                    quota_remaining_color(&snapshot.status, None),
-                    "-".into(),
-                )
-                .into_any_element()]
+                    10.0, gpui::FontWeight::NORMAL,
+                    quota_remaining_color(&snapshot.status, None), "-".into(),
+                ).into_any_element()]
             } else {
-                readings
-                    .iter()
-                    .map(|reading| quota_inline_reading(&snapshot.status, reading, 8.0))
+                readings.iter().map(|reading| quota_inline_reading(&snapshot.status, reading, 8.0))
                     .collect::<Vec<_>>()
             };
-            div()
-                .id(("native-quota-status-provider", index))
-                .h(px(STATUS_BAR_HEIGHT))
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .px(px(6.0))
-                .overflow_hidden()
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(ACTIVE)))
-                .border_r_1()
-                .border_color(rgb(BORDER))
+            let trigger = Button::new(format!("native-quota-status-provider-{account_key}"))
+                .ghost().compact().rounded(px(0.0))
+                .h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().px(px(6.0)).py_0().gap_0()
+                .border_r_1().border_color(rgb(BORDER))
+                .accessibility_label(snapshot.title())
                 .child(quota_provider_icon(&snapshot.provider, 12.0))
-                // Classic puts the provider identity in the icon and only
-                // adds an account alias when it disambiguates accounts.
                 .children(profile_label.map(|label| {
                     quota_mono_label(8.0, gpui::FontWeight::SEMIBOLD, MUTED, label).ml(px(4.0))
                 }))
-                .child(
-                    div()
-                        .ml(px(6.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.0))
-                        .children(reading_chips),
-                )
-                .on_hover(cx.listener(move |view, hovering, _, cx| {
-                    if *hovering {
-                        view.quota_popover_open = true;
-                        view.quota_popover_account = Some(account_key.clone());
-                        view.quota_usage_open = false;
-                        cx.notify();
-                    }
-                }))
+                .child(div().ml(px(6.0)).flex().items_center().gap(px(4.0)).children(reading_chips))
                 .on_click(cx.listener(move |view, _, _, cx| {
+                    view.quota_hover_target = None;
                     view.quota_popover_open = true;
-                    view.quota_popover_account = Some(click_account_key.clone());
+                    view.quota_popover_account = Some(click_key.clone());
                     view.quota_usage_open = false;
                     cx.notify();
+                }));
+            // The standard HoverCard owns pointer dwell, delayed dismissal
+            // and positioning, without transferring keyboard focus.
+            HoverCard::new(format!("native-quota-hover-{account_key}"))
+                .anchor(gpui::Anchor::BottomLeft)
+                .open_delay(Duration::from_millis(300))
+                .close_delay(Duration::from_millis(180))
+                .trigger(trigger)
+                .appearance(active)
+                .on_open_change(cx.listener(move |view, open: &bool, _, cx| {
+                    view.change_quota_hover(hover_target.clone(), *open, cx);
                 }))
-        })
-        .collect::<Vec<_>>();
-        let hover_card = self.quota_popover_account.is_some() && !self.quota_usage_open;
+                .when(active, |card| {
+                    card.w(px(360.0)).p_0().child(
+                        self.render_native_quota_hover_card(vec![snapshot.clone()], cx),
+                    )
+                })
+                .into_any_element()
+        }).collect::<Vec<_>>();
+
+        let pinned = self.quota_popover_open;
+        let account_card = self.quota_popover_account.is_some() && !self.quota_usage_open;
+        let overview_hover = !pinned && self.quota_hover_target == Some(QuotaHoverTarget::Overview);
+        let overview_trigger = Button::new("native-quota-overview")
+            .ghost().compact().rounded(px(0.0))
+            .h(px(STATUS_BAR_HEIGHT)).px(px(6.0)).py_0()
+            .border_r_1().border_color(rgb(BORDER))
+            .accessibility_label("Agent quota overview")
+            .child(quota_gauge_icon());
+        // Keep the interactive Popover mounted at the same anchor even when
+        // closed, so programmatic Settings opens and focus restoration work.
+        let popup = Popover::new("native-quota-anchored-popover")
+            .anchor(gpui::Anchor::BottomLeft)
+            .offset(px(0.0))
+            .open(pinned)
+            .trigger(overview_trigger)
+            .w(px(if account_card { 360.0 } else { 380.0 }))
+            .max_h(px(480.0)).overflow_hidden().p_0()
+            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                view.quota_hover_target = None;
+                view.quota_popover_open = *open;
+                view.quota_popover_account = None;
+                view.quota_usage_open = false;
+                cx.notify();
+            }))
+            .when(pinned, |popup| popup.child(if self.quota_usage_open {
+                self.render_native_usage_overview(404.0, cx)
+            } else {
+                self.render_native_quota_overview(cx)
+            }));
+        // Hover and click share one gauge. While a click-opened popover is
+        // active, the passive wrapper has no visible surface or content.
+        let overview = HoverCard::new("native-quota-overview-hover")
+            .anchor(gpui::Anchor::BottomLeft)
+            .open_delay(Duration::from_millis(300))
+            .close_delay(Duration::from_millis(180))
+            .trigger(popup)
+            .appearance(overview_hover)
+            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                view.change_quota_hover(QuotaHoverTarget::Overview, *open, cx);
+            }))
+            .when(overview_hover, |card| card.w(px(380.0)).p_0().child(
+                self.render_native_quota_overview(cx)
+            ));
         div()
-            .relative()
-            .flex()
-            .min_w_0()
-            .flex_1()
-            .items_center()
-            .h(px(STATUS_BAR_HEIGHT))
+            .flex().min_w_0().flex_1().items_center().h(px(STATUS_BAR_HEIGHT))
+            .child(overview)
             .child(
-                div()
-                    .id("native-quota-overview")
-                    .h(px(STATUS_BAR_HEIGHT))
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .px(px(6.0))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(ACTIVE)))
-                    .border_r_1()
-                    .border_color(rgb(BORDER))
-                    .child(quota_gauge_icon())
-                    .on_hover(cx.listener(|view, hovering, _, cx| {
-                        if *hovering {
-                            view.quota_popover_open = true;
-                            view.quota_popover_account = None;
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.quota_popover_open = !view.quota_popover_open;
-                        view.quota_popover_account = None;
-                        view.quota_usage_open = false;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .id("native-quota-status-scroll")
-                    .min_w_0()
-                    .flex_1()
-                    .h(px(STATUS_BAR_HEIGHT))
-                    .overflow_x_scroll()
-                    .flex()
-                    .items_center()
+                div().id("native-quota-status-scroll")
+                    .min_w_0().flex_1().h(px(STATUS_BAR_HEIGHT))
+                    .overflow_x_scroll().flex().items_center()
                     .children(chips)
-                    .when(!has_data, |row| {
-                        row.child(
-                            quota_mono_label(
-                                10.0,
-                                gpui::FontWeight::NORMAL,
-                                MUTED,
-                                empty_status.into(),
-                            )
-                            .px(px(8.0)),
-                        )
-                    })
+                    .when(!has_data, |row| row.child(
+                        quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, empty_status.into()).px(px(8.0))
+                    ))
                     .child(
-                        div()
-                            .id("native-quota-status-refresh")
-                            .h(px(STATUS_BAR_HEIGHT))
-                            .flex_shrink_0()
-                            .px(px(6.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(ACTIVE)))
-                            .tooltip({
-                                let label = if self.quota_loading {
-                                    "Refreshing Quotas"
-                                } else {
-                                    "Refresh Quotas - Automatically Refreshes Every 5 Minutes"
-                                };
-                                move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(label)
-                                        .build(window, cx)
-                                }
+                        Button::new("native-quota-status-refresh")
+                            .ghost().compact().rounded(px(0.0))
+                            .h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().px(px(6.0)).py_0()
+                            .disabled(self.quota_loading)
+                            .tooltip(if self.quota_loading {
+                                "Refreshing Quotas"
+                            } else {
+                                "Refresh Quotas - Automatically Refreshes Every 5 Minutes"
                             })
-                            .child(icon(
-                                UiIcon::Refresh,
-                                13.0,
-                                if self.quota_loading { FAINT } else { MUTED },
-                            ))
+                            .child(icon(UiIcon::Refresh, 13.0, if self.quota_loading { FAINT } else { MUTED }))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if !view.quota_loading {
                                     view.refresh_agent_quotas(true, None, cx);
@@ -1245,34 +1282,6 @@ impl Workbench {
                             })),
                     ),
             )
-            .when(self.quota_popover_open, |root| {
-                root.child(
-                    div()
-                        .id("native-quota-anchored-popover")
-                        .absolute()
-                        .bottom(px(STATUS_BAR_HEIGHT))
-                        .left(px(0.0))
-                        .w(px(if hover_card { 360.0 } else { 380.0 }))
-                        .max_h(px(480.0))
-                        .overflow_hidden()
-                        .rounded(px(10.0))
-                        .border_1()
-                        .border_color(rgb(BORDER_ACTIVE))
-                        .bg(rgb(ELEVATED))
-                        .shadow_lg()
-                        .child(if self.quota_usage_open {
-                            self.render_native_usage_overview(404.0, cx)
-                        } else {
-                            self.render_native_quota_overview(cx)
-                        })
-                        .on_mouse_down_out(cx.listener(|view, _, _, cx| {
-                            view.quota_popover_open = false;
-                            view.quota_popover_account = None;
-                            view.quota_usage_open = false;
-                            cx.notify();
-                        })),
-                )
-            })
             .into_any_element()
     }
 
@@ -1306,15 +1315,7 @@ impl Workbench {
                             .child("Agent Usage"),
                     )
                     .child(
-                        div()
-                            .id("native-usage-back-to-quotas")
-                            .cursor_pointer()
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .child("Quotas")
+                        native_components::compact_action("native-usage-back-to-quotas", "Quotas", true)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.quota_usage_open = false;
                                 view.quota_popover_account = None;
@@ -1322,15 +1323,12 @@ impl Workbench {
                             })),
                     )
                     .child(
-                        div()
-                            .id("native-usage-close")
-                            .cursor_pointer()
-                            .px_2()
-                            .text_color(rgb(MUTED))
-                            .child("×")
+                        native_components::compact_action("native-usage-close", "×", true).tooltip("Close")
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.quota_usage_open = false;
                                 view.quota_popover_open = false;
+                                view.quota_popover_account = None;
+                                view.quota_hover_target = None;
                                 cx.notify();
                             })),
                     ),
@@ -1341,48 +1339,23 @@ impl Workbench {
                     .items_center()
                     .gap_2()
                     .child(
-                        div()
-                            .id("native-usage-7days")
-                            .cursor_pointer()
-                            .rounded_md()
-                            .bg(rgb(if period == 7 { ACTIVE } else { PANEL }))
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .child("7 days")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if view.quota_usage_days != 7 {
-                                    view.refresh_agent_usage(7, cx);
+                        gpui_kit::component::button::ButtonGroup::new("native-usage-period")
+                            .small().outline().disabled(loading)
+                            .child(Button::new("native-usage-7days").label("7 days").selected(period == 7))
+                            .child(Button::new("native-usage-30days").label("30 days").selected(period == 30))
+                            .on_click(cx.listener(|view, selected: &Vec<usize>, _, cx| {
+                                let days = match selected.as_slice() {
+                                    [0] => 7,
+                                    [1] => 30,
+                                    _ => return,
+                                };
+                                if !view.quota_usage_loading && view.quota_usage_days != days {
+                                    view.refresh_agent_usage(days, cx);
                                 }
                             })),
                     )
                     .child(
-                        div()
-                            .id("native-usage-30days")
-                            .cursor_pointer()
-                            .rounded_md()
-                            .bg(rgb(if period == 30 { ACTIVE } else { PANEL }))
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .child("30 days")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                if view.quota_usage_days != 30 {
-                                    view.refresh_agent_usage(30, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("native-usage-refresh")
-                            .cursor_pointer()
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .px_2()
-                            .py_1()
-                            .text_xs()
-                            .text_color(rgb(if loading { MUTED } else { TEXT }))
-                            .child(if loading { "Loading…" } else { "Refresh" })
+                        native_components::compact_action("native-usage-refresh", "Refresh", !loading).loading(loading)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if !view.quota_usage_loading {
                                     let days = view.quota_usage_days;
@@ -1567,20 +1540,15 @@ impl Workbench {
         } else {
             "Refresh Agent"
         };
-        div()
-            .id(id)
+        Button::new(id)
+            .ghost()
+            .compact()
             .flex_shrink_0()
             .w(px(22.0))
             .h(px(22.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_sm()
-            .cursor_pointer()
-            .hover(|style| style.bg(rgb(ACTIVE)))
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(tooltip).build(window, cx)
-            })
+            .p_0()
+            .disabled(loading)
+            .tooltip(tooltip)
             .child(icon(
                 UiIcon::Refresh,
                 13.0,
@@ -1645,28 +1613,11 @@ impl Workbench {
             .child(div().h(px(1.0)).w_full().bg(rgb(BORDER)))
             .child(
                 div().p(px(8.0)).child(
-                    div()
-                        .id("native-quota-open-usage")
-                        .w_full()
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(8.0))
-                        .rounded_md()
-                        .bg(rgb(PANEL))
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .hover(|style| style.bg(rgb(ACTIVE)))
-                        .child(quota_gauge_icon())
-                        .child(
-                            div()
-                                .text_size(px(13.0))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(rgb(TEXT))
-                                .child("Open Usage"),
-                        )
+                    Button::new("native-quota-open-usage")
+                        .outline().w_full().label("Open Usage").child(quota_gauge_icon())
                         .on_click(cx.listener(|view, _, _, cx| {
+                            view.quota_hover_target = None;
+                            view.quota_popover_open = true;
                             view.quota_usage_open = true;
                             view.quota_popover_account = None;
                             view.refresh_agent_usage(7, cx);
@@ -1860,16 +1811,7 @@ impl Workbench {
                                     })),
                             )
                             .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .px(px(6.0))
-                                    .py(px(2.0))
-                                    .rounded_full()
-                                    .bg(rgb(quota_badge_fill(status_color)))
-                                    .text_size(px(11.0))
-                                    .text_color(rgb(status_color))
-                                    .whitespace_nowrap()
-                                    .child(status_label),
+                                native_components::status_tag(status_label, quota_badge_fill(status_color), status_color),
                             )
                             .child(self.quota_snapshot_refresh_button(
                                 ("native-quota-refresh-account", index),
@@ -1894,8 +1836,8 @@ impl Workbench {
                                 .flex_col()
                                 .gap(px(12.0))
                                 .children(
-                                    visible_readings.iter().map(|reading| {
-                                        quota_hover_reading(&snapshot.status, reading)
+                                    visible_readings.iter().enumerate().map(|(index, reading)| {
+                                        quota_hover_reading(index, &snapshot.status, reading)
                                     }),
                                 )
                                 .children(extra_progress.iter().map(|progress| {

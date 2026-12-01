@@ -4,7 +4,12 @@
 //! owns Unicode indexing and conflict-safe writes. A native uniform_list
 //! virtualizes displayed rows beyond line 600; this still is NOT a full IDE
 //! editor. Mouse and Traditional Chinese IME need independent GUI acceptance.
+use crate::native_components;
 use crate::native_ui_icons::{icon_button, UiIcon};
+use gpui_kit::component::{
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    Disableable as _,
+};
 use alera_gpui_desktop::editor::{
     byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorLineIndex,
 };
@@ -162,7 +167,6 @@ pub struct NativeEditor {
     tabs: EditorTabs,
     syntax: SyntaxHighlightCache,
     show_local_tab_strip: bool,
-    tab_context: Option<EditorSaveGuard>,
     workspace_root: PathBuf,
     picking_save_as: bool,
     single_window_tab: bool,
@@ -240,7 +244,6 @@ impl NativeEditor {
             // Workbench owns the only visible mixed Editor/Terminal/Agent
             // strip. Keep the legacy local row opt-in for standalone views.
             show_local_tab_strip: false,
-            tab_context: None,
             workspace_root,
             picking_save_as: false,
             single_window_tab: false,
@@ -344,7 +347,6 @@ impl NativeEditor {
         if self.show_local_tab_strip != visible {
             self.show_local_tab_strip = visible;
             if !visible {
-                self.tab_context = None;
             }
             cx.notify();
         }
@@ -373,7 +375,6 @@ impl NativeEditor {
     ) -> io::Result<()> {
         self.tabs
             .reload_file_instance(instance, expected_path, confirmed_content)?;
-        self.tab_context = None;
         self.line_geometry.clear();
         self.mouse_selecting = false;
         if self.active_tab_instance() == Some(instance) {
@@ -452,7 +453,6 @@ impl NativeEditor {
 
     pub fn open_scratch(&mut self, root: &Path, cx: &mut Context<Self>) -> io::Result<OpenEffect> {
         let effect = self.tabs.open_scratch(root)?;
-        self.tab_context = None;
         self.workspace_root = root.to_path_buf();
         self.line_geometry.clear();
         self.mouse_selecting = false;
@@ -482,7 +482,6 @@ impl NativeEditor {
     }
 
     pub fn activate_tab(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.tab_context = None;
         if self.tabs.activate(index) {
             self.line_geometry.clear();
             self.mouse_selecting = false;
@@ -610,7 +609,6 @@ impl NativeEditor {
     }
 
     fn on_tab_navigation(&mut self, cx: &mut Context<Self>) {
-        self.tab_context = None;
         self.line_geometry.clear();
         self.mouse_selecting = false;
         self.status = "Switched editor tab".into();
@@ -644,64 +642,59 @@ impl NativeEditor {
         }
     }
 
-    fn show_tab_context(&mut self, index: usize, cx: &mut Context<Self>) {
-        // Flutter right-click targets the clicked tab without changing which
-        // editor is currently focused. Keep the target revision-bound.
-        self.tab_context = self.tabs.tab_guard_at(index);
-        cx.notify();
-    }
-
-    fn close_context_tab(&mut self, cx: &mut Context<Self>) {
-        let index = self
-            .tab_context
-            .as_ref()
-            .and_then(|guard| self.tabs.index_for_guard(guard));
-        self.tab_context = None;
-        if let Some(index) = index {
-            self.close_editor_tab(index, false, cx);
-        } else {
-            cx.notify();
-        }
-    }
-
-    fn close_context_other_tabs(&mut self, cx: &mut Context<Self>) {
-        let index = self
-            .tab_context
-            .as_ref()
-            .and_then(|guard| self.tabs.index_for_guard(guard));
-        self.tab_context = None;
-        if let Some(index) = index {
-            let result = self.tabs.close_clean_others(index);
-            self.status = format!(
-                "Closed {} other tab(s); {} unsaved tab(s) kept",
-                result.closed, result.blocked
-            );
-            self.line_geometry.clear();
-            if !self.tabs.is_empty() {
-                self.reveal_caret();
+    /// A popup is bound to the tab's render-time identity and revision.
+    /// Right-click never selects a different tab, and an old menu cannot
+    /// close a replacement buffer after an edit, move or tab transfer.
+    fn tab_context_menu(
+        owner: gpui::WeakEntity<Self>,
+        guard: Option<EditorSaveGuard>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+        move |mut menu, _, _| {
+            for (label, action) in [
+                ("Close", 0),
+                ("Close Others", 1),
+                ("Close to Right", 2),
+            ] {
+                let owner = owner.clone();
+                let guard = guard.clone();
+                menu = menu.item(PopupMenuItem::new(label)
+                    .disabled(guard.is_none())
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |editor, cx| {
+                            let index = guard.as_ref().and_then(|guard| editor.tabs.index_for_guard(guard));
+                            let Some(index) = index else {
+                                editor.status = "Editor tab changed; reopen its context menu".into();
+                                cx.notify();
+                                return;
+                            };
+                            match action {
+                                0 => editor.close_editor_tab(index, false, cx),
+                                1 | 2 => {
+                                    if editor.single_window_tab {
+                                        editor.status = "Use Move to Main Window before closing this editor".into();
+                                        cx.notify();
+                                        return;
+                                    }
+                                    let report = if action == 1 {
+                                        editor.tabs.close_clean_others(index)
+                                    } else {
+                                        editor.tabs.close_clean_to_right(index)
+                                    };
+                                    let scope = if action == 1 { "other" } else { "right-side" };
+                                    editor.status = format!("Closed {} {scope} tab(s); {} unsaved tab(s) kept", report.closed, report.blocked);
+                                    editor.line_geometry.clear();
+                                    if !editor.tabs.is_empty() {
+                                        editor.reveal_caret();
+                                    }
+                                    cx.notify();
+                                }
+                                _ => {}
+                            }
+                        });
+                    }));
             }
+            menu
         }
-        cx.notify();
-    }
-
-    fn close_context_tabs_to_right(&mut self, cx: &mut Context<Self>) {
-        let index = self
-            .tab_context
-            .as_ref()
-            .and_then(|guard| self.tabs.index_for_guard(guard));
-        self.tab_context = None;
-        if let Some(index) = index {
-            let result = self.tabs.close_clean_to_right(index);
-            self.status = format!(
-                "Closed {} tab(s) to right; {} unsaved tab(s) kept",
-                result.closed, result.blocked
-            );
-            self.line_geometry.clear();
-            if !self.tabs.is_empty() {
-                self.reveal_caret();
-            }
-        }
-        cx.notify();
     }
 
     pub fn tabs_empty(&self) -> bool {
@@ -721,7 +714,6 @@ impl NativeEditor {
         }
         let detached = self.tabs.take_for_pane(instance)?;
         self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
-        self.tab_context = None;
         self.stop_drag();
         self.line_geometry.clear();
         if !self.tabs.is_empty() {
@@ -744,7 +736,6 @@ impl NativeEditor {
         }
         self.tabs.insert_from_pane(detached)?;
         self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
-        self.tab_context = None;
         self.stop_drag();
         self.line_geometry.clear();
         self.reveal_caret();
@@ -768,7 +759,6 @@ impl NativeEditor {
         effect: alera_gpui_desktop::editor_session::CloseEffect,
         cx: &mut Context<Self>,
     ) {
-        self.tab_context = None;
         self.status = effect.status();
         if effect.closed() {
             self.line_geometry.clear();
@@ -1731,12 +1721,8 @@ impl Render for NativeEditor {
                 .on_action(cx.listener(Self::new_untitled_action))
                 .child(self.status.clone())
                 .child(
-                    div()
-                        .id("editor-empty-new-file")
+                    native_components::action_button("editor-empty-new-file", "+ New File", true, false)
                         .mt_3()
-                        .cursor_pointer()
-                        .text_color(rgb(EDITOR_TEXT))
-                        .child("+ New File")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_untitled_tab(window, cx);
                         })),
@@ -1766,10 +1752,8 @@ impl Render for NativeEditor {
             .map(|index| self.tabs.drag_identity_at(index))
             .collect();
         let active_tab = self.tabs.active_index();
-        let context_target = self
-            .tab_context
-            .as_ref()
-            .and_then(|guard| self.tabs.index_for_guard(guard));
+        let tab_count = tab_labels.len();
+        let tab_guards: Vec<_> = (0..tab_count).map(|index| self.tabs.tab_guard_at(index)).collect();
         let status = format!(
             "{} · Ln {} / {} Col {} · {} · Undo {} / Redo {} · {}{}{}",
             self.status,
@@ -1893,12 +1877,6 @@ impl Render for NativeEditor {
                                                     label.title,
                                                     if label.dirty { " ●" } else { "" }
                                                 ))
-                                                .on_mouse_down(
-                                                    MouseButton::Right,
-                                                    cx.listener(move |this, _, _, cx| {
-                                                        this.show_tab_context(index, cx);
-                                                    }),
-                                                )
                                                 .on_mouse_up(
                                                     MouseButton::Middle,
                                                     cx.listener(move |this, _, _, cx| {
@@ -1934,19 +1912,15 @@ impl Render for NativeEditor {
                                                             }
                                                         }
                                                     },
-                                                )),
+                                                ))
+                                                .context_menu(Self::tab_context_menu(cx.entity().downgrade(), tab_guards[index].clone())),
                                         )
                                         .child(
-                                            div()
-                                                .id(("editor-file-tab-close", index))
-                                                .cursor_pointer()
-                                                .text_sm()
-                                                .text_color(rgb(MUTED_TEXT))
-                                                .child(if label.armed {
-                                                    "Confirm"
-                                                } else {
-                                                    "Close"
-                                                })
+                                            native_components::action_button(
+                                                ("editor-file-tab-close", index),
+                                                if label.armed { "Confirm" } else { "Close" },
+                                                false, label.armed,
+                                            ).tab_stop(false)
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.close_editor_tab(index, true, cx);
                                                 })),
@@ -1969,74 +1943,12 @@ impl Render for NativeEditor {
                             ),
                     )
                     .child(
-                        div()
-                            .id("editor-tab-new-file")
-                            .cursor_pointer()
-                            .px_2()
-                            .py_1()
-                            .text_sm()
-                            .child("+ New File")
+                        native_components::compact_action("editor-tab-new-file", "+ New File", true)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.new_untitled_tab(window, cx);
                             })),
                     ),
             )
-            // The actions are shown only for the tab actually right-clicked.
-            // They do not change the active editor and never force-close a
-            // dirty tab. Unlike a platform popup this slim inline menu stays
-            // within GPUI's own tab surface.
-            .child(div().id("editor-tab-context-actions").when(
-                context_target.is_some() && show_local_tab_strip,
-                |menu| {
-                    menu.flex()
-                        .items_center()
-                        .gap_3()
-                        .px_3()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(rgb(MUTED_TEXT))
-                        .bg(rgb(PANEL_BG))
-                        .text_sm()
-                        .child(
-                            div()
-                                .id("editor-tab-context-close")
-                                .cursor_pointer()
-                                .child("Close")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_context_tab(cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("editor-tab-context-close-others")
-                                .cursor_pointer()
-                                .child("Close Others")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_context_other_tabs(cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("editor-tab-context-close-right")
-                                .cursor_pointer()
-                                .child("Close to Right")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_context_tabs_to_right(cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("editor-tab-context-cancel")
-                                .cursor_pointer()
-                                .text_color(rgb(MUTED_TEXT))
-                                .child("Cancel")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.tab_context = None;
-                                    cx.notify();
-                                })),
-                        )
-                },
-            ))
             .child(
                 div()
                     .flex()
@@ -2047,10 +1959,7 @@ impl Render for NativeEditor {
                     .text_color(rgb(MUTED_TEXT))
                     .when(!show_local_tab_strip, |row| row.hidden())
                     .child(
-                        div()
-                            .id("editor-tab-previous")
-                            .cursor_pointer()
-                            .child("◀ Tab")
+                        native_components::compact_action("editor-tab-previous", "◀ Tab", tab_count > 1).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.tabs.activate_previous() {
                                     this.on_tab_navigation(cx);
@@ -2058,10 +1967,7 @@ impl Render for NativeEditor {
                             })),
                     )
                     .child(
-                        div()
-                            .id("editor-tab-next")
-                            .cursor_pointer()
-                            .child("Tab ▶")
+                        native_components::compact_action("editor-tab-next", "Tab ▶", tab_count > 1).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.tabs.activate_next() {
                                     this.on_tab_navigation(cx);
@@ -2069,10 +1975,7 @@ impl Render for NativeEditor {
                             })),
                     )
                     .child(
-                        div()
-                            .id("editor-tab-move-left")
-                            .cursor_pointer()
-                            .child("Move ←")
+                        native_components::compact_action("editor-tab-move-left", "Move ←", active_tab.is_some_and(|index| index > 0)).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(index) = this.tabs.active_index() {
                                     if index > 0 && this.tabs.move_tab(index, index - 1) {
@@ -2083,10 +1986,7 @@ impl Render for NativeEditor {
                             })),
                     )
                     .child(
-                        div()
-                            .id("editor-tab-move-right")
-                            .cursor_pointer()
-                            .child("Move →")
+                        native_components::compact_action("editor-tab-move-right", "Move →", active_tab.is_some_and(|index| index + 1 < tab_count)).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(index) = this.tabs.active_index() {
                                     if this.tabs.move_tab(index, index + 1) {
@@ -2097,19 +1997,13 @@ impl Render for NativeEditor {
                             })),
                     )
                     .child(
-                        div()
-                            .id("editor-tab-close-others")
-                            .cursor_pointer()
-                            .child("Close others")
+                        native_components::compact_action("editor-tab-close-others", "Close others", tab_count > 1).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.close_other_clean_tabs(cx);
                             })),
                     )
                     .child(
-                        div()
-                            .id("editor-tab-close-right")
-                            .cursor_pointer()
-                            .child("Close right")
+                        native_components::compact_action("editor-tab-close-right", "Close right", active_tab.is_some_and(|index| index + 1 < tab_count)).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.close_clean_tabs_to_right(cx);
                             })),
@@ -2187,35 +2081,23 @@ impl Render for NativeEditor {
                             .items_center()
                             .gap_3()
                             .child(
-                                div()
-                                    .id("editor-undo-click")
-                                    .cursor_pointer()
-                                    .text_color(rgb(if undo_count > 0 {
-                                        EDITOR_TEXT
-                                    } else {
-                                        MUTED_TEXT
-                                    }))
-                                    .child("↶ Undo")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if this.doc_mut().undo() {
+                                native_components::compact_action("editor-undo-click", "↶ Undo", undo_count > 0 && !composing)
+                                    .tab_stop(false)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if this.doc().marked().is_none() && this.doc_mut().undo() {
                                             this.edit_result(Ok(()), cx);
                                         }
+                                        window.focus(&this.focus, cx);
                                     })),
                             )
                             .child(
-                                div()
-                                    .id("editor-redo-click")
-                                    .cursor_pointer()
-                                    .text_color(rgb(if redo_count > 0 {
-                                        EDITOR_TEXT
-                                    } else {
-                                        MUTED_TEXT
-                                    }))
-                                    .child("↷ Redo")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if this.doc_mut().redo() {
+                                native_components::compact_action("editor-redo-click", "↷ Redo", redo_count > 0 && !composing)
+                                    .tab_stop(false)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if this.doc().marked().is_none() && this.doc_mut().redo() {
                                             this.edit_result(Ok(()), cx);
                                         }
+                                        window.focus(&this.focus, cx);
                                     })),
                             ),
                     ),

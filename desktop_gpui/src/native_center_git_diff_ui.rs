@@ -296,12 +296,7 @@ impl Workbench {
                             }),
                     )
                     .child(
-                        div()
-                            .id("central-git-diff-close")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child("Close Diff")
+                        native_components::compact_action("central-git-diff-close", "Close Diff", true)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.close_center_git_diff(cx);
                             })),
@@ -323,84 +318,28 @@ impl Workbench {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(if can_previous_page {
-                        div()
-                            .id("central-git-previous-page")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child("Previous page")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.change_center_git_diff_page(false, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Previous page")
-                            .into_any_element()
-                    })
-                    .child(if can_next_page {
-                        div()
-                            .id("central-git-next-page")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child("Next page")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.change_center_git_diff_page(true, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Next page")
-                            .into_any_element()
-                    })
+                    .child(native_components::compact_action("central-git-previous-page", "Previous page", can_previous_page)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.change_center_git_diff_page(false, cx);
+                        })))
+                    .child(native_components::compact_action("central-git-next-page", "Next page", can_next_page)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.change_center_git_diff_page(true, cx);
+                        })))
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(MUTED))
                             .child(format!("Hunk {selected_hunk}/{hunk_count}")),
                     )
-                    .child(if can_previous_hunk {
-                        div()
-                            .id("central-git-previous-hunk")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child("Previous hunk")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.go_to_center_git_hunk(false, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Previous hunk")
-                            .into_any_element()
-                    })
-                    .child(if can_next_hunk {
-                        div()
-                            .id("central-git-next-hunk")
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child("Next hunk")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.go_to_center_git_hunk(true, cx);
-                            }))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Next hunk")
-                            .into_any_element()
-                    }),
+                    .child(native_components::compact_action("central-git-previous-hunk", "Previous hunk", can_previous_hunk)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.go_to_center_git_hunk(false, cx);
+                        })))
+                    .child(native_components::compact_action("central-git-next-hunk", "Next hunk", can_next_hunk)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.go_to_center_git_hunk(true, cx);
+                        }))),
             )
             .child(
                 div()

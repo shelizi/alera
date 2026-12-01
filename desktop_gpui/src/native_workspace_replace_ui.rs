@@ -111,7 +111,7 @@ impl Workbench {
             // Retire any outstanding cross-worktree read-only search.
             self.content_request = self.content_request.wrapping_add(1);
             self.content_loading = false;
-            self.content_matches.clear();
+            self.clear_content_search_matches();
             self.content_error = None;
             self.content_truncated = false;
             self.content_searched_query.clear();
@@ -645,7 +645,7 @@ impl Workbench {
                 view.model.set_status(message);
                 if changed > 0 {
                     view.content_request = view.content_request.wrapping_add(1);
-                    view.content_matches.clear();
+                    view.clear_content_search_matches();
                     view.content_loading = false;
                     view.clear_text_references(cx);
                     view.refresh_git(cx);
@@ -839,16 +839,13 @@ impl Workbench {
                                     .items_center()
                                     .gap_1()
                                     .child(
-                                        div()
-                                            .id(format!("replace-navigate-{file_index}-{index}"))
-                                            .flex_1()
-                                            .min_w_0()
-                                            .cursor_pointer()
-                                            .text_xs()
-                                            .child(format!(
-                                                "{}:{}",
-                                                matched.hit.line, matched.hit.column
-                                            ))
+                                        native_components::compact_action(
+                                            format!("replace-navigate-{file_index}-{index}"),
+                                            format!("{}:{}", matched.hit.line, matched.hit.column),
+                                            !self.workspace_replace_applying(),
+                                        )
+                                            .flex_1().min_w_0()
+                                            .tooltip("Open match in editor")
                                             .on_click(cx.listener(move |view, _, window, cx| {
                                                 if !view.workspace_replace_applying()
                                                     && view.workspace_replace.as_ref().is_some_and(
