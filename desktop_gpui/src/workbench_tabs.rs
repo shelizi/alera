@@ -17,6 +17,8 @@ pub enum WorkbenchTabIdentity {
     GitHistory,
     /// A distinct immutable comparison snapshot, not an editor or Host owner.
     GitFileCompare(u64),
+    /// Immutable two-ref branch range; independent of per-file comparisons.
+    GitBranchCompare(u64),
     /// A pinned, immutable Base/Ours/Theirs conflict view. Never a Git action,
     /// editor document, or Host-owned terminal.
     GitConflictCompare(u64),

@@ -182,6 +182,24 @@ pub struct GitSnapshot {
     pub repository_root: PathBuf,
 }
 
+/// Read local ref names independently of the paged commit graph.
+pub fn local_branch_names(workspace: &Path) -> Result<Vec<String>, String> {
+    let repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;
+    if repo.is_bare() {
+        return Err("A bare repository has no editable working tree".into());
+    }
+    let mut names = Vec::new();
+    for entry in repo.branches(Some(git2::BranchType::Local)).map_err(|e| e.to_string())? {
+        let (branch, _) = entry.map_err(|e| e.to_string())?;
+        if let Some(name) = branch.name().map_err(|e| e.to_string())? {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
 impl GitSnapshot {
     pub fn load(workspace: &Path) -> Result<Self, String> {
         let mut repo = git2::Repository::discover(workspace).map_err(|e| e.to_string())?;

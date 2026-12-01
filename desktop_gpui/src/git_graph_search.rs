@@ -160,6 +160,7 @@ mod tests {
             name: "Feature/Cleanup".into(),
             current: false,
             tip: "abcdef12".into(),
+            oid: "abcdef1234567890".into(),
             remote: false,
             favorite: false,
         }
@@ -169,6 +170,7 @@ mod tests {
             name: "v1.2.3".into(),
             tip: "d00dbeef".into(),
             oid: "d00dbeef0123456789".into(),
+            object_oid: "d00dbeef0123456789".into(),
         }
     }
     fn commit() -> GitCommitRow {
@@ -177,6 +179,7 @@ mod tests {
             short: "abcdef12".into(),
             subject: "Fix staged diff rendering".into(),
             author: "Alice Chen".into(),
+            timestamp: 0,
             parents: 1,
             parent_ids: vec![],
             labels: vec!["refs/heads/main".into()],

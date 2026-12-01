@@ -20,6 +20,7 @@ impl Workbench {
                 WorkbenchTabIdentity::Editor { .. }
                 | WorkbenchTabIdentity::GitHistory
                 | WorkbenchTabIdentity::GitFileCompare(_)
+                | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_) => None,
             })
             .collect();

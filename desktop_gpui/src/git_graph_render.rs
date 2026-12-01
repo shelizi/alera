@@ -7,7 +7,6 @@ use crate::git_graph_search::GitGraphSearch;
 use crate::git_history::{
     GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, MAX_HISTORY_PAGE,
 };
-use std::collections::HashMap;
 use std::ops::Range;
 
 #[derive(Debug, Clone)]
@@ -54,22 +53,12 @@ impl PreparedGitGraph {
             .branches
             .iter()
             .find(|branch| branch.current)
-            .map(|branch| branch.tip.as_str());
-        let mut tags_by_oid: HashMap<&str, Vec<&str>> = HashMap::new();
-        for tag in &history.tags {
-            tags_by_oid
-                .entry(tag.oid.as_str())
-                .or_default()
-                .push(tag.name.as_str());
-        }
+            .map(|branch| branch.oid.as_str());
         let rows = commits
             .into_iter()
             .enumerate()
             .map(|(index, commit)| {
                 let mut labels = commit.labels.clone();
-                if let Some(tags) = tags_by_oid.get(commit.oid.as_str()) {
-                    labels.extend(tags.iter().map(|name| format!("refs/tags/{name}")));
-                }
                 labels.sort_by_key(|label| {
                     if label == &history.current {
                         0
@@ -81,7 +70,7 @@ impl PreparedGitGraph {
                         2
                     }
                 });
-                let is_head = head_tip.is_some_and(|tip| tip == commit.short);
+                let is_head = head_tip.is_some_and(|tip| tip == commit.oid);
                 PreparedGitGraphRow {
                     commit,
                     labels,
@@ -116,7 +105,7 @@ impl PreparedGitGraph {
     }
 
     /// Read only the window supplied by GPUI's uniform_list, even if it spans
-    /// the end of the 512-row page. This mapping never creates UI elements.
+    /// the end of the loaded history page. This mapping never creates UI elements.
     pub fn viewport_indices<'a>(matches: &'a [usize], range: Range<usize>) -> &'a [usize] {
         let start = range.start.min(matches.len());
         let end = range.end.min(matches.len()).max(start);
@@ -141,6 +130,7 @@ mod tests {
                     format!("commit {i}")
                 },
                 author: "Alera tester".into(),
+                timestamp: 0,
                 parents: usize::from(i > 0),
                 parent_ids: if i > 0 {
                     vec![format!("commit-{:04}", i - 1)]
@@ -162,8 +152,10 @@ mod tests {
                 remote: false,
                 favorite: false,
                 tip: format!("{:04}", count.saturating_sub(1)),
+                oid: format!("commit-{:04}", count.saturating_sub(1)),
             }],
             tags: vec![],
+            remotes: vec![],
             commits,
             truncated: false,
             scanned_commits: count,
@@ -231,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn real_git_history_513_commits_loads_and_virtualizes_bounded_512_page() {
+    fn real_git_history_513_commits_can_load_past_old_512_limit() {
         use git2::{Repository, Signature};
         use std::path::Path;
         use std::time::Instant;
@@ -269,10 +261,15 @@ mod tests {
         let history = GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap();
         let load_time = start.elapsed();
         assert_eq!(history.commits.len(), 512);
+        assert!(history.truncated);
+        let expanded = crate::git_history::GitHistoryOptions { max_commits: crate::git_history::next_history_limit(512).unwrap(), ..options };
+        let history = GitHistorySnapshot::load_filtered(dir.path(), &expanded).unwrap();
+        assert_eq!(history.commits.len(), 513);
+        assert!(!history.truncated);
         let start = Instant::now();
         let prepared = PreparedGitGraph::new(&history, Visibility::ShowAll, false);
         let prep_time = start.elapsed();
-        assert_eq!(prepared.rows.len(), 512);
+        assert_eq!(prepared.rows.len(), 513);
         assert!(prepared.topology_error.is_none());
         let matches = prepared.matching_indices(&GitGraphSearch::parse(""), false);
         assert_eq!(
@@ -280,11 +277,11 @@ mod tests {
             20
         );
         assert_eq!(
-            PreparedGitGraph::viewport_indices(&matches, 495..512).len(),
-            17
+            PreparedGitGraph::viewport_indices(&matches, 495..513).len(),
+            18
         );
         println!(
-            "512 Git history page: load={load_time:?}, cached topology={prep_time:?}, visible rows=20/512"
+            "513 Git history page: initial load={load_time:?}, cached topology={prep_time:?}, visible rows=20/513"
         );
     }
 

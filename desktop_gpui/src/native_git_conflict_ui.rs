@@ -366,6 +366,7 @@ impl Workbench {
                 self.active_pinned_conflict = Some(instance);
                 self.git_original_active = false;
                 self.active_git_compare_tab = None;
+                self.active_branch_range_tab = None;
                 self.git_graph_center_open = false;
                 self.mixed_panes.focus_pane(PaneSlot::Primary);
                 self.sync_mixed_tabs(cx);
@@ -518,6 +519,7 @@ impl Workbench {
         self.center_git_diff_hunk = None;
         self.git_original_active = false;
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.active_pinned_conflict = None;
         self.git_graph_center_open = false;
         for scroll in &self.center_git_conflict_scroll {

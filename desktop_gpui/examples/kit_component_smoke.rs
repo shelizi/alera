@@ -42,7 +42,7 @@ use alera_gpui_desktop::{
     project_search::ContentMatch,
     worktree_content_search::{reference_starts_file, WorktreeContentMatch, CONTENT_RESULT_ROW_HEIGHT, REFERENCE_HEADER_HEIGHT, REFERENCE_RESULT_ROW_HEIGHT},
 };
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui::EntityInputHandler;
 use gpui::{
     div, point, prelude::*, px, size, App, Bounds, Context, Entity, Focusable, Keystroke,
@@ -51,10 +51,10 @@ use gpui::{
 };
 use gpui_kit::component::{
     list::ListItem,
-    menu::{ContextMenuExt as _, PopupMenuItem},
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem},
     popover::Popover,
     resizable::{resize_handle, HandleEdge},
-    WindowExt,
+    WindowExt, Sizable as _,
 };
 use quick_open_ui::QuickOpenInput;
 use std::{
@@ -249,12 +249,13 @@ struct BranchPickerFixture {
     viewport: Rc<native_branch_picker_ui::BranchPickerViewport>,
     rows: Rc<Vec<native_branch_picker_ui::BranchPickerRow>>,
     selected: Rc<RefCell<Option<(String, bool)>>>,
+    favorites: Rc<RefCell<std::collections::HashSet<String>>>,
 }
 
 impl BranchPickerFixture {
     fn new() -> Self {
         use native_branch_picker_ui::BranchPickerRow;
-        let mut rows = (0..58).map(|index| BranchPickerRow {
+        let mut rows = (0..340).map(|index| BranchPickerRow {
             name: format!("topic-{index:02}"),
             remote: false,
             label: format!("Local topic-{index:02}"),
@@ -265,6 +266,7 @@ impl BranchPickerFixture {
             viewport: Rc::new(native_branch_picker_ui::BranchPickerViewport::new()),
             rows: Rc::new(rows),
             selected: Rc::new(RefCell::new(None)),
+            favorites: Rc::new(RefCell::new(std::collections::HashSet::new())),
         }
     }
 }
@@ -332,6 +334,9 @@ struct Harness {
     dashboard_measured: Option<DashboardMeasuredFixture>,
     branch_picker: Option<BranchPickerFixture>,
     compared_files: Option<ComparedFilesFixture>,
+    graph_ref_menu_fixture: bool,
+    graph_ref_menu_openings: Vec<&'static str>,
+    graph_ref_menu_actions: Vec<&'static str>,
     project_virtual_scroll: gpui_kit::base::VirtualListScrollHandle,
     virtual_count: usize,
     virtual_row_height: f32,
@@ -344,6 +349,43 @@ struct Harness {
 
 impl Render for Harness {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.graph_ref_menu_fixture {
+            let ref_owner = cx.entity().downgrade();
+            let commit_owner = ref_owner.clone();
+            let overflow_owner = ref_owner.clone();
+            return div().w_full().h_full().p_2().child(
+                div().id("fixture-graph-commit").w(px(420.)).h(px(32.)).flex().items_center().gap_2().px_2()
+                    .child(div().id("fixture-graph-ref").w(px(110.)).h(px(28.)).flex().items_center()
+                        .child("v1.0.0")
+                        .context_menu(move |menu, _, cx| {
+                            let _ = ref_owner.update(cx, |view, _| view.graph_ref_menu_openings.push("tag"));
+                            let owner = ref_owner.clone();
+                            menu.item(PopupMenuItem::new("Tag action").on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |view, _| view.graph_ref_menu_actions.push("tag"));
+                            }))
+                        }))
+                    .child(Button::new("fixture-ref-overflow").small().ghost().label("+81").w(px(58.))
+                        .dropdown_menu(move |menu, window, cx| {
+                            let _ = overflow_owner.update(cx, |view, _| view.graph_ref_menu_openings.push("overflow"));
+                            let owner = overflow_owner.clone();
+                            menu.submenu("Refs 81–81", window, cx, move |menu, _, _| {
+                                let owner = owner.clone();
+                                menu.item(PopupMenuItem::new("Inspect final ref").on_click(move |_, _, cx| {
+                                    let _ = owner.update(cx, |view, _| view.graph_ref_menu_actions.push("overflow-last"));
+                                }))
+                            })
+                        }))
+                    .child(div().flex_1().child("Commit subject"))
+                    .on_click(cx.listener(|view,_,_,_| view.graph_ref_menu_actions.push("commit-click")))
+                    .context_menu(move |menu, _, cx| {
+                        let _ = commit_owner.update(cx, |view, _| view.graph_ref_menu_openings.push("commit"));
+                        let owner = commit_owner.clone();
+                        menu.item(PopupMenuItem::new("Commit action").on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |view, _| view.graph_ref_menu_actions.push("commit"));
+                        }))
+                    })
+            ).into_any_element();
+        }
         if let Some(fixture) = &self.compared_files {
             let mut board = div().flex().gap_3().p_2().h(px(256.)).w_full();
             for center in [true, false] {
@@ -2344,6 +2386,7 @@ fn step(
             let first_focus = Cell::new(true);
             window.open_dialog(cx, move |dialog, window, cx| {
                 let (content, viewport, cancel_input) = owner.upgrade().unwrap().update(cx, |this, cx| {
+                    use native_branch_picker_ui::{FavoriteBranchRow, render_favorite_branch_picker_results};
                     let fixture = this.branch_picker.as_ref().unwrap();
                     let viewport = fixture.viewport.clone();
                     let input = this.query.clone();
@@ -2356,14 +2399,23 @@ fn step(
                     let raw = input.read(cx).query().to_owned();
                     viewport.sync_query(&raw);
                     let query = raw.trim().to_lowercase();
-                    let rows = Rc::new(fixture.rows.iter().filter(|row| row.label.to_lowercase().contains(&query)).cloned().collect::<Vec<_>>());
+                    let rows = fixture.rows.iter().filter(|row| row.label.to_lowercase().contains(&query))
+                        .map(|row| FavoriteBranchRow {
+                            current: row.name == "topic-00" && !row.remote,
+                            favorite: fixture.favorites.borrow().contains(&row.reference()),
+                            branch: row.clone(),
+                        }).collect::<Vec<_>>();
+                    let rows = Rc::new(viewport.entries(rows));
                     let select_viewport = viewport.clone();
                     let select_input = input.clone();
                     let selected = fixture.selected.clone();
+                    let favorites = fixture.favorites.clone();
+                    let favorite_owner = owner.clone();
+                    let tree_owner = owner.clone();
                     let body = div().w_full().h(px(280.)).flex().flex_col().gap_2()
                         .child(input.clone())
-                        .child(native_branch_picker_ui::render_branch_picker_results(
-                            "fixture-branch-results", rows, &viewport,
+                        .child(render_favorite_branch_picker_results(
+                            "fixture-branch-results", rows, &viewport, true, true,
                             move |row, window, cx| {
                                 if select_input.update(cx, |input, cx| input.form_action_ready(window, cx))
                                     && select_viewport.can_select(&raw, select_input.read(cx).query())
@@ -2371,6 +2423,13 @@ fn step(
                                     *selected.borrow_mut() = Some((row.name.clone(), row.remote));
                                 }
                             },
+                            move |row, _, cx| {
+                                let mut favorites = favorites.borrow_mut();
+                                let key = row.branch.reference();
+                                if !favorites.remove(&key) { favorites.insert(key); }
+                                let _ = favorite_owner.update(cx, |_, cx| cx.notify());
+                            },
+                            move |cx| { let _ = tree_owner.update(cx, |_, cx| cx.notify()); },
                         )).into_any_element();
                     (body, viewport, input)
                 });
@@ -2391,34 +2450,85 @@ fn step(
             let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
             check(dialog_active && view.query.read(cx).focus_handle(cx).is_focused(window)
                 && distinct.contains(&0) && distinct.len() <= 12,
-                "Shared branch picker uses a focused Kit dialog and realizes only visible rows")?;
-            println!("BRANCH_PICKER_VIRTUAL rows=60 distinct_requested={}", distinct.len());
-            fixture.viewport.scroll_handle().scroll_to_item_strict(59, gpui::ScrollStrategy::Bottom);
-            model.update(cx, |_, cx| cx.notify());
+                "Favorite branch picker uses a focused Kit dialog and realizes only visible rows")?;
+            println!("FAVORITE_BRANCH_PICKER_VIRTUAL rows=342 distinct_requested={}", distinct.len());
+            let scroll = fixture.viewport.scroll_handle().0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            // The first row is the Current heading and the second is HEAD.
+            let x = bounds.origin.x + bounds.size.width - px(15.);
+            let y = bounds.origin.y + px(45.);
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
         }
         136 => {
             let fixture = model.read(cx).branch_picker.as_ref().unwrap();
-            let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
-            check(distinct.contains(&59) && distinct.len() <= 12,
-                "Shared branch picker reaches final remote ref without realizing all 60")?;
+            check(fixture.favorites.borrow().contains("topic-00") && fixture.selected.borrow().is_none(),
+                "Clicking the star adds a favorite without selecting or switching the branch")?;
+            fixture.viewport.scroll_handle().scroll_to_item_strict(346, gpui::ScrollStrategy::Bottom);
+            fixture.viewport.take_rendered();
+            model.update(cx, |_, cx| cx.notify());
+        }
+        137 => {
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
             let scroll = fixture.viewport.scroll_handle().0.borrow();
             let bounds = scroll.base_handle.bounds();
-            let height = scroll.last_item_size.unwrap().contents.height / 60.;
-            let y = bounds.origin.y + scroll.base_handle.offset().y + height * 59. + height / 2.;
+            let h = scroll.last_item_size.unwrap().contents.height / 347.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + h * 345. + h / 2.;
+            let x = bounds.origin.x + px(25.);
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
+        }
+        138 => {
+            use native_branch_picker_ui::{FavoriteBranchRow, BranchPickerEntry};
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            let entries = fixture.viewport.entries(fixture.rows.iter().map(|row| FavoriteBranchRow {
+                branch: row.clone(), current: row.name == "topic-00" && !row.remote,
+                favorite: fixture.favorites.borrow().contains(&row.reference()),
+            }).collect());
+            check(entries.len() == 346 && matches!(entries.last(),
+                Some(BranchPickerEntry::Folder { key, collapsed: true, .. }) if key == "remote:origin")
+                && fixture.selected.borrow().is_none(),
+                "Clicking remote folder collapses only its descendant, not local refs or selection")?;
+            fixture.viewport.scroll_handle().scroll_to_item_strict(345, gpui::ScrollStrategy::Bottom);
+            model.update(cx, |_, cx| cx.notify());
+        }
+        139 => {
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            let scroll = fixture.viewport.scroll_handle().0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            let h = scroll.last_item_size.unwrap().contents.height / 346.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + h * 345. + h / 2.;
+            let x = bounds.origin.x + px(25.);
+            drop(scroll);
+            click(window, cx, f32::from(x), f32::from(y));
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            fixture.viewport.scroll_handle().scroll_to_item_strict(346, gpui::ScrollStrategy::Bottom);
+            fixture.viewport.take_rendered();
+            model.update(cx, |_, cx| cx.notify());
+        }
+        140 => {
+            let fixture = model.read(cx).branch_picker.as_ref().unwrap();
+            let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
+            check(distinct.contains(&346) && distinct.len() <= 12,
+                "Favorite branch picker reaches the last remote ref without realizing all 342")?;
+            let scroll = fixture.viewport.scroll_handle().0.borrow();
+            let bounds = scroll.base_handle.bounds();
+            let height = scroll.last_item_size.unwrap().contents.height / 347.;
+            let y = bounds.origin.y + scroll.base_handle.offset().y + height * 346. + height / 2.;
             let x = bounds.origin.x + bounds.size.width / 2.;
             drop(scroll);
             click(window, cx, f32::from(x), f32::from(y));
         }
-        137 => {
+        141 => {
             let fixture = model.read(cx).branch_picker.as_ref().unwrap();
             check(fixture.selected.borrow().as_ref() == Some(&("origin/shared".to_owned(), true)),
-                "Branch picker selects exact remote identity despite same local short name")?;
+                "Grouped picker selects exact remote identity despite same local short name")?;
             model.update(cx, |this, cx| {
                 this.query.update(cx, |input, cx| input.set_query("topic-00", cx));
                 cx.notify();
             });
         }
-        138 => {
+        142 => {
             let fixture = model.read(cx).branch_picker.as_ref().unwrap();
             let distinct: std::collections::HashSet<_> = fixture.viewport.take_rendered().into_iter().collect();
             let scroll = fixture.viewport.scroll_handle().0.borrow();
@@ -2427,24 +2537,22 @@ fn step(
             drop(scroll);
             key(window, cx, "enter");
         }
-        139 => {
+        143 => {
             check(window.has_active_dialog(cx), "Branch picker Enter cannot implicitly choose a ref or close")?;
             key(window, cx, "escape");
         }
-        140 => {
+        144 => {
             let dialog_active = window.has_active_dialog(cx);
             let fixture = model.read(cx).branch_picker.as_ref().unwrap();
             check(!dialog_active && !fixture.viewport.is_active(),
                 "Branch picker Escape disarms deferred row callbacks")?;
-        }
-        141 => {
             model.update(cx, |this, cx| {
                 this.dashboard_measured = None;
                 this.compared_files = Some(ComparedFilesFixture::new());
                 cx.notify();
             });
         }
-        142 => {
+        145 => {
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             let distinct: std::collections::HashSet<_> = fixture.requested.borrow().iter().copied().collect();
             let center_count = distinct.iter().filter(|row| row.0).count();
@@ -2457,7 +2565,7 @@ fn step(
             fixture.requested.borrow_mut().clear();
             model.update(cx, |_, cx| cx.notify());
         }
-        143 => {
+        146 => {
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             let distinct: std::collections::HashSet<_> = fixture.requested.borrow().iter().copied().collect();
             check(distinct.contains(&(true, 127)) && !distinct.contains(&(false, 127)),
@@ -2470,7 +2578,7 @@ fn step(
             drop(scroll);
             click(window, cx, f32::from(x), f32::from(y));
         }
-        144 => {
+        147 => {
             use native_compared_file_ui::ComparedFileAction;
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             check(fixture.actions == vec![(true, 127, ComparedFileAction::Preview)],
@@ -2483,7 +2591,7 @@ fn step(
             drop(scroll);
             click(window, cx, f32::from(x), f32::from(y));
         }
-        145 => {
+        148 => {
             use native_compared_file_ui::ComparedFileAction;
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             check(fixture.actions == vec![(true, 127, ComparedFileAction::Preview), (true, 127, ComparedFileAction::Original)],
@@ -2491,7 +2599,7 @@ fn step(
             fixture.sidebar_scroll.scroll_to_item_strict(127, gpui::ScrollStrategy::Bottom);
             model.update(cx, |_, cx| cx.notify());
         }
-        146 => {
+        149 => {
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             let scroll = fixture.sidebar_scroll.0.borrow();
             let bounds = scroll.base_handle.bounds();
@@ -2501,7 +2609,7 @@ fn step(
             drop(scroll);
             click(window, cx, f32::from(x), f32::from(y));
         }
-        147 => {
+        150 => {
             use native_compared_file_ui::ComparedFileAction;
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             check(fixture.actions.last() == Some(&(false, 127, ComparedFileAction::Original)) && fixture.actions.len() == 3,
@@ -2520,12 +2628,65 @@ fn step(
                 cx.notify();
             });
         }
-        148 => {
+        151 => {
             let fixture = model.read(cx).compared_files.as_ref().unwrap();
             let distinct: std::collections::HashSet<_> = fixture.requested.borrow().iter().copied().collect();
             check(distinct.contains(&(true, 0)) && distinct.contains(&(false, 0))
                 && distinct.iter().all(|(_, index)| *index < 2),
                 "Replacement comparison resets both independent viewports and rejects obsolete indices")?;
+        }
+        152 => {
+            model.update(cx, |view, cx| {
+                view.compared_files = None;
+                view.graph_ref_menu_fixture = true;
+                cx.notify();
+            });
+        }
+        153 | 156 => {
+            let position = point(px(if step == 153 { 50. } else { 250. }), px(23.));
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent {
+                position, modifiers: Modifiers::default(), pressed_button: None,
+            }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
+                position, button: MouseButton::Right, modifiers: Modifiers::default(), click_count: 1, first_mouse: false,
+            }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent {
+                position, button: MouseButton::Right, modifiers: Modifiers::default(), click_count: 1,
+            }), cx);
+        }
+        154 => {
+            check(model.read(cx).graph_ref_menu_openings == vec!["tag"], "Nested Graph ref right click opens only ref menu")?;
+            key(window, cx, "down");
+            key(window, cx, "enter");
+        }
+        155 => {
+            check(model.read(cx).graph_ref_menu_actions == vec!["tag"], "Graph ref menu keyboard action does not invoke commit menu")?;
+        }
+        157 => {
+            check(model.read(cx).graph_ref_menu_openings == vec!["tag", "commit"], "Commit subject right click opens only commit menu")?;
+            key(window, cx, "down");
+            key(window, cx, "enter");
+        }
+        158 => {
+            check(model.read(cx).graph_ref_menu_actions == vec!["tag", "commit"], "Graph ref and commit menus dispatch independent targets")?;
+        }
+        159 => {
+            click(window, cx, 150., 23.);
+        }
+        160 => {
+            let view = model.read(cx);
+            check(view.graph_ref_menu_openings == vec!["tag","commit","overflow"] && view.graph_ref_menu_actions == vec!["tag","commit"],
+                "Overflow button opens only its menu, never previews the parent commit")?;
+            key(window,cx,"down");
+            key(window,cx,"right");
+        }
+        161 => {
+            key(window,cx,"down");
+            key(window,cx,"enter");
+        }
+        162 => {
+            check(model.read(cx).graph_ref_menu_actions == vec!["tag","commit","overflow-last"],
+                "Overflow submenu dispatches the exact hidden ref action")?;
         }
         _ => return Err("unexpected fixture step".into()),
     }
@@ -2583,6 +2744,9 @@ fn main() {
                         dashboard_measured: None,
                         branch_picker: None,
                         compared_files: None,
+                        graph_ref_menu_fixture: false,
+                        graph_ref_menu_openings: Vec::new(),
+                        graph_ref_menu_actions: Vec::new(),
                         project_virtual_scroll: gpui_kit::base::VirtualListScrollHandle::new(),
                         virtual_count: 1024,
                         virtual_row_height: 24.,
@@ -2600,7 +2764,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(1000.), px(600.))))
                 .expect("resize hidden smoke window");
             cx.spawn(async move |cx| {
-                for index in 0..=148 {
+                for index in 0..=162 {
                     // Separate event batches to allow GPUI subscriptions and
                     // focus / Popover changes to flush before the next check.
                     cx.background_executor()

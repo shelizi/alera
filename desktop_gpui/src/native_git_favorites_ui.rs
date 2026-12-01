@@ -145,3 +145,88 @@ impl Workbench {
         .detach();
     }
 }
+
+fn renamed_favorite_keys(current: &[String], old: &str, new: &str) -> Vec<String> {
+    if old == new || !current.iter().any(|name|name == old) {return current.to_vec();}
+    // Keep existing new-name pin and every unrelated local/remote pin.
+    // Local keys are short names, remote keys have an explicit namespace.
+    let new_present=current.iter().any(|name|name==new);
+    current.iter().filter_map(|name|{
+        if name==old {if new_present {None} else {Some(new.to_owned())}} else {Some(name.clone())}
+    }).collect()
+}
+
+/// Migrate only the pin that exists in the freshly read Host scope. Never
+/// retry a failed CAS: a concurrent Classic star/unstar must not be undone.
+fn rename_favorite_snapshot(
+    old: &str, new: &str,
+    read: impl FnOnce()->Result<Vec<String>,String>,
+    write: impl FnOnce(&[String],&[String])->Result<Vec<String>,String>,
+) -> Result<(Vec<String>,bool),String> {
+    let current=read()?;
+    // The persisted legacy short-name namespace cannot disambiguate such a
+    // local branch from a fully-qualified remote key. Fail without writing.
+    if old.starts_with("refs/remotes/") || new.starts_with("refs/remotes/") {
+        return Err("Ambiguous favorite key namespace; update the star manually".into());
+    }
+    let next=renamed_favorite_keys(&current,old,new);
+    if current==next {return Ok((current,false));}
+    let saved=write(&current,&next)?;
+    if saved!=next {return Err("Host favorite readback differs; refresh before editing".into());}
+    Ok((saved,true))
+}
+
+pub(super) fn migrate_renamed_git_favorite(
+    root: &std::path::Path, bridge: Option<RuntimeCliBridge>,
+    store: Option<PreviewSessionStore>, old: &str, new: &str,
+) -> Result<(Vec<String>,bool),String> {
+    let bridge=bridge.or_else(||RuntimeCliBridge::discover().ok()).ok_or("Rust Host unavailable")?;
+    let decode=|snapshot:serde_json::Value|serde_json::from_value::<Vec<String>>(snapshot["branches"].clone()).map_err(|_|"Malformed Host favorites readback".to_owned());
+    rename_favorite_snapshot(old,new,||{
+        let snapshot=match store {
+            Some(store) if store.has_legacy_git_favorites(root).map_err(|e|e.to_string())?=>{
+                let legacy=store.load_git_favorites(root).map_err(|e|e.to_string())?;
+                bridge.git_favorites_seed_native(root,&legacy)
+            }
+            _=>bridge.git_favorites_for_workspace(root),
+        }.map_err(|e|e.to_string())?;
+        decode(snapshot)
+    },|expected,next|{
+        decode(bridge.git_favorites_compare_and_set(root,expected,next).map_err(|e|e.to_string())?)
+    })
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+    #[test]
+    fn rename_keeps_unrelated_remote_pins_and_deduplicates_new_name() {
+        let current=vec!["old".into(),"refs/remotes/origin/old".into(),"other".into()];
+        assert_eq!(renamed_favorite_keys(&current,"old","new"),vec!["new","refs/remotes/origin/old","other"]);
+        let current=vec!["old".into(),"new".into(),"other".into()];
+        assert_eq!(renamed_favorite_keys(&current,"old","new"),vec!["new","other"]);
+        assert_eq!(renamed_favorite_keys(&current,"missing","new"),current);
+    }
+    #[test]
+    fn rename_uses_fresh_snapshot_and_one_exact_cas() {
+        let current=vec!["old".into(),"classic-added".into()];
+        let result=rename_favorite_snapshot("old","new",||Ok(current.clone()),|expected,next|{
+            assert_eq!(expected,current);
+            assert_eq!(next,["new","classic-added"]);
+            Ok(next.to_vec())
+        }).unwrap();
+        assert_eq!(result,(vec!["new".into(),"classic-added".into()],true));
+        let result=rename_favorite_snapshot("old","new",||Ok(vec!["classic-added".into()]),|_,_|panic!("unstarred old ref must not be revived")).unwrap();
+        assert_eq!(result,(vec!["classic-added".into()],false));
+    }
+    #[test]
+    fn rename_refuses_conflict_malformed_readback_and_ambiguous_namespace() {
+        let attempts=std::cell::Cell::new(0);
+        let result=rename_favorite_snapshot("old","new",||Ok(vec!["old".into()]),|_,_|{
+            attempts.set(attempts.get()+1);Err("git_favorites_revision_conflict".into())
+        });
+        assert!(result.is_err());assert_eq!(attempts.get(),1);
+        assert!(rename_favorite_snapshot("old","new",||Ok(vec!["old".into()]),|_,_|Ok(vec!["unexpected".into()])).is_err());
+        assert!(rename_favorite_snapshot("refs/remotes/origin/old","new",||Ok(vec!["refs/remotes/origin/old".into()]),|_,_|panic!("ambiguous namespace must not write")).is_err());
+    }
+}

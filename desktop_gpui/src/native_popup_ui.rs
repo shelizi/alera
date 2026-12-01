@@ -598,36 +598,29 @@ impl Workbench {
         }
     }
 
-    /// Kit-owned dropdown retains the keyboard/focus overlay; Alera only
-    /// validates the selected branch against a fresh snapshot before filling
-    /// the input. A selection never performs checkout or merge.
+    /// Shared searchable Kit branch chooser. The footer switches branches;
+    /// Source Control fills its explicit comparison/action target only.
     pub(super) fn render_kit_branch_dropdown(
         &self,
         id: &'static str,
         label: String,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let choices = self.native_branch_choices();
-        let owner = cx.entity().downgrade();
-        native_components::select_trigger(id, label, false)
-            .dropdown_menu(move |mut menu, _, _| {
-                if choices.is_empty() {
-                    menu = menu.label("No local branches yet");
-                }
-                for name in choices.iter().cloned() {
-                    let owner = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                        let _ = owner.update(cx, |view, cx| {
-                            view.select_kit_branch(name.clone(), cx);
-                        });
-                    }));
-                }
-                menu.scrollable(true).max_h(px(320.0))
-            })
+        let mode = if id == "status-branch-picker" { GitGraphBranchPickerMode::StatusSwitch }
+            else { GitGraphBranchPickerMode::SourceControl };
+        let generation = self.workspace_generation;
+        let short = if label.chars().count() > 36 {
+            format!("{}…", label.chars().take(35).collect::<String>())
+        } else { label.clone() };
+        native_components::select_trigger(id, short, false)
+            .compact().tooltip(label)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.open_git_center_branch_picker(mode, generation, window, cx);
+            }))
             .into_any_element()
     }
 
-    fn select_kit_branch(&mut self, branch: String, cx: &mut Context<Self>) {
+    pub(super) fn select_kit_branch(&mut self, branch: String, cx: &mut Context<Self>) {
         if !self
             .native_branch_choices()
             .iter()
@@ -638,7 +631,6 @@ impl Workbench {
             cx.notify();
             return;
         }
-        self.git_merge_armed = None;
         self.git_branch_input
             .update(cx, |input, cx| input.set_query(&branch, cx));
         self.right_sidebar_view = RightSidebarView::Git;
@@ -1141,111 +1133,11 @@ impl Workbench {
         }
     }
 
-    pub(super) fn kit_git_graph_branch_menu(
-        owner: gpui::WeakEntity<Self>,
-        branch: String,
-        remote: bool,
-        current: bool,
-        has_worktree: bool,
-        armed_remote: Option<(String, bool)>,
-        armed_delete: Option<String>,
-    ) -> impl Fn(
-        gpui_kit::component::menu::PopupMenu,
-        &mut Window,
-        &mut Context<gpui_kit::component::menu::PopupMenu>,
-    ) -> gpui_kit::component::menu::PopupMenu
-           + 'static {
-        move |mut menu, _, _| {
-            menu = menu.label(if remote {
-                "Remote branch"
-            } else if current {
-                "Current branch"
-            } else {
-                "Local branch"
-            });
-            let mut actions = vec![("Show branch history", GitGraphBranchMenuAction::History)];
-            if current && !remote {
-                actions.push((
-                    "Rename current worktree branch…",
-                    GitGraphBranchMenuAction::PrepareRename,
-                ));
-            }
-            if !remote && !current {
-                actions.push((
-                    "Compare: changes on selected branch",
-                    GitGraphBranchMenuAction::Compare,
-                ));
-                actions.push((
-                    "Compare: changes on current branch",
-                    GitGraphBranchMenuAction::CompareReverse,
-                ));
-                actions.push((
-                    "Rebase current branch onto this branch (preview)...",
-                    GitGraphBranchMenuAction::PreviewRebase,
-                ));
-                if has_worktree {
-                    actions.push((
-                        "Open existing worktree",
-                        GitGraphBranchMenuAction::OpenWorktree,
-                    ));
-                } else {
-                    actions.push(("Switch to branch", GitGraphBranchMenuAction::Switch));
-                    actions.push((
-                        "Rename inactive branch…",
-                        GitGraphBranchMenuAction::PrepareRename,
-                    ));
-                }
-                actions.push((
-                    if armed_remote.as_ref() == Some(&(branch.clone(), true)) {
-                        "Confirm Pull branch without checkout"
-                    } else {
-                        "Pull branch without checkout (confirm)"
-                    },
-                    GitGraphBranchMenuAction::PullBranch,
-                ));
-                actions.push((
-                    if armed_remote.as_ref() == Some(&(branch.clone(), false)) {
-                        "Confirm Push branch without checkout"
-                    } else {
-                        "Push branch without checkout (confirm)"
-                    },
-                    GitGraphBranchMenuAction::PushBranch,
-                ));
-                if !has_worktree {
-                    actions.push((
-                        if armed_delete.as_deref() == Some(branch.as_str()) {
-                            "Confirm Delete merged local branch"
-                        } else {
-                            "Delete merged local branch (confirm)"
-                        },
-                        GitGraphBranchMenuAction::DeleteMerged,
-                    ));
-                }
-                actions.push((
-                    "Merge into current branch (confirm)",
-                    GitGraphBranchMenuAction::Merge,
-                ));
-            }
-            actions.push(("Copy branch name", GitGraphBranchMenuAction::CopyName));
-            for (title, action) in actions {
-                let owner = owner.clone();
-                let branch = branch.clone();
-                menu = menu.item(PopupMenuItem::new(title).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        view.run_git_graph_branch_menu(branch.clone(), remote, action, cx);
-                    });
-                }));
-            }
-            menu
-        }
-    }
-
-    /// Commit menu only prepares explicit, validated Git operations. The
-    /// actual soft reset is only reachable after a separate double-confirm.
+    /// Commit context actions all use exact, explicitly reviewed targets.
+    /// The menu is scrollable so all actions remain accessible in small windows.
     pub(super) fn kit_git_graph_commit_menu(
         owner: gpui::WeakEntity<Self>,
-        oid: String,
-        subject: String,
+        target: GraphCommitTarget,
         parents: usize,
     ) -> impl Fn(
         gpui_kit::component::menu::PopupMenu,
@@ -1253,7 +1145,9 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, _, _| {
+        move |mut menu, window, _| {
+            let oid = target.source.commit_oid.clone();
+            let subject = target.subject.clone();
             let preview = owner.clone();
             let preview_oid = oid.clone();
             menu = menu.item(PopupMenuItem::new("Preview commit changes").on_click(
@@ -1272,24 +1166,19 @@ impl Workbench {
                     });
                 },
             ));
-            for (title, kind) in [
-                (
-                    "Create local branch at commit…",
-                    alera_gpui_desktop::git_actions::GitCommitRefKind::LocalBranch,
-                ),
-                (
-                    "Create lightweight tag at commit…",
-                    alera_gpui_desktop::git_actions::GitCommitRefKind::LightweightTag,
-                ),
-            ] {
-                let owner = owner.clone();
-                let commit_id = oid.clone();
-                menu = menu.item(PopupMenuItem::new(title).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        view.prepare_git_commit_ref(commit_id.clone(), kind, cx);
-                    });
-                }));
+            if target.scope.is_none() {
+                for operation in [GitGraphNamedOperation::Branch,GitGraphNamedOperation::LightweightTag,GitGraphNamedOperation::AnnotatedTag {message:String::new()},GitGraphNamedOperation::Worktree] {
+                    let owner = owner.clone();
+                    let target = target.clone();
+                    menu = menu.item(PopupMenuItem::new(format!("{}…",operation.label())).on_click(move |_,window,cx|{
+                        let owner = owner.clone();
+                        let target = target.clone();
+                        let operation = operation.clone();
+                        window.defer(cx,move |window,cx|{ let _ = owner.update(cx,|view,cx|view.open_graph_named_dialog(target,operation,window,cx)); });
+                    }));
+                }
             }
+            menu = menu.separator();
             let apply_choices = if parents == 2 {
                 vec![
                     (
@@ -1329,42 +1218,39 @@ impl Workbench {
             } else {
                 Vec::new()
             };
-            for (title, kind, mainline) in apply_choices {
-                let owner = owner.clone();
-                let commit_id = oid.clone();
-                menu = menu.item(PopupMenuItem::new(title).on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |view, cx| {
-                        view.preview_git_commit_apply(commit_id.clone(), kind, mainline, cx);
-                    });
-                }));
+            if target.scope.is_none() {
+                for (title,kind,mainline) in apply_choices {
+                    let owner = owner.clone();
+                    let target = target.clone();
+                    menu = menu.item(PopupMenuItem::new(title).on_click(move |_,window,cx|{
+                        let owner=owner.clone();
+                        let target=target.clone();
+                        window.defer(cx,move |window,cx|{let _=owner.update(cx,|view,cx|view.open_graph_commit_review(target,GitGraphCommitOperation::Apply {kind,mainline},window,cx));});
+                    }));
+                }
             }
-            for (label, mode) in [
-                (
-                    "Soft Reset current branch here (preview)...",
-                    NativeResetMode::Soft,
-                ),
-                (
-                    "Mixed Reset current branch here (preview)...",
-                    NativeResetMode::Mixed,
-                ),
-            ] {
-                let reset_owner = owner.clone();
-                let reset_oid = oid.clone();
-                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                    let _ = reset_owner.update(cx, |view, cx| {
-                        view.preview_git_soft_reset(reset_oid.clone(), mode, cx);
-                    });
-                }));
+            if target.scope.is_none() {
+                for operation in [GitGraphCommitOperation::Checkout, GitGraphCommitOperation::Merge, GitGraphCommitOperation::Rebase, GitGraphCommitOperation::SoftReset, GitGraphCommitOperation::MixedReset, GitGraphCommitOperation::HardReset, GitGraphCommitOperation::Drop] {
+                    if operation == GitGraphCommitOperation::Drop && parents != 1 { continue; }
+                    let owner = owner.clone();
+                    let target = target.clone();
+                    menu = menu.item(PopupMenuItem::new(format!("{}…",operation.label())).on_click(move |_,window,cx|{
+                        let owner = owner.clone();
+                        let target = target.clone();
+                        window.defer(cx,move |window,cx|{
+                            let _ = owner.update(cx,|view,cx| view.open_graph_commit_review(target,operation,window,cx));
+                        });
+                    }));
+                }
             }
-            let create_worktree = owner.clone();
-            let worktree_sha = oid.clone();
-            menu = menu.item(PopupMenuItem::new("Create Worktree at commit…").on_click(
-                move |_, _, cx| {
-                    let _ = create_worktree.update(cx, |view, cx| {
-                        view.prepare_git_worktree_at_commit(worktree_sha.clone(), cx);
-                    });
-                },
-            ));
+            menu = menu.separator();
+            let archive_owner = owner.clone();
+            let archive_target = target.clone();
+            menu = menu.item(PopupMenuItem::new("Create Archive (ZIP / TAR)…").on_click(move |_,window,cx|{
+                let owner = archive_owner.clone();
+                let target = archive_target.clone();
+                window.defer(cx,move |_,cx|{ let _ = owner.update(cx,|view,cx|view.begin_graph_archive(target,cx)); });
+            }));
             let hash = oid.clone();
             menu = menu.item(
                 PopupMenuItem::new("Copy commit hash").on_click(move |_, _, cx| {
@@ -1377,30 +1263,21 @@ impl Workbench {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_subject.clone()));
                 },
             ));
-            menu
+            let height = (f32::from(window.viewport_size().height)-120.).clamp(160.,480.);
+            menu.scrollable(true).max_h(px(height))
         }
     }
 
     pub(super) fn native_branch_choices(&self) -> Vec<String> {
-        let Some(graph) = &self.git_history else {
-            return Vec::new();
-        };
-        let mut branches = graph
-            .branches
-            .iter()
-            .filter(|branch| !branch.remote)
-            .collect::<Vec<_>>();
+        if self.git_snapshot.is_none() || self.git_loading { return Vec::new(); }
+        let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
+        let favorites = &self.git_history_options.favorites;
+        let mut branches = self.git_local_branches.clone();
         branches.sort_by(|left, right| {
-            right
-                .current
-                .cmp(&left.current)
-                .then(right.favorite.cmp(&left.favorite))
-                .then_with(|| left.name.cmp(&right.name))
+            (current == Some(right.as_str())).cmp(&(current == Some(left.as_str())))
+                .then(favorites.contains(right).cmp(&favorites.contains(left)))
+                .then_with(|| left.cmp(right))
         });
         branches
-            .into_iter()
-            .map(|branch| branch.name.clone())
-            .take(80)
-            .collect()
     }
 }

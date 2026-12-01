@@ -16,8 +16,13 @@ mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_git_graph_workbench_smoke;
+mod native_branch_range_ui;
 mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
+mod native_git_ref_menu_ui;
+mod native_git_commit_ops_ui;
+use native_git_commit_ops_ui::GraphCommitTarget;
+use native_git_ref_menu_ui::GraphRefTarget;
 mod native_git_graph_ui;
 mod native_global_agents_ui;
 mod dashboard_lane_ui;
@@ -87,9 +92,9 @@ use alera_gpui_desktop::explorer_selection::{ExplorerMultiSelection, ExplorerNav
 use alera_gpui_desktop::explorer_visibility::ExplorerVisibilityOptions;
 use alera_gpui_desktop::file_search::WorkspaceFileIndex;
 use alera_gpui_desktop::git_actions::{
-    GitActions, GitAmendPreview, GitCommitApplyKind, GitCommitApplyPreview, GitCommitRefKind,
-    GitConflictChoice, GitConflictPlan, GitRebasePreview, GitSoftResetPreview,
-    GitUntrackedTrashCandidate,
+    GitActions, GitAmendPreview, GitCommitApplyKind,
+    GitConflictChoice, GitConflictPlan,
+    GitUntrackedTrashCandidate, GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation,
 };
 use alera_gpui_desktop::git_branch_compare::{
     compare_branch_files, compare_branch_trees, compare_commit_files,
@@ -102,8 +107,8 @@ use alera_gpui_desktop::git_graph_layout::{layout_git_graph, GraphCommit};
 use alera_gpui_desktop::git_graph_render::{PreparedGitGraph, PreparedGitGraphRow};
 use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch};
 use alera_gpui_desktop::git_history::{
-    compare_git_refs, filter_git_branch_picker, preview_commit, GitBranchRow, GitHistoryOptions,
-    GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP, MAX_BRANCHES,
+    compare_git_refs, preview_commit, GitBranchRow, GitTagRow, GitHistoryOptions,
+    GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
 use alera_gpui_desktop::git_inspect::{
@@ -367,17 +372,10 @@ enum GitUiAction {
     CommitSync(String),
     Amend(GitAmendPreview),
     SwitchBranch(String),
-    MergeWithoutConflicts(String),
     Fetch,
-    RenameInactiveBranch(String, String),
-    RenameOwnedBranch(String, String),
-    DeleteMergedBranch(String),
-    CreateCommitRef(GitCommitRefKind, String, String),
-    ApplyCommitPreview(GitCommitApplyPreview),
-    ApplySoftReset(GitSoftResetPreview),
-    ApplyMixedReset(GitSoftResetPreview),
-    ApplyRebase(GitRebasePreview),
-    CreateWorktreeAtCommit(String, String),
+    GraphRefMutation { scope: Option<String>, reference: String, expected: String, mutation: GitGraphRefMutation },
+    ApplyGraphCommit(GitGraphCommitPlan, GitGraphArchiveSource),
+    GraphNamed { source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
     PullSelected(String),
     PushSelected(String),
     StashSave,
@@ -553,7 +551,7 @@ mod g01_source_control_action_tests {
         assert!(GitUiAction::UnstageMany(vec![PathBuf::from("a.txt")]).is_index_only());
         assert!(!GitUiAction::DiscardTracked(vec![PathBuf::from("a.txt")]).is_index_only());
         assert!(!GitUiAction::SwitchBranch("feature".into()).is_index_only());
-        assert!(!GitUiAction::MergeWithoutConflicts("feature".into()).is_index_only());
+        assert!(!super::reviewed_merge_action_for_test().is_index_only());
         assert!(!GitUiAction::Commit("message".into()).is_index_only());
     }
 }
@@ -569,22 +567,38 @@ mod g05_branch_remote_ui_tests {
         assert!(GitUiAction::PushUpstream.is_worktree_independent());
         assert!(GitUiAction::Stage("a.txt".into()).is_worktree_independent());
         assert!(GitUiAction::Unstage("a.txt".into()).is_worktree_independent());
-        assert!(!GitUiAction::MergeWithoutConflicts("topic".into()).is_worktree_independent());
+        assert!(!super::reviewed_merge_action_for_test().is_worktree_independent());
         assert!(!GitUiAction::SwitchBranch("topic".into()).is_worktree_independent());
         assert!(!GitUiAction::PullFfOnly.is_worktree_independent());
         assert!(!GitUiAction::StashSave.is_worktree_independent());
     }
 }
+#[cfg(test)]
+fn reviewed_merge_action_for_test() -> GitUiAction {
+    let oid="a".repeat(40);
+    GitUiAction::ApplyGraphCommit(GitGraphCommitPlan {
+        operation:GitGraphCommitOperation::Merge,head_ref:Some("refs/heads/current".into()),head_oid:"b".repeat(40),
+        target_oid:oid.clone(),target_subject:"Reviewed target".into(),reset_guard:None,replay:Vec::new(),replay_subjects:Vec::new(),
+        commit_apply:None,merge_tree:None,fast_forward:true,
+    },GitGraphArchiveSource{commit_oid:oid,reference:None})
+}
 #[test]
 fn g06_create_commit_worktree_may_proceed_with_unsaved_editor_but_merge_cannot() {
-    let creation = GitUiAction::CreateWorktreeAtCommit("a".repeat(40), "feat/g06-checkout".into());
+    let creation = GitUiAction::GraphNamed { source: GitGraphArchiveSource { commit_oid: "a".repeat(40), reference: None }, operation: GitGraphNamedOperation::Worktree, name: "feat/g06-checkout".into() };
     assert!(creation.is_worktree_independent());
     assert!(!GitUiAction::SwitchBranch("feat/g06-checkout".into()).is_worktree_independent());
     assert!(
-        !GitUiAction::MergeWithoutConflicts("feat/g06-checkout".into()).is_worktree_independent()
+        !reviewed_merge_action_for_test().is_worktree_independent()
     );
 }
 impl GitUiAction {
+    fn deleted_graph_ref(&self) -> Option<&str> {
+        match self {
+            Self::GraphRefMutation { reference, mutation: GitGraphRefMutation::DeleteTag | GitGraphRefMutation::DeleteMergedBranch | GitGraphRefMutation::DeleteRemoteBranch { .. }, .. } => Some(reference),
+            _ => None,
+        }
+    }
+
     /// Index-only Git actions may proceed with a dirty Native Editor.
     /// They stage saved disk bytes, never the unsaved editor buffer.
     fn is_index_only(&self) -> bool {
@@ -599,6 +613,7 @@ impl GitUiAction {
     /// Push transfers committed objects, and commit-based Worktree creation
     /// checks out into an entirely separate managed directory.
     fn is_worktree_independent(&self) -> bool {
+        if let Self::GraphRefMutation { mutation, .. } = self { return mutation.is_worktree_independent(); }
         self.is_index_only()
             || matches!(
                 self,
@@ -607,9 +622,39 @@ impl GitUiAction {
                     | Self::PushSelected(_)
                     | Self::PushUpstream
                     | Self::PublishBranch
-                    | Self::CreateWorktreeAtCommit(_, _)
+                    | Self::GraphNamed { .. }
             )
     }
+}
+
+/// Drop only the exact deleted ref; a same-named tag and local branch are distinct.
+fn reset_deleted_graph_ref(options: &mut GitHistoryOptions, reference: &str) -> bool {
+    let matches = |selected: &str| selected == reference
+        || reference.strip_prefix("refs/heads/").is_some_and(|name| selected == name);
+    let mut changed = false;
+    if options.selected_ref.as_deref().is_some_and(matches) {
+        options.selected_ref = None;
+        options.favorites_only = false;
+        options.all_branches = true;
+        changed = true;
+    }
+    if options.merged_target_ref.as_deref().is_some_and(matches) {
+        options.merged_target_ref = None;
+        changed = true;
+    }
+    changed
+}
+
+#[test]
+fn deleting_graph_ref_resets_only_matching_perspective_and_merge_target() {
+    let mut options = GitHistoryOptions { selected_ref: Some("refs/tags/topic".into()), merged_target_ref: Some("topic".into()), ..Default::default() };
+    assert!(reset_deleted_graph_ref(&mut options, "refs/heads/topic"));
+    assert_eq!(options.selected_ref.as_deref(), Some("refs/tags/topic"));
+    assert!(options.merged_target_ref.is_none());
+    assert!(reset_deleted_graph_ref(&mut options, "refs/tags/topic"));
+    assert!(options.selected_ref.is_none() && options.all_branches);
+    options.selected_ref = Some("refs/remotes/origin/topic".into());
+    assert!(!reset_deleted_graph_ref(&mut options, "refs/heads/topic"));
 }
 
 /// Clear only a successfully submitted Commit or Amend message; keep edits
@@ -645,21 +690,6 @@ enum ConfirmGitAction {
     PushUpstream,
     Sync,
     PublishBranch,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum NativeResetMode {
-    Soft,
-    Mixed,
-}
-
-impl NativeResetMode {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Soft => "Soft",
-            Self::Mixed => "Mixed",
-        }
-    }
 }
 
 impl ConfirmGitAction {
@@ -717,23 +747,25 @@ enum GitGraphBranchPickerMode {
     Perspective,
     MergeTarget,
     Compare,
+    StatusSwitch,
+    SourceControl,
+}
+
+impl GitGraphBranchPickerMode {
+    fn local_inventory(self) -> bool {
+        matches!(self, Self::StatusSwitch | Self::SourceControl)
+    }
+
+    fn allows_favorites(self) -> bool {
+        self.local_inventory() || self == Self::Perspective
+    }
 }
 
 /// Shared actions for branch context menus in the Native Git Graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GitGraphBranchMenuAction {
-    History,
-    Compare,
-    CompareReverse,
-    PreviewRebase,
-    PrepareRename,
-    DeleteMerged,
-    PullBranch,
-    PushBranch,
     OpenWorktree,
     Switch,
-    Merge,
-    CopyName,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1066,6 +1098,8 @@ struct Workbench {
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
+    git_local_branches: Vec<String>,
+    git_graph_selected_commit: Option<String>,
     git_original_tabs: GitOriginalTabs,
     git_original_active: bool,
     git_original_request: u64,
@@ -1108,29 +1142,7 @@ struct Workbench {
     git_history_request: u64,
     /// Cancels the previous background Graph scan when a newer view wins.
     git_history_cancel: Arc<AtomicBool>,
-    git_merge_armed: Option<String>,
     git_graph_remote_armed: Option<(String, bool)>, // true = Pull, false = Push
-    git_branch_delete_armed: Option<String>,
-    git_commit_ref_target: Option<(String, GitCommitRefKind)>,
-    git_commit_ref_armed: Option<(String, GitCommitRefKind, String)>,
-    git_commit_apply_preview: Option<GitCommitApplyPreview>,
-    git_commit_apply_armed: bool,
-    git_commit_apply_loading: bool,
-    git_commit_apply_request: u64,
-    git_soft_reset_preview: Option<GitSoftResetPreview>,
-    git_soft_reset_armed: bool,
-    git_soft_reset_mode: NativeResetMode,
-    git_soft_reset_loading: bool,
-    git_soft_reset_request: u64,
-    git_rebase_preview: Option<GitRebasePreview>,
-    git_rebase_armed: bool,
-    git_rebase_loading: bool,
-    git_rebase_request: u64,
-    git_worktree_commit_target: Option<String>,
-    git_worktree_commit_armed: Option<(String, String)>,
-    git_worktree_commit_input: Entity<QuickOpenInput>,
-    git_rename_source: Option<String>,
-    git_rename_armed: Option<(String, String)>,
     git_sensitive_armed: Option<ConfirmGitAction>,
     git_conflict_preview: Option<GitConflictPlan>,
     git_conflict_choices: HashMap<String, GitConflictChoice>,
@@ -1157,8 +1169,6 @@ struct Workbench {
     git_amend_loading: bool,
     git_amend_request: u64,
     git_branch_input: Entity<QuickOpenInput>,
-    git_rename_input: Entity<QuickOpenInput>,
-    git_commit_ref_input: Entity<QuickOpenInput>,
     git_action_busy: bool,
     git_action_request: u64,
     git_action_status: String,
@@ -1168,6 +1178,7 @@ struct Workbench {
     git_error: Option<String>,
     git_diff: Option<String>,
     git_branch_comparison: Option<Arc<BranchFileComparison>>,
+    git_branch_comparison_root: Option<PathBuf>,
     git_branch_compare_loading: bool,
     /// Central Graph compares immutable branch tips; sidebar preserves merge-base mode.
     git_graph_compare_center: bool,
@@ -1182,6 +1193,9 @@ struct Workbench {
     git_graph_compare_scroll: UniformListScrollHandle,
     git_graph_compare_files_scroll: UniformListScrollHandle,
     git_sidebar_compare_files_scroll: UniformListScrollHandle,
+    git_sidebar_branch_scroll: UniformListScrollHandle,
+    git_sidebar_tag_scroll: UniformListScrollHandle,
+    git_sidebar_ref_filter: Option<(GitGraphRefTab, String)>,
     git_diff_loading: bool,
     git_diff_request: u64,
     git_file_diff_paging: Option<GitFileDiffPaging>,
@@ -1212,6 +1226,10 @@ struct Workbench {
     >,
     /// Explicitly selected view-only compare, independent of Editor/Host.
     active_git_compare_tab: Option<u64>,
+    git_branch_range_tabs: Vec<native_branch_range_ui::NativeBranchRangeTab>,
+    active_branch_range_tab: Option<u64>,
+    next_branch_range_id: u64,
+    git_branch_range_draft: Option<native_branch_range_ui::BranchRangeDraft>,
     /// A temporary, read-only center projection; never owns or replaces an
     /// Editor buffer, mixed tab or Host Terminal session.
     center_git_diff_source: Option<native_action_dialog_ui::GitDialogFileSource>,
@@ -1567,6 +1585,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.explorer_context_menu = None;
         self.git_original_active = false;
         self.explorer_selection = Some(path.to_path_buf());
@@ -2541,6 +2560,7 @@ impl Workbench {
     /// workbench's active mixed tab.
     fn focus_editor_instance(&mut self, pane: PaneSlot, instance: u64, cx: &mut Context<Self>) {
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         if let Some(owner) = self.editor_for_pane(pane) {
             owner.update(cx, |editor, cx| {
                 editor.activate_tab_instance(instance, cx);
@@ -3375,8 +3395,12 @@ impl Workbench {
         self.git_loading = true;
         self.git_error = None;
         cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move { GitSnapshot::load(&root) })
+            let (result, local_branches) = cx
+                .background_spawn(async move {
+                    let snapshot = GitSnapshot::load(&root);
+                    let branches = alera_gpui_desktop::git_inspect::local_branch_names(&root);
+                    (snapshot, branches)
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation {
@@ -3389,6 +3413,7 @@ impl Workbench {
                     return;
                 }
                 view.git_loading = false;
+                view.git_local_branches = if result.is_ok() { local_branches.unwrap_or_default() } else { Vec::new() };
                 match result {
                     Ok(snapshot) => {
                         view.git_snapshot = Some(snapshot);
@@ -3507,12 +3532,12 @@ impl Workbench {
             return;
         }
         let current = self.git_history_options.max_commits.max(HISTORY_PAGE_STEP);
-        if current >= MAX_HISTORY_PAGE {
+        let Some(next) = alera_gpui_desktop::git_history::next_history_limit(current) else {
             self.git_action_status = "Maximum bounded Git Graph history reached".into();
             cx.notify();
             return;
-        }
-        self.git_history_options.max_commits = (current + HISTORY_PAGE_STEP).min(MAX_HISTORY_PAGE);
+        };
+        self.git_history_options.max_commits = next;
         self.refresh_git_history(cx);
     }
 
@@ -3711,117 +3736,8 @@ impl Workbench {
             cx.notify();
             return;
         }
-        if !matches!(
-            action,
-            GitGraphBranchMenuAction::PullBranch | GitGraphBranchMenuAction::PushBranch
-        ) {
-            self.git_graph_remote_armed = None;
-        }
-        let reference = if remote {
-            format!("refs/remotes/{branch}")
-        } else {
-            branch.clone()
-        };
+        self.git_graph_remote_armed = None;
         match action {
-            GitGraphBranchMenuAction::History => self.set_git_history_ref(Some(reference), cx),
-            GitGraphBranchMenuAction::CopyName => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(branch));
-            }
-            GitGraphBranchMenuAction::Compare => {
-                if !remote {
-                    self.compare_git_branch_files(branch, CompareDirection::CurrentToSelected, cx);
-                }
-            }
-            GitGraphBranchMenuAction::CompareReverse => {
-                if !remote {
-                    self.compare_git_branch_files(branch, CompareDirection::SelectedToCurrent, cx);
-                }
-            }
-            GitGraphBranchMenuAction::PreviewRebase => {
-                if !remote {
-                    self.preview_git_rebase(branch, cx);
-                }
-            }
-            GitGraphBranchMenuAction::PrepareRename => {
-                let owning_worktree = self
-                    .worktrees
-                    .iter()
-                    .find(|entry| entry.branch.as_deref() == Some(branch.as_str()));
-                let current_owner = owning_worktree.is_some_and(|entry| {
-                    entry.path == self.model.root()
-                        && !entry.locked
-                        && !entry.prunable
-                        && !entry.detached
-                });
-                if remote || self.git_action_busy || (owning_worktree.is_some() && !current_owner) {
-                    self.git_action_status =
-                        "A checked-out branch can only be renamed from its own live worktree"
-                            .into();
-                    cx.notify();
-                    return;
-                }
-                self.git_commit_ref_target = None;
-                self.git_commit_ref_armed = None;
-                self.git_rename_source = Some(branch.clone());
-                self.git_rename_armed = None;
-                self.git_rename_input
-                    .update(cx, |input, cx| input.clear(cx));
-                self.git_action_status = format!(
-                    "Rename {branch}: enter the new branch name below Git Graph, then confirm twice."
-                );
-                cx.notify();
-            }
-            GitGraphBranchMenuAction::DeleteMerged => {
-                if remote
-                    || self.git_action_busy
-                    || self
-                        .worktrees
-                        .iter()
-                        .any(|entry| entry.branch.as_deref() == Some(branch.as_str()))
-                {
-                    self.git_branch_delete_armed = None;
-                    self.git_action_status =
-                        "Delete only an inactive, merged local branch with no worktree owner"
-                            .into();
-                    cx.notify();
-                    return;
-                }
-                if self.git_branch_delete_armed.as_deref() == Some(branch.as_str()) {
-                    self.git_branch_delete_armed = None;
-                    self.run_git_action(GitUiAction::DeleteMergedBranch(branch), cx);
-                } else {
-                    self.git_branch_delete_armed = Some(branch.clone());
-                    self.git_action_status = format!(
-                        "Delete local branch '{branch}'? Only a branch already merged into current HEAD can be deleted. Reopen its Git Graph menu and choose Confirm Delete. Remote refs and working files stay unchanged.");
-                    cx.notify();
-                }
-            }
-            GitGraphBranchMenuAction::PullBranch | GitGraphBranchMenuAction::PushBranch => {
-                if remote || self.git_action_busy {
-                    return;
-                }
-                let pull = action == GitGraphBranchMenuAction::PullBranch;
-                let pending = (branch.clone(), pull);
-                if self.git_graph_remote_armed.as_ref() == Some(&pending) {
-                    self.git_graph_remote_armed = None;
-                    self.run_git_action(
-                        if pull {
-                            GitUiAction::PullSelected(branch)
-                        } else {
-                            GitUiAction::PushSelected(branch)
-                        },
-                        cx,
-                    );
-                } else {
-                    self.git_graph_remote_armed = Some(pending);
-                    self.git_action_status = format!(
-                        "Confirm {} for {branch}: reopen its Git Graph menu and select Confirm {}. Only its configured upstream is used; no checkout, force push or merge.",
-                        if pull { "Pull" } else { "Push" },
-                        if pull { "Pull" } else { "Push" },
-                    );
-                    cx.notify();
-                }
-            }
             GitGraphBranchMenuAction::OpenWorktree => {
                 if remote || !self.open_graph_branch_worktree(&branch, cx) {
                     self.model.set_status(
@@ -3838,18 +3754,6 @@ impl Workbench {
                     self.run_git_action(GitUiAction::SwitchBranch(branch), cx);
                 }
             }
-            GitGraphBranchMenuAction::Merge => {
-                if remote {
-                    return;
-                }
-                self.git_branch_input
-                    .update(cx, |input, cx| input.set_query(&branch, cx));
-                self.git_merge_armed = Some(branch.clone());
-                self.git_action_status = format!(
-                    "Merge prepared for {branch}. Review source branch, then press Confirm Merge in Source Control."
-                );
-                cx.notify();
-            }
         }
     }
 
@@ -3865,553 +3769,6 @@ impl Workbench {
             self.save_mixed_pane_layout(cx);
         }
         self.refresh_git_history(cx);
-    }
-
-    fn prepare_git_worktree_at_commit(&mut self, oid: String, cx: &mut Context<Self>) {
-        if self.git_action_busy
-            || !self
-                .git_history
-                .as_ref()
-                .is_some_and(|history| history.commits.iter().any(|row| row.oid == oid))
-        {
-            self.git_action_status = "Commit is stale or Git is busy; refresh Graph".into();
-            cx.notify();
-            return;
-        }
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_armed = false;
-        self.git_commit_apply_loading = false;
-        self.git_commit_apply_request = self.git_commit_apply_request.wrapping_add(1);
-        self.git_commit_ref_target = None;
-        self.git_commit_ref_armed = None;
-        self.git_rename_source = None;
-        self.git_rename_armed = None;
-        self.git_worktree_commit_target = Some(oid.clone());
-        self.git_worktree_commit_armed = None;
-        self.git_worktree_commit_input
-            .update(cx, |input, cx| input.clear(cx));
-        self.git_action_status = format!(
-            "New Worktree at {}: enter a new branch name and confirm twice.",
-            &oid[..8]
-        );
-        cx.notify();
-    }
-
-    fn confirm_git_worktree_at_commit(&mut self, cx: &mut Context<Self>) {
-        let Some(oid) = self.git_worktree_commit_target.clone() else {
-            return;
-        };
-        let branch = self
-            .git_worktree_commit_input
-            .read(cx)
-            .query()
-            .trim()
-            .to_owned();
-        if self.git_action_busy || branch.is_empty() {
-            self.git_action_status = "Enter a new Worktree branch name before confirming".into();
-            cx.notify();
-            return;
-        }
-        if !self
-            .git_history
-            .as_ref()
-            .is_some_and(|history| history.commits.iter().any(|row| row.oid == oid))
-        {
-            self.git_worktree_commit_armed = None;
-            self.git_action_status = "Commit is stale; refresh and select again".into();
-            cx.notify();
-            return;
-        }
-        let pending = (oid.clone(), branch.clone());
-        if self.git_worktree_commit_armed.as_ref() != Some(&pending) {
-            self.git_worktree_commit_armed = Some(pending);
-            self.git_action_status = format!("Confirm creating managed Worktree '{branch}' at {}. Click Confirm again; current workspace is untouched.", &oid[..8]);
-            cx.notify();
-            return;
-        }
-        self.git_worktree_commit_armed = None;
-        self.run_git_action(GitUiAction::CreateWorktreeAtCommit(oid, branch), cx);
-    }
-
-    fn cancel_git_worktree_at_commit(&mut self, cx: &mut Context<Self>) {
-        self.git_worktree_commit_target = None;
-        self.git_worktree_commit_armed = None;
-        self.git_worktree_commit_input
-            .update(cx, |input, cx| input.clear(cx));
-        cx.notify();
-    }
-
-    fn preview_git_commit_apply(
-        &mut self,
-        oid: String,
-        kind: GitCommitApplyKind,
-        mainline: u32,
-        cx: &mut Context<Self>,
-    ) {
-        if self.git_action_busy
-            || self.git_commit_apply_loading
-            || !self
-                .git_history
-                .as_ref()
-                .is_some_and(|history| history.commits.iter().any(|row| row.oid == oid))
-        {
-            self.git_action_status = "Git Graph commit selection is stale or Git is busy".into();
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.git_action_status =
-                "Save unsaved editor buffers before previewing a commit operation".into();
-            cx.notify();
-            return;
-        }
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.git_commit_apply_request = self.git_commit_apply_request.wrapping_add(1);
-        let ticket = self.git_commit_apply_request;
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_armed = false;
-        self.git_commit_apply_loading = true;
-        self.git_soft_reset_request = self.git_soft_reset_request.wrapping_add(1);
-        self.git_soft_reset_preview = None;
-        self.git_soft_reset_armed = false;
-        self.git_soft_reset_loading = false;
-        self.git_rebase_request = self.git_rebase_request.wrapping_add(1);
-        self.git_rebase_preview = None;
-        self.git_rebase_armed = false;
-        self.git_rebase_loading = false;
-        self.git_commit_ref_target = None;
-        self.git_commit_ref_armed = None;
-        self.git_worktree_commit_target = None;
-        self.git_worktree_commit_armed = None;
-        self.git_rename_source = None;
-        self.git_rename_armed = None;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let git = GitActions::open(&root)?;
-                    git.preview_commit_apply_with_mainline(&oid, kind, mainline)
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation
-                    || view.git_commit_apply_request != ticket
-                {
-                    return;
-                }
-                view.git_commit_apply_loading = false;
-                match result {
-                    Ok(plan) => {
-                        view.git_action_status = format!(
-                            "{} preview: {} file(s) on {}. Review paths then confirm twice.",
-                            kind.label(),
-                            plan.changed_paths.len(),
-                            plan.current_branch
-                        );
-                        view.git_commit_apply_preview = Some(plan);
-                    }
-                    Err(error) => {
-                        view.git_commit_apply_preview = None;
-                        view.git_action_status =
-                            format!("{} preview refused: {error}", kind.label());
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn confirm_git_commit_apply(&mut self, cx: &mut Context<Self>) {
-        let Some(preview) = self.git_commit_apply_preview.clone() else {
-            return;
-        };
-        if self.git_action_busy || self.git_commit_apply_loading {
-            self.git_action_status = "Finish the current Git operation first".into();
-            cx.notify();
-            return;
-        }
-        if !self.git_history.as_ref().is_some_and(|history| {
-            history
-                .commits
-                .iter()
-                .any(|row| row.oid == preview.source_oid)
-        }) {
-            self.git_commit_apply_preview = None;
-            self.git_commit_apply_armed = false;
-            self.git_action_status = "Git Graph commit is stale; refresh and preview again".into();
-            cx.notify();
-            return;
-        }
-        if !self.git_commit_apply_armed {
-            self.git_commit_apply_armed = true;
-            self.git_action_status = format!(
-                "Confirm {} of {} onto {} ({} changed files). Click Confirm again to create a commit.",
-                preview.kind.label(), &preview.source_oid[..8],
-                preview.current_branch, preview.changed_paths.len());
-            cx.notify();
-            return;
-        }
-        self.git_commit_apply_armed = false;
-        self.run_git_action(GitUiAction::ApplyCommitPreview(preview), cx);
-    }
-
-    fn cancel_git_commit_apply(&mut self, cx: &mut Context<Self>) {
-        self.git_commit_apply_request = self.git_commit_apply_request.wrapping_add(1);
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_loading = false;
-        self.git_commit_apply_armed = false;
-        cx.notify();
-    }
-
-    fn preview_git_soft_reset(
-        &mut self,
-        oid: String,
-        mode: NativeResetMode,
-        cx: &mut Context<Self>,
-    ) {
-        if self.git_action_busy
-            || !self
-                .git_history
-                .as_ref()
-                .is_some_and(|history| history.commits.iter().any(|row| row.oid == oid))
-        {
-            self.git_action_status = "Reset target is stale or Git is busy".into();
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.git_action_status = "Save unsaved editor buffers before reset preview".into();
-            cx.notify();
-            return;
-        }
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.git_soft_reset_request = self.git_soft_reset_request.wrapping_add(1);
-        let request = self.git_soft_reset_request;
-        self.git_soft_reset_preview = None;
-        self.git_soft_reset_armed = false;
-        self.git_soft_reset_mode = mode;
-        self.git_soft_reset_loading = true;
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_armed = false;
-        self.git_commit_apply_request = self.git_commit_apply_request.wrapping_add(1);
-        self.git_rebase_request = self.git_rebase_request.wrapping_add(1);
-        self.git_rebase_preview = None;
-        self.git_rebase_armed = false;
-        self.git_rebase_loading = false;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    GitActions::open(&root)?.preview_soft_reset(&oid)
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation
-                    || view.git_soft_reset_request != request
-                {
-                    return;
-                }
-                view.git_soft_reset_loading = false;
-                match result {
-                    Ok(preview) => {
-                        view.git_action_status = format!(
-                            "{} Reset preview: {} unpublished commit(s) on {}. Review and confirm twice.",
-                            mode.label(), preview.removed_commits, preview.current_branch
-                        );
-                        view.git_soft_reset_preview = Some(preview);
-                    }
-                    Err(error) => {
-                        view.git_soft_reset_preview = None;
-                        view.git_action_status = format!("{} Reset preview refused: {error}", mode.label());
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn confirm_git_soft_reset(&mut self, cx: &mut Context<Self>) {
-        let Some(preview) = self.git_soft_reset_preview.clone() else {
-            return;
-        };
-        if self.git_action_busy || self.git_soft_reset_loading {
-            self.git_action_status = "Finish the current Git operation first".into();
-            cx.notify();
-            return;
-        }
-        if !self.git_history.as_ref().is_some_and(|history| {
-            history
-                .commits
-                .iter()
-                .any(|row| row.oid == preview.target_oid)
-        }) {
-            self.cancel_git_soft_reset(cx);
-            self.git_action_status = "Git Graph changed; refresh and preview reset again".into();
-            cx.notify();
-            return;
-        }
-        if !self.git_soft_reset_armed {
-            self.git_soft_reset_armed = true;
-            self.git_action_status = format!(
-                "Confirm {} Reset {} from {} to {} ({} commit(s)). {} Click Confirm again.",
-                self.git_soft_reset_mode.label(),
-                preview.current_branch,
-                &preview.current_oid[..8],
-                &preview.target_oid[..8],
-                preview.removed_commits,
-                match self.git_soft_reset_mode {
-                    NativeResetMode::Soft => "Index and files remain unchanged.",
-                    NativeResetMode::Mixed => "Index changes, working files remain unchanged.",
-                },
-            );
-            cx.notify();
-            return;
-        }
-        self.git_soft_reset_armed = false;
-        self.run_git_action(
-            match self.git_soft_reset_mode {
-                NativeResetMode::Soft => GitUiAction::ApplySoftReset(preview),
-                NativeResetMode::Mixed => GitUiAction::ApplyMixedReset(preview),
-            },
-            cx,
-        );
-    }
-
-    fn cancel_git_soft_reset(&mut self, cx: &mut Context<Self>) {
-        self.git_soft_reset_request = self.git_soft_reset_request.wrapping_add(1);
-        self.git_soft_reset_preview = None;
-        self.git_soft_reset_loading = false;
-        self.git_soft_reset_armed = false;
-        cx.notify();
-    }
-
-    fn preview_git_rebase(&mut self, branch: String, cx: &mut Context<Self>) {
-        if self.git_action_busy {
-            self.git_action_status = "Finish the current Git operation first".into();
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.git_action_status = "Save unsaved editor buffers before Rebase preview".into();
-            cx.notify();
-            return;
-        }
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.git_rebase_request = self.git_rebase_request.wrapping_add(1);
-        let request = self.git_rebase_request;
-        self.git_rebase_preview = None;
-        self.git_rebase_armed = false;
-        self.git_rebase_loading = true;
-        self.git_soft_reset_request = self.git_soft_reset_request.wrapping_add(1);
-        self.git_soft_reset_preview = None;
-        self.git_soft_reset_armed = false;
-        self.git_commit_apply_request = self.git_commit_apply_request.wrapping_add(1);
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_armed = false;
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                GitActions::open(&root)?.preview_rebase_onto_branch(&branch)
-            }).await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation
-                    || view.git_rebase_request != request
-                {
-                    return;
-                }
-                view.git_rebase_loading = false;
-                match result {
-                    Ok(plan) => {
-                        view.git_action_status = format!(
-                            "Rebase preview: replay {} unpublished commit(s) from {} onto {}. Review and confirm twice; conflicts abort.",
-                            plan.commits.len(), plan.current_branch, plan.onto_branch
-                        );
-                        view.git_rebase_preview = Some(plan);
-                    }
-                    Err(error) => {
-                        view.git_rebase_preview = None;
-                        view.git_action_status = format!("Rebase preview refused: {error}");
-                    }
-                }
-                cx.notify();
-            }).ok();
-        }).detach();
-        cx.notify();
-    }
-
-    fn confirm_git_rebase(&mut self, cx: &mut Context<Self>) {
-        let Some(plan) = self.git_rebase_preview.clone() else {
-            return;
-        };
-        if self.git_action_busy || self.git_rebase_loading {
-            self.git_action_status = "Finish the current Git operation first".into();
-            cx.notify();
-            return;
-        }
-        if self.editor_dirty(cx) {
-            self.git_action_status = "Save unsaved editor buffers before running Rebase".into();
-            cx.notify();
-            return;
-        }
-        if !self.git_history.as_ref().is_some_and(|history| {
-            history
-                .branches
-                .iter()
-                .any(|row| !row.remote && row.name == plan.onto_branch)
-        }) {
-            self.cancel_git_rebase(cx);
-            self.git_action_status =
-                "Git Graph target is stale; refresh and preview Rebase again".into();
-            cx.notify();
-            return;
-        }
-        if !self.git_rebase_armed {
-            self.git_rebase_armed = true;
-            self.git_action_status = format!(
-                "Confirm Rebase {} at {} onto {} at {} ({} commit(s)). Conflicts will abort; a recovery ref is created. Click Confirm again.",
-                plan.current_branch, &plan.current_oid[..8],
-                plan.onto_branch, &plan.onto_oid[..8], plan.commits.len()
-            );
-            cx.notify();
-            return;
-        }
-        self.git_rebase_armed = false;
-        self.run_git_action(GitUiAction::ApplyRebase(plan), cx);
-    }
-
-    fn cancel_git_rebase(&mut self, cx: &mut Context<Self>) {
-        self.git_rebase_request = self.git_rebase_request.wrapping_add(1);
-        self.git_rebase_preview = None;
-        self.git_rebase_loading = false;
-        self.git_rebase_armed = false;
-        cx.notify();
-    }
-
-    fn prepare_git_commit_ref(
-        &mut self,
-        oid: String,
-        kind: GitCommitRefKind,
-        cx: &mut Context<Self>,
-    ) {
-        if self.git_action_busy
-            || !self
-                .git_history
-                .as_ref()
-                .is_some_and(|history| history.commits.iter().any(|row| row.oid == oid))
-        {
-            self.git_action_status = "Commit is stale or Git is busy; refresh Git Graph".into();
-            cx.notify();
-            return;
-        }
-        self.git_rename_source = None;
-        self.git_rename_armed = None;
-        self.git_graph_remote_armed = None;
-        self.git_worktree_commit_target = None;
-        self.git_worktree_commit_armed = None;
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_armed = false;
-        self.git_commit_ref_target = Some((oid.clone(), kind));
-        self.git_commit_ref_armed = None;
-        self.git_commit_ref_input
-            .update(cx, |input, cx| input.clear(cx));
-        self.git_action_status = format!(
-            "Create {} at {}: enter a new name, then confirm twice.",
-            kind.label(),
-            &oid[..8]
-        );
-        cx.notify();
-    }
-
-    fn confirm_git_commit_ref(&mut self, cx: &mut Context<Self>) {
-        let Some((oid, kind)) = self.git_commit_ref_target.clone() else {
-            return;
-        };
-        let name = self.git_commit_ref_input.read(cx).query().trim().to_owned();
-        if self.git_action_busy || name.is_empty() {
-            self.git_action_status = "Enter a new branch or tag name before confirming".into();
-            cx.notify();
-            return;
-        }
-        let pending = (oid.clone(), kind, name.clone());
-        if self.git_commit_ref_armed.as_ref() != Some(&pending) {
-            self.git_commit_ref_armed = Some(pending);
-            self.git_action_status = format!("Confirm creating {} '{name}' at {}. Click Confirm Create again. HEAD and worktree will not change.", kind.label(), &oid[..8]);
-            cx.notify();
-            return;
-        }
-        if !self
-            .git_history
-            .as_ref()
-            .is_some_and(|history| history.commits.iter().any(|row| row.oid == oid))
-        {
-            self.git_commit_ref_armed = None;
-            self.git_action_status =
-                "Commit disappeared from Git Graph; refresh and select again".into();
-            cx.notify();
-            return;
-        }
-        self.git_commit_ref_armed = None;
-        self.run_git_action(GitUiAction::CreateCommitRef(kind, oid, name), cx);
-    }
-
-    fn cancel_git_commit_ref(&mut self, cx: &mut Context<Self>) {
-        self.git_commit_ref_target = None;
-        self.git_commit_ref_armed = None;
-        self.git_commit_ref_input
-            .update(cx, |input, cx| input.clear(cx));
-        cx.notify();
-    }
-
-    fn confirm_graph_branch_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(old) = self.git_rename_source.clone() else {
-            return;
-        };
-        let new = self.git_rename_input.read(cx).query().trim().to_owned();
-        if self.git_action_busy || new.is_empty() || old == new {
-            self.git_action_status = "Enter a different, non-empty branch name to rename".into();
-            cx.notify();
-            return;
-        }
-        let pending = (old.clone(), new.clone());
-        if self.git_rename_armed.as_ref() != Some(&pending) {
-            self.git_rename_armed = Some(pending);
-            let owned = self.worktrees.iter().any(|entry| {
-                entry.path == self.model.root() && entry.branch.as_deref() == Some(old.as_str())
-            });
-            self.git_action_status = if owned {
-                format!("Confirm renaming current branch {old} to {new}. Git will update this worktree's HEAD; no checkout, remote rename or file changes. Click Confirm Rename again.")
-            } else {
-                format!("Confirm renaming inactive branch {old} to {new}. Remote branches and worktrees stay unchanged. Click Confirm Rename again.")
-            };
-            cx.notify();
-            return;
-        }
-        self.git_rename_armed = None;
-        let current = self.worktrees.iter().any(|entry| {
-            entry.path == self.model.root() && entry.branch.as_deref() == Some(old.as_str())
-        });
-        self.run_git_action(
-            if current {
-                GitUiAction::RenameOwnedBranch(old, new)
-            } else {
-                GitUiAction::RenameInactiveBranch(old, new)
-            },
-            cx,
-        );
-    }
-
-    fn cancel_graph_branch_rename(&mut self, cx: &mut Context<Self>) {
-        self.git_rename_source = None;
-        self.git_rename_armed = None;
-        self.git_rename_input
-            .update(cx, |input, cx| input.clear(cx));
-        cx.notify();
     }
 
     fn confirm_selected_branch_remote(&mut self, pull: bool, cx: &mut Context<Self>) {
@@ -4516,14 +3873,20 @@ impl Workbench {
             }
         ));
         let report_branch = selected.clone();
+        let scope = if center { self.git_history_options.git_diff_root.clone() } else { None };
+        if center { self.git_graph_selected_commit = None; }
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    if center {
+                    let root = if center {
+                        alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?
+                    } else { root };
+                    let comparison = if center {
                         compare_branch_trees(&root, &selected, direction)
                     } else {
                         compare_branch_files(&root, &selected, direction)
-                    }
+                    }?;
+                    Ok::<_, String>((root, comparison))
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -4533,7 +3896,8 @@ impl Workbench {
                 view.git_branch_compare_loading = false;
                 view.git_diff_loading = false;
                 match result {
-                    Ok(comparison) => {
+                    Ok((root, comparison)) => {
+                        view.git_branch_comparison_root = Some(root);
                         let preview_first = center && !comparison.files.is_empty();
                         view.model.set_status(format!(
                             "Compared HEAD with {report_branch}: {} file(s) - {}",
@@ -4574,7 +3938,7 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let root = self.model.root().to_path_buf();
+        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
         let generation = self.workspace_generation;
         self.git_original_request = self.git_original_request.wrapping_add(1);
         let request = self.git_original_request;
@@ -4646,8 +4010,9 @@ impl Workbench {
                 return;
             }
         }
+        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
         let request = CommittedPreviewRequest::new(
-            generation, ticket, self.model.root().to_path_buf(), snapshot, index, center, original,
+            generation, ticket, root, snapshot, index, center, original,
         ).with_full(self.git_graph_compare_full);
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
@@ -4672,8 +4037,9 @@ impl Workbench {
             || self.git_graph_preview_queue.contains(generation, ticket, &snapshot, index, true, false) {
             return;
         }
+        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
         let request = CommittedPreviewRequest::new(
-            generation, ticket, self.model.root().to_path_buf(), snapshot, index, true, false,
+            generation, ticket, root, snapshot, index, true, false,
         ).with_full(true);
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
@@ -4720,8 +4086,9 @@ impl Workbench {
             || self.git_graph_preview_queue.contains(generation, ticket, &snapshot, index, true, false) {
             return;
         }
+        let Some(root) = self.git_branch_comparison_root.clone() else { return; };
         let request = CommittedPreviewRequest::new(
-            generation, ticket, self.model.root().to_path_buf(), snapshot, index, true, false,
+            generation, ticket, root, snapshot, index, true, false,
         ).with_page(page);
         let request = if search { request.for_search_page() } else { request };
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
@@ -4846,6 +4213,8 @@ impl Workbench {
             return;
         }
         let root = self.model.root().to_path_buf();
+        let scope = self.git_history_options.git_diff_root.clone();
+        self.git_graph_selected_commit = Some(oid.clone());
         let generation = self.workspace_generation;
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
@@ -4862,7 +4231,11 @@ impl Workbench {
         self.git_diff = None;
         self.git_diff_loading = true;
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move { compare_commit_files(&root, &oid) }).await;
+            let result = cx.background_spawn(async move {
+                let root = alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?;
+                let comparison = compare_commit_files(&root, &oid)?;
+                Ok::<_, String>((root, comparison))
+            }).await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation || view.git_diff_request != ticket
                     || !view.git_graph_compare_center || !view.git_history_tab_open {
@@ -4871,7 +4244,8 @@ impl Workbench {
                 view.git_branch_compare_loading = false;
                 view.git_diff_loading = false;
                 match result {
-                    Ok(comparison) => {
+                    Ok((root, comparison)) => {
+                        view.git_branch_comparison_root = Some(root);
                         let has_files = !comparison.files.is_empty();
                         view.git_diff = Some(comparison.summary());
                         view.git_branch_comparison = Some(Arc::new(comparison));
@@ -4890,6 +4264,8 @@ impl Workbench {
     }
 
     fn preview_git_history(&mut self, request: GitReadRequest, cx: &mut Context<Self>) {
+        let GitReadRequest::Commit(ref oid) = request;
+        self.git_graph_selected_commit = Some(oid.clone());
         self.git_graph_compare_center = false;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
@@ -5254,6 +4630,12 @@ impl Workbench {
         let unsaved_editors = self.editor_dirty(cx);
         let index_only = action.is_index_only();
         let worktree_independent = action.is_worktree_independent();
+        let deleted_graph_ref = action.deleted_graph_ref().map(str::to_owned);
+        let renamed_graph_ref = match &action { GitUiAction::GraphNamed { source, operation: GitGraphNamedOperation::Rename { .. }, name } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
+        if renamed_graph_ref.is_some() && self.git_favorites_busy {
+            self.git_action_status = "Wait for the current favorites synchronization before renaming".into();
+            cx.notify();return;
+        }
         let submitted_commit_message = match &action {
             GitUiAction::Commit(message)
             | GitUiAction::CommitPush(message)
@@ -5268,14 +4650,6 @@ impl Workbench {
         }
         self.git_sensitive_armed = None;
         self.git_discard_armed = None;
-        self.git_soft_reset_request = self.git_soft_reset_request.wrapping_add(1);
-        self.git_soft_reset_preview = None;
-        self.git_soft_reset_loading = false;
-        self.git_soft_reset_armed = false;
-        self.git_rebase_request = self.git_rebase_request.wrapping_add(1);
-        self.git_rebase_preview = None;
-        self.git_rebase_loading = false;
-        self.git_rebase_armed = false;
         self.git_conflict_confirm_armed = false;
         self.git_conflict_loading = false;
         self.git_conflict_request = self.git_conflict_request.wrapping_add(1);
@@ -5291,6 +4665,14 @@ impl Workbench {
         self.git_ai_auto_generate_after_preview = false;
         self.cancel_ai_commit_generation();
         self.git_action_busy = true;
+        let favorite_migration = renamed_graph_ref.as_ref().map(|(reference,name)| {
+            self.git_favorites_busy=true;
+            self.git_favorites_request=self.git_favorites_request.wrapping_add(1);
+            self.git_favorites_last_refresh=Instant::now();
+            (reference.strip_prefix("refs/heads/").unwrap_or(reference).to_owned(),name.clone(),
+                self.runtime_bridge.clone(),self.session_store.clone(),self.git_favorites_request)
+        });
+        let favorite_ticket=favorite_migration.as_ref().map(|(_,_,_,_,ticket)|*ticket);
         self.git_graph_remote_armed = None;
         self.git_branch_comparison = None;
         self.git_graph_compare_selected = None;
@@ -5299,9 +4681,14 @@ impl Workbench {
         self.git_action_status = "Running explicit Git operation…".into();
         cx.notify();
         cx.spawn(async move |view, cx| {
-            let result = cx
+            let (result,migrated_favorite) = cx
                 .background_spawn(async move {
-                    let mut git = GitActions::open(&root)?;
+                    let result:Result<String,String>=(||{
+                    let action_root = match &action {
+                        GitUiAction::GraphRefMutation { scope, .. } => alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?,
+                        _ => root.clone(),
+                    };
+                    let mut git = GitActions::open(&action_root)?;
                     match action {
                         GitUiAction::Stage(path) => {
                             git.stage_file(&path)?;
@@ -5347,34 +4734,13 @@ impl Workbench {
                             git.switch_branch(&branch)?;
                             Ok(format!("Switched to branch {branch}"))
                         }
-                        GitUiAction::MergeWithoutConflicts(branch) => {
-                            git.merge_without_conflicts(&branch)
-                        }
                         GitUiAction::Fetch => {
                             git.fetch_current_remote()?;
                             Ok("Fetched remote refs; working tree unchanged".to_string())
                         }
-                        GitUiAction::RenameInactiveBranch(old, new) => {
-                            git.rename_inactive_branch(&old, &new)
-                        }
-                        GitUiAction::RenameOwnedBranch(old, new) => {
-                            git.rename_owned_branch(&old, &new)
-                        }
-                        GitUiAction::DeleteMergedBranch(name) => git.delete_merged_inactive_branch(&name),
-                        GitUiAction::CreateCommitRef(kind, oid, name) => {
-                            git.create_ref_at_commit(kind, &oid, &name)
-                        }
-                        GitUiAction::ApplyCommitPreview(preview) => git.apply_commit_preview(&preview),
-                        GitUiAction::ApplySoftReset(plan) => git.apply_soft_reset(&plan),
-                        GitUiAction::ApplyMixedReset(plan) => git.apply_mixed_reset(&plan),
-                        GitUiAction::ApplyRebase(plan) => git.apply_rebase_preview(&plan),
-                        GitUiAction::CreateWorktreeAtCommit(oid, branch) => {
-                            let manager = alera_gpui_desktop::worktree_manager::WorktreeManager::discover(&root)
-                                .map_err(|error| error.to_string())?;
-                            let created = manager.create_at_commit(&branch, &oid)
-                                .map_err(|error| error.to_string())?;
-                            Ok(format!("Created Worktree {} at {}. Select it in Projects.", created.display(), &oid[..8]))
-                        }
+                        GitUiAction::GraphRefMutation { reference, expected, mutation, .. } => git.apply_graph_ref_mutation(&reference, &expected, &mutation),
+                        GitUiAction::ApplyGraphCommit(plan, source) => git.apply_graph_commit_review(&plan,&source),
+                        GitUiAction::GraphNamed { source, operation, name } => git.apply_graph_named_operation(&source,&operation,&name),
                         GitUiAction::PullSelected(branch) => {
                             git.pull_branch_without_switch(&branch)
                         }
@@ -5396,6 +4762,14 @@ impl Workbench {
                             git.merge_with_conflict_choices(&plan, &selections)
                         }
                     }
+                    })();
+                    // Finish the Host-side migration even if the user has
+                    // switched workspaces before the native callback returns.
+                    let migrated=if result.is_ok() {
+                        favorite_migration.map(|(old,new,bridge,store,_)|
+                            native_git_favorites_ui::migrate_renamed_git_favorite(&root,bridge,store,&old,&new))
+                    }else{None};
+                    (result,migrated)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -5403,10 +4777,38 @@ impl Workbench {
                     return;
                 }
                 view.git_action_busy = false;
-                view.git_merge_armed = None;
                 view.git_sensitive_armed = None;
+                if favorite_ticket==Some(view.git_favorites_request) {view.git_favorites_busy=false;}
                 match result {
-                    Ok(message) => {
+                    Ok(mut message) => {
+                        match migrated_favorite {
+                            Some(Ok((branches,changed))) => {
+                                if favorite_ticket==Some(view.git_favorites_request) {
+                                    view.git_history_options.favorites=branches;
+                                }
+                                if changed {message.push_str("; shared favorite renamed");}
+                            }
+                            Some(Err(error)) => {
+                                message.push_str(&format!("; branch renamed, but favorite synchronization failed: {error}. Refresh favorites and update the star if needed."));
+                                view.refresh_shared_git_favorites(cx);
+                            }
+                            None => {}
+                        }
+                        if let Some(reference) = deleted_graph_ref.as_deref() {
+                            if reset_deleted_graph_ref(&mut view.git_history_options, reference) && view.git_history_tab_open {
+                                view.save_mixed_pane_layout(cx);
+                            }
+                        }
+                        if let Some((reference,name)) = renamed_graph_ref.as_ref() {
+                            let old_name = reference.strip_prefix("refs/heads/").unwrap_or(reference);
+                            let replace = |value: &mut Option<String>| { if value.as_deref().is_some_and(|selected|selected == reference || selected == old_name) { *value = Some(format!("refs/heads/{name}")); } };
+                            replace(&mut view.git_history_options.selected_ref);
+                            replace(&mut view.git_history_options.merged_target_ref);
+                            if view.git_branch_input.read(cx).query() == old_name {
+                                view.git_branch_input.update(cx,|input,cx|input.set_query(name,cx));
+                            }
+                            if view.git_history_tab_open { view.save_mixed_pane_layout(cx); }
+                        }
                         view.git_action_status = if index_only && unsaved_editors {
                             format!(
                                 "{message}. Only saved disk bytes changed in Git; unsaved Editor text was not staged."
@@ -5424,23 +4826,7 @@ impl Workbench {
                         ) {
                             view.git_commit_input.update(cx, |input, cx| input.clear(cx));
                         }
-                        view.git_branch_delete_armed = None;
                         view.git_amend_preview = None;
-                        view.git_commit_ref_target = None;
-                        view.git_commit_ref_armed = None;
-                        view.git_commit_apply_preview = None;
-                        view.git_commit_apply_armed = false;
-                        view.git_soft_reset_preview = None;
-                        view.git_soft_reset_armed = false;
-                        view.git_rebase_preview = None;
-                        view.git_rebase_armed = false;
-                        view.git_worktree_commit_target = None;
-                        view.git_worktree_commit_armed = None;
-                        view.git_worktree_commit_input.update(cx, |input, cx| input.clear(cx));
-                        view.git_commit_ref_input.update(cx, |input, cx| input.clear(cx));
-                        view.git_rename_source = None;
-                        view.git_rename_armed = None;
-                        view.git_rename_input.update(cx, |input, cx| input.clear(cx));
                         view.git_conflict_preview = None;
                         view.git_conflict_choices.clear();
                         view.git_conflict_selected = None;
@@ -5686,7 +5072,6 @@ impl Workbench {
             self.git_sensitive_armed = None;
             self.run_git_action(action.action(), cx);
         } else {
-            self.git_merge_armed = None;
             self.git_conflict_confirm_armed = false;
             self.git_sensitive_armed = Some(action);
             self.git_action_status = tr(self.settings_menu_locale, action.warning()).to_owned();
@@ -5713,7 +5098,6 @@ impl Workbench {
             cx.notify();
             return;
         }
-        self.git_merge_armed = None;
         self.git_sensitive_armed = None;
         self.git_conflict_preview = None;
         self.git_conflict_choices.clear();
@@ -5808,7 +5192,6 @@ impl Workbench {
         } else {
             self.git_conflict_confirm_armed = true;
             self.git_sensitive_armed = None;
-            self.git_merge_armed = None;
             self.git_action_status = format!(
                 "Click Confirm Resolved Merge to create a two-parent merge commit from {} into {}. Each Ours/Theirs selection replaces the WHOLE file.",
                 preview.source_branch, preview.current_branch,
@@ -5847,6 +5230,7 @@ impl Workbench {
                             view.center_git_conflict_request.wrapping_add(1);
                         view.center_git_conflict = None;
                         view.active_git_compare_tab = None;
+                        view.active_branch_range_tab = None;
                         view.git_original_active = true;
                         view.explorer_preview_active = false;
                         view.center_view = CenterView::Editor;
@@ -7070,6 +6454,7 @@ impl Workbench {
 
     fn open_editor(&mut self, cx: &mut Context<Self>) {
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.git_original_active = false;
         self.git_graph_center_open = false;
         let Some(path) = self.model.selected_path().map(PathBuf::from) else {
@@ -7206,6 +6591,7 @@ impl Workbench {
             return;
         }
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.explorer_preview_active = false;
         let root = self.model.root().to_path_buf();
         let mut opened = false;
@@ -7714,8 +7100,12 @@ impl Workbench {
         self.git_graph_center_open = false;
         self.git_compare_tabs.reset();
         self.git_compare_viewports.clear();
+        for find in self.git_compare_find.values() { find.retire(); }
         self.git_compare_find.clear();
+        self.git_branch_range_tabs.clear();
+        self.git_branch_range_draft = None;
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.pinned_conflict_tabs.reset();
         self.active_pinned_conflict = None;
         self.git_branch_picker_mode = None;
@@ -7772,6 +7162,8 @@ impl Workbench {
         self.references_error = None;
         self.references_truncated = false;
         self.git_snapshot = None;
+        self.git_local_branches.clear();
+        self.git_graph_selected_commit = None;
         self.git_original_tabs.reset();
         self.git_original_active = false;
         self.git_original_request = self.git_original_request.wrapping_add(1);
@@ -7779,7 +7171,6 @@ impl Workbench {
         self.git_selected_folders.clear();
         self.git_selection_anchor = None;
         self.git_discard_armed = None;
-        self.git_branch_delete_armed = None;
         self.git_trash_preview = None;
         self.git_trash_loading = false;
         self.git_trash_request = self.git_trash_request.wrapping_add(1);
@@ -7814,28 +7205,7 @@ impl Workbench {
         self.git_amend_preview = None;
         self.git_amend_loading = false;
         self.git_amend_request = self.git_amend_request.wrapping_add(1);
-        self.git_merge_armed = None;
         self.git_graph_remote_armed = None;
-        self.git_commit_ref_target = None;
-        self.git_commit_ref_armed = None;
-        self.git_commit_apply_preview = None;
-        self.git_commit_apply_armed = false;
-        self.git_commit_apply_loading = false;
-        self.git_commit_apply_request = self.git_commit_apply_request.wrapping_add(1);
-        self.git_soft_reset_preview = None;
-        self.git_soft_reset_armed = false;
-        self.git_soft_reset_loading = false;
-        self.git_soft_reset_request = self.git_soft_reset_request.wrapping_add(1);
-        self.git_rebase_preview = None;
-        self.git_rebase_armed = false;
-        self.git_rebase_loading = false;
-        self.git_rebase_request = self.git_rebase_request.wrapping_add(1);
-        self.git_worktree_commit_target = None;
-        self.git_worktree_commit_armed = None;
-        self.git_worktree_commit_input
-            .update(cx, |input, cx| input.clear(cx));
-        self.git_rename_source = None;
-        self.git_rename_armed = None;
         self.git_sensitive_armed = None;
         self.git_conflict_preview = None;
         self.git_conflict_choices.clear();
@@ -7859,10 +7229,6 @@ impl Workbench {
         self.git_ai_auto_generate_after_preview = false;
         self.cancel_ai_commit_generation();
         self.git_branch_input
-            .update(cx, |input, cx| input.clear(cx));
-        self.git_rename_input
-            .update(cx, |input, cx| input.clear(cx));
-        self.git_commit_ref_input
             .update(cx, |input, cx| input.clear(cx));
         self.git_diff = None;
         self.git_branch_comparison = None;
@@ -10020,6 +9386,7 @@ impl Workbench {
         }
         if self.terminals.open(&handle) {
             self.active_git_compare_tab = None;
+            self.active_branch_range_tab = None;
             self.explorer_preview_active = false;
             self.terminal_line_selection = None;
             self.center_view = CenterView::Terminal;
@@ -11685,6 +11052,9 @@ impl Workbench {
                 interrupted: false,
             });
         }
+        for tab in &self.git_branch_range_tabs {
+            observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(), dirty: false, running: true, agent_state: None, interrupted: false });
+        }
         for tab in self.pinned_conflict_tabs.entries() {
             observed.push(WorkbenchTab {
                 identity: WorkbenchTabIdentity::GitConflictCompare(tab.instance),
@@ -11701,7 +11071,13 @@ impl Workbench {
                 preferred = Some(WorkbenchTabIdentity::GitFileCompare(instance));
             } else {
                 self.active_git_compare_tab = None;
+                self.active_branch_range_tab = None;
             }
+        }
+        if let Some(instance) = self.active_branch_range_tab {
+            if self.git_branch_range_tabs.iter().any(|tab| tab.instance == instance) {
+                preferred = Some(WorkbenchTabIdentity::GitBranchCompare(instance));
+            } else { self.active_branch_range_tab = None; }
         }
         if let Some(instance) = self.active_pinned_conflict {
             if self.pinned_conflict_tabs.get(instance).is_some() {
@@ -11867,6 +11243,7 @@ impl Workbench {
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.get(*instance).is_some()
             }
+            WorkbenchTabIdentity::GitBranchCompare(instance) => self.git_branch_range_tabs.iter().any(|tab| tab.instance == *instance),
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.get(*instance).is_some()
             }
@@ -11917,6 +11294,7 @@ impl Workbench {
         self.mixed_tab_context = None;
         self.git_graph_center_open = false;
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.active_pinned_conflict = None;
         self.explorer_preview_active = false;
         self.git_original_active = false;
@@ -11950,6 +11328,10 @@ impl Workbench {
             }
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.active_git_compare_tab = Some(*instance);
+                self.clear_terminal_text_inputs(cx);
+            }
+            WorkbenchTabIdentity::GitBranchCompare(instance) => {
+                self.active_branch_range_tab = Some(*instance);
                 self.clear_terminal_text_inputs(cx);
             }
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
@@ -11998,6 +11380,7 @@ impl Workbench {
         self.terminals.activate(index);
         self.explorer_preview_active = false;
         self.active_git_compare_tab = None;
+        self.active_branch_range_tab = None;
         self.center_view = CenterView::Terminal;
         self.refresh_terminal_output(cx);
         self.save_mixed_pane_layout(cx);
@@ -12097,7 +11480,12 @@ impl Workbench {
                 });
                 if self.active_git_compare_tab == Some(*instance) {
                     self.active_git_compare_tab = None;
+                    self.active_branch_range_tab = None;
                 }
+            }
+            WorkbenchTabIdentity::GitBranchCompare(instance) => {
+                self.git_branch_range_tabs.retain(|tab| tab.instance != *instance);
+                if self.active_branch_range_tab == Some(*instance) { self.active_branch_range_tab = None; }
             }
             WorkbenchTabIdentity::GitConflictCompare(instance) => {
                 self.pinned_conflict_tabs.close(*instance);
@@ -12202,6 +11590,7 @@ impl Workbench {
                 drag.identity,
                 WorkbenchTabIdentity::GitHistory
                     | WorkbenchTabIdentity::GitFileCompare(_)
+                    | WorkbenchTabIdentity::GitBranchCompare(_)
                     | WorkbenchTabIdentity::GitConflictCompare(_)
             ) {
                 self.mixed_panes.move_to(&drag.identity, destination)
@@ -12299,6 +11688,7 @@ impl Workbench {
                 WorkbenchTabIdentity::Editor { .. }
                 | WorkbenchTabIdentity::GitHistory
                 | WorkbenchTabIdentity::GitFileCompare(_)
+                | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_) => {
                     let next = !self.mixed_tabs.is_pinned(&id);
                     if self.mixed_tabs.set_pinned(&id, next) {
@@ -12334,6 +11724,7 @@ impl Workbench {
                     id,
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Secondary)
@@ -12350,6 +11741,7 @@ impl Workbench {
                     id,
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 ) {
                     self.mixed_panes.move_to(&id, PaneSlot::Primary)
@@ -13414,6 +12806,8 @@ impl Render for Workbench {
             Some(WorkbenchTabIdentity::GitFileCompare(instance)) => Some(*instance),
             _ => None,
         };
+        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active => Some(*instance), _ => None };
+        let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
         let conflict_in_primary = match &mixed_primary_active {
             Some(WorkbenchTabIdentity::GitConflictCompare(instance)) => Some(*instance),
             _ => None,
@@ -13478,6 +12872,7 @@ impl Render for Workbench {
             WorkbenchTabIdentity::Editor { .. }
             | WorkbenchTabIdentity::GitHistory
             | WorkbenchTabIdentity::GitFileCompare(_)
+            | WorkbenchTabIdentity::GitBranchCompare(_)
             | WorkbenchTabIdentity::GitConflictCompare(_) => None,
         });
         let mixed_secondary_key_target = mixed_secondary_host.clone();
@@ -13509,6 +12904,7 @@ impl Render for Workbench {
                 }
                 WorkbenchTabIdentity::GitHistory
                 | WorkbenchTabIdentity::GitFileCompare(_)
+                | WorkbenchTabIdentity::GitBranchCompare(_)
                 | WorkbenchTabIdentity::GitConflictCompare(_) => String::new(),
                 WorkbenchTabIdentity::Editor {
                     editor_epoch,
@@ -13611,7 +13007,7 @@ impl Render for Workbench {
         let showing_explorer_preview = !git_original_is_active
             && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty())
             && self.model.active_document().is_some();
-        let center_is_editor = if compare_in_primary.is_some() {
+        let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() {
             false
         } else if git_original_is_active {
             true
@@ -13871,6 +13267,7 @@ impl Render for Workbench {
                     WorkbenchTabIdentity::Editor { .. }
                     | WorkbenchTabIdentity::GitHistory
                     | WorkbenchTabIdentity::GitFileCompare(_)
+                    | WorkbenchTabIdentity::GitBranchCompare(_)
                     | WorkbenchTabIdentity::GitConflictCompare(_) => None,
                 })
         } else {
@@ -13995,7 +13392,7 @@ impl Render for Workbench {
         );
         let show_center_git_conflict = self.center_git_conflict_visible();
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
-            && compare_in_primary.is_none() && conflict_in_primary.is_none()
+            && compare_in_primary.is_none() && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_diff && !show_center_git_conflict;
         let (primary_height, secondary_workbench_height) = mixed_pane_content_heights(
             f32::from(viewport.height), split_height, shared_pinned_row, secondary_two_rows,
@@ -14322,25 +13719,6 @@ impl Render for Workbench {
         });
 
         let git_branch_input = self.git_branch_input.clone();
-        let git_rename_source = self.git_rename_source.clone();
-        let git_rename_input = self.git_rename_input.clone();
-        let git_commit_ref_target = self.git_commit_ref_target.clone();
-        let git_commit_ref_input = self.git_commit_ref_input.clone();
-        let git_commit_ref_armed = self.git_commit_ref_armed.is_some();
-        let git_commit_apply_preview = self.git_commit_apply_preview.clone();
-        let git_commit_apply_armed = self.git_commit_apply_armed;
-        let git_commit_apply_loading = self.git_commit_apply_loading;
-        let git_soft_reset_preview = self.git_soft_reset_preview.clone();
-        let git_soft_reset_armed = self.git_soft_reset_armed;
-        let git_soft_reset_mode = self.git_soft_reset_mode;
-        let git_soft_reset_loading = self.git_soft_reset_loading;
-        let git_rebase_preview = self.git_rebase_preview.clone();
-        let git_rebase_armed = self.git_rebase_armed;
-        let git_rebase_loading = self.git_rebase_loading;
-        let git_worktree_commit_target = self.git_worktree_commit_target.clone();
-        let git_worktree_commit_input = self.git_worktree_commit_input.clone();
-        let git_worktree_commit_armed = self.git_worktree_commit_armed.is_some();
-        let git_rename_armed = self.git_rename_armed.is_some();
         let git_graph_open = self.git_history_sidebar_open;
         let git_graph_ref_tab = self.git_graph_ref_tab;
         let git_graph_all_branches = self.git_history_options.all_branches;
@@ -14416,6 +13794,12 @@ impl Render for Workbench {
                 .as_deref()
                 .unwrap_or(&git_graph_current_query),
         );
+        let filter_key = (git_graph_ref_tab, git_graph_full_search.as_deref().unwrap_or(&git_graph_current_query).to_owned());
+        if self.git_sidebar_ref_filter.as_ref() != Some(&filter_key) {
+            self.git_sidebar_ref_filter = Some(filter_key);
+            self.git_sidebar_branch_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+            self.git_sidebar_tag_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        }
         let git_branch_rows = self
             .git_history
             .as_ref()
@@ -14423,7 +13807,7 @@ impl Render for Workbench {
                 history
                     .branches
                     .iter()
-                    .filter(|row| git_graph_ref_tab.shows_branch(row) && graph_query.branch(row))
+                    .filter(|row| self.git_history_sidebar_open && git_graph_ref_tab.shows_branch(row) && graph_query.branch(row))
                     .cloned()
                     .collect::<Vec<_>>()
             })
@@ -14435,19 +13819,19 @@ impl Render for Workbench {
                 history
                     .tags
                     .iter()
-                    .filter(|row| git_graph_ref_tab.shows_tag() && graph_query.tag(row))
+                    .filter(|row| self.git_history_sidebar_open && git_graph_ref_tab.shows_tag() && graph_query.tag(row))
                     .cloned()
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
         let git_ref_results_empty =
             self.git_history.is_some() && git_branch_rows.is_empty() && git_tag_rows.is_empty();
-        let git_commit_rows = if self.git_history_loading && git_graph_full_search_active {
+        let git_commit_rows = if !self.git_history_sidebar_open || (self.git_history_loading && git_graph_full_search_active) {
             Vec::new()
         } else {
             self.git_history
                 .as_ref()
-                .map(|history| history.display_commits(self.git_history_options.merged_visibility))
+                .map(|history| history.display_commits(self.git_history_options.merged_visibility).into_iter().take(512).collect::<Vec<_>>())
                 .unwrap_or_default()
         };
         // A sparse historical search is not a contiguous Git Graph. Drawing
@@ -14491,17 +13875,6 @@ impl Render for Workbench {
             .as_ref()
             .and_then(|history| history.branches.iter().find(|branch| branch.current))
             .map(|branch| branch.tip.clone());
-        let mut git_graph_tags_by_oid: HashMap<String, Vec<String>> = HashMap::new();
-        if let Some(history) = self.git_history.as_ref() {
-            // Commit labels currently hold branch tips only. Project real
-            // lightweight/annotated tags into the UI without changing Git.
-            for tag in &history.tags {
-                git_graph_tags_by_oid
-                    .entry(tag.oid.clone())
-                    .or_default()
-                    .push(format!("refs/tags/{}", tag.name));
-            }
-        }
         // Build topology on the full bounded graph before filtering. Filtering
         // first would invent edges/lanes between unrelated commits.
         let git_commit_rows = git_commit_rows
@@ -14511,7 +13884,6 @@ impl Render for Workbench {
             // untruncated author. Do not refilter the shortened display row.
             .filter(|(_, row)| git_graph_full_search_active || graph_query.commit(row))
             .collect::<Vec<_>>();
-        let git_merge_armed = self.git_merge_armed.is_some();
         let git_conflict_armed = self.git_conflict_confirm_armed;
         let git_conflict_count = self
             .git_conflict_preview
@@ -15895,26 +15267,10 @@ impl Render for Workbench {
                                 .child(icon_button("git-compare-local", UiIcon::History, "Compare the selected branch with HEAD (read-only)", false)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let branch = this.git_branch_input.read(cx).query().trim().to_owned();
-                                        this.git_merge_armed = None;
                                         this.compare_git_branch_files(branch, CompareDirection::CurrentToSelected, cx);
                                     })))
-                                .child(icon_button("git-merge-auto", if git_merge_armed { UiIcon::Check } else { UiIcon::GitMerge }, "Merge selected branch into HEAD (click twice to confirm)", git_merge_armed)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if this.git_action_busy { return; }
-                                        let branch = this.git_branch_input.read(cx).query().trim().to_owned();
-                                        if branch.is_empty() {
-                                            this.git_action_status = "Select a source branch before merging".into();
-                                        } else if this.git_merge_armed.as_deref() == Some(branch.as_str()) {
-                                            this.git_merge_armed = None;
-                                            this.run_git_action(GitUiAction::MergeWithoutConflicts(branch), cx);
-                                        } else {
-                                            this.git_sensitive_armed = None;
-                                            this.git_conflict_confirm_armed = false;
-                                            this.git_merge_armed = Some(branch.clone());
-                                            this.git_action_status = format!("Click Confirm Merge to merge {branch} into the current branch; merge conflicts will be refused without changing files");
-                                        }
-                                        cx.notify();
-                                    })))
+                                .child(icon_button("git-merge-auto", UiIcon::GitMerge, "Review merge of selected local branch into HEAD", false)
+                                    .on_click(cx.listener(|this, _, window, cx| this.open_source_control_merge_review(window,cx))))
                                 .child(icon_button("git-pull-ff-only", if git_sensitive_armed == Some(ConfirmGitAction::PullFfOnly) { UiIcon::Check } else { UiIcon::GitPull }, "Pull current branch from upstream, fast-forward only (confirm twice)", git_sensitive_armed == Some(ConfirmGitAction::PullFfOnly))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.confirm_sensitive_git_action(ConfirmGitAction::PullFfOnly, cx);
@@ -16496,168 +15852,6 @@ impl Render for Workbench {
                                                     cx.notify();
                                                 }
                                             }))))
-                                    .when_some(git_worktree_commit_target, |panel, oid| panel.child(
-                                        div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT))
-                                                .child(format!("New Worktree at {}", &oid[..8])))
-                                            .child(div().flex().items_center().gap_1()
-                                                .child(div().flex_1().min_w_0().child(git_worktree_commit_input))
-                                                .child(icon_button("git-worktree-commit-confirm",
-                                                    if git_worktree_commit_armed { UiIcon::Check } else { UiIcon::Add },
-                                                    if git_worktree_commit_armed { "Confirm creating managed Worktree" } else { "Prepare Worktree creation (confirm twice)" },
-                                                    git_worktree_commit_armed)
-                                                    .on_click(cx.listener(|this, _, _, cx| this.confirm_git_worktree_at_commit(cx))))
-                                                .child(icon_button("git-worktree-commit-cancel", UiIcon::Close,
-                                                    "Cancel creating Worktree", false)
-                                                    .on_click(cx.listener(|this, _, _, cx| this.cancel_git_worktree_at_commit(cx))))
-                                            )
-                                    ))
-                                    .when(git_commit_apply_loading, |panel| panel.child(
-                                        div().text_xs().text_color(rgb(MUTED))
-                                            .child("Calculating Cherry-pick/Revert preview (no files changed)…")
-                                    ))
-                                    .when_some(git_commit_apply_preview, |panel, preview| panel.child(
-                                        div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT))
-                                                .child(format!("{} {} → {} · {} file(s)",
-                                                    preview.kind.label(),
-                                                    &preview.source_oid[..8],
-                                                    preview.current_branch,
-                                                    preview.changed_paths.len())))
-                                            .child(div().id("git-commit-apply-files").max_h(px(92.0))
-                                                .overflow_y_scroll().flex().flex_col()
-                                                .children(preview.changed_paths.into_iter().enumerate().map(|(i, path)| {
-                                                    div().id(("git-commit-apply-file", i))
-                                                        .text_xs().text_color(rgb(MUTED)).child(path)
-                                                })))
-                                            .child(div().flex().items_center().gap_1()
-                                                .child(icon_button("git-commit-apply-confirm",
-                                                    if git_commit_apply_armed { UiIcon::Check } else { UiIcon::Edit },
-                                                    if git_commit_apply_armed { "Confirm commit apply now" } else { "Prepare Cherry-pick/Revert (confirm twice)" },
-                                                    git_commit_apply_armed)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.confirm_git_commit_apply(cx);
-                                                    })))
-                                                .child(icon_button("git-commit-apply-cancel", UiIcon::Close,
-                                                    "Cancel commit preview; nothing changed", false)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_git_commit_apply(cx);
-                                                    }))))
-                                    ))
-                                    .when(git_soft_reset_loading, |panel| panel.child(
-                                        div().text_xs().text_color(rgb(MUTED))
-                                            .child(format!("Checking {} Reset safety (no Git refs changed)...", git_soft_reset_mode.label()))
-                                    ))
-                                    .when_some(git_soft_reset_preview, |panel, preview| panel.child(
-                                        div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT))
-                                                .child(format!(
-                                                    "{} Reset {}: {} to {} ({} commit(s))",
-                                                    git_soft_reset_mode.label(),
-                                                    preview.current_branch,
-                                                    &preview.current_oid[..8],
-                                                    &preview.target_oid[..8],
-                                                    preview.removed_commits,
-                                                )))
-                                            .child(div().text_xs().text_color(rgb(MUTED))
-                                                .child(format!(
-                                                    "{} · {}",
-                                                    preview.target_subject,
-                                                    match git_soft_reset_mode {
-                                                        NativeResetMode::Soft => "Index and work files stay unchanged; original HEAD in reflog.",
-                                                        NativeResetMode::Mixed => "Index resets to target, work files stay unchanged; original HEAD is backed up.",
-                                                    },
-                                                )))
-                                            .child(div().flex().items_center().gap_1()
-                                                .child(icon_button("git-soft-reset-confirm",
-                                                    if git_soft_reset_armed { UiIcon::Check } else { UiIcon::History },
-                                                    if git_soft_reset_armed { "Confirm Reset now" } else { "Review Reset and confirm twice" },
-                                                    git_soft_reset_armed)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.confirm_git_soft_reset(cx);
-                                                    })))
-                                                .child(icon_button("git-soft-reset-cancel", UiIcon::Close,
-                                                    "Cancel Soft Reset preview; nothing changed", false)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_git_soft_reset(cx);
-                                                    }))))
-                                    ))
-                                    .when(git_rebase_loading, |panel| panel.child(
-                                        div().text_xs().text_color(rgb(MUTED))
-                                            .child("Checking local Rebase history and upstream safety...")
-                                    ))
-                                    .when_some(git_rebase_preview, |panel, preview| {
-                                        let count = preview.commits.len();
-                                        panel.child(div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT))
-                                                .child(format!(
-                                                    "Rebase {} ({}) onto {} ({})",
-                                                    preview.current_branch, &preview.current_oid[..8],
-                                                    preview.onto_branch, &preview.onto_oid[..8]
-                                                )))
-                                            .child(div().text_xs().text_color(rgb(MUTED))
-                                                .child(format!(
-                                                    "Replay {} unpublished commit(s). Conflicts abort; original HEAD is backed up before execution.",
-                                                    count
-                                                )))
-                                            .child(div().id("git-rebase-commit-list")
-                                                .max_h(px(92.0)).overflow_y_scroll().flex().flex_col()
-                                                .children(preview.commits.into_iter().take(10).enumerate().map(|(i, (oid, subject))| {
-                                                    div().id(("git-rebase-commit", i))
-                                                        .text_xs().text_color(rgb(MUTED))
-                                                        .child(format!("{} {}", &oid[..8], subject))
-                                                })))
-                                            .child(div().flex().items_center().gap_1()
-                                                .child(icon_button("git-rebase-confirm",
-                                                    if git_rebase_armed { UiIcon::Check } else { UiIcon::History },
-                                                    if git_rebase_armed { "Confirm Rebase now" } else { "Review Rebase and confirm twice" },
-                                                    git_rebase_armed)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.confirm_git_rebase(cx);
-                                                    })))
-                                                .child(icon_button("git-rebase-cancel", UiIcon::Close,
-                                                    "Cancel Rebase preview without changing Git", false)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_git_rebase(cx);
-                                                    }))))
-                                        )
-                                    })
-                                    .when_some(git_commit_ref_target, |panel, (oid, kind)| panel.child(
-                                        div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT))
-                                                .child(format!("Create {} at {}", kind.label(), &oid[..8])))
-                                            .child(div().flex().items_center().gap_1()
-                                                .child(div().flex_1().min_w_0().child(git_commit_ref_input))
-                                                .child(icon_button("git-commit-ref-confirm",
-                                                    if git_commit_ref_armed { UiIcon::Check } else { UiIcon::Add },
-                                                    if git_commit_ref_armed { "Confirm creation at this commit" } else { "Prepare new branch or tag (confirm twice)" },
-                                                    git_commit_ref_armed)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.confirm_git_commit_ref(cx);
-                                                    })))
-                                                .child(icon_button("git-commit-ref-cancel", UiIcon::Close,
-                                                    "Cancel creating reference", false)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_git_commit_ref(cx);
-                                                    }))))
-                                    ))
-                                    .when_some(git_rename_source, |panel, source| panel.child(
-                                        div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT))
-                                                .child(format!("Rename local branch: {source}")))
-                                            .child(div().flex().items_center().gap_1()
-                                                .child(div().flex_1().min_w_0().child(git_rename_input))
-                                                .child(icon_button("git-rename-confirm", if git_rename_armed { UiIcon::Check } else { UiIcon::Edit },
-                                                    if git_rename_armed { "Confirm branch rename" } else { "Prepare branch rename (confirm twice)" },
-                                                    git_rename_armed)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.confirm_graph_branch_rename(cx);
-                                                    })))
-                                                .child(icon_button("git-rename-cancel", UiIcon::Close, "Cancel rename", false)
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.cancel_graph_branch_rename(cx);
-                                                    }))))
-                                    ))
                                     .child(if git_graph_file.is_some() || git_graph_scope.is_some() {
                                         div()
                                             .flex()
@@ -16729,78 +15923,8 @@ impl Render for Workbench {
                                         div().text_xs().text_color(rgb(MUTED))
                                             .child("No matching refs in this tab. Try another tab or clear search.")
                                     ))
-                                    .when(git_graph_ref_tab != GitGraphRefTab::Tags, |panel| panel.child(
-                                        div().text_xs().text_color(rgb(TEXT)).child("Branches · first 96 shown; search Graph with branch: to narrow, star to favorite")
-                                    ))
-                                    .child(div()
-                                        .id("git-graph-branches")
-                                        .max_h(px(85.0))
-                                        .overflow_y_scroll()
-                                        .children(git_branch_rows.into_iter().take(96).enumerate().map(|(index, row)| {
-                                            let name = row.name;
-                                            let remote = row.remote;
-                                            let favorite = row.favorite;
-                                            let reference = if remote { format!("refs/remotes/{name}") } else { name.clone() };
-                                            let selected = git_graph_selected_ref.as_deref() == Some(reference.as_str());
-                                            let label = format!("{} {}{} · {}",
-                                                if row.current { "●" } else { "○" },
-                                                if remote { "☁ " } else { "" }, name, row.tip);
-                                            let favorite_name = reference.clone();
-                                            let context_branch = name.clone();
-                                            let has_worktree = !remote && self.worktrees.iter()
-                                                .any(|entry| entry.branch.as_deref() == Some(name.as_str()));
-                                            div()
-                                                .id(("git-graph-branch", index))
-                                                .flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(native_components::choice_button(
-                                                    ("git-graph-favorite", index),
-                                                    if favorite { "★" } else { "☆" },
-                                                    favorite, true,
-                                                ).tooltip(if favorite { "Remove favorite" } else { "Add favorite" })
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.toggle_git_history_favorite(favorite_name.clone(), cx);
-                                                    })))
-                                                .child(gpui_kit::component::list::ListItem::new(("git-graph-branch-select", index))
-                                                    .flex_1().min_w_0().py_0().h(px(26.0)).text_xs()
-                                                    .selected(selected)
-                                                    .accessibility_label(label.clone())
-                                                    .child(div().min_w_0().truncate().child(label))
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.git_merge_armed = None;
-                                                        this.set_git_history_ref(Some(reference.clone()), cx);
-                                                        if !remote {
-                                                            this.git_branch_input.update(cx, |input, cx| { input.set_query(&name, cx); });
-                                                            this.compare_git_branch_files(name.clone(), CompareDirection::CurrentToSelected, cx);
-                                                        }
-                                                    }))
-                                                    .context_menu(Self::kit_git_graph_branch_menu(
-                                                        cx.entity().downgrade(), context_branch,
-                                                        remote, row.current, has_worktree,
-                                                        self.git_graph_remote_armed.clone(),
-                                                        self.git_branch_delete_armed.clone(),
-                                                    )))
-                                        })))
-                                    .when(!git_tag_rows.is_empty(), |panel| panel.child(
-                                        div().flex().flex_col().gap_1()
-                                            .child(div().text_xs().text_color(rgb(TEXT)).child("Tags · select to view commit history"))
-                                            .child(div().id("git-graph-tags")
-                                                .max_h(px(90.0))
-                                                .overflow_y_scroll()
-                                                .children(git_tag_rows.into_iter().enumerate().map(|(index, tag)| {
-                                                    let reference = format!("refs/tags/{}", tag.name);
-                                                    let selected = git_graph_selected_ref.as_deref() == Some(reference.as_str());
-                                                    gpui_kit::component::list::ListItem::new(("git-graph-tag", index))
-                                                        .w_full().min_w_0().py_0().h(px(26.0)).text_xs()
-                                                        .selected(selected)
-                                                        .accessibility_label(format!("Tag {} · {}", tag.name, tag.tip))
-                                                        .child(div().min_w_0().truncate().child(format!("◇ {} · {}", tag.name, tag.tip)))
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            this.set_git_history_ref(Some(reference.clone()), cx);
-                                                        }))
-                                                })))
-                                    ))
+                                    .when(!git_branch_rows.is_empty(), |panel| panel.child(self.render_graph_sidebar_branches(git_branch_rows, cx)))
+                                    .when(!git_tag_rows.is_empty(), |panel| panel.child(self.render_graph_sidebar_tags(git_tag_rows, cx)))
                                     .when(git_branch_compare_loading, |panel| panel.child(
                                         div().text_xs().text_color(rgb(MUTED)).child("Comparing branch files…")
                                     ))
@@ -16843,14 +15967,18 @@ impl Render for Workbench {
                                             }))
                                         .when(git_history_more_available, |row| row.child(
                                             icon_button("git-graph-load-more", UiIcon::Add,
-                                                "Load 96 more commits (bounded maximum 512)", false)
+                                                "Load older commits in Git Graph", false)
                                                 .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.open_center_git_graph(cx);
                                                     this.load_more_git_history(cx);
                                                 }))
                                         )))
                                     .when_some(git_graph_topology_note, |panel, note| {
                                         panel.child(div().text_xs().text_color(rgb(MUTED)).child(note))
                                     })
+                                    .when(self.git_history.as_ref().is_some_and(|history| history.commits.len() > 512), |panel| panel.child(
+                                        div().text_xs().text_color(rgb(MUTED)).child("Sidebar preview: first 512 commits. Open Git Graph for all loaded history.")
+                                    ))
                                     .child(div()
                                         .id("git-graph-commits")
                                         .max_h(px(220.0))
@@ -16868,9 +15996,6 @@ impl Render for Workbench {
                                             let short = row.short;
                                             let author = row.author;
                                             let mut refs = row.labels;
-                                            if let Some(tags) = git_graph_tags_by_oid.get(&oid) {
-                                                refs.extend(tags.iter().cloned());
-                                            }
                                             refs.sort_by_key(|label| {
                                                 if label == &git_graph_current_branch { 0u8 }
                                                 else if label.starts_with("refs/tags/") { 1 }
@@ -16878,6 +16003,7 @@ impl Render for Workbench {
                                                 else { 2 }
                                             });
                                             let hidden_refs = refs.len().saturating_sub(2);
+                                            let overflow_menu = (hidden_refs > 0).then(|| Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(), oid.clone(), refs[2..].to_vec(), self.workspace_generation, self.git_history_request));
                                             div()
                                                 .id(("git-graph-commit", index))
                                                 .cursor_pointer()
@@ -16910,9 +16036,8 @@ impl Render for Workbench {
                                                                     .bg(rgb(ELEVATED)).text_color(rgb(color))
                                                                     .child(shown)
                                                             }))
-                                                            .when(hidden_refs > 0, |item| item.child(
-                                                                div().text_color(rgb(MUTED))
-                                                                    .child(format!("+{hidden_refs}"))
+                                                            .when_some(overflow_menu, |item, menu| item.child(
+                                                                Button::new(("git-sidebar-ref-overflow",index)).small().ghost().label(format!("+{hidden_refs}")).tooltip("Show remaining references").dropdown_menu(menu)
                                                             )))
                                                         .child(div().flex().items_center().gap_2()
                                                             .text_color(rgb(MUTED))
@@ -16922,7 +16047,7 @@ impl Render for Workbench {
                                                     this.preview_git_history(GitReadRequest::Commit(oid.clone()), cx);
                                                 }))
                                                 .context_menu(Self::kit_git_graph_commit_menu(
-                                                    cx.entity().downgrade(), menu_oid, menu_subject, row.parents,
+                                                    cx.entity().downgrade(), GraphCommitTarget::commit(self, menu_oid, menu_subject), row.parents,
                                                 ))
                                         })))
                                     .into_any_element()
@@ -17439,7 +16564,7 @@ impl Render for Workbench {
                                     .justify_between()
                                     .text_sm()
                                     .text_color(rgb(MUTED))
-                                    .when(graph_in_primary || compare_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_diff || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_diff || show_center_git_conflict, |panel| panel.hidden())
                                     .child(
                                         div()
                                             .flex_1()
@@ -17552,6 +16677,8 @@ impl Render for Workbench {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
                                     self.render_center_git_graph(window, cx)
+                                } else if let Some(instance) = branch_range_in_primary {
+                                    self.render_branch_range_tab(instance, cx)
                                 } else if let Some(instance) = compare_in_primary {
                                     self.render_git_file_compare_center_tab(instance, window, cx)
                                 } else if let Some(original) = active_git_original.clone() {
@@ -17583,6 +16710,7 @@ impl Render for Workbench {
                                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                             if this.mixed_panes.focus_pane(PaneSlot::Primary) {
                                                 this.active_git_compare_tab = None;
+                                                this.active_branch_range_tab = None;
                                                 this.center_view = CenterView::Editor;
                                                 this.save_mixed_pane_layout(cx);
                                                 cx.notify();
@@ -17611,7 +16739,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
                                     .border_t_1()
                                     .border_color(rgb(BORDER))
                                     // Match the VT viewport, including the 12px text inset,
@@ -17872,7 +17000,7 @@ impl Render for Workbench {
                                 div()
                                     .flex_1()
                                     .min_h_0()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
+                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || conflict_in_primary.is_some() || native_center_git_diff_ui::should_hide_underlying_terminal(center_is_editor, show_center_git_diff || show_center_git_conflict), |panel| panel.hidden())
                                     .p_4()
                                     .text_sm()
                                     .text_color(rgb(MUTED))
@@ -18054,6 +17182,8 @@ impl Render for Workbench {
                                                 self.render_center_git_graph(window, cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
+                                            } else if let Some(instance) = branch_range_in_secondary {
+                                                self.render_branch_range_tab(instance, cx)
                                             } else if let Some(instance) = compare_in_secondary {
                                                 self.render_git_file_compare_center_tab(instance, window, cx)
                                             } else if let Some(editor) = secondary_native_editor {
@@ -18064,6 +17194,7 @@ impl Render for Workbench {
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                                         if this.mixed_panes.focus_pane(PaneSlot::Secondary) {
                                                             this.active_git_compare_tab = None;
+                                                            this.active_branch_range_tab = None;
                                                             this.center_view = CenterView::Editor;
                                                             this.save_mixed_pane_layout(cx);
                                                             cx.notify();
@@ -19774,6 +18905,8 @@ fn main() {
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
+                            git_local_branches: Vec::new(),
+                            git_graph_selected_commit: None,
                             git_original_tabs: GitOriginalTabs::default(),
                             git_original_active: false,
                             git_original_request: 0,
@@ -19812,31 +18945,7 @@ fn main() {
                             git_history_error: None,
                             git_history_request: 0,
                             git_history_cancel: Arc::new(AtomicBool::new(false)),
-                            git_merge_armed: None,
                             git_graph_remote_armed: None,
-                            git_branch_delete_armed: None,
-                            git_commit_ref_target: None,
-                            git_commit_ref_armed: None,
-                            git_commit_apply_preview: None,
-                            git_commit_apply_armed: false,
-                            git_commit_apply_loading: false,
-                            git_commit_apply_request: 0,
-                            git_soft_reset_preview: None,
-                            git_soft_reset_armed: false,
-                            git_soft_reset_mode: NativeResetMode::Soft,
-                            git_soft_reset_loading: false,
-                            git_soft_reset_request: 0,
-                            git_rebase_preview: None,
-                            git_rebase_armed: false,
-                            git_rebase_loading: false,
-                            git_rebase_request: 0,
-                            git_worktree_commit_target: None,
-                            git_worktree_commit_armed: None,
-                            git_worktree_commit_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("New worktree branch", cx)
-                            }),
-                            git_rename_source: None,
-                            git_rename_armed: None,
                             git_sensitive_armed: None,
                             git_conflict_preview: None,
                             git_conflict_choices: HashMap::new(),
@@ -19864,11 +18973,6 @@ fn main() {
                             git_ai_generate_cancel: Arc::new(AtomicBool::new(false)),
                             git_branch_input: cx
                                 .new(|cx| QuickOpenInput::with_placeholder("Existing branch", cx)),
-                            git_rename_input: cx
-                                .new(|cx| QuickOpenInput::with_placeholder("New branch name", cx)),
-                            git_commit_ref_input: cx.new(|cx| {
-                                QuickOpenInput::with_placeholder("New branch or tag name", cx)
-                            }),
                             git_action_busy: false,
                             git_action_request: 0,
                             git_action_status: String::new(),
@@ -19878,6 +18982,7 @@ fn main() {
                             git_error: None,
                             git_diff: None,
                             git_branch_comparison: None,
+                            git_branch_comparison_root: None,
                             git_branch_compare_loading: false,
                             git_graph_compare_center: false,
                             git_graph_compare_selected: None,
@@ -19890,6 +18995,9 @@ fn main() {
                             git_graph_compare_scroll: UniformListScrollHandle::new(),
                             git_graph_compare_files_scroll: UniformListScrollHandle::new(),
                             git_sidebar_compare_files_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_branch_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_tag_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_ref_filter: None,
                             git_diff_loading: false,
                             git_diff_request: 0,
                             git_file_diff_paging: None,
@@ -19909,6 +19017,10 @@ fn main() {
                             git_compare_viewports: HashMap::new(),
                             git_compare_find: HashMap::new(),
                             active_git_compare_tab: None,
+                            git_branch_range_tabs: Vec::new(),
+                            active_branch_range_tab: None,
+                            next_branch_range_id: 0,
+                            git_branch_range_draft: None,
                             center_git_diff_source: None,
                             center_git_diff_scroll: UniformListScrollHandle::new(),
                             center_git_diff_hunk: None,

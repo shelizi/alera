@@ -7,16 +7,15 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const MAX_HISTORY: usize = 96;
-pub const MAX_HISTORY_PAGE: usize = 512;
+pub const MAX_HISTORY_PAGE: usize = 8192;
 pub const HISTORY_PAGE_STEP: usize = 96;
-/// Bounded complete branch inventory for the searchable Native picker.
-/// Commit rows remain separately bounded to 96–512; do not render the entire
-/// inventory in a popup or sidebar. Repositories exceeding this inventory
-/// explicitly report truncation instead of claiming exhaustive search.
-pub const MAX_BRANCHES: usize = 2048;
+/// The virtualized central Graph expands its bounded history progressively.
+pub fn next_history_limit(current: usize) -> Option<usize> {
+    let current = current.max(HISTORY_PAGE_STEP);
+    (current < MAX_HISTORY_PAGE).then(|| current.saturating_add(HISTORY_PAGE_STEP.max(current / 2)).min(MAX_HISTORY_PAGE))
+}
 const MAX_FILE_HISTORY_ALIASES: usize = 80;
 pub const MAX_BRANCH_PICKER_ROWS: usize = 32;
-const MAX_TAGS: usize = 80;
 const MAX_PATCH: usize = 24 * 1024;
 /// Path-limited graph reads are background jobs but may still traverse a
 /// large repository. Never run an unbounded full-history file scan.
@@ -68,6 +67,8 @@ pub struct GitBranchRow {
     pub name: String,
     pub current: bool,
     pub tip: String,
+    /// Full immutable branch tip, not the abbreviated display hash.
+    pub oid: String,
     pub remote: bool,
     pub favorite: bool,
 }
@@ -121,6 +122,7 @@ pub struct GitCommitRow {
     pub short: String,
     pub subject: String,
     pub author: String,
+    pub timestamp: i64,
     pub parents: usize,
     /// Exact parent commit hashes for Native graph edges.
     pub parent_ids: Vec<String>,
@@ -132,6 +134,8 @@ pub struct GitTagRow {
     pub name: String,
     pub tip: String,
     pub oid: String,
+    /// Original ref object (annotated tag or lightweight commit).
+    pub object_oid: String,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +143,7 @@ pub struct GitHistorySnapshot {
     pub current: String,
     pub branches: Vec<GitBranchRow>,
     pub tags: Vec<GitTagRow>,
+    pub remotes: Vec<String>,
     pub commits: Vec<GitCommitRow>,
     pub truncated: bool,
     pub scanned_commits: usize,
@@ -158,7 +163,7 @@ pub struct GitHistoryOptions {
     pub all_branches: bool,
     pub favorites_only: bool,
     /// Zero uses the original 96-commit default; explicit requests are
-    /// clamped to a bounded 512-commit maximum.
+    /// clamped to the central Graph's explicit maximum.
     pub max_commits: usize,
     pub selected_ref: Option<String>,
     pub favorites: Vec<String>,
@@ -445,22 +450,16 @@ impl GitHistorySnapshot {
                 name.clone()
             };
             let favorite = options.favorites.contains(&favorite_key);
-            if options.favorites_only && !favorite {
-                continue;
-            }
             let Ok(commit) = branch.get().peel_to_commit() else {
                 continue;
             };
-            if branches.len() == MAX_BRANCHES {
-                truncated = true;
-                continue;
-            }
             let tip = commit.id();
-            tips.push((tip, name.clone(), remote));
+            if !options.favorites_only || favorite { tips.push((tip, name.clone(), remote)); }
             branches.push(GitBranchRow {
                 current: branch.is_head(),
                 name,
                 tip: tip.to_string()[..8].to_owned(),
+                oid: tip.to_string(),
                 remote,
                 favorite,
             });
@@ -489,17 +488,14 @@ impl GitHistorySnapshot {
             else {
                 continue;
             };
-            let Ok(commit) = reference.peel_to_commit() else {
+            let (Some(object_oid), Ok(commit)) = (reference.target(), reference.peel_to_commit()) else {
                 continue;
             };
-            if tags.len() == MAX_TAGS {
-                truncated = true;
-                continue;
-            }
             tags.push(GitTagRow {
                 name: name.to_owned(),
                 tip: commit.id().to_string()[..8].to_owned(),
                 oid: commit.id().to_string(),
+                object_oid: object_oid.to_string(),
             });
         }
         tags.sort_by(|a, b| a.name.cmp(&b.name));
@@ -557,14 +553,9 @@ impl GitHistorySnapshot {
         // The current-branch perspective must not accidentally walk every
         // local branch just because the branch picker lists those refs.
         // Keep their labels for reachable commits, but revwalk only HEAD.
-        let current_branch_label_tips =
-            if !options.all_branches && !options.favorites_only && options.selected_ref.is_none() {
-                let labels = tips.clone();
-                tips.clear();
-                Some(labels)
-            } else {
-                None
-            };
+        if !options.all_branches && !options.favorites_only && options.selected_ref.is_none() {
+            tips.clear();
+        }
         if let Some(requested) = options.selected_ref.as_deref() {
             // Host references are accepted only after resolving an exact,
             // visible branch. Do not interpret arbitrary revspec operators.
@@ -615,8 +606,11 @@ impl GitHistorySnapshot {
         let mut walk = repo.revwalk().map_err(|e| e.to_string())?;
         walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
             .map_err(|e| e.to_string())?;
+        let mut pushed = HashSet::new();
         for (oid, _, _) in &tips {
-            walk.push(*oid).map_err(|e| e.to_string())?;
+            if pushed.insert(*oid) {
+                walk.push(*oid).map_err(|e| e.to_string())?;
+            }
         }
         let mut file_history_paths: HashMap<Oid, Vec<PathBuf>> = HashMap::new();
         if let Some(filter) = &filter {
@@ -639,6 +633,23 @@ impl GitHistorySnapshot {
                         .push(filter.as_ref().unwrap().relative_to_repo.clone());
                 }
             }
+        }
+        let mut labels_by_tip: HashMap<Oid, Vec<String>> = HashMap::new();
+        // Walking a subset of history must not erase real labels on the
+        // commits that remain visible. Index the complete ref inventory,
+        // including tags, so both local and full-history search see all refs.
+        for branch in &branches {
+            check_cancelled(&cancelled)?;
+            let oid = Oid::from_str(&branch.oid).map_err(|e| e.to_string())?;
+            let label = if branch.remote { format!("refs/remotes/{}", branch.name) }
+                else if branch.name.starts_with("refs/") { format!("refs/heads/{}", branch.name) }
+                else { branch.name.clone() };
+            labels_by_tip.entry(oid).or_default().push(label);
+        }
+        for tag in &tags {
+            check_cancelled(&cancelled)?;
+            let oid = Oid::from_str(&tag.oid).map_err(|e| e.to_string())?;
+            labels_by_tip.entry(oid).or_default().push(format!("refs/tags/{}", tag.name));
         }
         let mut commits = Vec::new();
         let mut scanned = 0usize;
@@ -694,20 +705,7 @@ impl GitHistorySnapshot {
                     continue;
                 }
             }
-            let labels = current_branch_label_tips
-                .as_ref()
-                .unwrap_or(&tips)
-                .iter()
-                .filter(|(tip, _, _)| *tip == oid)
-                .take(5)
-                .map(|(_, branch, remote)| {
-                    if *remote {
-                        format!("refs/remotes/{branch}")
-                    } else {
-                        branch.clone()
-                    }
-                })
-                .collect::<Vec<_>>();
+            let labels = labels_by_tip.remove(&oid).unwrap_or_default();
             if let Some(query) = &search {
                 let label_refs = labels.iter().map(String::as_str).collect::<Vec<_>>();
                 if !query.commit_fields(
@@ -736,6 +734,7 @@ impl GitHistorySnapshot {
                     110,
                 ),
                 author: subject(commit.author().name().unwrap_or("Unknown"), 48),
+                timestamp: commit.time().seconds(),
                 parents: commit.parent_count(),
                 parent_ids: commit.parent_ids().map(|id| id.to_string()).collect(),
                 labels,
@@ -751,10 +750,13 @@ impl GitHistorySnapshot {
                 "Git Graph deleted file has no matching history within the scan limit".into(),
             );
         }
+        let mut remotes = repo.remotes().map_err(|e| e.to_string())?.iter().flatten().flatten().map(str::to_owned).collect::<Vec<_>>();
+        remotes.sort();
         Ok(Self {
             current,
             branches,
             tags,
+            remotes,
             commits,
             truncated,
             scanned_commits: scanned,
@@ -1029,6 +1031,18 @@ mod tests {
             "picker test",
         )
         .unwrap();
+        // Packed refs exercise the full inventory beyond the old 2,048 cap
+        // without writing thousands of loose files in the test fixture.
+        let mut packed = String::from("# pack-refs with: sorted\n");
+        for n in 0..2050 {
+            use std::fmt::Write as _;
+            writeln!(packed, "{base} refs/heads/packed/topic-{n:04}").unwrap();
+        }
+        for n in 0..160 {
+            use std::fmt::Write as _;
+            writeln!(packed, "{base} refs/tags/release-{n:03}").unwrap();
+        }
+        fs::write(repo.path().join("packed-refs"), packed).unwrap();
         let before = repo.head().unwrap().target();
         let loaded = GitHistorySnapshot::load_filtered(
             dir.path(),
@@ -1038,7 +1052,24 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(loaded.branches.len() >= 127);
+        assert_eq!(loaded.branches.len(), 2177);
+        assert_eq!(loaded.tags.len(), 160);
+        assert_eq!(loaded.commits[0].labels.len(), 2337);
+        assert!(loaded.commits[0].labels.contains(&"packed/topic-2049".into()));
+        assert!(loaded.commits[0].labels.contains(&"refs/tags/release-159".into()));
+        let prepared = crate::git_graph_render::PreparedGitGraph::new(&loaded, GitMergedBranchVisibility::ShowAll, false);
+        assert_eq!(prepared.rows[0].labels.len(), 2337, "projection must not duplicate tag labels");
+        let query = crate::git_graph_search::GitGraphSearch::parse("release-159");
+        assert_eq!(prepared.matching_indices(&query, false), vec![0]);
+        let tag = GitHistorySnapshot::load_filtered(dir.path(), &GitHistoryOptions { selected_ref: Some("refs/tags/release-159".into()), ..Default::default() }).unwrap();
+        assert_eq!(tag.commits[0].labels.len(), 2337, "tag perspective must retain real refs");
+        assert!(!loaded.truncated, "branch count must not masquerade as truncated commit history");
+        assert!(loaded.branches.iter().any(|row| row.name == "packed/topic-2049"));
+        let favorite_only = GitHistorySnapshot::load_filtered(
+            dir.path(), &GitHistoryOptions { favorites_only: true, ..Default::default() }
+        ).unwrap();
+        assert!(favorite_only.commits.is_empty());
+        assert_eq!(favorite_only.branches.len(), loaded.branches.len(), "zero favorites still permits adding a new one");
         assert!(!loaded
             .branches
             .iter()
@@ -1078,6 +1109,20 @@ mod tests {
     }
 
     #[test]
+    fn progressive_history_limit_grows_past_512_and_stops_at_the_budget() {
+        let mut current = 0;
+        let mut pages = 0;
+        while let Some(next) = next_history_limit(current) {
+            assert!(next > current);
+            current = next;
+            pages += 1;
+        }
+        assert_eq!(current, MAX_HISTORY_PAGE);
+        assert!(pages < 20);
+        assert!(MAX_HISTORY_PAGE > 512);
+    }
+
+    #[test]
     fn merged_projection_matches_classic_and_preserves_real_parent_edges() {
         fn commit(id: &str, parents: &[&str], labels: &[&str]) -> GitCommitRow {
             GitCommitRow {
@@ -1085,6 +1130,7 @@ mod tests {
                 short: id.into(),
                 subject: id.into(),
                 author: "Test".into(),
+                timestamp: 0,
                 parents: parents.len(),
                 parent_ids: parents.iter().map(|s| (*s).into()).collect(),
                 labels: labels.iter().map(|s| (*s).into()).collect(),
@@ -1105,6 +1151,7 @@ mod tests {
             current: "main".into(),
             branches: vec![],
             tags: vec![],
+            remotes: vec![],
             commits: source.clone(),
             truncated: false,
             scanned_commits: source.len(),
@@ -1592,7 +1639,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(focused.branches.len(), 1);
+        assert_eq!(focused.branches.len(), 3, "favorite perspective must not hide the branch picker inventory");
+        assert_eq!(focused.branches.iter().filter(|row| row.favorite).count(), 1);
         assert_eq!(
             focused.commits.len(),
             1,
@@ -1634,8 +1682,8 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(favorite_remote.branches.len(), 1);
-        assert!(favorite_remote.branches[0].remote);
+        assert_eq!(favorite_remote.branches.len(), 3);
+        assert!(favorite_remote.branches.iter().any(|row| row.remote && row.favorite));
         assert!(
             GitHistorySnapshot::load_filtered(
                 dir.path(),

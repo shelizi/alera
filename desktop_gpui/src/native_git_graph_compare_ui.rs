@@ -54,8 +54,8 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 /// this once; drawing the toolbar and moving to adjacent hunks are O(1).
 #[derive(Clone, Debug, Default)]
 pub(super) struct CenterBranchPatch {
-    rows: Arc<Vec<CenterBranchPatchRow>>,
-    hunks: Arc<Vec<usize>>,
+    pub(super) rows: Arc<Vec<CenterBranchPatchRow>>,
+    pub(super) hunks: Arc<Vec<usize>>,
     projection: CommittedFileProjection,
     pub(super) full_page: Option<FullFilePageInfo>,
     pub(super) full_index: Option<Arc<alera_gpui_desktop::git_file_split_diff::PagedFullFileIndex>>,
@@ -101,7 +101,7 @@ impl CenterBranchPatch {
         Self { rows: Arc::new(rows), hunks: Arc::new(hunks), ..Self::default() }
     }
 
-    fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
+    pub(super) fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
         if selected.is_some_and(|index| index >= self.hunks.len()) {
             return None;
         }
@@ -220,6 +220,7 @@ impl Workbench {
     }
 
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_branch_comparison_root = None;
         self.git_graph_preview_queue.cancel();
         self.git_graph_preview_cache.clear();
         self.reset_center_branch_viewport();
@@ -243,6 +244,7 @@ impl Workbench {
         self.workspace_generation == generation
             && self.git_graph_compare_center == center
             && !self.git_branch_compare_loading
+            && self.git_branch_comparison_root.is_some()
             && (!center || self.git_history_tab_open)
             && matches_comparison_snapshot(self.git_branch_comparison.as_ref(), snapshot)
     }
