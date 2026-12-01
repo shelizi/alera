@@ -226,6 +226,10 @@ fn rename_preview_is_exact_and_bounded_utf8() {
     let preview = diff_compared_file(dir.path(), &comparison, 0).unwrap();
     assert!(preview.contains("old.txt"), "{preview}");
     assert!(preview.contains("renamed.txt"), "{preview}");
+    let full = full_compared_file(dir.path(), &comparison, 0, &preview).unwrap();
+    assert_eq!((full.additions, full.deletions), (0, 0));
+    assert_eq!(full.rows[0].old.as_ref().unwrap().text, "same retained text");
+    assert_eq!(full.rows[0].new.as_ref().unwrap().text, "same retained text");
     assert_eq!(
         open_compared_original_snapshot(dir.path(), &comparison, 0)
             .unwrap()
@@ -315,9 +319,12 @@ fn commit_comparison_lists_exact_files_and_ignores_live_worktree() {
     assert!(root_compare.source_oid.is_empty());
     assert_eq!(root_compare.files.len(), 1);
     assert_eq!(root_compare.files[0].status, "A");
-    assert!(diff_compared_file(root, &root_compare, 0)
-        .unwrap()
-        .contains("+first a"));
+    let root_patch = diff_compared_file(root, &root_compare, 0).unwrap();
+    assert!(root_patch.contains("+first a"));
+    let root_full = full_compared_file(root, &root_compare, 0, &root_patch).unwrap();
+    assert_eq!((root_full.additions, root_full.deletions), (1, 0));
+    assert_eq!(root_full.rows[0].new.as_ref().unwrap().text, "first a");
+    assert!(root_full.rows[0].old.is_none());
     assert!(open_compared_original_snapshot(root, &root_compare, 0).is_err());
     commit_file(&repo, root, "b.txt", "first b\n", "second");
     let parent = repo.head().unwrap().peel_to_commit().unwrap();
@@ -351,6 +358,12 @@ fn commit_comparison_lists_exact_files_and_ignores_live_worktree() {
         assert!(patch.contains(if is_a { "+committed a" } else { "+committed b" }));
         assert!(!patch.contains(if is_a { "+committed b" } else { "+committed a" }));
         assert!(!patch.contains("live uncommitted"));
+        let full = full_compared_file(root, &comparison, index, &patch).unwrap();
+        assert_eq!((full.additions, full.deletions), (1, 1));
+        let old = full.rows.iter().find_map(|row| row.old.as_ref()).unwrap();
+        let new = full.rows.iter().find_map(|row| row.new.as_ref()).unwrap();
+        assert_eq!(old.text, if is_a { "first a" } else { "first b" });
+        assert_eq!(new.text, if is_a { "committed a" } else { "committed b" });
         let original = open_compared_original_snapshot(root, &comparison, index).unwrap();
         assert_eq!(
             original.content,
@@ -368,6 +381,70 @@ fn commit_comparison_lists_exact_files_and_ignores_live_worktree() {
         "live uncommitted a\n"
     );
     assert!(compare_commit_files(root, "HEAD").is_err());
+}
+
+#[test]
+fn committed_full_file_restores_context_and_handles_add_delete_binary_and_stale_patch() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = Repository::init(root).unwrap();
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+    let original = (1..=30).map(|i| format!("line {i}\n")).collect::<String>();
+    commit_file(&repo, root, "context.txt", &original, "root");
+    commit_file(&repo, root, "delete.txt", "deleted contents\n", "second");
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    let updated = original.replace("line 15\n", "changed middle\n");
+    std::fs::write(root.join("context.txt"), &updated).unwrap();
+    std::fs::remove_file(root.join("delete.txt")).unwrap();
+    std::fs::write(root.join("added.txt"), "new file\n").unwrap();
+    std::fs::write(root.join("binary.bin"), [0u8, 1, 2]).unwrap();
+    let mut index = repo.index().unwrap();
+    for path in ["context.txt", "added.txt", "binary.bin"] {
+        index.add_path(Path::new(path)).unwrap();
+    }
+    index.remove_path(Path::new("delete.txt")).unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let author = Signature::now("Test", "test@example.invalid").unwrap();
+    let target = repo.commit(Some("HEAD"), &author, &author, "mixed changes", &tree, &[&parent]).unwrap();
+    index.write().unwrap();
+    let before_index = std::fs::read(repo.path().join("index")).unwrap();
+    std::fs::write(root.join("context.txt"), "uncommitted replacement\n").unwrap();
+    std::fs::write(root.join("delete.txt"), "untracked replacement\n").unwrap();
+    let snapshot = compare_commit_files(root, &target.to_string()).unwrap();
+    assert_eq!(snapshot.files.len(), 4);
+    for (i, file) in snapshot.files.iter().enumerate() {
+        let patch = diff_compared_file(root, &snapshot, i).unwrap();
+        let full = full_compared_file(root, &snapshot, i, &patch);
+        match file.display_path().as_str() {
+            "context.txt" => {
+                let full = full.unwrap();
+                assert!(!patch.contains("line 30"));
+                assert_eq!((full.additions, full.deletions), (1, 1));
+                let old = full.rows.iter().filter_map(|r| r.old.as_ref()).map(|c| c.text.as_str()).collect::<Vec<_>>().join("\n");
+                let new = full.rows.iter().filter_map(|r| r.new.as_ref()).map(|c| c.text.as_str()).collect::<Vec<_>>().join("\n");
+                assert_eq!(old, original.trim_end());
+                assert_eq!(new, updated.trim_end());
+                assert!(full_compared_file(root, &snapshot, i, &patch.replace("changed middle", "wrong")).is_err());
+                assert!(full_compared_file(root, &snapshot, i, &format!("{patch}\n... preview truncated")).is_err());
+            }
+            "added.txt" => {
+                let full = full.unwrap();
+                assert_eq!((full.additions, full.deletions), (1, 0));
+                assert!(full.rows.iter().all(|r| r.old.is_none()));
+            }
+            "delete.txt" => {
+                let full = full.unwrap();
+                assert_eq!((full.additions, full.deletions), (0, 1));
+                assert!(full.rows.iter().all(|r| r.new.is_none()));
+                assert_eq!(full.rows[0].old.as_ref().unwrap().text, "deleted contents");
+            }
+            "binary.bin" => assert!(full.unwrap_err().contains("binary")),
+            path => panic!("Unexpected file: {path}"),
+        }
+    }
+    assert_eq!(repo.head().unwrap().target(), Some(target));
+    assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), before_index);
+    assert_eq!(std::fs::read_to_string(root.join("context.txt")).unwrap(), "uncommitted replacement\n");
 }
 
 #[test]

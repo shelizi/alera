@@ -1171,6 +1171,9 @@ struct Workbench {
     git_graph_compare_center: bool,
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+    // Independent Graph view preferences survive selected-file changes.
+    git_graph_compare_full: bool,
+    git_graph_compare_split: bool,
     git_graph_compare_hunk: Option<usize>,
     git_graph_compare_scroll: UniformListScrollHandle,
     git_graph_compare_files_scroll: UniformListScrollHandle,
@@ -4634,7 +4637,12 @@ impl Workbench {
                     }?;
                     // Parse old/new line positions and hunk targets only once in
                     // the background. Virtual UI renders cached bounded rows.
-                    let patch = if center {
+                    let patch = if center && !original {
+                        let full = alera_gpui_desktop::git_branch_compare::full_compared_file(
+                            &root, &comparison, index, &text,
+                        );
+                        native_git_graph_compare_ui::CenterBranchPatch::with_full(&text, full)
+                    } else if center {
                         native_git_graph_compare_ui::CenterBranchPatch::parse(&text)
                     } else {
                         native_git_graph_compare_ui::CenterBranchPatch::default()
@@ -19700,6 +19708,8 @@ fn main() {
                             git_graph_compare_center: false,
                             git_graph_compare_selected: None,
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
+                            git_graph_compare_full: false,
+                            git_graph_compare_split: false,
                             git_graph_compare_hunk: None,
                             git_graph_compare_scroll: UniformListScrollHandle::new(),
                             git_graph_compare_files_scroll: UniformListScrollHandle::new(),

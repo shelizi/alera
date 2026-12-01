@@ -101,7 +101,7 @@ impl Workbench {
         )
     }
 
-    fn render_git_file_split_rows(
+    pub(super) fn render_git_file_split_rows(
         &mut self,
         rows: Arc<Vec<GitSplitDiffRow>>,
         full: bool,
@@ -177,10 +177,14 @@ impl Workbench {
                 div().h(px(28.)).flex_shrink_0().flex().items_center()
                     .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
                     .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
-                        .child("Committed reference \u{00b7} old"))
+                        .child(if matches!(owner, CompareViewportOwner::Graph(_)) {
+                            "Committed source \u{00b7} old"
+                        } else { "Committed reference \u{00b7} old" }))
                     .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
                         .border_l_1().border_color(rgb(BORDER))
-                        .child("Current working file \u{00b7} new")),
+                        .child(if matches!(owner, CompareViewportOwner::Graph(_)) {
+                            "Committed target \u{00b7} new"
+                        } else { "Current working file \u{00b7} new" })),
             )
             .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
@@ -193,7 +197,7 @@ impl Workbench {
         )
     }
 
-    fn render_git_file_full_unified_rows(
+    pub(super) fn render_git_file_full_unified_rows(
         &mut self,
         rows: Arc<Vec<GitDiffCell>>,
         embedded: bool,

@@ -3,7 +3,11 @@
 
 use super::*;
 use crate::native_git_compare_viewport::CompareViewportOwner;
-use alera_gpui_desktop::git_file_split_diff::{align_git_file_patch, project_unified_patch, GitUnifiedPatchRow};
+use alera_gpui_desktop::git_file_split_diff::{
+    align_git_file_patch, flatten_full_file_rows, project_unified_patch, GitDiffCell,
+    GitSplitDiffRow, GitSplitDiffView, GitUnifiedPatchRow,
+};
+use alera_gpui_desktop::native_i18n::tr;
 use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction};
 
 /// Parsed once by the comparison background reader; uniform-list renders
@@ -53,6 +57,10 @@ pub(super) struct CenterBranchPatch {
     rows: Vec<CenterBranchPatchRow>,
     hunks: Vec<usize>,
     structured: Option<Arc<Vec<GitUnifiedPatchRow>>>,
+    split_rows: Option<Arc<Vec<GitSplitDiffRow>>>,
+    full_rows: Option<Arc<Vec<GitSplitDiffRow>>>,
+    full_unified_rows: Option<Arc<Vec<GitDiffCell>>>,
+    full_error: Option<String>,
 }
 
 impl CenterBranchPatch {
@@ -63,11 +71,36 @@ impl CenterBranchPatch {
         parsed
     }
 
+    pub(super) fn with_full(patch: &str, full: Result<GitSplitDiffView, String>) -> Self {
+        let mut parsed = Self::from_rows(parse_center_branch_patch_rows(patch));
+        let aligned = align_git_file_patch(patch);
+        parsed.structured = project_unified_patch(patch, &aligned.rows).map(Arc::new);
+        // A truncated raw patch may end mid-line. Keep its original warning
+        // instead of presenting an apparently complete two-column projection.
+        if !patch.ends_with("\n... preview truncated") {
+            parsed.split_rows = Some(Arc::new(aligned.rows));
+        }
+        match full {
+            Ok(full) => {
+                parsed.full_unified_rows = Some(Arc::new(flatten_full_file_rows(&full)));
+                parsed.full_rows = Some(Arc::new(full.rows));
+            }
+            Err(error) => parsed.full_error = Some(error),
+        }
+        parsed
+    }
+
+    fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
+        let full = want_full && self.full_rows.is_some();
+        let split = want_split && (full || self.split_rows.is_some());
+        (full, split)
+    }
+
     fn from_rows(rows: Vec<CenterBranchPatchRow>) -> Self {
         let hunks = rows.iter().enumerate()
             .filter_map(|(index, row)| row.hunk.map(|_| index))
             .collect();
-        Self { rows, hunks, structured: None }
+        Self { rows, hunks, ..Self::default() }
     }
 
     fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
@@ -227,9 +260,28 @@ impl Workbench {
         let list = comparison.as_ref().map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
             .unwrap_or_else(|| div().into_any_element());
         let reverse_snapshot = comparison.clone();
-        let shared_patch = if has_comparison && !preview_loading && selected_index.is_some() {
-            patch.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, CompareViewportOwner::Graph(self.git_diff_request), window, cx))
+        let ticket = self.git_diff_request;
+        let owner = CompareViewportOwner::Graph(ticket);
+        let ready = has_comparison && !preview_loading && !loading && selected_index.is_some();
+        let (full, split) = patch.displayed_modes(self.git_graph_compare_full, self.git_graph_compare_split);
+        let full_available = ready && patch.full_rows.is_some();
+        let split_available = ready && (full || patch.split_rows.is_some());
+        let shared_patch = if ready {
+            if full && split {
+                patch.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
+            } else if full {
+                patch.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
+            } else if split {
+                patch.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
+            } else {
+                patch.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
+            }
         } else { None };
+        let locale = self.settings_menu_locale;
+        let full_patch = patch.clone();
+        let split_patch = patch.clone();
+        let mode_notice = ready.then(|| patch.full_error.clone()).flatten();
+        let file_label = selected_index.and_then(|index| comparison.as_ref()?.files.get(index)).map(|file| file.display_path());
         let patch_count = if has_comparison && shared_patch.is_none() { patch.rows.len() } else { 0 };
         let hunk_count = if has_comparison && shared_patch.is_none() { patch.hunks.len() } else { 0 };
         let active_hunk = self.git_graph_compare_hunk.filter(|index| *index < hunk_count).map_or(0, |index| index + 1);
@@ -333,6 +385,42 @@ impl Workbench {
                     .min_h_0()
                     .flex()
                     .flex_col()
+                    .when(ready, |pane| {
+                        pane.child(
+                            div().h(px(34.)).flex_shrink_0().flex().items_center().gap_1().px_2()
+                                .border_b_1().border_color(rgb(BORDER))
+                                .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
+                                    .child(file_label.unwrap_or_default()))
+                                .child(native_components::compact_action(
+                                    "git-graph-content-toggle",
+                                    tr(locale, if full { "Differences only" } else { "Full file" }),
+                                    full_available,
+                                ).when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    if view.workspace_generation == generation && view.git_diff_request == ticket
+                                        && view.git_graph_compare_center && !view.git_diff_loading
+                                        && Arc::ptr_eq(&view.git_graph_compare_patch, &full_patch) {
+                                        view.git_graph_compare_full = !full;
+                                        cx.notify();
+                                    }
+                                }))))
+                                .child(native_components::compact_action(
+                                    "git-graph-layout-toggle",
+                                    tr(locale, if split { "Unified view" } else { "Side-by-side view" }),
+                                    split_available,
+                                ).when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    if view.workspace_generation == generation && view.git_diff_request == ticket
+                                        && view.git_graph_compare_center && !view.git_diff_loading
+                                        && Arc::ptr_eq(&view.git_graph_compare_patch, &split_patch) {
+                                        view.git_graph_compare_split = !split;
+                                        cx.notify();
+                                    }
+                                }))))
+                        )
+                    })
+                    .when_some(mode_notice, |pane, notice| {
+                        pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
+                            .child(format!("Full file unavailable: {notice}")))
+                    })
                     .when_some(shared_patch, |pane, content| pane.child(content))
                     .when(!preview_loading && hunk_count > 0, |pane| {
                         pane.child(
@@ -446,6 +534,33 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_comparison_projects_all_four_modes_and_preserves_safe_fallback() {
+        let patch = "@@ -2 +2 @@\n-old\n+new\n";
+        let full = alera_gpui_desktop::git_file_split_diff::expand_git_patch_to_full_file(
+            patch, "context\nold\nend\n", "context\nnew\nend\n",
+        );
+        let projection = CenterBranchPatch::with_full(patch, full);
+        for (full, split) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert_eq!(projection.displayed_modes(full, split), (full, split));
+        }
+        assert!(projection.structured.is_some());
+        assert!(projection.split_rows.is_some());
+        let rows = projection.full_unified_rows.as_ref().unwrap();
+        assert!(rows.iter().any(|row| row.text == "context"));
+        assert!(rows.iter().any(|row| row.text == "end"));
+        assert!(projection.full_error.is_none());
+        let fallback = CenterBranchPatch::with_full(patch, Err("Binary object".into()));
+        assert_eq!(fallback.displayed_modes(true, true), (false, true));
+        assert_eq!(fallback.full_error.as_deref(), Some("Binary object"));
+        let truncated = CenterBranchPatch::with_full(
+            "@@ -1 +1 @@\n-old\n+new\n... preview truncated",
+            Err("Truncated".into()),
+        );
+        assert_eq!(truncated.displayed_modes(true, true), (false, false));
+        assert!(truncated.split_rows.is_none());
+    }
 
     #[test]
     fn branch_patch_gutters_track_both_directions_and_header_resets() {

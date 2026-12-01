@@ -584,6 +584,64 @@ pub fn diff_compared_file(
     Ok(result)
 }
 
+/// Load the exact committed text on one side of the selected delta. Missing
+/// sides are represented only by an explicit add/delete or root comparison.
+fn committed_comparison_text(
+    repo: &Repository,
+    oid: &str,
+    path: Option<&Path>,
+) -> Result<String, String> {
+    const MAX_FULL_FILE_BYTES: usize = 256 * 1024;
+    let path = path.ok_or("Comparison has no committed file path")?;
+    if !safe_git_path(path) {
+        return Err("Unsafe Git comparison path".into());
+    }
+    let tree = repo
+        .find_commit(Oid::from_str(oid).map_err(|error| error.to_string())?)
+        .and_then(|commit| commit.tree())
+        .map_err(|error| error.to_string())?;
+    let entry = tree.get_path(path).map_err(|error| error.to_string())?;
+    if !matches!(entry.filemode(), 0o100644 | 0o100755) {
+        return Err("Full-file preview requires regular committed text files".into());
+    }
+    let blob = repo.find_blob(entry.id()).map_err(|error| error.to_string())?;
+    if blob.content().len() > MAX_FULL_FILE_BYTES {
+        return Err("Committed file exceeds 256 KiB full-file preview limit".into());
+    }
+    if blob.is_binary() || blob.content().contains(&0) {
+        return Err("Committed file is binary; use Differences only".into());
+    }
+    std::str::from_utf8(blob.content())
+        .map(str::to_owned)
+        .map_err(|_| "Committed file is not UTF-8; use Differences only".into())
+}
+
+/// Read both immutable blob versions, then verify the existing patch against
+/// them. Never use HEAD, the index or a working file as a replacement source.
+pub fn full_compared_file(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+) -> Result<crate::git_file_split_diff::GitSplitDiffView, String> {
+    let selected = comparison.files.get(index).ok_or("Comparison file index is stale")?;
+    if patch.ends_with("\n... preview truncated") {
+        return Err("Git patch was truncated; full-file preview is unavailable".into());
+    }
+    let repo = repo_at(root)?;
+    let old = if selected.status == "A" {
+        String::new()
+    } else {
+        committed_comparison_text(&repo, &comparison.source_oid, selected.old_path.as_deref())?
+    };
+    let new = if selected.status == "D" {
+        String::new()
+    } else {
+        committed_comparison_text(&repo, &comparison.target_oid, selected.new_path.as_deref())?
+    };
+    crate::git_file_split_diff::expand_git_patch_to_full_file(patch, &old, &new)
+}
+
 #[cfg(test)]
 #[path = "git_branch_compare_tests.rs"]
 mod tests;
