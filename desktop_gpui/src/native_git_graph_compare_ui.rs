@@ -227,7 +227,11 @@ impl Workbench {
 
     pub(super) fn reset_center_branch_viewport(&mut self) {
         self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Graph(_)));
-        self.git_compare_find.retain(|owner, _| !matches!(owner, CompareViewportOwner::Graph(_)));
+        self.git_compare_find.retain(|owner, find| {
+            let keep = !matches!(owner, CompareViewportOwner::Graph(_));
+            if !keep { find.retire(); }
+            keep
+        });
         self.git_graph_compare_patch = Arc::new(CenterBranchPatch::default());
         self.git_graph_compare_hunk = None;
         self.git_graph_compare_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);

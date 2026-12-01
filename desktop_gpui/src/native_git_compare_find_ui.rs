@@ -101,6 +101,7 @@ impl Drop for PagedFindState {
 pub(super) struct CompareFindUi {
     pub(super) input: Entity<QuickOpenInput>,
     visible: Rc<Cell<bool>>,
+    retired: Rc<Cell<bool>>,
     focus_requested: Rc<Cell<bool>>,
     case_sensitive: Rc<Cell<bool>>,
     paged: Rc<RefCell<PagedFindState>>,
@@ -116,6 +117,7 @@ impl CompareFindUi {
         Self {
             input,
             visible: Rc::new(Cell::new(false)),
+            retired: Rc::new(Cell::new(false)),
             focus_requested: Rc::new(Cell::new(false)),
             case_sensitive: Rc::new(Cell::new(false)),
             paged: Rc::new(RefCell::new(PagedFindState::default())),
@@ -126,12 +128,22 @@ impl CompareFindUi {
         self.visible.get()
     }
 
+    /// Explicitly retire a removed Graph owner even if the previous frame
+    /// still holds a cloned button or keyboard listener.
+    pub(super) fn retire(&self) {
+        self.retired.set(true);
+        self.visible.set(false);
+        self.focus_requested.set(false);
+        self.paged.borrow_mut().bind(None, "", false);
+    }
+
     fn ready(&self, window: &mut Window, cx: &mut App) -> bool {
         self.input
             .update(cx, |input, cx| input.form_action_ready(window, cx))
     }
 
     pub(super) fn show(&self, window: &mut Window, cx: &mut App) {
+        if self.retired.get() { return; }
         self.visible.set(true);
         self.focus_requested.set(true);
         window.focus(&self.input.focus_handle(cx), cx);
@@ -179,6 +191,7 @@ impl CompareFindUi {
         cx: &mut Context<T>,
     ) -> Option<usize> {
         use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        if self.retired.get() { return None; }
         let query = if self.visible.get() { self.input.read(cx).query().to_owned() } else { String::new() };
         let case_sensitive = self.case_sensitive.get();
         let mut state = self.paged.borrow_mut();
@@ -246,6 +259,7 @@ impl CompareFindUi {
     }
 
     pub(super) fn refresh(&self, viewport: &CompareViewport, window: &mut Window, cx: &App) {
+        if self.retired.get() { return; }
         self.paged.borrow_mut().bind(None, "", false);
         let query = if self.visible.get() {
             self.input.read(cx).query()
@@ -434,4 +448,34 @@ mod paged_tests {
         assert!(state.target().is_none());
         assert!(!state.jump);
     }
+
+    #[test]
+    fn retired_find_and_rapid_query_updates_never_accept_stale_counts() {
+        let text = "needle old\n".repeat(2000);
+        let index = Arc::new(build_paged_full_file_index("", &text, text.clone(), || Ok(())).unwrap());
+        let mut state = PagedFindState::default();
+        state.bind(Some(index.clone()), "first", false);
+        let stale = Arc::new(AtomicBool::new(false));
+        state.running = Some(stale.clone());
+        for i in 0..128 {
+            state.bind(Some(index.clone()), &format!("query-{i}"), i % 2 == 0);
+            assert!(stale.load(Ordering::Acquire));
+            assert!(Arc::ptr_eq(state.running.as_ref().unwrap(), &stale));
+            assert!(state.target().is_none());
+        }
+        state.finish(&stale, index.search_counts("needle", false, || Ok(())));
+        assert!(state.running.is_none() && state.counts.is_none());
+        state.bind(Some(index.clone()), "needle", false);
+        let fresh = Arc::new(AtomicBool::new(false));
+        state.running = Some(fresh.clone());
+        state.finish(&stale, index.search_counts("needle", false, || Ok(())));
+        assert!(Arc::ptr_eq(state.running.as_ref().unwrap(), &fresh));
+        // Retiring the owner must cancel a worker even if a prior-frame
+        // listener still owns another Rc to the search controller.
+        state.bind(None, "", false);
+        assert!(fresh.load(Ordering::Acquire));
+        state.finish(&fresh, index.search_counts("needle", false, || Ok(())));
+        assert!(state.counts.is_none() && state.target().is_none() && !state.jump);
+    }
+
 }

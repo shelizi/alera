@@ -379,13 +379,20 @@ impl PagedFullFileIndex {
         &self, query: &str, case_sensitive: bool, check: impl Fn() -> Result<(), String>,
     ) -> Result<PagedSearchCounts, String> {
         use crate::editor_search::EditorSearch;
+        let mut search = EditorSearch::new(query, case_sensitive).prepare();
+        self.search_counts_with(query.is_empty(), |text| search.count_text(text), check)
+    }
+
+    fn search_counts_with(
+        &self, empty: bool, mut count_text: impl FnMut(&str) -> usize,
+        check: impl Fn() -> Result<(), String>,
+    ) -> Result<PagedSearchCounts, String> {
         check()?;
         let pages = self.total_rows.div_ceil(FULL_FILE_PAGE_ROWS).max(1);
         let mut ends = vec![0usize; pages];
-        if query.is_empty() {
+        if empty {
             return Ok(PagedSearchCounts { ends });
         }
-        let search = EditorSearch::new(query, case_sensitive);
         for span in &self.spans {
             check()?;
             match &span.kind {
@@ -394,7 +401,7 @@ impl PagedFullFileIndex {
                         if offset % 64 == 0 { check()?; }
                         let range = &self.lines[new_start + offset - 1];
                         let text = &self.text[range.start as usize..range.end as usize];
-                        ends[(span.start + offset) / FULL_FILE_PAGE_ROWS] += search.matches_text(text).len();
+                        ends[(span.start + offset) / FULL_FILE_PAGE_ROWS] += count_text(text);
                     }
                 }
                 FullIndexSpanKind::Row(row) => {
@@ -403,12 +410,12 @@ impl PagedFullFileIndex {
                     if let (Some(old), Some(new)) = (&row.old, &row.new) {
                         if old.kind == GitDiffCellKind::Context && new.kind == GitDiffCellKind::Context
                             && old.text == new.text {
-                            ends[page] += search.matches_text(&old.text).len();
+                            ends[page] += count_text(&old.text);
                             continue;
                         }
                     }
                     for cell in [&row.old, &row.new].into_iter().flatten() {
-                        ends[page] += search.matches_text(&cell.text).len();
+                        ends[page] += count_text(&cell.text);
                     }
                 }
             }
@@ -2180,6 +2187,59 @@ mod tests {
             if checks.get() >= 5 { Err("cancelled".into()) } else { Ok(()) }
         });
         assert_eq!(cancelled.unwrap_err(), "cancelled");
+    }
+
+
+    #[test]
+    #[ignore = "explicit performance benchmark"]
+    fn benchmark_prepared_full_file_search_counts() {
+        use crate::editor_search::EditorSearch;
+        let old: String = (1..=60_000).map(|line| {
+            if line % 1000 == 0 {
+                format!("record {line:06} unicode 中🙂 İ NEEDLE\n")
+            } else if line % 7 == 0 {
+                format!("record {line:06} needle NEEDLE source\n")
+            } else {
+                format!("record {line:06} unchanged source line\n")
+            }
+        }).collect();
+        let new = old.replace("record 030001 unchanged source line", "record 030001 updated source line");
+        assert_ne!(new, old);
+        let patch = "@@ -30001 +30001 @@\n-record 030001 unchanged source line\n+record 030001 updated source line\n";
+        let index = build_paged_full_file_index(patch, &old, new, || Ok(())).unwrap();
+        for (query, sensitive) in [("needle", false), ("source", true), ("missing", false), ("i\u{307}", false)] {
+            let legacy = EditorSearch::new(query, sensitive);
+            let cold = || index.search_counts_with(false, |text| legacy.legacy_matches_text(text).len(), || Ok(())).unwrap();
+            let warm = || index.search_counts(query, sensitive, || Ok(())).unwrap();
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            let mut count = 0;
+            for round in 0..7 {
+                let (expected, actual) = if round % 2 == 0 {
+                    let start = std::time::Instant::now();
+                    let expected = cold();
+                    before.push(start.elapsed().as_secs_f64() * 1000.);
+                    let start = std::time::Instant::now();
+                    let actual = warm();
+                    after.push(start.elapsed().as_secs_f64() * 1000.);
+                    (expected, actual)
+                } else {
+                    let start = std::time::Instant::now();
+                    let actual = warm();
+                    after.push(start.elapsed().as_secs_f64() * 1000.);
+                    let start = std::time::Instant::now();
+                    let expected = cold();
+                    before.push(start.elapsed().as_secs_f64() * 1000.);
+                    (expected, actual)
+                };
+                assert_eq!(actual, expected);
+                count = actual.count();
+            }
+            before.sort_by(f64::total_cmp);
+            after.sort_by(f64::total_cmp);
+            println!("PREPARED_SEARCH lines=60000 query={query:?} sensitive={sensitive} rounds=7 matches={count} before_ms={:.6} after_ms={:.6} speedup={:.2}x",
+                before[3], after[3], before[3] / after[3]);
+        }
     }
 
 }

@@ -18,6 +18,105 @@ pub struct EditorSearch {
     case_sensitive: bool,
 }
 
+/// Prepared literal query and reusable scratch space. ASCII lines have one
+/// byte per grapheme except CRLF; Unicode uses the original scalar-lowercase
+/// and extended-grapheme boundary mapping.
+pub struct PreparedEditorSearch {
+    needle: String,
+    case_sensitive: bool,
+    haystack: String,
+    boundaries: Vec<(usize, usize)>,
+}
+
+impl PreparedEditorSearch {
+    pub fn matches_text(&mut self, text: &str) -> Vec<Range<usize>> {
+        let mut matches = Vec::new();
+        self.visit_matches(text, |range| matches.push(range));
+        matches
+    }
+
+    /// Count without allocating one range per hit. Reuse the prepared query
+    /// across all lines in a comparison.
+    pub fn count_text(&mut self, text: &str) -> usize {
+        let mut count = 0;
+        self.visit_matches(text, |_| count += 1);
+        count
+    }
+
+    pub(crate) fn visit_matches(&mut self, text: &str, mut hit: impl FnMut(Range<usize>)) {
+        if self.needle.is_empty() || text.is_empty() {
+            return;
+        }
+        if text.is_ascii() {
+            if !self.needle.is_ascii() || self.needle.len() > text.len() {
+                return;
+            }
+            let haystack = if self.case_sensitive {
+                text
+            } else {
+                self.haystack.clear();
+                self.haystack.push_str(text);
+                self.haystack.make_ascii_lowercase();
+                &self.haystack
+            };
+            if !haystack.as_bytes().contains(&b'\r') || !haystack.as_bytes().contains(&b'\n') {
+                for (start, _) in haystack.match_indices(self.needle.as_str()) {
+                    hit(start..start + self.needle.len());
+                }
+                return;
+            }
+            // CRLF is a single extended grapheme. Reject an interior
+            // candidate without losing a later overlapping valid candidate.
+            let boundary = |i: usize| {
+                i == 0 || i == text.len() || !(text.as_bytes()[i - 1] == b'\r' && text.as_bytes()[i] == b'\n')
+            };
+            let mut cursor = 0;
+            while let Some(relative) = haystack[cursor..].find(&self.needle) {
+                let start = cursor + relative;
+                let end = start + self.needle.len();
+                if boundary(start) && boundary(end) {
+                    hit(start..end);
+                    cursor = end;
+                } else {
+                    cursor = start + 1;
+                }
+            }
+            return;
+        }
+
+        // Avoid constructing a boundary table for exact queries that cannot
+        // possibly match. Insensitive Unicode still needs scalar folding.
+        if self.case_sensitive && !text.contains(&self.needle) {
+            return;
+        }
+        self.haystack.clear();
+        self.boundaries.clear();
+        self.haystack.reserve(text.len());
+        for (offset, grapheme) in text.grapheme_indices(true) {
+            self.boundaries.push((self.haystack.len(), offset));
+            if self.case_sensitive {
+                self.haystack.push_str(grapheme);
+            } else {
+                self.haystack.extend(grapheme.chars().flat_map(char::to_lowercase));
+            }
+        }
+        self.boundaries.push((self.haystack.len(), text.len()));
+        let mut cursor = 0;
+        while let Some(relative) = self.haystack[cursor..].find(&self.needle) {
+            let start = cursor + relative;
+            let end = start + self.needle.len();
+            let first = self.boundaries.binary_search_by_key(&start, |entry| entry.0);
+            let last = self.boundaries.binary_search_by_key(&end, |entry| entry.0);
+            if let (Ok(first), Ok(last)) = (first, last) {
+                hit(self.boundaries[first].1..self.boundaries[last].1);
+                cursor = end;
+            } else {
+                cursor = start + self.haystack[start..].chars().next().unwrap().len_utf8();
+            }
+        }
+    }
+}
+
 impl EditorSearch {
     pub fn new(query: impl Into<String>, case_sensitive: bool) -> Self {
         Self {
@@ -38,11 +137,27 @@ impl EditorSearch {
         self.matches_text(doc.content())
     }
 
+    pub fn prepare(&self) -> PreparedEditorSearch {
+        PreparedEditorSearch {
+            needle: if self.case_sensitive { self.query.clone() } else {
+                self.query.chars().flat_map(char::to_lowercase).collect()
+            },
+            case_sensitive: self.case_sensitive,
+            haystack: String::new(),
+            boundaries: Vec::new(),
+        }
+    }
+
     pub fn matches_text(&self, text: &str) -> Vec<Range<usize>> {
+        self.prepare().matches_text(text)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn legacy_matches_text(&self, text: &str) -> Vec<Range<usize>> {
         if self.query.is_empty() {
             return Vec::new();
         }
-        let needle = self.search_text(&self.query);
+        let needle = self.legacy_search_text(&self.query);
         let mut haystack = String::with_capacity(text.len());
         let mut boundaries = Vec::new();
         for (offset, grapheme) in text.grapheme_indices(true) {
@@ -73,7 +188,8 @@ impl EditorSearch {
         matches
     }
 
-    fn search_text(&self, text: &str) -> String {
+    #[cfg(test)]
+    fn legacy_search_text(&self, text: &str) -> String {
         if self.case_sensitive {
             text.to_owned()
         } else {
@@ -309,4 +425,43 @@ mod tests {
         assert_eq!(doc.selection(), selection);
         assert_eq!(doc.history_depth(), history);
     }
+
+    #[test]
+    fn prepared_search_preserves_legacy_ascii_unicode_and_crlf_ranges() {
+        let terms = [
+            "", "a", "A", "aa", "ab", "\r", "\n", "\r\n", "a\r\n", "\na", "\0", "\t",
+            "i", "I", "İ", "i\u{307}", "k", "K", "ß", "ss", "e", "é", "e\u{301}",
+            "中", "🙂", "\u{200d}", "👩\u{200d}💻", "🇹🇼", "a\u{301}", "Σ", "σ", "ς",
+        ];
+        let texts = [
+            "", "aaAa ab ABA", "a\r\na\r\n\na\r", "\r\n\r\n", "\0a\tA\x7f",
+            "İ i\u{307} I i K K k ß SS ss", "e\u{301} é e a\u{301} a",
+            "中🙂👩\u{200d}💻🇹🇼🇹🇼", "Σ σ ς", "ascii before 中 ascii after",
+        ];
+        for sensitive in [false, true] {
+            for term in terms {
+                let query = EditorSearch::new(term, sensitive);
+                let mut prepared = query.prepare();
+                for text in texts {
+                    let expected = query.legacy_matches_text(text);
+                    assert_eq!(prepared.matches_text(text), expected, "{term:?} {text:?} {sensitive}");
+                    assert_eq!(prepared.count_text(text), expected.len());
+                }
+                // Repeated use alternates lengths and ASCII/Unicode paths.
+                for seed in 0..64u64 {
+                    let alphabet = ["a", "A", "b", "\r", "\n", "\0", "\t", "İ", "🙂", "e\u{301}", "中"];
+                    let mut state = seed + 1;
+                    let mut text = String::new();
+                    for _ in 0..48 {
+                        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        text.push_str(alphabet[(state >> 32) as usize % alphabet.len()]);
+                    }
+                    let expected = query.legacy_matches_text(&text);
+                    assert_eq!(prepared.matches_text(&text), expected, "{term:?} {text:?} {sensitive}");
+                    assert_eq!(prepared.count_text(&text), expected.len());
+                }
+            }
+        }
+    }
+
 }

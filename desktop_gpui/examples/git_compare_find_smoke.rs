@@ -140,6 +140,7 @@ impl Harness {
         if index < self.snapshot.files.len() && index != self.active / 4 {
             self.active = index * 4 + self.active % 4;
             self.paged_index = None;
+            self.find.retire();
             self.find = CompareFindUi::new(UiLocale::English, cx);
             self.rendered.borrow_mut().clear();
             cx.notify();
@@ -619,6 +620,43 @@ fn step(
             require(view.search_count() == (0, 0), "paged Escape left highlights")?;
             println!("PASS native paged find closes cleanly");
         }
+        34 => {
+            // Force repeated renders of distinct terms while the initial
+            // worker still owns its slot. Only the final term may navigate.
+            this.find.show(window, cx);
+            let index = this.paged_index.as_ref().unwrap().clone();
+            for i in 0..128 {
+                this.find.input.update(cx, |input, cx| input.set_query(&format!("obsolete-{i}"), cx));
+                require(this.find.refresh_paged(index.clone(), this.paged_page, &view, window, cx).is_none(),
+                    "obsolete query initiated a page jump")?;
+            }
+            this.find.input.update(cx, |input, cx| input.set_query("unique marker", cx));
+            this.find.refresh_paged(index, this.paged_page, &view, window, cx);
+            cx.notify();
+        }
+        38 => {
+            require(this.paged_page == 0, "rapid query burst did not jump to final target")?;
+            require(this.find.search_summary(&view, UiLocale::English) == ("1/1".into(), true),
+                "stale query count survived burst")?;
+            require(view.search_ranges(11, CompareFindLane::Unified) == vec![(0..13, true)],
+                "latest query highlight incorrect")?;
+            let previous = this.find.clone();
+            let index = this.paged_index.as_ref().unwrap().clone();
+            previous.input.update(cx, |input, cx| input.set_query("needle", cx));
+            previous.refresh_paged(index, this.paged_page, &view, window, cx);
+            this.select_file(1, cx);
+            previous.show(window, cx);
+            require(!previous.is_visible(), "retired listener reopened old find")?;
+            require(!previous.wants_page(Some(1), cx), "retired find requested a stale page")?;
+            println!("PASS 128-query burst, final highlight and retired owner protection");
+        }
+        41 => {
+            require(this.active == 7 && this.paged_index.is_none(), "old search switched the new file")?;
+            require(!this.find.is_visible() && this.find.input.read(cx).query().is_empty(),
+                "retired search leaked into new file")?;
+            require(view.search_count() == (0, 0), "retired highlights leaked into new file")?;
+            println!("PASS native file switch during active full-file scan");
+        }
         _ => {}
     }
     Ok(())
@@ -663,7 +701,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(900.), px(460.))))
                 .expect("resize find window");
             cx.spawn(async move |cx| {
-                for frame in 0..35 {
+                for frame in 0..43 {
                     let index = if frame >= 2 { frame - 1 } else { frame };
                     cx.background_executor()
                         .timer(Duration::from_millis(180))

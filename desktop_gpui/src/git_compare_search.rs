@@ -42,15 +42,12 @@ impl CompareSearchDocument {
         if search.query().is_empty() {
             return hits;
         }
+        let mut prepared = search.prepare();
         let mut add =
             |source, lane, cell: &GitDiffCell| {
-                hits.extend(search.matches_text(&cell.text).into_iter().map(|bytes| {
-                    CompareFindHit {
-                        source,
-                        lane,
-                        bytes,
-                    }
-                }));
+                prepared.visit_matches(&cell.text, |bytes| {
+                    hits.push(CompareFindHit { source, lane, bytes });
+                });
             };
         match self {
             Self::Split(rows) => {
