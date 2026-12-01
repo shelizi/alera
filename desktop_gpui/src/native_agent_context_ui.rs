@@ -378,7 +378,16 @@ mod task_summary_toggle_tests {
     #[test]
     fn agent_sidebar_and_tab_title_and_icon_share_wrapped_tooltip() {
         let source = include_str!("main.rs");
-        assert_eq!(source.matches("native_agent_context_ui::build_agent_tooltip(").count(), 3);
+        let tab = source.split_once("fn render_mixed_tab_chip(").expect("tab renderer").1
+            .split_once("fn sync_mixed_tabs(").expect("next tab function").0;
+        assert!(tab.contains("native_agent_context_ui::build_agent_tooltip(text.clone(), window, cx)"));
+        assert!(tab.contains("native_agent_context_ui::build_agent_tooltip(tab_tooltip_title.clone(), window, cx)"));
+        let sidebar = source.split_once("SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {")
+            .expect("virtual Agent renderer").1
+            .split_once("SidebarVirtualKind::Error { group } => {").expect("next virtual row").0;
+        assert!(sidebar.contains("native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)"));
+        // Other rows may reuse the width-bounded tooltip (e.g. Git errors).
+        // Do not reject those legitimate callers by counting the entire file.
         let builder = include_str!("native_agent_context_ui.rs");
         assert!(builder.contains(".max_w(px(content_width))"));
         assert!(builder.contains(".max_w(px(width))"));
