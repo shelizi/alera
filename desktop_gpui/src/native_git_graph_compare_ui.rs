@@ -58,6 +58,7 @@ pub(super) struct CenterBranchPatch {
     hunks: Arc<Vec<usize>>,
     projection: CommittedFileProjection,
     pub(super) full_page: Option<FullFilePageInfo>,
+    full_index: Option<Arc<alera_gpui_desktop::git_file_split_diff::PagedFullFileIndex>>,
 }
 
 impl CenterBranchPatch {
@@ -126,7 +127,7 @@ impl CachedGraphPreview {
         request: &alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest,
         base: Option<(String, Arc<CenterBranchPatch>)>,
     ) -> Result<Arc<Self>, String> {
-        use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file_preview, original_compared_file};
+        use alera_gpui_desktop::git_branch_compare::{diff_compared_file_cancellable, full_compared_file_indexed_preview, original_compared_file};
         request.check()?;
         let (text, mut patch) = if let Some((text, patch)) = base {
             (text, (*patch).clone())
@@ -148,13 +149,17 @@ impl CachedGraphPreview {
         };
         request.check()?;
         if request.full && (patch.full_deferred() || request.page.is_some()) {
-            let full = full_compared_file_preview(
-                &request.root, &request.snapshot, request.index, &text, request.page, || request.check(),
-            );
+            let full = match (request.page, patch.full_index.as_ref()) {
+                (Some(page), Some(index)) => index.page(page, || request.check()).map(|preview| (preview, Some(index.clone()))),
+                _ => full_compared_file_indexed_preview(
+                    &request.root, &request.snapshot, request.index, &text, request.page, || request.check(),
+                ),
+            };
             request.check()?;
             match full {
-                Ok(full) => {
+                Ok((full, index)) => {
                     patch.full_page = full.page;
+                    patch.full_index = index;
                     patch = patch.upgrade_full(Ok(full.view));
                 }
                 // Preserve the previously verified visible page on failure.
@@ -203,7 +208,7 @@ impl CachedGraphPreview {
         }
         // Allowance for the Arc headers and LRU metadata. This is a retention
         // estimate, not a cap on allocator overhead or currently displayed UI.
-        bytes += 256;
+        bytes += 256 + patch.full_index.as_ref().map_or(0, |index| index.retained_bytes());
         Self { text, patch: Arc::new(patch), retained_bytes: bytes }
     }
 }
@@ -543,6 +548,10 @@ impl Workbench {
                         let first = page_patch.clone();
                         let last = page_patch.clone();
                         let changed = page_patch.clone();
+                        let previous_change = page_patch.clone();
+                        let next_change = page_patch.clone();
+                        let previous_change_page = page_patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false));
+                        let next_change_page = page_patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true));
                         let visible = page.visible_rows();
                         pane.child(
                             div().flex().flex_wrap().items_center().flex_shrink_0().gap_1().px_2().py_1()
@@ -576,7 +585,19 @@ impl Workbench {
                                             view.request_graph_full_page(target, &changed, generation, ticket, cx);
                                         })))
                                 })
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search and navigation are limited to this page")))
+                                .child(native_components::compact_action("graph-prev-change-page", tr(locale, "Previous change page"), !page_loading && previous_change_page.is_some())
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        if let Some(target) = previous_change_page {
+                                            view.request_graph_full_page(target, &previous_change, generation, ticket, cx);
+                                        }
+                                    })))
+                                .child(native_components::compact_action("graph-next-change-page", tr(locale, "Next change page"), !page_loading && next_change_page.is_some())
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        if let Some(target) = next_change_page {
+                                            view.request_graph_full_page(target, &next_change, generation, ticket, cx);
+                                        }
+                                    })))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search is limited to this page")))
                         )
                     })
                     .when(full_loading || page_loading, |pane| {
@@ -911,11 +932,19 @@ mod tests {
         assert_eq!(info.first_change_page, Some(6));
         assert_eq!(paged.patch.projection.full_rows.as_ref().unwrap().len(), 512);
         assert_eq!(paged.patch.displayed_modes(true, true), (true, true));
+        let retained_index = paged.patch.full_index.as_ref().unwrap().clone();
+        assert!(paged.retained_bytes >= retained_index.retained_bytes());
+        assert_eq!(retained_index.adjacent_change_page(0, true), Some(6));
+        // The next page must not reopen Git: deliberately provide a path
+        // that is not a repository, keeping the exact verified base.
+        let mut page_request = request(big_index, true).with_page(info.first_change_page.unwrap());
+        page_request.root = root.join("missing-repository");
         let changed = CachedGraphPreview::load(
-            &request(big_index, true).with_page(info.first_change_page.unwrap()),
+            &page_request,
             Some((paged.text.clone(), paged.patch.clone())),
         ).unwrap();
         assert_eq!(changed.patch.full_page.unwrap().page, 6);
+        assert!(Arc::ptr_eq(&retained_index, changed.patch.full_index.as_ref().unwrap()));
         assert!(changed.patch.projection.full_rows.as_ref().unwrap().iter().any(|row| {
             row.new.as_ref().is_some_and(|cell| cell.line == 3501 && cell.text.contains("new"))
         }));
@@ -927,6 +956,7 @@ mod tests {
         ).unwrap();
         assert_eq!(last.patch.projection.full_rows.as_ref().unwrap().last().unwrap().new.as_ref().unwrap().line, 9000);
         assert_eq!(last.patch.projection.full_rows.as_ref().unwrap().len(), 296);
+        assert!(Arc::ptr_eq(&retained_index, last.patch.full_index.as_ref().unwrap()));
         assert!(CachedGraphPreview::load(
             &request(big_index, true).with_page(info.page_count()),
             Some((last.text.clone(), last.patch.clone())),

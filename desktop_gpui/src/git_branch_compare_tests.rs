@@ -746,6 +746,45 @@ fn paged_committed_preview_supports_larger_blobs_and_keeps_hard_limits() {
         let error = full_compared_file_preview(root, &snapshot, i, &patch, None, || Ok(())).unwrap_err();
         assert!(error.contains(limit), "{name}: {error}");
     }
+
+    // Compare the production indexed path to the previous cold-per-page
+    // implementation on the same immutable Git fixture, with exact parity.
+    let (initial, retained) = full_compared_file_indexed_preview(root, &snapshot, i, &patch, None, || Ok(())).unwrap();
+    let retained = retained.unwrap();
+    assert_eq!(initial.view.rows, first.view.rows);
+    assert!(retained.retained_bytes() < 4 * 1024 * 1024);
+    let targets = [0, info.first_change_page.unwrap(), info.page_count() - 1];
+    let cold = || {
+        let start = std::time::Instant::now();
+        let pages = targets.iter().map(|&page| full_compared_file_preview(root, &snapshot, i, &patch, Some(page), || Ok(())).unwrap()).collect::<Vec<_>>();
+        (start.elapsed().as_secs_f64() * 1000. / targets.len() as f64, pages)
+    };
+    let warm = || {
+        let start = std::time::Instant::now();
+        let pages = targets.iter().map(|&page| retained.page(page, || Ok(())).unwrap()).collect::<Vec<_>>();
+        (start.elapsed().as_secs_f64() * 1000. / targets.len() as f64, pages)
+    };
+    let mut cold_times = Vec::new();
+    let mut warm_times = Vec::new();
+    for round in 0..7 {
+        let (cold_result, warm_result) = if round % 2 == 0 {
+            let a = cold(); let b = warm(); (a, b)
+        } else {
+            let b = warm(); let a = cold(); (a, b)
+        };
+        cold_times.push(cold_result.0);
+        warm_times.push(warm_result.0);
+        for (old, new) in cold_result.1.iter().zip(&warm_result.1) {
+            assert_eq!(old.page, new.page);
+            assert_eq!(old.view.rows, new.view.rows);
+            assert_eq!((old.view.additions, old.view.deletions), (new.view.additions, new.view.deletions));
+        }
+    }
+    cold_times.sort_by(f64::total_cmp);
+    warm_times.sort_by(f64::total_cmp);
+    println!("PAGED_INDEX_BENCH lines=60000 rounds=7 pages_per_round=3 cold_median_ms={:.6} indexed_median_ms={:.6} speedup={:.2}x index_bytes={}",
+        cold_times[3], warm_times[3], cold_times[3] / warm_times[3], retained.retained_bytes());
+
     println!("PAGED_LARGE_GIT_BLOB bytes={} lines=60000 pages={} visible_rows={} first_ms={first_ms:.3} changed_ms={change_ms:.3}",
         before.len(), info.page_count(), FULL_FILE_PAGE_ROWS);
 }

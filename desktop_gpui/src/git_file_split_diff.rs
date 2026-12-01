@@ -294,11 +294,163 @@ fn full_file_hunk_cursors(header: &str) -> Option<(usize, usize)> {
     Some((parse(old, '-')?, parse(new, '+')?))
 }
 
+/// A verified full-file row index. Unchanged runs retain just source line
+/// coordinates; only changed/hunk rows own display cells. The new committed
+/// text is enough for unchanged runs because both blobs were checked first.
+#[derive(Debug)]
+enum FullIndexSpanKind {
+    Context { old_start: usize, new_start: usize, len: usize },
+    Row(Box<GitSplitDiffRow>),
+}
+
+#[derive(Debug)]
+struct FullIndexSpan {
+    start: usize,
+    kind: FullIndexSpanKind,
+}
+
+impl FullIndexSpan {
+    fn len(&self) -> usize {
+        match &self.kind {
+            FullIndexSpanKind::Context { len, .. } => *len,
+            FullIndexSpanKind::Row(_) => 1,
+        }
+    }
+}
+
+pub struct PagedFullFileIndex {
+    text: String,
+    lines: Vec<std::ops::Range<u32>>,
+    spans: Vec<FullIndexSpan>,
+    change_pages: Vec<usize>,
+    total_rows: usize,
+    retained_bytes: usize,
+}
+
+impl std::fmt::Debug for PagedFullFileIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PagedFullFileIndex")
+            .field("total_rows", &self.total_rows)
+            .field("spans", &self.spans.len())
+            .field("retained_bytes", &self.retained_bytes)
+            .finish()
+    }
+}
+
+impl PagedFullFileIndex {
+    /// The weight is computed once off the UI thread, not on every page.
+    pub fn retained_bytes(&self) -> usize {
+        self.retained_bytes
+    }
+
+    pub fn adjacent_change_page(&self, page: usize, forward: bool) -> Option<usize> {
+        if forward {
+            self.change_pages.get(self.change_pages.partition_point(|&p| p <= page)).copied()
+        } else {
+            self.change_pages.partition_point(|&p| p < page)
+                .checked_sub(1).and_then(|i| self.change_pages.get(i).copied())
+        }
+    }
+
+    pub fn page(&self, page: usize, check: impl Fn() -> Result<(), String>) -> Result<FullFilePreview, String> {
+        check()?;
+        let info = FullFilePageInfo {
+            page, total_rows: self.total_rows, first_change_page: self.change_pages.first().copied(),
+        };
+        if page >= info.page_count() {
+            return Err("Full-file page index is out of bounds".into());
+        }
+        let visible = info.visible_rows();
+        let mut view = GitSplitDiffView {
+            rows: Vec::with_capacity(visible.len()),
+            ..GitSplitDiffView::default()
+        };
+        // No source scan, Git read, or re-alignment on repeat page loads.
+        let first = self.spans.partition_point(|span| span.start + span.len() <= visible.start);
+        for span in self.spans[first..].iter().take_while(|span| span.start < visible.end) {
+            check()?;
+            match &span.kind {
+                FullIndexSpanKind::Context { old_start, new_start, len } => {
+                    let from = visible.start.saturating_sub(span.start);
+                    let until = (visible.end - span.start).min(*len);
+                    for offset in from..until {
+                        if offset % 64 == 0 { check()?; }
+                        let range = &self.lines[new_start + offset - 1];
+                        let text = &self.text[range.start as usize..range.end as usize];
+                        view.rows.push(GitSplitDiffRow::paired(
+                            Some(GitDiffCell { line: old_start + offset, text: text.to_owned(),
+                                kind: GitDiffCellKind::Context, highlights: Vec::new() }),
+                            Some(GitDiffCell { line: new_start + offset, text: text.to_owned(),
+                                kind: GitDiffCellKind::Context, highlights: Vec::new() }),
+                        ));
+                    }
+                }
+                FullIndexSpanKind::Row(row) => {
+                    view.additions += usize::from(row.new.as_ref().is_some_and(|c| c.kind == GitDiffCellKind::Added));
+                    view.deletions += usize::from(row.old.as_ref().is_some_and(|c| c.kind == GitDiffCellKind::Removed));
+                    view.rows.push((**row).clone());
+                }
+            }
+        }
+        check()?;
+        if view.rows.len() != visible.len() {
+            return Err("Full-file index did not cover the requested page".into());
+        }
+        Ok(FullFilePreview { view, page: Some(info) })
+    }
+}
+
+pub fn build_paged_full_file_index(
+    patch: &str, old_text: &str, new_text: String,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<PagedFullFileIndex, String> {
+    check()?;
+    if new_text.len() > u32::MAX as usize {
+        return Err("Full-file text exceeds index address space".into());
+    }
+    let mut window = FullFileWindow::new(Some(0))?;
+    window.spans = Some(Vec::new());
+    let mut window = verify_full_file_window(patch, old_text, &new_text, window, &check)?;
+    if window.seen == 0 {
+        window.push(GitSplitDiffRow::label("Both files are empty"))?;
+    }
+    let spans = window.spans.take().expect("index collector");
+    let mut lines = Vec::new();
+    let base = new_text.as_ptr() as usize;
+    for (i, line) in new_text.lines().enumerate() {
+        if i % 256 == 0 { check()?; }
+        let start = line.as_ptr() as usize - base;
+        lines.push(start as u32..(start + line.len()) as u32);
+    }
+    let mut change_pages = Vec::new();
+    let mut retained_bytes = std::mem::size_of::<PagedFullFileIndex>() + new_text.capacity()
+        + lines.capacity() * std::mem::size_of::<std::ops::Range<u32>>()
+        + spans.capacity() * std::mem::size_of::<FullIndexSpan>();
+    for span in &spans {
+        if let FullIndexSpanKind::Row(row) = &span.kind {
+            retained_bytes += std::mem::size_of::<GitSplitDiffRow>() + row.label.as_ref().map_or(0, String::capacity);
+            let mut changed = false;
+            for cell in [&row.old, &row.new].into_iter().flatten() {
+                retained_bytes += cell.text.capacity() + cell.highlights.capacity() * std::mem::size_of::<std::ops::Range<usize>>();
+                changed |= cell.kind != GitDiffCellKind::Context;
+            }
+            let page = span.start / FULL_FILE_PAGE_ROWS;
+            if changed && change_pages.last().copied() != Some(page) {
+                change_pages.push(page);
+            }
+        }
+    }
+    retained_bytes += change_pages.capacity() * std::mem::size_of::<usize>() + 64;
+    check()?;
+    Ok(PagedFullFileIndex { text: new_text, lines, spans, change_pages, total_rows: window.seen, retained_bytes })
+}
+
 struct FullFileWindow {
     view: GitSplitDiffView,
     page: Option<usize>,
     seen: usize,
     first_change_page: Option<usize>,
+    spans: Option<Vec<FullIndexSpan>>,
 }
 
 impl FullFileWindow {
@@ -306,7 +458,7 @@ impl FullFileWindow {
         if page.is_some_and(|page| page >= (MAX_PAGED_FULL_FILE_LINES * 2).div_ceil(FULL_FILE_PAGE_ROWS)) {
             return Err("Full-file page index is out of bounds".into());
         }
-        Ok(Self { view: GitSplitDiffView::default(), page, seen: 0, first_change_page: None })
+        Ok(Self { view: GitSplitDiffView::default(), page, seen: 0, first_change_page: None, spans: None })
     }
 
     fn includes_next(&self) -> bool {
@@ -314,15 +466,19 @@ impl FullFileWindow {
     }
 
     fn advance(&mut self) -> Result<(), String> {
+        self.advance_by(1)
+    }
+
+    fn advance_by(&mut self, count: usize) -> Result<(), String> {
         let limit = if self.page.is_some() { MAX_PAGED_FULL_FILE_LINES * 2 } else { MAX_FULL_FILE_LINES };
-        if self.seen >= limit {
+        if count > limit.saturating_sub(self.seen) {
             return Err(if self.page.is_some() {
                 "Full-file comparison exceeds paged row limit".into()
             } else {
                 "Full-file comparison exceeds 8,192 rows; use Differences only".into()
             });
         }
-        self.seen += 1;
+        self.seen += count;
         Ok(())
     }
 
@@ -332,7 +488,9 @@ impl FullFileWindow {
         if (added || removed) && self.first_change_page.is_none() {
             self.first_change_page = Some(self.seen / FULL_FILE_PAGE_ROWS);
         }
-        if self.includes_next() {
+        if let Some(spans) = self.spans.as_mut() {
+            spans.push(FullIndexSpan { start: self.seen, kind: FullIndexSpanKind::Row(Box::new(row)) });
+        } else if self.includes_next() {
             self.view.additions += usize::from(added);
             self.view.deletions += usize::from(removed);
             self.view.rows.push(row);
@@ -374,6 +532,8 @@ fn append_unchanged_gap(
     if old_gap != new_until - *new_cursor {
         return Err("Git full-file comparison has inconsistent hunk line positions".into());
     }
+    let gap_start = (*old_cursor, *new_cursor);
+    let indexing = out.spans.is_some();
     for offset in 0..old_gap {
         if offset % 256 == 0 {
             check()?;
@@ -393,7 +553,9 @@ fn append_unchanged_gap(
             && old_text.chars().take(MAX_CELL_CHARS + 1).count() > MAX_CELL_CHARS {
             return Err("Full-file preview contains clipped lines; use Differences only".into());
         }
-        if out.includes_next() {
+        if indexing {
+            // The entire verified unchanged run will become a single span.
+        } else if out.includes_next() {
             let text = old_text.to_string();
             out.push(GitSplitDiffRow::paired(
                 Some(GitDiffCell {
@@ -414,6 +576,14 @@ fn append_unchanged_gap(
         }
         *old_cursor += 1;
         *new_cursor += 1;
+    }
+    if old_gap > 0 && indexing {
+        let start = out.seen;
+        out.advance_by(old_gap)?;
+        out.spans.as_mut().expect("index collector").push(FullIndexSpan {
+            start,
+            kind: FullIndexSpanKind::Context { old_start: gap_start.0, new_start: gap_start.1, len: old_gap },
+        });
     }
     Ok(())
 }
@@ -452,7 +622,15 @@ pub(crate) fn expand_git_patch_to_full_file_window(
     page: Option<usize>,
     check: impl Fn() -> Result<(), String>,
 ) -> Result<FullFilePreview, String> {
+    verify_full_file_window(patch, old_text, new_text, FullFileWindow::new(page)?, &check)?.finish()
+}
+
+fn verify_full_file_window(
+    patch: &str, old_text: &str, new_text: &str, mut out: FullFileWindow,
+    check: &impl Fn() -> Result<(), String>,
+) -> Result<FullFileWindow, String> {
     check()?;
+    let page = out.page;
     let limit = if page.is_some() { MAX_PAGED_FULL_FILE_LINES } else { MAX_FULL_FILE_LINES };
     // Bound line-index allocations even for a blob containing only newlines.
     let old_lines = old_text.lines().take(limit + 1).collect::<Vec<_>>();
@@ -470,7 +648,6 @@ pub(crate) fn expand_git_patch_to_full_file_window(
         return Err("Git patch was clipped; full-file alignment is unavailable".into());
     }
     check()?;
-    let mut out = FullFileWindow::new(page)?;
     let (mut old_cursor, mut new_cursor) = (1usize, 1usize);
     let mut had_hunk = false;
     for row in changes.rows {
@@ -544,7 +721,7 @@ pub(crate) fn expand_git_patch_to_full_file_window(
         &check,
     )?;
     check()?;
-    out.finish()
+    Ok(out)
 }
 
 /// A full-file unified viewport uses the same verified source rows, without
@@ -1788,6 +1965,69 @@ mod tests {
         assert!(expand_git_patch_to_full_file_page("", &excessive, &excessive, 0, || Ok(())).is_err());
         let long = format!("{}{}\n", old, "x".repeat(MAX_CELL_CHARS + 1));
         assert!(expand_git_patch_to_full_file_page("", &long, &long, 0, || Ok(())).is_err());
+    }
+
+
+    #[test]
+    fn indexed_pages_match_verified_windows_for_unicode_crlf_and_boundary_edits() {
+        let before: Vec<_> = (1..=2100).map(|line| format!("line {line} 測試🙂")).collect();
+        let mut after = before.clone();
+        after[511] = "changed at boundary".into();
+        after.insert(512, "inserted after boundary".into());
+        after.remove(1024);
+        after[1700] = "another change".into();
+        let old = before.join("\r\n") + "\r\n";
+        let new = after.join("\r\n") + "\r\n";
+        let patch = concat!(
+            "@@ -512 +512,2 @@\n",
+            "-line 512 測試🙂\n+changed at boundary\n+inserted after boundary\n",
+            "@@ -1024 +1024,0 @@\n-line 1024 測試🙂\n",
+            "@@ -1701 +1701 @@\n-line 1701 測試🙂\n+another change\n"
+        );
+        let index = build_paged_full_file_index(patch, &old, new.clone(), || Ok(())).unwrap();
+        let info = index.page(0, || Ok(())).unwrap().page.unwrap();
+        let reference = expand_git_patch_to_full_file(patch, &old, &new).unwrap();
+        assert_eq!(info.total_rows, reference.rows.len());
+        assert_eq!(info.first_change_page, Some(0));
+        let mut change_pages = reference.rows.iter().enumerate().filter_map(|(i, row)| {
+            [&row.old, &row.new].into_iter().flatten().any(|cell| cell.kind != GitDiffCellKind::Context)
+                .then_some(i / FULL_FILE_PAGE_ROWS)
+        }).collect::<Vec<_>>();
+        change_pages.dedup();
+        assert!(change_pages.len() >= 3);
+        for page in 0..info.page_count() {
+            assert_eq!(index.adjacent_change_page(page, false), change_pages.iter().rev().find(|&&p| p < page).copied());
+            assert_eq!(index.adjacent_change_page(page, true), change_pages.iter().find(|&&p| p > page).copied());
+        }
+        for page in 0..info.page_count() {
+            let expected = expand_git_patch_to_full_file_page(patch, &old, &new, page, || Ok(())).unwrap();
+            let actual = index.page(page, || Ok(())).unwrap();
+            assert_eq!(actual.page, expected.page);
+            assert_eq!(actual.view.rows, expected.view.rows);
+            assert_eq!((actual.view.additions, actual.view.deletions), (expected.view.additions, expected.view.deletions));
+        }
+        assert!(index.page(info.page_count(), || Ok(())).is_err());
+        assert!(index.page(0, || Err("cancelled".into())).is_err());
+        let invalid = new.replace("line 2000 測試🙂", "stale off-page");
+        assert!(build_paged_full_file_index(patch, &old, invalid, || Ok(())).is_err());
+    }
+
+    #[test]
+    fn index_matches_empty_add_delete_and_final_line_boundaries() {
+        for (patch, old, new) in [
+            ("", "", ""),
+            ("@@ -0,0 +1,2 @@\n+hello\n+world\n", "", "hello\nworld"),
+            ("@@ -1,2 +0,0 @@\n-hello\n-world\n", "hello\nworld", ""),
+            ("", "a\r\n\r\n\nlast", "a\r\n\r\n\nlast"),
+            ("", "a\n\n", "a\n\n"),
+        ] {
+            let expected = expand_git_patch_to_full_file_page(patch, old, new, 0, || Ok(())).unwrap();
+            let index = build_paged_full_file_index(patch, old, new.to_owned(), || Ok(())).unwrap();
+            let actual = index.page(0, || Ok(())).unwrap();
+            assert_eq!(actual.page, expected.page);
+            assert_eq!(actual.view.rows, expected.view.rows);
+            assert_eq!((actual.view.additions, actual.view.deletions), (expected.view.additions, expected.view.deletions));
+        }
     }
 
 }

@@ -755,6 +755,32 @@ pub fn full_compared_file_preview(
     expand_git_patch_to_full_file_window(patch, &old, &new, Some(0), check)
 }
 
+/// Build a compact verified index only when the larger-file path needs it.
+/// The returned Arc belongs to the exact immutable comparison/file preview.
+pub fn full_compared_file_indexed_preview(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+    page: Option<usize>,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<(crate::git_file_split_diff::FullFilePreview, Option<std::sync::Arc<crate::git_file_split_diff::PagedFullFileIndex>>), String> {
+    use crate::git_file_split_diff::{build_paged_full_file_index, expand_git_patch_to_full_file_window, MAX_FULL_FILE_LINES};
+    let (old, new) = committed_comparison_texts(root, comparison, index, patch, MAX_PAGED_FULL_FILE_BYTES, &check)?;
+    let needs_page = old.len() > MAX_FULL_FILE_BYTES || new.len() > MAX_FULL_FILE_BYTES
+        || old.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES
+        || new.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES;
+    if page.is_none() && !needs_page {
+        match expand_git_patch_to_full_file_window(patch, &old, &new, None, &check) {
+            Err(error) if error == "Full-file comparison exceeds 8,192 rows; use Differences only" => {}
+            result => return result.map(|preview| (preview, None)),
+        }
+    }
+    let index = std::sync::Arc::new(build_paged_full_file_index(patch, &old, new, &check)?);
+    let preview = index.page(page.unwrap_or(0), &check)?;
+    Ok((preview, Some(index)))
+}
+
 fn committed_comparison_texts(
     root: &Path,
     comparison: &BranchFileComparison,
