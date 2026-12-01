@@ -863,3 +863,65 @@ fn range_scope_selects_nested_repo_and_refuses_ancestor_or_escape() {
     assert!(range_comparison_root(&nested.join("src"), None).is_err());
     assert!(range_comparison_root(dir.path(), Some("../")).is_err());
 }
+
+#[test]
+fn comparison_discovery_cancels_at_each_checkpoint_without_partial_snapshots() {
+    use std::cell::Cell;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = Repository::init(root).unwrap();
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+    commit_file(&repo, root, "a.txt", "old\n", "base");
+    let parent = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("base-side", &parent, false).unwrap();
+    commit_file(&repo, root, "a.txt", "new\n", "change");
+    commit_file(&repo, root, "b.txt", "added\n", "second change");
+    let oid = repo.head().unwrap().target().unwrap().to_string();
+    let index = std::fs::read(repo.path().join("index")).unwrap();
+    std::fs::write(root.join("a.txt"), "dirty sentinel\n").unwrap();
+
+    for center in [false, true] {
+        let checks = Cell::new(0);
+        let normal = compare_branch_discovery(root, "base-side", CompareDirection::SelectedToCurrent, center, || {
+            checks.set(checks.get() + 1);
+            false
+        }).unwrap();
+        let expected = if center {
+            compare_branch_trees(root, "base-side", CompareDirection::SelectedToCurrent)
+        } else {
+            compare_branch_files(root, "base-side", CompareDirection::SelectedToCurrent)
+        }.unwrap();
+        assert_eq!(normal.summary(), expected.summary());
+        assert_eq!(normal.files, expected.files);
+        let total = checks.get();
+        assert!(total >= 8);
+        for stop in 1..=total {
+            checks.set(0);
+            assert!(compare_branch_discovery(root, "base-side", CompareDirection::SelectedToCurrent, center, || {
+                checks.set(checks.get() + 1);
+                checks.get() >= stop
+            }).unwrap_err().contains("cancelled"), "branch stop {stop}");
+        }
+    }
+
+    let checks = Cell::new(0);
+    let normal = compare_commit_discovery(root, &oid, || {
+        checks.set(checks.get() + 1);
+        false
+    }).unwrap();
+    let expected = compare_commit_files(root, &oid).unwrap();
+    assert_eq!(normal.summary(), expected.summary());
+    assert_eq!(normal.files, expected.files);
+    let total = checks.get();
+    assert!(total >= 6);
+    for stop in 1..=total {
+        checks.set(0);
+        assert!(compare_commit_discovery(root, &oid, || {
+            checks.set(checks.get() + 1);
+            checks.get() >= stop
+        }).unwrap_err().contains("cancelled"), "commit stop {stop}");
+    }
+    assert_eq!(repo.head().unwrap().target().unwrap().to_string(), oid);
+    assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index);
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "dirty sentinel\n");
+}
