@@ -34,6 +34,8 @@ default = ["native-ui"]
 native-ui = ["dep:gpui-kit"]
 # Explicit fixture-only access to native input states; no runtime dependencies.
 kit-interaction-smoke = ["native-ui"]
+# Opt-in debug acceptance of the complete Workbench using an owned Git fixture.
+workbench-graph-smoke = ["kit-interaction-smoke"]
 # Explicitly opt-in visual QA build only; never enabled by default or
 # in a release build. The app does not contact the real Host in fixture mode.
 quota-visual-fixture = []

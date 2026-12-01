@@ -14,6 +14,8 @@ mod native_git_compare_find_ui;
 mod native_git_graph_center_ui;
 mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_git_graph_workbench_smoke;
 mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
 mod native_git_graph_ui;
@@ -19230,20 +19232,33 @@ fn trace_native_startup(started: Instant, stage: &str) {
 
 fn main() {
     let startup_started = Instant::now();
+    let graph_smoke = cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
+        && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1");
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let graph_fixture = if graph_smoke {
+        Some(Arc::new(native_git_graph_workbench_smoke::Fixture::new().expect("create isolated Git fixture")))
+    } else { None };
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let smoke_exit = Arc::new(std::sync::atomic::AtomicI32::new(1));
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let smoke_result = smoke_exit.clone();
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let smoke_fixture = graph_fixture.clone();
     #[cfg(windows)]
-    install_native_windows_app_identity();
+    if !graph_smoke { install_native_windows_app_identity(); }
     // Only this process registers its ephemeral class factory. Persistent
     // registry/Start Menu registration remains an explicit Native-only action.
     #[cfg(windows)]
-    let _native_toast_com =
+    let _native_toast_com = if graph_smoke { None } else {
         match alera_gpui_desktop::native_toast_activation::NativeToastComRegistration::register() {
             Ok(registration) => Some(registration),
             Err(error) => {
                 eprintln!("Alera Native: Windows toast COM activation unavailable: {error}");
                 None
             }
-        };
-    let session_store = PreviewSessionStore::platform_default();
+        }
+    };
+    let session_store = if graph_smoke { None } else { PreviewSessionStore::platform_default() };
     // Windows COM LocalServer32 may launch with -Embedding instead of a
     // workspace argument. It must not be opened as a relative project path.
     let launch_arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -19272,7 +19287,7 @@ fn main() {
             })
         });
     // A fallback cwd or notification launch is not an explicit Workspace.
-    let open_initial_terminal = selected_root.is_some() && !toast_activated_launch;
+    let open_initial_terminal = !graph_smoke && selected_root.is_some() && !toast_activated_launch;
     let root = selected_root.or_else(|| {
             if toast_activated_launch {
                 std::env::var_os("USERPROFILE").map(std::path::PathBuf::from)
@@ -19281,6 +19296,8 @@ fn main() {
             }
         })
         .unwrap_or_else(|| std::env::current_dir().expect("current working directory"));
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let root = graph_fixture.as_ref().map(|fixture| fixture.root.clone()).unwrap_or(root);
     let model = match WorkbenchModel::new(root) {
         Ok(model) => model,
         Err(error) => {
@@ -19294,7 +19311,7 @@ fn main() {
     // starts after the window is created. A malformed snapshot is still left
     // on disk: the deferred path saves only after a successful restore.
     trace_native_startup(startup_started, "preview_session_deferred");
-    let runtime_bridge = RuntimeCliBridge::discover().ok();
+    let runtime_bridge = if graph_smoke { None } else { RuntimeCliBridge::discover().ok() };
     let runtime_status = if runtime_bridge.is_some() {
         "Not checked · use existing Alera CLI".into()
     } else {
@@ -19405,11 +19422,16 @@ fn main() {
             native_keyboard_settings_ui::install_shared_keymap(&Default::default(), cx)
                 .expect("install Classic-compatible default keymap");
             let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
+            let mut options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            if graph_smoke {
+                options.show = false;
+                options.focus = false;
+            }
+            let (_handle, _view) = gpui_kit::open_window(
+                options,
                 cx,
                 |window, cx| {
                     let view = cx.new(|cx| {
@@ -20198,14 +20220,16 @@ fn main() {
                             terminal_stream_view_snapshot: Vec::new(),
                             terminal_tick: 0,
                         };
-                        workbench.restore_scratch_tabs(cx);
-                        workbench.load_terminal_layout();
-                        workbench.load_mixed_pane_layout();
-                        workbench.restore_file_tabs_after_first_paint(cx);
-                        workbench.defer_preview_session_restore(startup_started, cx);
-                        workbench.restore_host_create_journal();
-                        workbench.refresh_shared_desktop_settings(cx);
-                        workbench.refresh_agent_quotas(false, None, cx);
+                        if !graph_smoke {
+                            workbench.restore_scratch_tabs(cx);
+                            workbench.load_terminal_layout();
+                            workbench.load_mixed_pane_layout();
+                            workbench.restore_file_tabs_after_first_paint(cx);
+                            workbench.defer_preview_session_restore(startup_started, cx);
+                            workbench.restore_host_create_journal();
+                            workbench.refresh_shared_desktop_settings(cx);
+                            workbench.refresh_agent_quotas(false, None, cx);
+                        }
                         workbench
                     });
                     // Only the settings recorder and the focused search modal's
@@ -20252,6 +20276,7 @@ fn main() {
                         }
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
+                        if graph_smoke { return; }
                         view.start_terminal_polling(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the
@@ -20298,6 +20323,36 @@ fn main() {
             )
             .expect("create native GPUI desktop window");
             trace_native_startup(startup_started, "native_window_created");
-            cx.activate(true);
+            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+            if let Some(fixture) = smoke_fixture {
+                _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
+                    .expect("resize isolated Graph smoke window");
+                cx.spawn(async move |cx| {
+                    let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(80)).await;
+                        match _handle.update(cx, |_, window, cx| {
+                            window.draw(cx).clear(cx);
+                            scenario.tick(&fixture, &_view, window, cx)
+                        }) {
+                            Ok(Ok(true)) => {
+                                println!("WORKBENCH_GRAPH_SMOKE PASS");
+                                smoke_result.store(0, std::sync::atomic::Ordering::Release);
+                                break;
+                            }
+                            Ok(Ok(false)) => {}
+                            Ok(Err(error)) => { eprintln!("WORKBENCH_GRAPH_SMOKE FAIL: {error}"); break; }
+                            Err(error) => { eprintln!("WORKBENCH_GRAPH_SMOKE window error: {error}"); break; }
+                        }
+                    }
+                    let _ = cx.update(|cx| cx.quit());
+                }).detach();
+            }
+            if !graph_smoke { cx.activate(true); }
         });
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if graph_smoke {
+        drop(graph_fixture);
+        std::process::exit(smoke_exit.load(std::sync::atomic::Ordering::Acquire));
+    }
 }
