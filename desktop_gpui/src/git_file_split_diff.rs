@@ -615,6 +615,24 @@ impl CompareContextProjection {
         self.expanded.len() == self.folds.len()
     }
 
+    /// Open only the containing fold, preserving all other user choices.
+    pub fn reveal_source(&mut self, source: usize) -> bool {
+        let index = self.folds.partition_point(|range| range.end <= source);
+        let Some(range) = self
+            .folds
+            .get(index)
+            .filter(|range| range.contains(&source))
+        else {
+            return false;
+        };
+        if self.expanded.insert(range.start) {
+            self.rebuild();
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn toggle(&mut self, start: usize) -> bool {
         if self
             .folds

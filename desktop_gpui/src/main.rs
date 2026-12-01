@@ -10,6 +10,7 @@ mod native_git_conflict_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
 mod native_git_compare_viewport;
+mod native_git_compare_find_ui;
 mod native_git_graph_center_ui;
 mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
@@ -1197,6 +1198,7 @@ struct Workbench {
     /// Opt-in, immutable mixed workbench comparison tabs. No editor buffers
     /// or Host PTY ownership is delegated to this view-only store.
     git_compare_tabs: GitFileCompareTabs,
+    git_compare_find: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_compare_find_ui::CompareFindUi>,
     git_compare_viewports: HashMap<
         native_git_compare_viewport::CompareViewportKey,
         native_git_compare_viewport::CompareViewport,
@@ -7504,6 +7506,7 @@ impl Workbench {
         self.git_graph_center_open = false;
         self.git_compare_tabs.reset();
         self.git_compare_viewports.clear();
+        self.git_compare_find.clear();
         self.active_git_compare_tab = None;
         self.pinned_conflict_tabs.reset();
         self.active_pinned_conflict = None;
@@ -11874,6 +11877,7 @@ impl Workbench {
             }
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.close(*instance);
+                self.git_compare_find.remove(&native_git_compare_viewport::CompareViewportOwner::Pinned(*instance));
                 self.git_compare_viewports.retain(|key, _| {
                     key.owner != native_git_compare_viewport::CompareViewportOwner::Pinned(*instance)
                 });
@@ -19665,6 +19669,7 @@ fn main() {
                             git_file_compare_clipped: false,
                             git_compare_tabs: GitFileCompareTabs::default(),
                             git_compare_viewports: HashMap::new(),
+                            git_compare_find: HashMap::new(),
                             active_git_compare_tab: None,
                             center_git_diff_source: None,
                             center_git_diff_scroll: UniformListScrollHandle::new(),

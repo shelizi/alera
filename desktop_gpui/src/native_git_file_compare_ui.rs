@@ -3,7 +3,9 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
-use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_git_compare_cell, render_compare_body, render_compare_fold_row, render_active_compare_row};
+use crate::native_git_compare_find_ui::{CompareFindUi, render_compare_find_toolbar, bind_compare_find_actions};
+use alera_gpui_desktop::git_compare_search::{CompareFindLane, CompareSearchDocument};
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_compare_body, render_compare_fold_row, render_active_compare_row, render_searchable_compare_cell};
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
@@ -20,18 +22,26 @@ impl Workbench {
         source_len: usize,
         folds: impl FnOnce() -> Vec<std::ops::Range<usize>>,
         kinds: impl FnOnce() -> Vec<CompareOverviewKind>,
+        document: CompareSearchDocument,
         cells: impl Iterator<Item = &'a GitDiffCell>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> CompareViewport {
         self.git_compare_viewports.entry(key).or_insert_with(|| {
-            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds(), kinds(), cx.focus_handle())
+            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds(), kinds(), cx.focus_handle()).with_search_document(document)
         }).clone()
+    }
+
+    fn compare_find(&mut self, owner: CompareViewportOwner, viewport: &CompareViewport, window: &mut Window, cx: &mut Context<Self>) -> CompareFindUi {
+        let find = self.git_compare_find.entry(owner).or_insert_with(|| CompareFindUi::new(self.settings_menu_locale, cx)).clone();
+        find.refresh(viewport, window, cx);
+        find
     }
 
     fn render_compare_navigation(
         &self,
         viewport: &CompareViewport,
+        find: &CompareFindUi,
         scope: &str,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -41,6 +51,7 @@ impl Workbench {
         let previous = viewport.clone();
         let next = viewport.clone();
         let all_folds = viewport.clone();
+        let show_find = find.clone();
         div().h(px(28.)).flex_shrink_0().flex().items_center().gap_2().px_2()
             .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
             .child(div().text_xs().text_color(rgb(MUTED))
@@ -57,6 +68,10 @@ impl Workbench {
             ).on_click(cx.listener(move |_, _, window, cx| {
                 window.focus(&next.focus, cx);
                 next.navigate(true);
+                cx.notify();
+            })))
+            .child(native_components::compact_action(format!("compare-find-show-{scope}"), tr(locale, "Find in comparison"), true).on_click(cx.listener(move |_, _, window, cx| {
+                show_find.show(window, cx);
                 cx.notify();
             })))
             .when(viewport.has_folds(), |bar| bar.child(native_components::compact_action(
@@ -103,11 +118,14 @@ impl Workbench {
             rows.len(),
             || if full { split_context_folds(&rows) } else { Vec::new() },
             || split_overview_kinds(&rows),
+            CompareSearchDocument::Split(rows.clone()),
             rows.iter().flat_map(|row| [&row.old, &row.new].into_iter().flatten()),
             window,
             cx,
         );
-        let navigation = self.render_compare_navigation(&viewport, &scope, cx);
+        let find = self.compare_find(owner, &viewport, window, cx);
+        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
         let fold_view = viewport.clone();
@@ -140,20 +158,21 @@ impl Workbench {
                             .min_w_0().truncate().child(label.clone()).into_any_element()
                     } else {
                         let content = div().h(px(COMPARE_ROW_HEIGHT)).flex().flex_1().min_w_0().items_center()
-                            .child(render_git_compare_cell(row.old.as_ref(), &horizontal, false))
+                            .child(render_searchable_compare_cell(row.old.as_ref(), &horizontal, false, &active_viewport.search_ranges(source, CompareFindLane::Left)))
                             .child(div().w(px(COMPARE_DIVIDER)).h_full().flex_shrink_0().bg(rgb(BORDER)))
-                            .child(render_git_compare_cell(row.new.as_ref(), &horizontal, false))
+                            .child(render_searchable_compare_cell(row.new.as_ref(), &horizontal, false, &active_viewport.search_ranges(source, CompareFindLane::Right)))
                             .into_any_element();
                         render_active_compare_row(content, active_viewport.source_is_selected(source))
                     }
                 }).collect::<Vec<_>>()
             }),
         );
-        div().id(format!("git-file-compare-split-table-{scope}"))
+        let root = div().id(format!("git-file-compare-split-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
             .when(!embedded, |node| node.h(px(418.)))
             .flex().flex_col().min_w_0().bg(rgb(BG))
             .child(navigation)
+            .child(find_bar)
             .child(
                 div().h(px(28.)).flex_shrink_0().flex().items_center()
                     .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
@@ -163,8 +182,8 @@ impl Workbench {
                         .border_l_1().border_color(rgb(BORDER))
                         .child("Current working file \u{00b7} new")),
             )
-            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
-            .into_any_element()
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+        bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
     fn render_git_file_full_unified(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -190,8 +209,10 @@ impl Workbench {
                 .when(!embedded, |node| node.h(px(418.)))
                 .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
-        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), rows.iter(), window, cx);
-        let navigation = self.render_compare_navigation(&viewport, &scope, cx);
+        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), CompareSearchDocument::Unified(rows.clone()), rows.iter(), window, cx);
+        let find = self.compare_find(owner, &viewport, window, cx);
+        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
         let fold_view = viewport.clone();
@@ -203,7 +224,7 @@ impl Workbench {
             display_rows.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 range.filter_map(|index| display_rows.get(index)).map(|display| match *display {
-                    CompareDisplayRow::Source(index) => render_active_compare_row(render_git_compare_cell(Some(&rows[index]), &horizontal, true), active_viewport.source_is_selected(index)),
+                    CompareDisplayRow::Source(index) => render_active_compare_row(render_searchable_compare_cell(Some(&rows[index]), &horizontal, true, &active_viewport.search_ranges(index, CompareFindLane::Unified)), active_viewport.source_is_selected(index)),
                     CompareDisplayRow::Fold { start, len, expanded } => {
                         let fold_view = fold_view.clone();
                         render_compare_fold_row(
@@ -219,17 +240,18 @@ impl Workbench {
                 }).collect::<Vec<_>>()
             }),
         );
-        div().id(format!("git-file-full-unified-table-{scope}"))
+        let root = div().id(format!("git-file-full-unified-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
             .when(!embedded, |node| node.h(px(418.)))
             .flex().flex_col().min_w_0().bg(rgb(BG))
             .child(navigation)
+            .child(find_bar)
             .child(div().h(px(28.)).flex_shrink_0().flex().items_center().px_3()
                 .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
                 .text_xs().text_color(rgb(MUTED))
                 .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
-            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
-            .into_any_element()
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+        bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
     fn render_git_file_patch_unified_rows(
@@ -244,9 +266,11 @@ impl Workbench {
         let scope = key.scope();
         let viewport = self.compare_viewport(
             key, || patch_change_starts(&rows), rows.len(), Vec::new,
-            || patch_overview_kinds(&rows), rows.iter().map(|row| &row.cell), window, cx,
+            || patch_overview_kinds(&rows), CompareSearchDocument::Patch(rows.clone()), rows.iter().map(|row| &row.cell), window, cx,
         );
-        let navigation = self.render_compare_navigation(&viewport, &scope, cx);
+        let find = self.compare_find(owner, &viewport, window, cx);
+        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
         let active_viewport = viewport.clone();
         let list = gpui::uniform_list(
@@ -254,18 +278,19 @@ impl Workbench {
             rows.len(),
             cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
                 range.filter_map(|index| rows.get(index).map(|row| {
-                    let content = render_git_compare_cell(Some(&row.cell), &horizontal, true);
+                    let content = render_searchable_compare_cell(Some(&row.cell), &horizontal, true, &active_viewport.search_ranges(index, CompareFindLane::Unified));
                     render_active_compare_row(content, active_viewport.source_is_selected(index))
                 })).collect::<Vec<_>>()
             }),
         );
-        div().id(format!("git-file-unified-patch-table-{scope}"))
+        let root = div().id(format!("git-file-unified-patch-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
             .when(!embedded, |node| node.h(px(418.)))
             .flex().flex_col().min_w_0().bg(rgb(BG))
             .child(navigation)
-            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()))
-            .into_any_element()
+            .child(find_bar)
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+        bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
     /// A pinned comparison is a snapshot, not the live transient dialog.
@@ -649,6 +674,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Dialog(_)));
+        self.git_compare_find.retain(|owner, _| !matches!(owner, CompareViewportOwner::Dialog(_)));
         self.git_file_compare_ticket = self.git_file_compare_ticket.wrapping_add(1);
         let ticket = self.git_file_compare_ticket;
         let generation = self.workspace_generation;

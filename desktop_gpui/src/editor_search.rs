@@ -35,13 +35,17 @@ impl EditorSearch {
     }
 
     pub fn matches(&self, doc: &EditorDocument) -> Vec<Range<usize>> {
+        self.matches_text(doc.content())
+    }
+
+    pub fn matches_text(&self, text: &str) -> Vec<Range<usize>> {
         if self.query.is_empty() {
             return Vec::new();
         }
         let needle = self.search_text(&self.query);
-        let mut haystack = String::with_capacity(doc.content().len());
+        let mut haystack = String::with_capacity(text.len());
         let mut boundaries = Vec::new();
-        for (offset, grapheme) in doc.content().grapheme_indices(true) {
+        for (offset, grapheme) in text.grapheme_indices(true) {
             boundaries.push((haystack.len(), offset));
             if self.case_sensitive {
                 haystack.push_str(grapheme);
@@ -49,7 +53,7 @@ impl EditorSearch {
                 haystack.extend(grapheme.chars().flat_map(char::to_lowercase));
             }
         }
-        boundaries.push((haystack.len(), doc.content().len()));
+        boundaries.push((haystack.len(), text.len()));
         let mut matches = Vec::new();
         let mut cursor = 0;
         while let Some(relative) = haystack[cursor..].find(&needle) {

@@ -983,6 +983,12 @@ mod tests {
             "Hide unchanged lines",
             "Expand all unchanged",
             "Collapse all unchanged",
+            "Find in comparison",
+            "Previous match",
+            "Next match",
+            "Match case on",
+            "Match case off",
+            "Close find",
         ] {
             assert_eq!(tr(UiLocale::English, label), label);
             for locale in [

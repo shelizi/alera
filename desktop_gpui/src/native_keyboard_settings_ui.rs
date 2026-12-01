@@ -143,7 +143,8 @@ fn native_only_conflict(id: &str, chord: &Chord, cx: &App) -> bool {
         }
         if id == "findInTerminal"
             && matches!(wanted.as_str(), "ctrl-f" | "cmd-f")
-            && binding.action().as_any().is::<editor_ui::ShowFind>()
+            && (binding.action().as_any().is::<editor_ui::ShowFind>()
+                || binding.action().as_any().is::<crate::native_git_compare_viewport::CompareShowFind>())
         {
             return false;
         }

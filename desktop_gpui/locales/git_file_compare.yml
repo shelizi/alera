@@ -36,3 +36,34 @@ _version: 2
   zh-TW: "收合所有未變更行"
   zh-CN: "折叠所有未更改行"
   ja: "未変更行をすべて折りたたむ"
+
+"Find in comparison":
+  en: "Find in comparison"
+  zh-TW: "搜尋比較內容"
+  zh-CN: "搜索比较内容"
+  ja: "比較内容を検索"
+"Previous match":
+  en: "Previous match"
+  zh-TW: "上一個結果"
+  zh-CN: "上一个结果"
+  ja: "前の一致"
+"Next match":
+  en: "Next match"
+  zh-TW: "下一個結果"
+  zh-CN: "下一个结果"
+  ja: "次の一致"
+"Match case on":
+  en: "Match case on"
+  zh-TW: "區分大小寫"
+  zh-CN: "区分大小写"
+  ja: "大文字小文字を区別"
+"Match case off":
+  en: "Match case off"
+  zh-TW: "忽略大小寫"
+  zh-CN: "忽略大小写"
+  ja: "大文字小文字を無視"
+"Close find":
+  en: "Close find"
+  zh-TW: "關閉搜尋"
+  zh-CN: "关闭搜索"
+  ja: "検索を閉じる"

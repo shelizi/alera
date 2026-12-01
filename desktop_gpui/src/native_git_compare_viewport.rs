@@ -1,4 +1,7 @@
 //! Shared GPUI comparison viewport. No Workbench or Git mutations here.
+use alera_gpui_desktop::git_compare_search::{
+    compare_highlights, CompareFindLane, CompareHighlight, CompareSearch, CompareSearchDocument,
+};
 use alera_gpui_desktop::git_file_split_diff::{
     adjacent_change, compare_overview_buckets, nearest_change_index, overview_target,
     overview_viewport, CompareContextProjection, CompareDisplayRow, CompareOverviewBucket,
@@ -17,32 +20,59 @@ use std::{
     sync::Arc,
 };
 
-fn render_git_compare_text(cell: &GitDiffCell) -> gpui::StyledText {
+fn render_git_compare_text(
+    cell: &GitDiffCell,
+    search: &[(std::ops::Range<usize>, bool)],
+) -> gpui::StyledText {
     let accent = match cell.kind {
         GitDiffCellKind::Removed => 0x733c46,
         GitDiffCellKind::Added => 0x285e45,
         GitDiffCellKind::Context => BG,
     };
-    gpui::StyledText::new(cell.text.clone()).with_highlights(cell.highlights.iter().cloned().map(
-        |range| {
-            (
-                range,
-                gpui::HighlightStyle {
-                    background_color: Some(rgb(accent).into()),
-                    ..Default::default()
-                },
-            )
-        },
-    ))
+    gpui::StyledText::new(cell.text.clone()).with_highlights(
+        compare_highlights(&cell.highlights, search)
+            .into_iter()
+            .map(|(range, kind)| {
+                let (background, foreground) = match kind {
+                    CompareHighlight::Diff => (accent, None),
+                    CompareHighlight::Search => (0x796427, Some(0xfff2bc)),
+                    CompareHighlight::Current => (0xe9af42, Some(0x171717)),
+                };
+                (
+                    range,
+                    gpui::HighlightStyle {
+                        background_color: Some(rgb(background).into()),
+                        color: foreground.map(|color| rgb(color).into()),
+                        ..Default::default()
+                    },
+                )
+            }),
+    )
 }
 
 gpui::actions!(
     alera_git_compare,
-    [CompareNextDifference, ComparePreviousDifference]
+    [
+        CompareNextDifference,
+        ComparePreviousDifference,
+        CompareShowFind,
+        CompareHideFind,
+        CompareFindNext,
+        CompareFindPrevious
+    ]
 );
 
 pub(super) fn install_compare_key_bindings(cx: &mut gpui::App) {
     cx.bind_keys([
+        gpui::KeyBinding::new("ctrl-f", CompareShowFind, Some("AleraGpuiFileCompare")),
+        gpui::KeyBinding::new("cmd-f", CompareShowFind, Some("AleraGpuiFileCompare")),
+        gpui::KeyBinding::new("enter", CompareFindNext, Some("AleraGpuiCompareFind")),
+        gpui::KeyBinding::new(
+            "shift-enter",
+            CompareFindPrevious,
+            Some("AleraGpuiCompareFind"),
+        ),
+        gpui::KeyBinding::new("escape", CompareHideFind, Some("AleraGpuiCompareFind")),
         gpui::KeyBinding::new("f7", CompareNextDifference, Some("AleraGpuiFileCompare")),
         gpui::KeyBinding::new(
             "shift-f7",
@@ -146,6 +176,9 @@ pub(super) struct CompareViewport {
     overview_kinds: Rc<Vec<CompareOverviewKind>>,
     overview_cache: Rc<RefCell<Option<OverviewCache>>>,
     pub(super) focus: gpui::FocusHandle,
+    search_document: Option<CompareSearchDocument>,
+    search: Rc<RefCell<CompareSearch>>,
+    pending_search_x: Rc<Cell<Option<(gpui::Pixels, gpui::Pixels)>>>,
 }
 
 struct OverviewCache {
@@ -187,7 +220,116 @@ impl CompareViewport {
             overview_kinds: Rc::new(overview_kinds),
             overview_cache: Rc::new(RefCell::new(None)),
             focus,
+            search_document: None,
+            search: Rc::new(RefCell::new(CompareSearch::default())),
+            pending_search_x: Rc::new(Cell::new(None)),
         }
+    }
+
+    pub(super) fn with_search_document(mut self, doc: CompareSearchDocument) -> Self {
+        self.search_document = Some(doc);
+        self
+    }
+
+    pub(super) fn refresh_search(&self, query: &str, case_sensitive: bool, window: &mut Window) {
+        let Some(doc) = &self.search_document else {
+            return;
+        };
+        let changed = self.search.borrow_mut().update(doc, query, case_sensitive);
+        if changed {
+            self.pending_search_x.set(None);
+            self.reveal_search_hit(window);
+        }
+    }
+
+    pub(super) fn search_count(&self) -> (usize, usize) {
+        let search = self.search.borrow();
+        (search.current().map_or(0, |i| i + 1), search.count())
+    }
+
+    pub(super) fn search_ranges(
+        &self,
+        source: usize,
+        lane: CompareFindLane,
+    ) -> Vec<(std::ops::Range<usize>, bool)> {
+        self.search.borrow().ranges(source, lane)
+    }
+
+    pub(super) fn step_search(&self, previous: bool, window: &mut Window) {
+        let changed = self.search.borrow_mut().step(previous);
+        if changed {
+            self.reveal_search_hit(window);
+        }
+    }
+
+    fn reveal_search_hit(&self, window: &mut Window) {
+        let Some(doc) = &self.search_document else {
+            return;
+        };
+        let search = self.search.borrow();
+        let Some(hit) = search.hit() else {
+            return;
+        };
+        let mut projection = self.projection.borrow_mut();
+        projection.reveal_source(hit.source);
+        if let Some(display) = projection.display_for_source(hit.source) {
+            self.programmatic_scroll.set(true);
+            self.vertical
+                .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+            self.selected
+                .set(nearest_change_index(&self.changes, display, |source| {
+                    projection.display_for_source(source)
+                }));
+        }
+        if let Some(text) = doc.text_for(hit) {
+            let font = gpui::Font {
+                family: "Consolas".into(),
+                ..Default::default()
+            };
+            let line = window.text_system().shape_line(
+                text.to_owned().into(),
+                px(COMPARE_FONT_SIZE),
+                &[gpui::TextRun {
+                    len: text.len(),
+                    font,
+                    color: rgb(TEXT).into(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }],
+                None,
+            );
+            self.pending_search_x.set(Some((
+                line.x_for_index(hit.bytes.start),
+                line.x_for_index(hit.bytes.end),
+            )));
+            self.sync_search_horizontal();
+        }
+    }
+
+    fn sync_search_horizontal(&self) -> bool {
+        let Some((start, end)) = self.pending_search_x.get() else {
+            return false;
+        };
+        let width = code_lane_width(
+            self.horizontal.viewport_bounds().size.width,
+            self.horizontal.split,
+        );
+        if width <= px(0.) {
+            return false;
+        }
+        self.pending_search_x.set(None);
+        let previous = self.horizontal.offset().x;
+        let left = -previous;
+        let target = if start < left || end > left + width {
+            // Keep the active match on screen even if it is far right.
+            // A match wider than the entire lane is aligned at its start.
+            -(start - px(12.)).max(px(0.))
+        } else {
+            previous
+        };
+        self.horizontal.set_offset(gpui::point(target, px(0.)));
+        self.horizontal.offset().x != previous
     }
 
     pub(super) fn target(&self, forward: bool) -> Option<usize> {
@@ -456,6 +598,15 @@ pub(super) fn render_git_compare_cell(
     horizontal: &CompareHorizontalScroll,
     unified: bool,
 ) -> gpui::AnyElement {
+    render_searchable_compare_cell(cell, horizontal, unified, &[])
+}
+
+pub(super) fn render_searchable_compare_cell(
+    cell: Option<&GitDiffCell>,
+    horizontal: &CompareHorizontalScroll,
+    unified: bool,
+    search: &[(std::ops::Range<usize>, bool)],
+) -> gpui::AnyElement {
     let (line, background, marker) = match cell {
         Some(cell) => {
             let (background, marker) = match cell.kind {
@@ -521,7 +672,7 @@ pub(super) fn render_git_compare_cell(
                             .font_family("Consolas")
                             .text_size(px(COMPARE_FONT_SIZE))
                             .text_color(rgb(TEXT))
-                            .child(render_git_compare_text(cell)),
+                            .child(render_git_compare_text(cell, search)),
                     )
                 }),
         )
@@ -690,7 +841,9 @@ pub(super) fn render_compare_body(
                     gpui::canvas(
                         |_, _, _| (),
                         move |_, _, window, _| {
-                            if scroll_sync.sync_scroll_selection() {
+                            let selection_changed = scroll_sync.sync_scroll_selection();
+                            let horizontal_changed = scroll_sync.sync_search_horizontal();
+                            if selection_changed || horizontal_changed {
                                 window.on_next_frame(move |_, cx| cx.notify(owner));
                             }
                         },
