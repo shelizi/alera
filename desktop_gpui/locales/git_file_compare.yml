@@ -1,0 +1,17 @@
+# Native file comparison navigation.
+_version: 2
+"Difference":
+  en: "Difference"
+  zh-TW: "差異"
+  zh-CN: "差异"
+  ja: "差分"
+"Previous difference":
+  en: "Previous difference"
+  zh-TW: "上一個差異"
+  zh-CN: "上一个差异"
+  ja: "前の差分"
+"Next difference":
+  en: "Next difference"
+  zh-TW: "下一個差異"
+  zh-CN: "下一个差异"
+  ja: "次の差分"

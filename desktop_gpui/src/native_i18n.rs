@@ -976,6 +976,9 @@ mod tests {
             "Unified view",
             "Git file comparison",
             "Pin comparison in workbench",
+            "Difference",
+            "Previous difference",
+            "Next difference",
         ] {
             assert_eq!(tr(UiLocale::English, label), label);
             for locale in [

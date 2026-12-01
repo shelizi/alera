@@ -452,11 +452,80 @@ pub fn flatten_full_file_rows(full: &GitSplitDiffView) -> Vec<GitDiffCell> {
     out
 }
 
+/// One target per contiguous changed block, never per line or hunk header.
+/// Empty peers and equal context are already resolved in the row projection.
+fn change_starts(changes: impl IntoIterator<Item = bool>) -> Vec<usize> {
+    let mut previous = false;
+    changes
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, changed)| {
+            let start = changed && !previous;
+            previous = changed;
+            start.then_some(index)
+        })
+        .collect()
+}
+
+pub fn split_change_starts(rows: &[GitSplitDiffRow]) -> Vec<usize> {
+    change_starts(rows.iter().map(|row| {
+        row.label.is_none()
+            && [&row.old, &row.new]
+                .into_iter()
+                .flatten()
+                .any(|cell| cell.kind != GitDiffCellKind::Context)
+    }))
+}
+
+pub fn unified_change_starts(rows: &[GitDiffCell]) -> Vec<usize> {
+    change_starts(
+        rows.iter()
+            .map(|cell| cell.kind != GitDiffCellKind::Context),
+    )
+}
+
+/// Navigate without wrapping or manufacturing an invalid row at either end.
+pub fn adjacent_change(selected: Option<usize>, count: usize, forward: bool) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    match selected.filter(|&index| index < count) {
+        Some(index) if forward => index.checked_add(1).filter(|&next| next < count),
+        Some(index) => index.checked_sub(1),
+        None if forward => Some(0),
+        None => Some(count - 1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git_inspect::{read_file_diff_page_for_area, GitChangeArea, GitSnapshot};
     use std::{fs, path::Path};
+
+    #[test]
+    fn navigation_targets_real_changes_in_both_layouts() {
+        let patch = "@@ -2,3 +2,4 @@\n context\n-value = old;\n+log();\n+value = new;\n tail\n@@ -8,2 +9,2 @@\n context2\n-abc\n+XYZ\n";
+        let split = align_git_file_patch(patch);
+        assert_eq!(split_change_starts(&split.rows), [2, 7]);
+        let unified = flatten_full_file_rows(&split);
+        assert_eq!(unified_change_starts(&unified), [1, 6]);
+        assert!(split_change_starts(&[]).is_empty());
+        assert!(unified_change_starts(&[]).is_empty());
+    }
+
+    #[test]
+    fn change_navigation_is_bounded_and_handles_empty_snapshots() {
+        assert_eq!(adjacent_change(None, 0, true), None);
+        assert_eq!(adjacent_change(None, 0, false), None);
+        assert_eq!(adjacent_change(None, 3, true), Some(0));
+        assert_eq!(adjacent_change(None, 3, false), Some(2));
+        assert_eq!(adjacent_change(Some(0), 3, false), None);
+        assert_eq!(adjacent_change(Some(0), 3, true), Some(1));
+        assert_eq!(adjacent_change(Some(2), 3, true), None);
+        assert_eq!(adjacent_change(Some(2), 3, false), Some(1));
+        assert_eq!(adjacent_change(Some(usize::MAX), 3, true), Some(0));
+    }
 
     #[test]
     fn paired_replacements_precompute_only_changed_utf8_ranges() {

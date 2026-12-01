@@ -1,0 +1,378 @@
+//! Opt-in Windows native smoke using the production Diff viewport renderer.
+extern crate gpui_kit as gpui;
+use gpui_kit::component::Disableable as _;
+
+#[path = "../src/native_git_compare_viewport.rs"]
+mod native_git_compare_viewport;
+#[path = "../src/native_ui_theme.rs"]
+mod native_ui_theme;
+
+use alera_gpui_desktop::git_file_split_diff::{
+    expand_git_patch_to_full_file, split_change_starts, GitSplitDiffRow,
+};
+use alera_gpui_desktop::visual_tokens::{BG, BORDER};
+use gpui::{
+    div, point, prelude::*, px, rgb, size, App, Bounds, Context, Modifiers, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Render, Window, WindowBounds,
+    WindowOptions,
+};
+use gpui_kit::{base::ScrollbarHandle, component::button::Button};
+use native_git_compare_viewport::{
+    measure_compare_code_width, render_compare_body, render_git_compare_cell, CompareViewport,
+    CompareViewportKey, CompareViewportOwner, COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
+
+fn fixture_rows() -> Vec<GitSplitDiffRow> {
+    let mut old: Vec<String> = (0..200)
+        .map(|i| format!("let value_{i:03} = {i};"))
+        .collect();
+    old[80] = format!(
+        "let long_line = \"{}{}\u{1f600}\";",
+        "x".repeat(240),
+        "\u{4e2d}".repeat(60)
+    );
+    let mut new = old.clone();
+    new[5] = "let value_005 = 500;".into();
+    new[150] = "let value_150 = 15000;".into();
+    let patch = format!(
+        "@@ -6 +6 @@\n-{}\n+{}\n@@ -151 +151 @@\n-{}\n+{}\n",
+        old[5], new[5], old[150], new[150],
+    );
+    expand_git_patch_to_full_file(&patch, &(old.join("\n") + "\n"), &(new.join("\n") + "\n"))
+        .expect("valid full-file fixture")
+        .rows
+}
+
+fn key(instance: u64, split: bool) -> CompareViewportKey {
+    CompareViewportKey {
+        owner: CompareViewportOwner::Pinned(instance),
+        full: true,
+        split,
+    }
+}
+
+struct Harness {
+    rows: Arc<Vec<GitSplitDiffRow>>,
+    viewport: CompareViewport,
+    other: CompareViewport,
+    rendered: Rc<RefCell<Vec<usize>>>,
+}
+
+impl Render for Harness {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows = self.rows.clone();
+        let horizontal = self.viewport.horizontal.clone();
+        let rendered = self.rendered.clone();
+        let list = gpui::uniform_list("smoke-diff-rows", rows.len(), move |range, _, _| {
+            rendered.borrow_mut().extend(range.clone());
+            range
+                .filter_map(|index| rows.get(index))
+                .map(|row| {
+                    div()
+                        .h(px(COMPARE_ROW_HEIGHT))
+                        .flex()
+                        .items_center()
+                        .child(render_git_compare_cell(
+                            row.old.as_ref(),
+                            &horizontal,
+                            false,
+                        ))
+                        .child(
+                            div()
+                                .w(px(COMPARE_DIVIDER))
+                                .h_full()
+                                .flex_shrink_0()
+                                .bg(rgb(BORDER)),
+                        )
+                        .child(render_git_compare_cell(
+                            row.new.as_ref(),
+                            &horizontal,
+                            false,
+                        ))
+                        .into_any_element()
+                })
+                .collect::<Vec<_>>()
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(BG))
+            .child(
+                div()
+                    .h(px(32.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .child(
+                        Button::new("previous")
+                            .label("Previous")
+                            .disabled(self.viewport.target(false).is_none())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.viewport.navigate(false);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("next")
+                            .label("Next")
+                            .disabled(self.viewport.target(true).is_none())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.viewport.navigate(true);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(render_compare_body(list, &self.viewport))
+    }
+}
+
+fn click(window: &mut Window, cx: &mut App, x: gpui::Pixels, y: gpui::Pixels) {
+    let position = point(x, y);
+    let modifiers = Modifiers::default();
+    window.dispatch_event(
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            modifiers,
+            pressed_button: None,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+        }),
+        cx,
+    );
+}
+
+fn require(ok: bool, message: &str) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(message.to_owned())
+    }
+}
+
+fn step(
+    index: usize,
+    this: &mut Harness,
+    window: &mut Window,
+    cx: &mut Context<Harness>,
+) -> Result<(), String> {
+    match index {
+        0 => {
+            let bounds = this.viewport.horizontal.viewport_bounds();
+            require(bounds.size.width > px(200.), "native viewport has no width")?;
+            require(
+                this.viewport.horizontal.maximum() > px(500.),
+                "long line did not create horizontal overflow",
+            )?;
+            require(
+                this.viewport.changes.as_slice() == [5, 150],
+                "incorrect difference targets",
+            )?;
+            require(
+                this.viewport.selected.get() == Some(0),
+                "first difference not selected",
+            )?;
+            require(
+                this.rendered.borrow().contains(&5),
+                "first difference not rendered",
+            )?;
+            require(
+                !this.rendered.borrow().contains(&150),
+                "virtual list rendered offscreen target",
+            )?;
+            let max = this.viewport.horizontal.maximum();
+            this.viewport
+                .horizontal
+                .set_offset(point(-max / 2., px(0.)));
+            require(
+                this.viewport.horizontal.offset().x < px(0.),
+                "horizontal offset was not applied",
+            )?;
+            require(
+                this.other.horizontal.offset().x == px(0.),
+                "scroll state leaked into other tab",
+            )?;
+            this.rendered.borrow_mut().clear();
+            cx.notify();
+            println!("PASS actual native viewport geometry and horizontal state");
+        }
+        1 => {
+            require(
+                this.rendered.borrow().contains(&5),
+                "horizontal update lost visible rows",
+            )?;
+            let bounds = this.viewport.horizontal.viewport_bounds();
+            let before = this.viewport.horizontal.offset().x;
+            // The real Kit horizontal scrollbar is painted along the bottom.
+            // Click the track ahead of its current thumb, preserving Y.
+            let y_before = this.viewport.vertical.0.borrow().base_handle.offset().y;
+            click(
+                window,
+                cx,
+                bounds.origin.x + bounds.size.width - px(25.),
+                bounds.origin.y + bounds.size.height - px(5.),
+            );
+            require(
+                this.viewport.horizontal.offset().x < before,
+                "horizontal scrollbar track click did not move",
+            )?;
+            require(
+                this.viewport.vertical.0.borrow().base_handle.offset().y == y_before,
+                "horizontal scrollbar changed vertical position",
+            )?;
+            this.rendered.borrow_mut().clear();
+            this.viewport.navigate(true);
+            cx.notify();
+            println!("PASS native scrollbar interaction");
+        }
+        2 => {
+            require(
+                this.viewport.selected.get() == Some(1),
+                "next difference not selected",
+            )?;
+            require(
+                this.rendered.borrow().contains(&150),
+                "next difference not rendered",
+            )?;
+            require(
+                this.viewport.target(true).is_none(),
+                "next should be disabled at final difference",
+            )?;
+            require(
+                this.other.selected.get() == Some(0),
+                "navigation leaked into other tab",
+            )?;
+            this.rendered.borrow_mut().clear();
+            this.viewport.navigate(false);
+            cx.notify();
+            println!("PASS virtualized next-difference navigation");
+        }
+        3 => {
+            require(
+                this.viewport.selected.get() == Some(0),
+                "previous difference not selected",
+            )?;
+            require(
+                this.rendered.borrow().contains(&5),
+                "previous difference not rendered",
+            )?;
+            require(
+                this.viewport.target(false).is_none(),
+                "previous should be disabled at first difference",
+            )?;
+            let before = this.viewport.horizontal.maximum();
+            window.resize(size(px(900.), px(460.)));
+            this.viewport.horizontal.set_offset(point(-before, px(0.)));
+            cx.notify();
+        }
+        4 => {
+            let max = this.viewport.horizontal.maximum();
+            require(
+                this.viewport.horizontal.viewport_bounds().size.width > px(800.),
+                "resize did not reach viewport",
+            )?;
+            require(
+                this.viewport.horizontal.offset().x >= -max,
+                "resize did not clamp offset",
+            )?;
+            require(
+                this.viewport.horizontal.offset().y == px(0.),
+                "horizontal state included Y",
+            )?;
+            println!("PASS previous navigation and resize clamping");
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn main() {
+    let exit = Rc::new(Cell::new(1));
+    let result = exit.clone();
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            native_ui_theme::install_alera_dark_theme(cx);
+            let bounds = Bounds::centered(None, size(px(700.), px(400.)), cx);
+            let (handle, model) = gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    show: false,
+                    focus: false,
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| {
+                    let rows = Arc::new(fixture_rows());
+                    let width = measure_compare_code_width(
+                        rows.iter()
+                            .flat_map(|row| [&row.old, &row.new].into_iter().flatten()),
+                        window,
+                    );
+                    let changes = split_change_starts(&rows);
+                    cx.new(|_| Harness {
+                        rows,
+                        viewport: CompareViewport::new(key(1, true), changes.clone(), width),
+                        other: CompareViewport::new(key(2, false), changes, width),
+                        rendered: Rc::new(RefCell::new(Vec::new())),
+                    })
+                },
+            )
+            .expect("create hidden native comparison window");
+            handle
+                .update(cx, |_, window, _| window.resize(size(px(700.), px(400.))))
+                .expect("resize initial window");
+            cx.spawn(async move |cx| {
+                for index in 0..5 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(200))
+                        .await;
+                    match handle.update(cx, |_, window, cx| {
+                        window.draw(cx).clear(cx);
+                        model.update(cx, |this, cx| step(index, this, window, cx))
+                    }) {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => {
+                            eprintln!("step {index}: {error}");
+                            let _ = cx.update(|cx| cx.quit());
+                            return;
+                        }
+                        Err(error) => {
+                            eprintln!("window update failed: {error}");
+                            let _ = cx.update(|cx| cx.quit());
+                            return;
+                        }
+                    }
+                }
+                println!("GIT_COMPARE_VIEWPORT_SMOKE PASS");
+                result.set(0);
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    std::process::exit(exit.get());
+}

@@ -16,6 +16,10 @@ required-features = ["native-ui"]
 name = "kit_component_smoke"
 required-features = ["kit-interaction-smoke"]
 
+[[example]]
+name = "git_compare_viewport_smoke"
+required-features = ["kit-interaction-smoke"]
+
 # Deliberately separate from rust/Cargo.toml: Flutter, mobile, and the
 # production CLI/host must not acquire GPUI dependencies in this experiment.
 [workspace]

@@ -3,80 +3,62 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_git_compare_cell, render_compare_body};
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, GitDiffCell, GitDiffCellKind, GitSplitDiffRow,
+    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, GitDiffCell, GitSplitDiffRow,
 };
 use alera_gpui_desktop::native_i18n::tr;
 
-fn render_git_compare_text(cell: &GitDiffCell) -> gpui::StyledText {
-    let accent = match cell.kind {
-        GitDiffCellKind::Removed => 0x733c46,
-        GitDiffCellKind::Added => 0x285e45,
-        GitDiffCellKind::Context => BG,
-    };
-    gpui::StyledText::new(cell.text.clone()).with_highlights(cell.highlights.iter().cloned().map(
-        |range| {
-            (
-                range,
-                gpui::HighlightStyle {
-                    background_color: Some(rgb(accent).into()),
-                    ..Default::default()
-                },
-            )
-        },
-    ))
-}
-
-fn render_git_compare_cell(cell: Option<&GitDiffCell>) -> gpui::AnyElement {
-    let (line, background, ink) = match cell {
-        Some(cell) => {
-            let background = match cell.kind {
-                GitDiffCellKind::Context => BG,
-                GitDiffCellKind::Removed => 0x3a282d,
-                GitDiffCellKind::Added => 0x183b30,
-            };
-            (cell.line.to_string(), background, TEXT)
-        }
-        None => (String::new(), PANEL, MUTED),
-    };
-    div()
-        .flex_1()
-        .min_w_0()
-        .h(px(24.0))
-        .flex()
-        .items_center()
-        .gap_1()
-        .bg(rgb(background))
-        .child(
-            div()
-                .w(px(48.0))
-                .flex_shrink_0()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .flex()
-                .justify_end()
-                .child(line),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_family("Consolas")
-                .text_sm()
-                .text_color(rgb(ink))
-                .when_some(cell, |node, cell| node.child(render_git_compare_text(cell))),
-        )
-        .into_any_element()
-}
-
 impl Workbench {
+    fn compare_viewport<'a>(
+        &mut self,
+        key: CompareViewportKey,
+        changes: impl FnOnce() -> Vec<usize>,
+        cells: impl Iterator<Item = &'a GitDiffCell>,
+        window: &mut Window,
+    ) -> CompareViewport {
+        self.git_compare_viewports.entry(key).or_insert_with(|| {
+            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window))
+        }).clone()
+    }
+
+    fn render_compare_navigation(
+        &self,
+        viewport: &CompareViewport,
+        scope: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let count = viewport.changes.len();
+        let selected = viewport.selected.get().map_or(0, |index| index + 1);
+        let previous = viewport.clone();
+        let next = viewport.clone();
+        div().h(px(28.)).flex_shrink_0().flex().items_center().gap_2().px_2()
+            .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
+            .child(div().text_xs().text_color(rgb(MUTED))
+                .child(format!("{} {selected}/{count}", tr(locale, "Difference"))))
+            .child(native_components::compact_action(
+                format!("compare-prev-{scope}"), tr(locale, "Previous difference"), previous.target(false).is_some(),
+            ).on_click(cx.listener(move |_, _, _, cx| {
+                previous.navigate(false);
+                cx.notify();
+            })))
+            .child(native_components::compact_action(
+                format!("compare-next-{scope}"), tr(locale, "Next difference"), next.target(true).is_some(),
+            ).on_click(cx.listener(move |_, _, _, cx| {
+                next.navigate(true);
+                cx.notify();
+            })))
+            .into_any_element()
+    }
+
     fn render_git_file_split_table(
         &mut self,
         full: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let rows = if full {
@@ -84,7 +66,9 @@ impl Workbench {
         } else {
             self.git_file_compare_rows.clone()
         };
-        self.render_git_file_split_rows(rows, full, false, "dialog".into(), cx)
+        self.render_git_file_split_rows(
+            rows, full, false, CompareViewportOwner::Dialog(self.git_file_compare_ticket), window, cx,
+        )
     }
 
     fn render_git_file_split_rows(
@@ -92,93 +76,61 @@ impl Workbench {
         rows: Arc<Vec<GitSplitDiffRow>>,
         full: bool,
         embedded: bool,
-        scope: String,
+        owner: CompareViewportOwner,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let count = rows.len();
-        div()
-            .id(format!("git-file-compare-split-table-{scope}"))
+        let key = CompareViewportKey { owner, full, split: true };
+        let scope = key.scope();
+        let viewport = self.compare_viewport(
+            key,
+            || split_change_starts(&rows),
+            rows.iter().flat_map(|row| [&row.old, &row.new].into_iter().flatten()),
+            window,
+        );
+        let navigation = self.render_compare_navigation(&viewport, &scope, cx);
+        let horizontal = viewport.horizontal.clone();
+        let list = gpui::uniform_list(
+            format!("git-compare-{scope}-split"),
+            rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                range.filter_map(|index| rows.get(index)).map(|row| {
+                    if let Some(label) = row.label.as_ref() {
+                        div().h(px(COMPARE_ROW_HEIGHT)).bg(rgb(0x28364a))
+                            .flex().items_center().px_3().text_xs().text_color(rgb(TEXT))
+                            .min_w_0().truncate().child(label.clone()).into_any_element()
+                    } else {
+                        div().h(px(COMPARE_ROW_HEIGHT)).flex().items_center()
+                            .child(render_git_compare_cell(row.old.as_ref(), &horizontal, false))
+                            .child(div().w(px(COMPARE_DIVIDER)).h_full().flex_shrink_0().bg(rgb(BORDER)))
+                            .child(render_git_compare_cell(row.new.as_ref(), &horizontal, false))
+                            .into_any_element()
+                    }
+                }).collect::<Vec<_>>()
+            }),
+        );
+        div().id(format!("git-file-compare-split-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
-            .when(!embedded, |node| node.h(px(418.0)))
-            .flex()
-            .flex_col()
-            .bg(rgb(BG))
+            .when(!embedded, |node| node.h(px(418.)))
+            .flex().flex_col().min_w_0().bg(rgb(BG))
+            .child(navigation)
             .child(
-                div()
-                    .h(px(28.0))
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .bg(rgb(TOOLBAR))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .px_2()
-                            .child("Committed reference · old"),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .px_2()
-                            .border_l_1()
-                            .border_color(rgb(BORDER))
-                            .child("Current working file · new"),
-                    ),
+                div().h(px(28.)).flex_shrink_0().flex().items_center()
+                    .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
+                    .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
+                        .child("Committed reference \u{00b7} old"))
+                    .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
+                        .border_l_1().border_color(rgb(BORDER))
+                        .child("Current working file \u{00b7} new")),
             )
-            .child(
-                gpui::uniform_list(
-                    format!(
-                        "git-compare-{scope}-{}-split",
-                        if full { "full" } else { "diff" }
-                    ),
-                    count,
-                    cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                        range
-                            .filter_map(|index| rows.get(index))
-                            .map(|row| {
-                                if let Some(label) = row.label.as_ref() {
-                                    div()
-                                        .h(px(24.0))
-                                        .bg(rgb(0x28364a))
-                                        .flex()
-                                        .items_center()
-                                        .px_3()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT))
-                                        .child(label.clone())
-                                        .into_any_element()
-                                } else {
-                                    div()
-                                        .h(px(24.0))
-                                        .flex()
-                                        .items_center()
-                                        .child(render_git_compare_cell(row.old.as_ref()))
-                                        .child(div().w(px(1.0)).h_full().bg(rgb(BORDER)))
-                                        .child(render_git_compare_cell(row.new.as_ref()))
-                                        .into_any_element()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .w_full(),
-            )
+            .child(render_compare_body(list, &viewport))
             .into_any_element()
     }
 
-    fn render_git_file_full_unified(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_git_file_full_unified(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.render_git_file_full_unified_rows(
-            self.git_file_compare_full_unified_rows.clone(),
-            false,
-            "dialog".into(),
-            cx,
+            self.git_file_compare_full_unified_rows.clone(), false,
+            CompareViewportOwner::Dialog(self.git_file_compare_ticket), window, cx,
         )
     }
 
@@ -186,90 +138,40 @@ impl Workbench {
         &mut self,
         rows: Arc<Vec<GitDiffCell>>,
         embedded: bool,
-        scope: String,
+        owner: CompareViewportOwner,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let key = CompareViewportKey { owner, full: true, split: false };
+        let scope = key.scope();
         if rows.is_empty() {
-            return div()
-                .id(format!("git-file-full-unified-empty-{scope}"))
+            return div().id(format!("git-file-full-unified-empty-{scope}"))
                 .when(embedded, |node| node.flex_1().min_h_0())
-                .when(!embedded, |node| node.h(px(418.0)))
-                .p_3()
-                .text_color(rgb(MUTED))
-                .child("Both files are empty")
-                .into_any_element();
+                .when(!embedded, |node| node.h(px(418.)))
+                .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
-        let count = rows.len();
-        div()
-            .id(format!("git-file-full-unified-table-{scope}"))
+        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.iter(), window);
+        let navigation = self.render_compare_navigation(&viewport, &scope, cx);
+        let horizontal = viewport.horizontal.clone();
+        let list = gpui::uniform_list(
+            format!("git-compare-{scope}-unified"),
+            rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                range.filter_map(|index| rows.get(index)).map(|cell| {
+                    render_git_compare_cell(Some(cell), &horizontal, true)
+                }).collect::<Vec<_>>()
+            }),
+        );
+        div().id(format!("git-file-full-unified-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
-            .when(!embedded, |node| node.h(px(418.0)))
-            .flex()
-            .flex_col()
-            .bg(rgb(BG))
-            .child(
-                div()
-                    .h(px(28.0))
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .bg(rgb(TOOLBAR))
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Complete file · old deletions and new additions · read-only"),
-            )
-            .child(
-                gpui::uniform_list(
-                    format!("git-compare-{scope}-full-unified"),
-                    count,
-                    cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                        range
-                            .filter_map(|index| rows.get(index))
-                            .map(|cell| {
-                                let (marker, background) = match cell.kind {
-                                    GitDiffCellKind::Context => (" ", BG),
-                                    GitDiffCellKind::Removed => ("-", 0x3a282d),
-                                    GitDiffCellKind::Added => ("+", 0x183b30),
-                                };
-                                div()
-                                    .h(px(24.0))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .bg(rgb(background))
-                                    .font_family("Consolas")
-                                    .text_sm()
-                                    .child(
-                                        div()
-                                            .w(px(48.0))
-                                            .flex_shrink_0()
-                                            .flex()
-                                            .justify_end()
-                                            .text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child(cell.line.to_string()),
-                                    )
-                                    .child(div().w(px(10.0)).text_color(rgb(MUTED)).child(marker))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_color(rgb(TEXT))
-                                            .child(render_git_compare_text(cell)),
-                                    )
-                                    .into_any_element()
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .w_full(),
-            )
+            .when(!embedded, |node| node.h(px(418.)))
+            .flex().flex_col().min_w_0().bg(rgb(BG))
+            .child(navigation)
+            .child(div().h(px(28.)).flex_shrink_0().flex().items_center().px_3()
+                .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
+                .text_xs().text_color(rgb(MUTED))
+                .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
+            .child(render_compare_body(list, &viewport))
             .into_any_element()
     }
 
@@ -279,6 +181,7 @@ impl Workbench {
     pub(super) fn render_git_file_compare_center_tab(
         &mut self,
         instance: u64,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let Some(tab) = self.git_compare_tabs.get(instance).cloned() else {
@@ -293,7 +196,7 @@ impl Workbench {
         let generation = self.workspace_generation;
         let full = tab.displayed_full();
         let split = tab.split;
-        let scope = format!("pinned-{}", instance);
+        let owner = CompareViewportOwner::Pinned(instance);
         let content = if split {
             self.render_git_file_split_rows(
                 if full {
@@ -303,17 +206,21 @@ impl Workbench {
                 },
                 full,
                 true,
-                scope.clone(),
+                owner,
+                window,
                 cx,
             )
         } else if full {
-            self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, scope, cx)
+            self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, owner, window, cx)
         } else {
             div()
                 .id("pinned-git-compare-unified-patch")
                 .flex_1()
                 .min_h_0()
+                .min_w_0()
                 .overflow_y_scroll()
+                .overflow_x_scroll()
+                .whitespace_nowrap()
                 .bg(rgb(BG))
                 .p_3()
                 .font_family("Consolas")
@@ -486,6 +393,7 @@ impl Workbench {
         ticket: u64,
         requested_path: &str,
         requested_ref: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         if self.workspace_generation != generation || self.git_file_compare_ticket != ticket {
@@ -537,14 +445,17 @@ impl Workbench {
         let full_error = self.git_file_compare_full_error.clone();
         let locale = self.settings_menu_locale;
         let displayed = if valid && split {
-            self.render_git_file_split_table(full, cx)
+            self.render_git_file_split_table(full, window, cx)
         } else if valid && full {
-            self.render_git_file_full_unified(cx)
+            self.render_git_file_full_unified(window, cx)
         } else {
             div()
                 .id("git-file-compare-unified-patch")
                 .h(px(418.0))
+                .min_w_0()
                 .overflow_y_scroll()
+                .overflow_x_scroll()
+                .whitespace_nowrap()
                 .bg(rgb(BG))
                 .p_3()
                 .font_family("Consolas")
@@ -640,6 +551,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Dialog(_)));
         self.git_file_compare_ticket = self.git_file_compare_ticket.wrapping_add(1);
         let ticket = self.git_file_compare_ticket;
         let generation = self.workspace_generation;
@@ -662,7 +574,7 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let dialog_path = relative.display().to_string();
         let locale = self.settings_menu_locale;
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let content = owner
                 .upgrade()
                 .map(|entity| {
@@ -672,6 +584,7 @@ impl Workbench {
                             ticket,
                             &dialog_path,
                             &label,
+                            window,
                             cx,
                         )
                     })

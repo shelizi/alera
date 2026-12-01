@@ -9,6 +9,7 @@ mod native_file_icons;
 mod native_git_conflict_ui;
 mod native_git_favorites_ui;
 mod native_git_file_compare_ui;
+mod native_git_compare_viewport;
 mod native_git_graph_center_ui;
 mod native_branch_picker_ui;
 mod native_git_graph_compare_ui;
@@ -1195,6 +1196,10 @@ struct Workbench {
     /// Opt-in, immutable mixed workbench comparison tabs. No editor buffers
     /// or Host PTY ownership is delegated to this view-only store.
     git_compare_tabs: GitFileCompareTabs,
+    git_compare_viewports: HashMap<
+        native_git_compare_viewport::CompareViewportKey,
+        native_git_compare_viewport::CompareViewport,
+    >,
     /// Explicitly selected view-only compare, independent of Editor/Host.
     active_git_compare_tab: Option<u64>,
     /// A temporary, read-only center projection; never owns or replaces an
@@ -7497,6 +7502,7 @@ impl Workbench {
         self.git_history_open = false;
         self.git_graph_center_open = false;
         self.git_compare_tabs.reset();
+        self.git_compare_viewports.clear();
         self.active_git_compare_tab = None;
         self.pinned_conflict_tabs.reset();
         self.active_pinned_conflict = None;
@@ -11867,6 +11873,9 @@ impl Workbench {
             }
             WorkbenchTabIdentity::GitFileCompare(instance) => {
                 self.git_compare_tabs.close(*instance);
+                self.git_compare_viewports.retain(|key, _| {
+                    key.owner != native_git_compare_viewport::CompareViewportOwner::Pinned(*instance)
+                });
                 if self.active_git_compare_tab == Some(*instance) {
                     self.active_git_compare_tab = None;
                 }
@@ -17325,7 +17334,7 @@ impl Render for Workbench {
                                 } else if graph_in_primary {
                                     self.render_center_git_graph(window, cx)
                                 } else if let Some(instance) = compare_in_primary {
-                                    self.render_git_file_compare_center_tab(instance, cx)
+                                    self.render_git_file_compare_center_tab(instance, window, cx)
                                 } else if let Some(original) = active_git_original.clone() {
                                     div().id("git-original-readonly-view")
                                         .flex_1().min_h_0().flex().flex_col()
@@ -17827,7 +17836,7 @@ impl Render for Workbench {
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
                                             } else if let Some(instance) = compare_in_secondary {
-                                                self.render_git_file_compare_center_tab(instance, cx)
+                                                self.render_git_file_compare_center_tab(instance, window, cx)
                                             } else if let Some(editor) = secondary_native_editor {
                                                 div()
                                                     .id("mixed-secondary-editor")
@@ -19652,6 +19661,7 @@ fn main() {
                             git_file_compare_deletions: 0,
                             git_file_compare_clipped: false,
                             git_compare_tabs: GitFileCompareTabs::default(),
+                            git_compare_viewports: HashMap::new(),
                             active_git_compare_tab: None,
                             center_git_diff_source: None,
                             center_git_diff_scroll: UniformListScrollHandle::new(),
