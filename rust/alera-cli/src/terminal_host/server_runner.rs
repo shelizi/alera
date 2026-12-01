@@ -19,7 +19,12 @@ pub async fn run_terminal_host_server(
     token: String,
     config: TerminalHostConfig,
     handoff_owner: Option<runtime_owner::RuntimeOwnerIdentity>,
+    log_level: &str,
 ) -> Result<TerminalHostExit> {
+    let startup = |stage: &str, message: &str| {
+        crate::terminal_host::diagnostics::startup_event(&runtime_dir, "INFO", stage, message);
+    };
+    startup("prepare-directory", "preparing private runtime directory");
     prepare_private_runtime_directory(&runtime_dir)?;
     // Ownership must be established before opening stores or constructing any
     // account service. A rejected duplicate host must not touch profile state.
@@ -28,7 +33,15 @@ pub async fn run_terminal_host_server(
     } else {
         runtime_owner::RuntimeOwnerGuard::acquire(&runtime_dir)?
     };
+    startup("owner-acquired", "exclusive runtime ownership acquired");
+    crate::terminal_host::diagnostics::init(
+        crate::terminal_host::diagnostics::DiagnosticsConfig::new(&runtime_dir)
+            .with_level(log_level),
+    );
+    tracing::info!(target: "alera.host", pid = std::process::id(), "runtime ownership acquired; initializing stores");
+    startup("open-history", "opening terminal history database");
     let history = TerminalHostHistoryRepository::open(&runtime_dir).await?;
+    startup("open-runtime-store", "opening runtime database");
     let runtime_store = RuntimeStore::open(&runtime_dir).await?;
     runtime_store.retire_removed_features().await?;
     let history_sync_ticker = crate::agent_history_sync::spawn(
@@ -46,9 +59,14 @@ pub async fn run_terminal_host_server(
     let account_push =
         account_push_state::AccountPushState::new(runtime_dir.clone(), runtime_store.clone())
             .await?;
+    startup("bind-listener", "binding loopback runtime socket");
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
     control_file::write_control_file(&control_file_path, port, &token, config.persistent)?;
+    startup(
+        "control-published",
+        &format!("runtime control published on loopback port {port}"),
+    );
 
     let (inbox, mut rx) = mpsc::unbounded_channel::<ServerCommand>();
     let shutdown_signal = spawn_termination_listener(inbox.clone());
@@ -171,6 +189,13 @@ pub async fn run_terminal_host_server(
             .await?
             .is_empty();
     actor.schedule_shutdown_if_idle();
+    crate::terminal_host::diagnostics::startup_event(
+        &actor.runtime_dir,
+        "INFO",
+        "ready",
+        "runtime actor ready to accept requests",
+    );
+    tracing::info!(target: "alera.host", pid = std::process::id(), port, "runtime host ready");
 
     // Lives with the loop rather than the actor: it describes the machine the
     // host is running on, not any of the state the actor owns.

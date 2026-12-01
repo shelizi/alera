@@ -149,13 +149,22 @@ impl RuntimeHostRpcClient {
         persistent: bool,
     ) -> Result<Self> {
         tokio::fs::create_dir_all(runtime_dir).await?;
-        crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir)?;
+        use crate::terminal_host::diagnostics::startup_event;
+        if let Err(error) = crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir) {
+            startup_event(
+                runtime_dir,
+                "WARN",
+                "client-preflight-rejected",
+                &format!("{error:#}"),
+            );
+            return Err(error);
+        }
         let control_file = runtime_dir.join(RUNTIME_CONTROL_FILE_NAME);
         let token = Uuid::new_v4().to_string();
         let executable = std::env::current_exe().context("failed to resolve current alera CLI")?;
         let mut command = detached_windowless_async_command(executable);
         command
-            .arg("runtime-host")
+            .arg(crate::runtime_host_supervisor::SUPERVISE_COMMAND)
             .arg("--runtime-dir")
             .arg(runtime_dir)
             .arg("--control-file")
@@ -174,10 +183,29 @@ impl RuntimeHostRpcClient {
         if persistent {
             command.arg("--persistent");
         }
-        command
+        let mut child = match command
             .spawn()
-            .context("failed to start alera runtime-host")?;
-
+            .context("failed to start alera runtime-host")
+        {
+            Ok(child) => child,
+            Err(error) => {
+                startup_event(
+                    runtime_dir,
+                    "ERROR",
+                    "client-spawn-failed",
+                    &format!("{error:#}"),
+                );
+                return Err(error);
+            }
+        };
+        let child_pid = child.id();
+        startup_event(
+            runtime_dir,
+            "INFO",
+            "client-spawned",
+            &format!("spawned host supervisor PID {child_pid:?}"),
+        );
+        let mut child_exit = None;
         let deadline = Instant::now() + STARTUP_TIMEOUT;
         while Instant::now() < deadline {
             if let Some(client) =
@@ -185,9 +213,33 @@ impl RuntimeHostRpcClient {
             {
                 return Ok(client);
             }
+            if child_exit.is_none() {
+                if let Some(status) = child
+                    .try_wait()
+                    .context("failed to poll alera runtime-host startup")?
+                {
+                    startup_event(
+                        runtime_dir,
+                        "WARN",
+                        "client-child-exited",
+                        &format!("host supervisor PID {child_pid:?} exited: {status}"),
+                    );
+                    child_exit = Some(status);
+                }
+            }
+            // A concurrent client may have won ownership. Give that host
+            // time to publish its control file even if our child exited.
             sleep(Duration::from_millis(100)).await;
         }
-        Err(anyhow!("timed out waiting for alera runtime-host to start"))
+        let detail = child_exit
+            .map(|status| format!("; spawned host supervisor exited: {status}"))
+            .unwrap_or_default();
+        let message = format!(
+            "timed out waiting for alera runtime-host to start{detail}; see {}",
+            runtime_dir.join("logs/startup.log").display()
+        );
+        startup_event(runtime_dir, "ERROR", "client-start-timeout", &message);
+        Err(anyhow!(message))
     }
 
     async fn connect_control_file(

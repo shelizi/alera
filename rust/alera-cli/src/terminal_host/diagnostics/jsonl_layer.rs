@@ -103,10 +103,17 @@ impl<S: Subscriber> Layer<S> for JsonlLayer {
         let Ok(mut writer) = self.writer.lock() else {
             return;
         };
-        // A failed write must stay silent: reporting it through tracing would
-        // re-enter this layer and recurse.
-        let _ = writeln!(writer, "{record}");
-        let _ = writer.flush();
+        // Write the complete JSON record in one operation, so rotation
+        // cannot split a record between the active file and its backup.
+        // Never report sink errors through tracing (which would recurse).
+        if let Err(error) = writer
+            .write_all(format!("{record}\n").as_bytes())
+            .and_then(|_| writer.flush())
+        {
+            writer.report_write_failure(&error);
+        } else {
+            writer.clear_write_failure();
+        }
     }
 }
 

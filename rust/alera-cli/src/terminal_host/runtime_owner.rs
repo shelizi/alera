@@ -213,7 +213,7 @@ fn wait_for_owner_exit(owner: ProcessIdentity, probe: &impl ProcessIdentityProbe
                 owner.pid,
                 OWNER_EXIT_TIMEOUT.as_secs()
             ),
-            ProcessLookup::Unknown(reason) => bail!(
+            ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => bail!(
                 "runtime owner process {} could not be validated after releasing its lock: {}",
                 owner.pid,
                 reason
@@ -223,13 +223,22 @@ fn wait_for_owner_exit(owner: ProcessIdentity, probe: &impl ProcessIdentityProbe
 }
 
 pub(crate) fn ensure_no_live_owner(runtime_dir: &Path) -> Result<()> {
-    if let Some(owner) = live_owner_identity(runtime_dir)? {
-        bail!(
-            "A live Alera runtime host process {} owns this runtime directory, but its control metadata is unavailable or incompatible. Refusing to start a duplicate host.",
-            owner.pid
-        );
+    // Read-only ownership preflight; the child must acquire the same stable
+    // lock again before touching runtime stores.
+    prepare_private_runtime_directory(runtime_dir)?;
+    let lock = open_lock_file(&runtime_dir.join(LOCK_FILE_NAME))?;
+    match lock.try_lock() {
+        Ok(()) => {
+            let identity = current_process_identity().map_err(|error| anyhow!(error))?;
+            validate_abandoned_owner(runtime_dir, identity, &SystemProcessIdentityProbe)
+        }
+        Err(std::fs::TryLockError::WouldBlock) => {
+            reject_locked_owner(runtime_dir, &SystemProcessIdentityProbe).map(|_| ())
+        }
+        Err(std::fs::TryLockError::Error(error)) => {
+            Err(error).context("failed checking runtime ownership lock")
+        }
     }
-    Ok(())
 }
 
 pub(crate) fn live_owner_identity(runtime_dir: &Path) -> Result<Option<RuntimeOwnerIdentity>> {
@@ -251,7 +260,7 @@ pub(crate) fn live_owner_identity(runtime_dir: &Path) -> Result<Option<RuntimeOw
             Ok(Some(RuntimeOwnerIdentity::from(recorded)))
         }
         ProcessLookup::Live(_) | ProcessLookup::Exited => Ok(None),
-        ProcessLookup::Unknown(reason) => bail!(
+        ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => bail!(
             "runtime owner process {} could not be validated: {}",
             recorded.pid,
             reason
@@ -335,7 +344,7 @@ fn validate_clear_owner(runtime_dir: &Path, probe: &impl ProcessIdentityProbe) -
             actual.pid
         ),
         ProcessLookup::Live(_) | ProcessLookup::Exited => Ok(()),
-        ProcessLookup::Unknown(reason) => bail!(
+        ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => bail!(
             "runtime owner process {} could not be validated; refusing to clear: {}",
             recorded.pid,
             reason
@@ -384,6 +393,19 @@ fn validate_abandoned_owner(
             "runtime ownership metadata still names live process {}; refusing stale-owner recovery",
             actual.pid
         ),
+        // Only this ordinary acquisition path already holds the stable
+        // exclusive lock. A recycled Windows PID may be protected. No
+        // conforming host can still serve this profile without that lock.
+        // Never treat denial as proof of exit for clear/terminate/handoff.
+        ProcessLookup::AccessDenied(reason) => {
+            super::diagnostics::startup_event(
+                runtime_dir,
+                "WARN",
+                "owner-access-denied-recovery",
+                &format!("exclusive runtime lock acquired; recovering owner PID {} without terminating any process: {}", recorded.pid, reason),
+            );
+            Ok(())
+        }
         ProcessLookup::Unknown(reason) => bail!(
             "runtime owner process {} could not be validated; refusing stale-owner recovery: {}",
             recorded.pid,
@@ -418,7 +440,7 @@ fn reject_locked_owner(
             "runtime ownership lock is still held after recorded owner process {} exited or its PID was reused; refusing to start",
             recorded.pid
         ),
-        ProcessLookup::Unknown(reason) => bail!(
+        ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => bail!(
             "runtime ownership lock is held but owner process {} could not be validated; refusing to start: {}",
             recorded.pid,
             reason

@@ -65,15 +65,17 @@ pub fn redact(input: &str) -> String {
         }
     }
 
-    output = keyed_secret_pattern()
-        .replace_all(&output, |caps: &regex::Captures<'_>| {
-            format!("{}={REDACTED}", &caps[1])
+    // First remove the entire bearer value, before a keyed matcher can
+    // consume the word Bearer and leave the credential behind.
+    output = bearer_pattern()
+        .replace_all(&output, |_: &regex::Captures<'_>| {
+            format!("Bearer {REDACTED}")
         })
         .into_owned();
 
-    bearer_pattern()
-        .replace_all(&output, |_: &regex::Captures<'_>| {
-            format!("Bearer {REDACTED}")
+    keyed_secret_pattern()
+        .replace_all(&output, |caps: &regex::Captures<'_>| {
+            format!("{}={REDACTED}", &caps[1])
         })
         .into_owned()
 }
@@ -92,7 +94,7 @@ mod tests {
 
     #[test]
     fn masks_bearer_headers() {
-        let redacted = redact("authorization header was Bearer eyJhbGciOiJIUzI1NiJ9.payload");
+        let redacted = redact("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload");
         assert!(!redacted.contains("eyJhbGciOiJIUzI1NiJ9.payload"));
     }
 

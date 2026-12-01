@@ -5,6 +5,7 @@ import 'package:alera/src/features/diagnostics/domain/diagnostics_bundle_metadat
 import 'package:alera/src/features/diagnostics/infra/diagnostics_bundle_builder.dart';
 import 'package:alera/src/shared/infra/logging/app_logger.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart' as url_launcher;
 
 /// Runtime facts the bundle records, read from `status.get`.
@@ -64,7 +65,13 @@ class DiagnosticsService({
     // describe whatever the user is reporting.
     await AppLogger.flush();
     final info = await _packageInfo();
-    final runtimeLogDirectory = runtime?.logDirectory;
+    // The runtime cannot answer status.get when startup fails. The app log
+    // directory shares its support root with the Classic runtime profile.
+    final appLogs = appLogDirectory;
+    final localRuntimeLogs = appLogs == null
+        ? null
+        : p.join(appLogs.parent.path, 'terminal_host', 'logs');
+    final runtimeLogDirectory = runtime?.logDirectory ?? localRuntimeLogs;
 
     return builder.writeToFile(
       outputPath: outputPath,

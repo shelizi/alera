@@ -166,12 +166,20 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
     // Masked in logs and crash reports from here on: the token grants full
     // control of the runtime, and a diagnostics bundle is meant to be shared.
     registerLogSecret(token);
-    await _launcher.start(
-      runtimeDir: runtime.runtimeDir.path,
-      controlFilePath: controlFile.path,
-      token: token,
-      config: _config,
-    );
+    final startupLog = p.join(runtime.runtimeDir.path, 'logs', 'startup.log');
+    final logger = Logger('SocketTerminalHostClient');
+    logger.info('runtime host startup requested; journal=$startupLog');
+    try {
+      await _launcher.start(
+        runtimeDir: runtime.runtimeDir.path,
+        controlFilePath: controlFile.path,
+        token: token,
+        config: _config,
+      );
+    } catch (error, stackTrace) {
+      logger.severe('runtime host process launch failed', error, stackTrace);
+      rethrow;
+    }
     if (_disposed || _appQuitInProgress) {
       throw const TerminalHostConnectionClosedException();
     }
@@ -189,13 +197,16 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
         continue;
       }
       try {
-        return await _connectToControl(nextControl, .runtime);
+        final connection = await _connectToControl(nextControl, .runtime);
+        logger.info('runtime host connected successfully');
+        return connection;
       } catch (error) {
         lastError = error;
       }
     }
-    // Keep the public message stable for crash grouping, but preserve the
-    // concrete startup cause in the local diagnostics log.
+    // Always record the timeout, even when no control file was published.
+    // Keep the public exception stable for crash grouping.
+    logger.warning('runtime host startup timed out; journal=$startupLog');
     if (lastError case final error?) {
       AppLogger.recordError(
         error,

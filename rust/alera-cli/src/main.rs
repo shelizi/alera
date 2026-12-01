@@ -57,6 +57,7 @@ mod runtime_commands;
 mod runtime_history_sync_cli;
 mod runtime_host_client;
 mod runtime_host_command;
+mod runtime_host_supervisor;
 mod runtime_os_identity;
 mod sidebar_order_commands;
 mod ssh_bootstrap;
@@ -147,6 +148,15 @@ fn main() {
     if let Command::AgentCodexLaunch { arguments } = &cli.command {
         std::process::exit(agent_status::run_codex_terminal_launcher(arguments));
     }
+    match &cli.command {
+        Command::RuntimeHostLaunch(args) => {
+            std::process::exit(runtime_host_supervisor::launch(args))
+        }
+        Command::RuntimeHostSupervise(args) => {
+            std::process::exit(runtime_host_supervisor::supervise(args))
+        }
+        _ => {}
+    }
     let runtime = match cli_async_runtime::build(&cli.command) {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -160,6 +170,9 @@ fn main() {
 async fn run(cli: Cli) -> i32 {
     match cli.command {
         Command::RuntimeHost(args) => runtime_host_command::run(args).await,
+        Command::RuntimeHostLaunch(_) | Command::RuntimeHostSupervise(_) => {
+            unreachable!("handled before runtime init")
+        }
         Command::AutomationHost(args) => runtime_host_command::run_automation_host(args).await,
         Command::ExportAgentDescriptors => unreachable!("handled before runtime init"),
         Command::AgentHookRelay => unreachable!("handled before runtime init"),

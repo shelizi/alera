@@ -22,8 +22,16 @@ extension _SocketTerminalHostConnectionState on SocketTerminalHostClient {
       // not transport failures and must not pace later connects.
       if (error is! StateError) {
         _connectFailureStreak += 1;
-        if (_connectFailureStreak >= 2) {
-          final factor = (_connectFailureStreak - 1).clamp(1, 4);
+        // Preserve the first immediate retry for transient socket errors.
+        // A failed launcher is more expensive; exponentially pace repeats
+        // from the first startup failure, up to 30x the configured base.
+        final launchFailure =
+            error is TerminalHostStartupException || error is ProcessException;
+        if (launchFailure || _connectFailureStreak >= 2) {
+          final exponent = (_connectFailureStreak - (launchFailure ? 1 : 2))
+              .clamp(0, 5)
+              .toInt();
+          final factor = (1 << exponent).clamp(1, 30).toInt();
           _connectRetryNotBefore = DateTime.now().add(
             _connectRetryCooldown * factor,
           );

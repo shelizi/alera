@@ -37,6 +37,12 @@ pub enum Command {
     /// Run the persistent runtime host sidecar.
     #[command(name = RUNTIME_HOST_COMMAND)]
     RuntimeHost(TerminalHostArgs),
+    /// Internal short-lived desktop bootstrap; spawns a detached supervisor.
+    #[command(name = crate::runtime_host_supervisor::LAUNCH_COMMAND, hide = true)]
+    RuntimeHostLaunch(TerminalHostArgs),
+    /// Internal detached Host stdout/stderr and exit-code collector.
+    #[command(name = crate::runtime_host_supervisor::SUPERVISE_COMMAND, hide = true)]
+    RuntimeHostSupervise(TerminalHostArgs),
     /// Start the automation host from a native user-login entry.
     #[command(name = "automation-host", hide = true)]
     AutomationHost(AutomationHostArgs),
