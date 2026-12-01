@@ -49,6 +49,7 @@ impl Workbench {
         }
         let first_open = !self.git_history_open;
         self.git_history_open = true;
+        self.refresh_git(cx);
         self.sync_mixed_tabs(cx);
         let identity = WorkbenchTabIdentity::GitHistory;
         self.mixed_panes.activate(&identity);
@@ -624,6 +625,7 @@ impl Workbench {
         };
 
         let graph_lane_count = prepared.as_ref().map_or(1, |graph| graph.lane_count.max(1));
+        let working_boundary=self.render_graph_working_boundary(&filter_text,graph_lane_count,compact_graph,cx);
         let graph_view = prepared.map(|graph| {
             let indices = Arc::clone(&graph_indices);
             let lane_count = graph.lane_count;
@@ -707,6 +709,7 @@ impl Workbench {
                             false,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
+                            this.refresh_git(cx);
                             this.refresh_git_history(cx);
                         })),
                     )
@@ -892,6 +895,7 @@ impl Workbench {
                     })
                     .when(!compact_graph || !self.git_graph_compare_center, |pane| pane.flex_1())
                     .child(native_git_graph_rows_ui::graph_column_header(graph_lane_count, compact_graph))
+                    .when_some(working_boundary,|pane,boundary|pane.child(boundary))
                     .when_some(graph_view, |pane, viewport| pane.child(viewport))
                     .when(count == 0 && !loading, |pane| {
                         pane.child(div().px_3().py_2().text_xs().text_color(rgb(MUTED))
