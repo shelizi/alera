@@ -1,6 +1,7 @@
 //! Safe, bounded two-column projection of a single-file unified Git patch.
 //! It never reads a worktree or changes the index: all input is a read-only
 //! comparison already obtained by the caller.
+use alera_core::git_line_alignment::align_changed_lines;
 use std::mem;
 
 const MAX_DIFF_BYTES: usize = 128 * 1024 + 160;
@@ -85,18 +86,35 @@ fn flush_pair(
     out: &mut GitSplitDiffView,
     removed: &mut Vec<GitDiffCell>,
     added: &mut Vec<GitDiffCell>,
+    pending_labels: &mut Vec<String>,
 ) {
-    let old = mem::take(removed);
-    let new = mem::take(added);
-    for index in 0..old.len().max(new.len()) {
+    let mut old = mem::take(removed);
+    let mut new = mem::take(added);
+    let alignment = {
+        let old_text: Vec<_> = old.iter().map(|cell| cell.text.as_str()).collect();
+        let new_text: Vec<_> = new.iter().map(|cell| cell.text.as_str()).collect();
+        align_changed_lines(&old_text, &new_text)
+    };
+    let mut old = old.drain(..);
+    let mut new = new.drain(..);
+    for (left, right) in alignment {
         if out.rows.len() >= MAX_ROWS {
             out.clipped = true;
+            pending_labels.clear();
             return;
         }
         out.rows.push(GitSplitDiffRow::paired(
-            old.get(index).cloned(),
-            new.get(index).cloned(),
+            left.and_then(|_| old.next()),
+            right.and_then(|_| new.next()),
         ));
+    }
+    // EOF metadata is not a line and must not split a replacement block.
+    for label in pending_labels.drain(..) {
+        if out.rows.len() >= MAX_ROWS {
+            out.clipped = true;
+            break;
+        }
+        out.rows.push(GitSplitDiffRow::label(label));
     }
 }
 
@@ -115,6 +133,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
     let (mut old_number, mut new_number) = (None::<usize>, None::<usize>);
     let mut removed = Vec::new();
     let mut added = Vec::new();
+    let mut pending_labels = Vec::new();
     let mut in_hunk = false;
     for line in patch.lines().map(|line| line.trim_end_matches('\r')) {
         if out.rows.len() >= MAX_ROWS {
@@ -122,7 +141,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
             break;
         }
         if let Some((old, new)) = hunk_starts(line) {
-            flush_pair(&mut out, &mut removed, &mut added);
+            flush_pair(&mut out, &mut removed, &mut added, &mut pending_labels);
             out.rows.push(GitSplitDiffRow::label(line));
             old_number = Some(old);
             new_number = Some(new);
@@ -162,7 +181,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
                 out.additions += 1;
             }
         } else if let Some(text) = line.strip_prefix(' ') {
-            flush_pair(&mut out, &mut removed, &mut added);
+            flush_pair(&mut out, &mut removed, &mut added, &mut pending_labels);
             if let (Some(old), Some(new)) = (old_number, new_number) {
                 let content = clip_cell(text, &mut out.clipped);
                 out.rows.push(GitSplitDiffRow::paired(
@@ -181,16 +200,15 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
                 new_number = new.checked_add(1);
             }
         } else if line.starts_with("\\ No newline at end of file") {
-            flush_pair(&mut out, &mut removed, &mut added);
-            out.rows.push(GitSplitDiffRow::label(line));
+            pending_labels.push(line.to_owned());
         } else if line.starts_with("… ") {
-            flush_pair(&mut out, &mut removed, &mut added);
+            flush_pair(&mut out, &mut removed, &mut added, &mut pending_labels);
             out.rows.push(GitSplitDiffRow::label(line));
             out.clipped = true;
             in_hunk = false;
         } else if line.starts_with("diff --git ") || line.starts_with("@@@ ") {
             // Never reinterpret combined-parent patches as two-parent rows.
-            flush_pair(&mut out, &mut removed, &mut added);
+            flush_pair(&mut out, &mut removed, &mut added, &mut pending_labels);
             if line.starts_with("@@@ ") {
                 out.rows.push(GitSplitDiffRow::label(
                     "Combined-parent diff is not supported by this two-column viewer",
@@ -201,7 +219,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
             in_hunk = false;
         }
     }
-    flush_pair(&mut out, &mut removed, &mut added);
+    flush_pair(&mut out, &mut removed, &mut added, &mut pending_labels);
     if out.clipped {
         out.rows.push(GitSplitDiffRow::label(
             "Preview clipped · switch to Unified for the bounded original patch",
@@ -425,8 +443,46 @@ mod tests {
     use std::{fs, path::Path};
 
     #[test]
+    fn inserted_replacement_and_eof_marker_preserve_real_line_alignment() {
+        let patch = "@@ -1,2 +1,3 @@\n-alpha = 1;\n-beta = 2;\n\\ No newline at end of file\n+log();\n+alpha = 10;\n+beta = 20;\n\\ No newline at end of file\n";
+        let view = align_git_file_patch(patch);
+        assert_eq!((view.additions, view.deletions), (3, 2));
+        let rows: Vec<_> = view
+            .rows
+            .iter()
+            .filter(|r| r.label.is_none())
+            .map(|r| {
+                (
+                    r.old.as_ref().map(|c| c.line),
+                    r.new.as_ref().map(|c| c.line),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![(None, Some(1)), (Some(1), Some(2)), (Some(2), Some(3))]
+        );
+        let full = expand_git_patch_to_full_file(
+            patch,
+            "alpha = 1;\nbeta = 2;",
+            "log();\nalpha = 10;\nbeta = 20;",
+        )
+        .unwrap();
+        assert_eq!(full.rows.len(), 3);
+        assert_eq!(full.rows[1].old.as_ref().unwrap().text, "alpha = 1;");
+        assert_eq!(full.rows[1].new.as_ref().unwrap().text, "alpha = 10;");
+    }
+
+    #[test]
+    fn unrelated_replacement_lines_are_not_falsely_paired() {
+        let view = align_git_file_patch("@@ -1 +1 @@\n-abc\n+XYZ\n");
+        assert_eq!(view.rows.len(), 3);
+        assert!(view.rows[1].old.is_some() && view.rows[1].new.is_none());
+        assert!(view.rows[2].old.is_none() && view.rows[2].new.is_some());
+    }
+    #[test]
     fn replacement_and_context_have_aligned_numbers_and_colors() {
-        let patch = "diff --git a/a b/a\nindex 111..222\n--- a/a\n+++ b/a\n@@ -8,3 +8,4 @@\n context\n-old A\n-old B\n+new A\n+new B\n+extra\n tail\n";
+        let patch = "diff --git a/a b/a\nindex 111..222\n--- a/a\n+++ b/a\n@@ -8,3 +8,4 @@\n context\n-value A = old\n-value B = old\n+value A = new\n+value B = new\n+extra\n tail\n";
         let view = align_git_file_patch(patch);
         assert_eq!((view.additions, view.deletions), (3, 2));
         assert_eq!(view.rows[0].label.as_deref(), Some("@@ -8,3 +8,4 @@"));
@@ -515,17 +571,17 @@ mod tests {
 
     #[test]
     fn full_file_includes_unmodified_prefix_suffix_and_middle() {
-        let old = "start\nsame1\nwas\nsame2\nsame3\nsame4\nend\n";
-        let new = "start\nsame1\nnow\nsame2\nsame3\nsame4\nend\n";
+        let old = "start\nsame1\nvalue = was\nsame2\nsame3\nsame4\nend\n";
+        let new = "start\nsame1\nvalue = now\nsame2\nsame3\nsame4\nend\n";
         let patch =
-            "diff --git a/a b/a\n@@ -2,5 +2,5 @@\n same1\n-was\n+now\n same2\n same3\n same4\n";
+            "diff --git a/a b/a\n@@ -2,5 +2,5 @@\n same1\n-value = was\n+value = now\n same2\n same3\n same4\n";
         let full = expand_git_patch_to_full_file(patch, old, new).unwrap();
         assert_eq!(full.rows.len(), 7);
         assert_eq!((full.additions, full.deletions), (1, 1));
         assert_eq!(full.rows[0].old.as_ref().unwrap().text, "start");
         assert_eq!(full.rows[6].new.as_ref().unwrap().text, "end");
-        assert_eq!(full.rows[2].old.as_ref().unwrap().text, "was");
-        assert_eq!(full.rows[2].new.as_ref().unwrap().text, "now");
+        assert_eq!(full.rows[2].old.as_ref().unwrap().text, "value = was");
+        assert_eq!(full.rows[2].new.as_ref().unwrap().text, "value = now");
         assert!(full.rows.iter().all(|r| r.label.is_none()));
         let flat = flatten_full_file_rows(&full);
         assert_eq!(flat.len(), 8);

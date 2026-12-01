@@ -139,15 +139,15 @@ mod tests {
     use std::path::PathBuf;
 
     fn revision(path: &str, new_text: &str) -> GitFileRevisionComparison {
-        let patch = format!("@@ -1,2 +1,2 @@\n before\n-old\n+{new_text}\n");
+        let patch = format!("@@ -1,2 +1,2 @@\n before\n-value = old\n+value = {new_text}\n");
         GitFileRevisionComparison {
             relative: PathBuf::from(path),
             reference: "HEAD".into(),
             revision_oid: "a".repeat(40),
             full_file: expand_git_patch_to_full_file(
                 &patch,
-                "before\nold\n",
-                &format!("before\n{new_text}\n"),
+                "before\nvalue = old\n",
+                &format!("before\nvalue = {new_text}\n"),
             ),
             patch,
         }
@@ -239,9 +239,11 @@ mod tests {
             .patch
             .contains("changed after pin"));
         assert_eq!(
-            tabs.get(id).unwrap().full_rows[0]
-                .new
-                .as_ref()
+            tabs.get(id)
+                .unwrap()
+                .full_rows
+                .iter()
+                .find_map(|row| row.new.as_ref())
                 .unwrap()
                 .text,
             "before pin"

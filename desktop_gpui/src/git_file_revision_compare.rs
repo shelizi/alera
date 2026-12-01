@@ -274,9 +274,12 @@ mod tests {
         assert!(result.patch.contains("+working"), "{}", result.patch);
         assert!(!result.patch.contains("+staged"));
         let full = result.full_file.unwrap();
-        assert_eq!(full.rows.len(), 1);
+        // Unrelated replacements are separate deletion and insertion rows.
+        assert_eq!(full.rows.len(), 2);
         assert_eq!(full.rows[0].old.as_ref().unwrap().text, "base");
-        assert_eq!(full.rows[0].new.as_ref().unwrap().text, "working");
+        assert!(full.rows[0].new.is_none());
+        assert!(full.rows[1].old.is_none());
+        assert_eq!(full.rows[1].new.as_ref().unwrap().text, "working");
         assert_eq!(fs::read(repo.path().join("index")).unwrap(), index_before);
     }
 
@@ -303,8 +306,11 @@ mod tests {
         assert!(result.patch.contains("-original"));
         assert!(result.patch.contains("+current"));
         let full = result.full_file.unwrap();
+        assert_eq!(full.rows.len(), 2);
         assert_eq!(full.rows[0].old.as_ref().unwrap().text, "original");
-        assert_eq!(full.rows[0].new.as_ref().unwrap().text, "current");
+        assert!(full.rows[0].new.is_none());
+        assert!(full.rows[1].old.is_none());
+        assert_eq!(full.rows[1].new.as_ref().unwrap().text, "current");
         assert_eq!(repo.head().unwrap().target().unwrap(), original_head);
         assert_eq!(
             repo.find_branch("reference", BranchType::Local)

@@ -247,36 +247,14 @@ List<(int?, int?)> _alignDiffChangedLines(
 ) {
   final height = oldLines.length;
   final width = newLines.length;
+  if (height == 0) {
+    return [for (var j = 0; j < width; j++) (null, j)];
+  }
+  if (width == 0) {
+    return [for (var i = 0; i < height; i++) (i, null)];
+  }
   if (height * width > _maxDiffLineAlignmentCells) {
-    final positions = <String, List<int>>{};
-    for (var j = 0; j < width; j++) {
-      positions.putIfAbsent(newLines[j], () => <int>[]).add(j);
-    }
-    final result = <(int?, int?)>[];
-    var next = 0;
-    for (var i = 0; i < height; i++) {
-      final candidates = positions[oldLines[i]] ?? const <int>[];
-      int? match;
-      for (final candidate in candidates) {
-        if (candidate >= next) {
-          match = candidate;
-          break;
-        }
-      }
-      if (match == null) {
-        result.add((i, null));
-      } else {
-        for (var j = next; j < match; j++) {
-          result.add((null, j));
-        }
-        result.add((i, match));
-        next = match + 1;
-      }
-    }
-    for (var j = next; j < width; j++) {
-      result.add((null, j));
-    }
-    return result;
+    return _alignLargeDiffChangedLines(oldLines, newLines);
   }
 
   final stride = width + 1;
@@ -314,6 +292,102 @@ List<(int?, int?)> _alignDiffChangedLines(
         result.add((null, j++));
       }
     }
+  }
+  return result;
+}
+
+/// Sparse weighted monotone matching. Search near start/end/proportional
+/// diagonals and include unique exact matches anywhere. Fenwick prefix maxima
+/// prevent crossed pairs; candidate limits keep interactive edits bounded.
+List<(int?, int?)> _alignLargeDiffChangedLines(
+  List<String> oldLines,
+  List<String> newLines,
+) {
+  final height = oldLines.length;
+  final width = newLines.length;
+  final positions = <String, int>{};
+  for (var j = 0; j < width; j++) {
+    positions.update(newLines[j], (_) => -1, ifAbsent: () => j);
+  }
+  final nodes = <({int i, int j, int score, int previous})>[];
+  final tree = List<int>.filled(width + 1, -1);
+  int scoreOf(int node) => node < 0 ? 0 : nodes[node].score;
+  int query(int end) {
+    var best = -1;
+    for (var k = end; k > 0; k -= k & -k) {
+      if (scoreOf(tree[k]) > scoreOf(best)) best = tree[k];
+    }
+    return best;
+  }
+
+  // At most 32,768 fuzzy comparisons per block. Very large blocks retain
+  // exact unique anchors rather than inventing position-only replacements.
+  final fuzzy = height <= 8192 && width <= 8192;
+  final radius = fuzzy
+      ? math.min(4, math.max(0, (32768 ~/ height - 3) ~/ 6))
+      : 0;
+  var budget = 32768;
+  for (var i = 0; i < height; i++) {
+    final candidates = <int>{};
+    final exact = positions[oldLines[i]];
+    if (exact != null && exact >= 0) candidates.add(exact);
+    if (fuzzy && budget > 0) {
+      final centers = [i, i + width - height, i * width ~/ height];
+      for (final center in centers) {
+        for (var d = -radius; d <= radius; d++) {
+          final j = center + d;
+          if (j >= 0 && j < width) candidates.add(j);
+        }
+      }
+    }
+    final first = nodes.length;
+    final ordered = candidates.toList()..sort();
+    for (final j in ordered) {
+      final equal = oldLines[i] == newLines[j];
+      if (!equal && budget <= 0) continue;
+      if (!equal) budget--;
+      final score = equal
+          ? 2000
+          : _diffLineMatchScore(oldLines[i], newLines[j]);
+      if (score == 0) continue;
+      final previous = query(j);
+      nodes.add((
+        i: i,
+        j: j,
+        score: score + scoreOf(previous),
+        previous: previous,
+      ));
+    }
+    // Update only after all candidates for this old line were evaluated.
+    // Otherwise two right lines could match a single left line.
+    for (var n = first; n < nodes.length; n++) {
+      for (var k = nodes[n].j + 1; k <= width; k += k & -k) {
+        if (scoreOf(n) > scoreOf(tree[k])) tree[k] = n;
+      }
+    }
+  }
+
+  final pairs = <(int, int)>[];
+  for (var node = query(width); node >= 0; node = nodes[node].previous) {
+    pairs.add((nodes[node].i, nodes[node].j));
+  }
+  final result = <(int?, int?)>[];
+  var i = 0;
+  var j = 0;
+  for (final (oldIndex, newIndex) in pairs.reversed) {
+    while (i < oldIndex) {
+      result.add((i++, null));
+    }
+    while (j < newIndex) {
+      result.add((null, j++));
+    }
+    result.add((i++, j++));
+  }
+  while (i < height) {
+    result.add((i++, null));
+  }
+  while (j < width) {
+    result.add((null, j++));
   }
   return result;
 }
