@@ -243,6 +243,22 @@ impl CompareViewport {
         }
     }
 
+    pub(super) fn refresh_paged_search(
+        &self, query: &str, case_sensitive: bool, selected: Option<usize>, window: &mut Window,
+    ) {
+        let Some(doc) = &self.search_document else { return; };
+        let mut search = self.search.borrow_mut();
+        let updated = search.update(doc, query, case_sensitive);
+        let changed = search.select(selected);
+        drop(search);
+        if updated || changed {
+            self.pending_search_x.set(None);
+            if selected.is_some() {
+                self.reveal_search_hit(window);
+            }
+        }
+    }
+
     pub(super) fn search_count(&self) -> (usize, usize) {
         let search = self.search.borrow();
         (search.current().map_or(0, |i| i + 1), search.count())

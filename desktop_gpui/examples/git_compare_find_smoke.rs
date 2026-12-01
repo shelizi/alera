@@ -115,12 +115,31 @@ struct Harness {
     rendered: Rc<RefCell<Vec<usize>>>,
     files_scroll: UniformListScrollHandle,
     original_requests: usize,
+    paged_index: Option<Arc<PagedFullFileIndex>>,
+    paged_page: usize,
+    paged_split: bool,
 }
 
 impl Harness {
+    fn install_paged_mode(&mut self, page: usize, split: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.paged_index.as_ref().expect("paged test index");
+        let view = index.page(page, || Ok(())).unwrap().view;
+        let doc = if split {
+            CompareSearchDocument::Split(Arc::new(view.rows))
+        } else {
+            CompareSearchDocument::Unified(Arc::new(flatten_full_file_rows(&view)))
+        };
+        self.paged_page = page;
+        self.paged_split = split;
+        self.modes[self.active] = Mode::new(doc, true, CompareViewportOwner::Graph(1), window, cx);
+        self.rendered.borrow_mut().clear();
+        cx.notify();
+    }
+
     fn select_file(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.snapshot.files.len() && index != self.active / 4 {
             self.active = index * 4 + self.active % 4;
+            self.paged_index = None;
             self.find = CompareFindUi::new(UiLocale::English, cx);
             self.rendered.borrow_mut().clear();
             cx.notify();
@@ -130,10 +149,19 @@ impl Harness {
 
 impl Render for Harness {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mode = &self.modes[self.active];
-        let viewport = mode.viewport.clone();
-        self.find.refresh(&viewport, window, cx);
-        let document = mode.document.clone();
+        let viewport = self.modes[self.active].viewport.clone();
+        if let Some(index) = self.paged_index.clone() {
+            if let Some(target) = self.find.refresh_paged(index, self.paged_page, &viewport, window, cx) {
+                cx.defer_in(window, move |this, window, cx| {
+                    if this.paged_page != target && this.find.wants_page(Some(target), cx) {
+                        this.install_paged_mode(target, this.paged_split, window, cx);
+                    }
+                });
+            }
+        } else {
+            self.find.refresh(&viewport, window, cx);
+        }
+        let document = self.modes[self.active].document.clone();
         let display = viewport.rows();
         let rendered = self.rendered.clone();
         let owner = cx.entity_id();
@@ -527,6 +555,70 @@ fn step(
             require(this.original_requests == 0, "row click invoked wrong action")?;
             println!("PASS return to first file with clean search state");
         }
+        17 => {
+            let mut before: Vec<_> = (1..=1600).map(|line| format!("context {line}")).collect();
+            before[11] = "unique marker".into();
+            before[519] = "prefix needle".into();
+            before[1029] = "let needle = 1;".into();
+            let mut after = before.clone();
+            after[1029] = "let NEEDLE = 2;".into();
+            let old = before.join("\n") + "\n";
+            let new = after.join("\n") + "\n";
+            let patch = "@@ -1030 +1030 @@\n-let needle = 1;\n+let NEEDLE = 2;\n";
+            this.paged_index = Some(Arc::new(build_paged_full_file_index(patch, &old, new, || Ok(())).unwrap()));
+            this.install_paged_mode(0, true, window, cx);
+            this.find.show(window, cx);
+        }
+        18 => {
+            this.find.input.update(cx, |input, cx| input.set_query("needle", cx));
+        }
+        21 => {
+            require(this.paged_page == 1, "global search did not jump from an empty first page")?;
+            require(view.search_count() == (1, 1), "first global hit not active")?;
+            require(view.search_ranges(7, CompareFindLane::Left) == vec![(7..13, true)], "first page left match is wrong")?;
+            require(view.search_ranges(7, CompareFindLane::Right) == vec![(7..13, true)], "shared context not highlighted")?;
+            require(this.find.input.focus_handle(cx).is_focused(window), "page jump lost search focus")?;
+            println!("PASS native paged global find automatic jump and both-lane highlight");
+        }
+        24 => {
+            require(this.paged_page == 2, "Enter failed to jump to next matching page")?;
+            require(view.search_count() == (1, 2), "first changed-lane hit not active")?;
+            let CompareSearchDocument::Split(rows) = &this.modes[this.active].document else { return Err("expected split rows".into()); };
+            let source = rows.iter().position(|row| row.old.as_ref().is_some_and(|cell| cell.line == 1030 && cell.kind == GitDiffCellKind::Removed))
+                .ok_or("missing committed old line")?;
+            require(view.search_ranges(source, CompareFindLane::Left) == vec![(4..10, true)], "left changed-lane highlight wrong")?;
+            require(this.find.search_summary(&view, UiLocale::English) == ("2/3".into(), true), "global count wrong on second page")?;
+        }
+        26 => {
+            require(this.paged_page == 2 && view.search_count() == (2, 2), "second changed-lane hit not active")?;
+            let CompareSearchDocument::Split(rows) = &this.modes[this.active].document else { return Err("expected split rows".into()); };
+            let source = rows.iter().position(|row| row.new.as_ref().is_some_and(|cell| cell.line == 1030 && cell.kind == GitDiffCellKind::Added))
+                .ok_or("missing committed new line")?;
+            require(view.search_ranges(source, CompareFindLane::Right) == vec![(4..10, true)], "right changed-lane highlight wrong")?;
+            require(this.find.search_summary(&view, UiLocale::English) == ("3/3".into(), true), "global count wrong on third hit")?;
+            this.install_paged_mode(2, false, window, cx);
+        }
+        28 => {
+            require(view.search_count() == (2, 2), "global ordinal lost on unified layout")?;
+            let CompareSearchDocument::Unified(rows) = &this.modes[this.active].document else { return Err("expected unified rows".into()); };
+            let source = rows.iter().position(|cell| cell.line == 1030 && cell.kind == GitDiffCellKind::Added)
+                .ok_or("missing unified committed new line")?;
+            require(view.search_ranges(source, CompareFindLane::Unified) == vec![(4..10, true)], "unified replacement hit wrong")?;
+            require(this.find.search_summary(&view, UiLocale::English) == ("3/3".into(), true), "global ordinal changed on layout switch")?;
+            require(this.find.input.read(cx).query() == "needle", "paged layout lost search term")?;
+        }
+        30 => {
+            require(view.search_count() == (1, 2), "Shift+Enter did not select previous lane")?;
+        }
+        32 => {
+            require(this.paged_page == 1 && view.search_count() == (1, 1), "Shift+Enter did not jump across pages")?;
+            println!("PASS native paged Enter / Shift+Enter, layout ordinal, precise lane ranges");
+        }
+        33 => {
+            require(!this.find.is_visible(), "paged Escape did not close search")?;
+            require(view.search_count() == (0, 0), "paged Escape left highlights")?;
+            println!("PASS native paged find closes cleanly");
+        }
         _ => {}
     }
     Ok(())
@@ -560,6 +652,9 @@ fn main() {
                         rendered: Default::default(),
                         files_scroll: UniformListScrollHandle::new(),
                         original_requests: 0,
+                        paged_index: None,
+                        paged_page: 0,
+                        paged_split: true,
                     })
                 },
             )
@@ -568,7 +663,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(900.), px(460.))))
                 .expect("resize find window");
             cx.spawn(async move |cx| {
-                for frame in 0..18 {
+                for frame in 0..35 {
                     let index = if frame >= 2 { frame - 1 } else { frame };
                     cx.background_executor()
                         .timer(Duration::from_millis(180))
@@ -613,10 +708,10 @@ fn main() {
                             if index == 12 {
                                 window.resize(size(px(700.), px(420.)));
                             }
-                        } else if matches!(index, 2 | 3 | 4 | 7 | 9) {
+                        } else if matches!(index, 2 | 3 | 4 | 7 | 9 | 21 | 24 | 28 | 30 | 32) {
                             let chord = match index {
-                                4 => "shift-enter",
-                                9 => "escape",
+                                4 | 28 | 30 => "shift-enter",
+                                9 | 32 => "escape",
                                 _ => "enter",
                             };
                             window.dispatch_keystroke(gpui::Keystroke::parse(chord).unwrap(), cx);

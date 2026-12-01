@@ -4685,6 +4685,25 @@ impl Workbench {
         &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
         generation: u64, ticket: u64, cx: &mut Context<Self>,
     ) {
+        self.request_graph_page(page, expected, generation, ticket, false, cx);
+    }
+
+    fn request_graph_search_page(
+        &mut self, page: Option<usize>, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+        generation: u64, ticket: u64, cx: &mut Context<Self>,
+    ) {
+        if self.git_graph_preview_queue.cancel_search_page_except(ticket, page) {
+            cx.notify();
+        }
+        if let Some(page) = page {
+            self.request_graph_page(page, expected, generation, ticket, true, cx);
+        }
+    }
+
+    fn request_graph_page(
+        &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+        generation: u64, ticket: u64, search: bool, cx: &mut Context<Self>,
+    ) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
         if self.workspace_generation != generation || self.git_diff_request != ticket
             || !self.git_graph_compare_full || self.git_diff_loading
@@ -4702,6 +4721,7 @@ impl Workbench {
         let request = CommittedPreviewRequest::new(
             generation, ticket, self.model.root().to_path_buf(), snapshot, index, true, false,
         ).with_page(page);
+        let request = if search { request.for_search_page() } else { request };
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -4737,7 +4757,10 @@ impl Workbench {
                 if !view.git_graph_preview_queue.finish(&request) {
                     return;
                 }
-                if !request.cancelled() && view.git_diff_request == request.ticket
+                let search_page_current = !request.is_search_page() || (view.git_graph_compare_full
+                    && view.git_compare_find.get(&native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket))
+                        .is_some_and(|find| find.wants_page(request.page, cx)));
+                if !request.cancelled() && search_page_current && view.git_diff_request == request.ticket
                     && view.compared_file_snapshot_is_current(
                         request.generation, &request.snapshot, request.center, request.index,
                     )
@@ -4770,6 +4793,11 @@ impl Workbench {
                         Err(error) => {
                             let message = format!("Git comparison file preview refused: {error}");
                             if upgrading {
+                                if request.is_search_page() {
+                                    if let Some(find) = view.git_compare_find.get(&native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket)) {
+                                        find.reject_page(request.page, cx);
+                                    }
+                                }
                                 view.model.set_status(message);
                                 if request.page.is_none() {
                                     view.git_graph_compare_full = false;
@@ -4786,6 +4814,9 @@ impl Workbench {
                             }
                         }
                     }
+                    cx.notify();
+                }
+                if request.is_search_page() && !search_page_current {
                     cx.notify();
                 }
                 if let Some(next) = view.git_graph_preview_queue.start_next() {

@@ -32,8 +32,18 @@ impl Workbench {
         }).clone()
     }
 
-    fn compare_find(&mut self, owner: CompareViewportOwner, viewport: &CompareViewport, window: &mut Window, cx: &mut Context<Self>) -> CompareFindUi {
-        let find = self.git_compare_find.entry(owner).or_insert_with(|| CompareFindUi::new(self.settings_menu_locale, cx)).clone();
+    fn compare_find(&mut self, key: CompareViewportKey, viewport: &CompareViewport, window: &mut Window, cx: &mut Context<Self>) -> CompareFindUi {
+        let find = self.git_compare_find.entry(key.owner).or_insert_with(|| CompareFindUi::new(self.settings_menu_locale, cx)).clone();
+        if let CompareViewportOwner::Graph(ticket) = key.owner {
+            let patch = self.git_graph_compare_patch.clone();
+            if key.full && self.git_graph_compare_full && ticket == self.git_diff_request {
+                if let (Some(page), Some(index)) = (patch.full_page, patch.full_index.as_ref()) {
+                    let target = find.refresh_paged(index.clone(), page.page, viewport, window, cx);
+                    self.request_graph_search_page(target, &patch, self.workspace_generation, ticket, cx);
+                    return find;
+                }
+            }
+        }
         find.refresh(viewport, window, cx);
         find
     }
@@ -123,7 +133,7 @@ impl Workbench {
             window,
             cx,
         );
-        let find = self.compare_find(owner, &viewport, window, cx);
+        let find = self.compare_find(key, &viewport, window, cx);
         let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
@@ -214,7 +224,7 @@ impl Workbench {
                 .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
         let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), CompareSearchDocument::Unified(rows.clone()), rows.iter(), window, cx);
-        let find = self.compare_find(owner, &viewport, window, cx);
+        let find = self.compare_find(key, &viewport, window, cx);
         let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
@@ -272,7 +282,7 @@ impl Workbench {
             key, || patch_change_starts(&rows), rows.len(), Vec::new,
             || patch_overview_kinds(&rows), CompareSearchDocument::Patch(rows.clone()), rows.iter().map(|row| &row.cell), window, cx,
         );
-        let find = self.compare_find(owner, &viewport, window, cx);
+        let find = self.compare_find(key, &viewport, window, cx);
         let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();

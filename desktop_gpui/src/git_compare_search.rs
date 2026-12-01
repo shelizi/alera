@@ -144,6 +144,17 @@ impl CompareSearch {
         self.hits.get(self.current?)
     }
 
+    /// Select an exact visual-order match, or clear the active highlight
+    /// while retaining all other ranges (for a match on a different page).
+    pub fn select(&mut self, current: Option<usize>) -> bool {
+        let current = current.filter(|&index| index < self.hits.len());
+        if self.current == current {
+            return false;
+        }
+        self.current = current;
+        true
+    }
+
     pub fn step(&mut self, previous: bool) -> bool {
         let len = self.hits.len();
         if len == 0 {

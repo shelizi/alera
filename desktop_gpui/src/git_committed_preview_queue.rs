@@ -17,6 +17,7 @@ pub struct CommittedPreviewRequest {
     pub original: bool,
     pub full: bool,
     pub page: Option<usize>,
+    search_page: bool,
     cancel: Arc<AtomicBool>,
 }
 
@@ -40,6 +41,7 @@ impl CommittedPreviewRequest {
             original,
             full: false,
             page: None,
+            search_page: false,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -55,6 +57,15 @@ impl CommittedPreviewRequest {
             self.page = Some(page);
         }
         self
+    }
+
+    pub fn for_search_page(mut self) -> Self {
+        self.search_page = self.page.is_some();
+        self
+    }
+
+    pub fn is_search_page(&self) -> bool {
+        self.search_page
     }
 
     pub fn cancellation(&self) -> &AtomicBool {
@@ -132,6 +143,25 @@ impl CommittedPreviewQueue {
         if let Some(pending) = self.pending.take() {
             pending.cancel();
         }
+    }
+
+    /// A newer find intent must not commit an obsolete automatic page jump.
+    /// Explicit paging and unrelated file previews are left alone.
+    pub fn cancel_search_page_except(&mut self, ticket: u64, target: Option<usize>) -> bool {
+        let obsolete = |request: &CommittedPreviewRequest| {
+            !request.cancelled() && request.ticket == ticket && request.search_page
+                && (target.is_none() || request.page != target)
+        };
+        let mut changed = false;
+        if let Some(running) = self.running.as_ref().filter(|request| obsolete(request)) {
+            running.cancel();
+            changed = true;
+        }
+        if self.pending.as_ref().is_some_and(obsolete) {
+            self.pending.take().expect("pending").cancel();
+            changed = true;
+        }
+        changed
     }
 
     pub fn enqueue(&mut self, request: CommittedPreviewRequest) -> Option<CommittedPreviewRequest> {
@@ -298,4 +328,27 @@ mod tests {
         drop(queue);
         assert!(first.cancelled() && pending.cancelled());
     }
+
+    #[test]
+    fn changing_find_target_cancels_only_obsolete_automatic_pages() {
+        let snap = snapshot();
+        let mut queue = CommittedPreviewQueue::default();
+        let first = queue.enqueue(request(&snap, 1, 8, 0).with_page(2).for_search_page()).unwrap();
+        assert!(!queue.cancel_search_page_except(8, Some(2)));
+        assert!(!queue.cancel_search_page_except(9, None));
+        assert!(queue.cancel_search_page_except(8, Some(4)));
+        assert!(first.cancelled());
+        assert!(!queue.cancel_search_page_except(8, None));
+        let pending = request(&snap, 1, 8, 0).with_page(4).for_search_page();
+        assert!(queue.enqueue(pending.clone()).is_none());
+        assert!(queue.cancel_search_page_except(8, None));
+        assert!(pending.cancelled());
+        assert!(queue.finish(&first));
+        assert!(queue.start_next().is_none());
+        let manual = queue.enqueue(request(&snap, 1, 8, 0).with_page(5)).unwrap();
+        assert!(!queue.cancel_search_page_except(8, None));
+        assert!(!manual.cancelled());
+        assert!(queue.finish(&manual));
+    }
+
 }

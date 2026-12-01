@@ -58,7 +58,7 @@ pub(super) struct CenterBranchPatch {
     hunks: Arc<Vec<usize>>,
     projection: CommittedFileProjection,
     pub(super) full_page: Option<FullFilePageInfo>,
-    full_index: Option<Arc<alera_gpui_desktop::git_file_split_diff::PagedFullFileIndex>>,
+    pub(super) full_index: Option<Arc<alera_gpui_desktop::git_file_split_diff::PagedFullFileIndex>>,
 }
 
 impl CenterBranchPatch {
@@ -597,7 +597,7 @@ impl Workbench {
                                             view.request_graph_full_page(target, &next_change, generation, ticket, cx);
                                         }
                                     })))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search is limited to this page")))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search entire file")))
                         )
                     })
                     .when(full_loading || page_loading, |pane| {

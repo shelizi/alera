@@ -337,7 +337,91 @@ impl std::fmt::Debug for PagedFullFileIndex {
     }
 }
 
+/// One cumulative count per page, not one allocation per match. Both full
+/// layouts enumerate identical context once, then changed old/new lanes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PagedSearchCounts {
+    ends: Vec<usize>,
+}
+
+impl PagedSearchCounts {
+    pub fn count(&self) -> usize {
+        self.ends.last().copied().unwrap_or(0)
+    }
+
+    /// Translate a zero-based whole-file match into page and local match.
+    pub fn target(&self, ordinal: usize) -> Option<(usize, usize)> {
+        if ordinal >= self.count() {
+            return None;
+        }
+        let page = self.ends.partition_point(|&end| end <= ordinal);
+        let start = page.checked_sub(1).map_or(0, |p| self.ends[p]);
+        Some((page, ordinal - start))
+    }
+
+    pub fn step(&self, current: Option<usize>, previous: bool) -> Option<usize> {
+        let len = self.count();
+        if len == 0 { return None; }
+        Some(match current.filter(|&i| i < len) {
+            Some(0) if previous => len - 1,
+            Some(i) if previous => i - 1,
+            Some(i) => (i + 1) % len,
+            None if previous => len - 1,
+            None => 0,
+        })
+    }
+}
+
 impl PagedFullFileIndex {
+    /// Scan the verified index directly without materializing any display
+    /// pages. Cancellation is checked per span and every 64 context lines.
+    pub fn search_counts(
+        &self, query: &str, case_sensitive: bool, check: impl Fn() -> Result<(), String>,
+    ) -> Result<PagedSearchCounts, String> {
+        use crate::editor_search::EditorSearch;
+        check()?;
+        let pages = self.total_rows.div_ceil(FULL_FILE_PAGE_ROWS).max(1);
+        let mut ends = vec![0usize; pages];
+        if query.is_empty() {
+            return Ok(PagedSearchCounts { ends });
+        }
+        let search = EditorSearch::new(query, case_sensitive);
+        for span in &self.spans {
+            check()?;
+            match &span.kind {
+                FullIndexSpanKind::Context { new_start, len, .. } => {
+                    for offset in 0..*len {
+                        if offset % 64 == 0 { check()?; }
+                        let range = &self.lines[new_start + offset - 1];
+                        let text = &self.text[range.start as usize..range.end as usize];
+                        ends[(span.start + offset) / FULL_FILE_PAGE_ROWS] += search.matches_text(text).len();
+                    }
+                }
+                FullIndexSpanKind::Row(row) => {
+                    let page = span.start / FULL_FILE_PAGE_ROWS;
+                    // Same lane order and deduplication as CompareSearchDocument.
+                    if let (Some(old), Some(new)) = (&row.old, &row.new) {
+                        if old.kind == GitDiffCellKind::Context && new.kind == GitDiffCellKind::Context
+                            && old.text == new.text {
+                            ends[page] += search.matches_text(&old.text).len();
+                            continue;
+                        }
+                    }
+                    for cell in [&row.old, &row.new].into_iter().flatten() {
+                        ends[page] += search.matches_text(&cell.text).len();
+                    }
+                }
+            }
+        }
+        let mut total = 0;
+        for count in &mut ends {
+            total += *count;
+            *count = total;
+        }
+        check()?;
+        Ok(PagedSearchCounts { ends })
+    }
+
     /// The weight is computed once off the UI thread, not on every page.
     pub fn retained_bytes(&self) -> usize {
         self.retained_bytes
@@ -2028,6 +2112,74 @@ mod tests {
             assert_eq!(actual.view.rows, expected.view.rows);
             assert_eq!((actual.view.additions, actual.view.deletions), (expected.view.additions, expected.view.deletions));
         }
+    }
+
+
+    #[test]
+    fn indexed_full_search_counts_match_both_layouts_and_skip_empty_pages() {
+        use crate::editor_search::EditorSearch;
+        use crate::git_compare_search::{CompareSearchDocument, CompareSearch};
+        use std::sync::Arc;
+        let before: Vec<_> = (1..=2200).map(|line| {
+            match line {
+                6 => "needle NEEDLE".to_owned(),
+                1537 => "前綴 測試🙂 needle needle".to_owned(),
+                2200 => "needle at end".to_owned(),
+                _ => format!("context {line}"),
+            }
+        }).collect();
+        let mut after = before.clone();
+        after[1536] = "前綴 測試🙂 NEEDLE new".into();
+        let old = before.join("\r\n") + "\r\n";
+        let new = after.join("\r\n") + "\r\n";
+        let patch = "@@ -1537 +1537 @@\n-前綴 測試🙂 needle needle\n+前綴 測試🙂 NEEDLE new\n";
+        let index = build_paged_full_file_index(patch, &old, new, || Ok(())).unwrap();
+        let pages = index.page(0, || Ok(())).unwrap().page.unwrap().page_count();
+        for (term, sensitive) in [("needle", false), ("needle", true), ("測試🙂", false), ("missing", false), ("", false)] {
+            let counts = index.search_counts(term, sensitive, || Ok(())).unwrap();
+            let mut ordinal = 0;
+            for page in 0..pages {
+                let view = index.page(page, || Ok(())).unwrap().view;
+                let unified = CompareSearchDocument::Unified(Arc::new(flatten_full_file_rows(&view)));
+                let split = CompareSearchDocument::Split(Arc::new(view.rows));
+                let search = EditorSearch::new(term, sensitive);
+                let split_hits = split.matches(&search);
+                let unified_hits = unified.matches(&search);
+                assert_eq!(split_hits.len(), unified_hits.len());
+                for local in 0..split_hits.len() {
+                    assert_eq!(counts.target(ordinal), Some((page, local)));
+                    assert_eq!(split.text_for(&split_hits[local]), unified.text_for(&unified_hits[local]));
+                    assert_eq!(split_hits[local].bytes, unified_hits[local].bytes);
+                    for doc in [&split, &unified] {
+                        let mut state = CompareSearch::default();
+                        state.update(doc, term, sensitive);
+                        state.select(Some(local));
+                        assert_eq!(state.current(), Some(local));
+                        state.select(None);
+                        assert_eq!(state.current(), None);
+                        assert_eq!(state.count(), split_hits.len());
+                    }
+                    ordinal += 1;
+                }
+            }
+            assert_eq!(counts.count(), ordinal);
+            assert_eq!(counts.target(ordinal), None);
+            if ordinal > 0 {
+                assert_eq!(counts.step(Some(ordinal - 1), false), Some(0));
+                assert_eq!(counts.step(Some(0), true), Some(ordinal - 1));
+            } else {
+                assert_eq!(counts.step(None, false), None);
+            }
+        }
+        let counts = index.search_counts("needle", false, || Ok(())).unwrap();
+        assert_eq!(counts.count(), 6);
+        assert_eq!(counts.target(2).unwrap().0, 3);
+        let checks = std::cell::Cell::new(0);
+        let cancelled = index.search_counts("needle", false, || {
+            checks.set(checks.get() + 1);
+            if checks.get() >= 5 { Err("cancelled".into()) } else { Ok(()) }
+        });
+        assert_eq!(cancelled.unwrap_err(), "cancelled");
     }
 
 }
