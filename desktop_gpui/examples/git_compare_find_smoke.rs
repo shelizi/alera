@@ -2,6 +2,14 @@
 extern crate gpui_kit as gpui;
 #[path = "../src/native_git_compare_find_ui.rs"]
 mod native_git_compare_find_ui;
+#[path = "../src/native_compared_file_ui.rs"]
+mod native_compared_file_ui;
+#[path = "../src/native_components.rs"]
+mod native_components;
+#[path = "../src/native_ui_icons.rs"]
+mod native_ui_icons;
+#[path = "../src/native_file_icons.rs"]
+mod native_file_icons;
 #[path = "../src/native_git_compare_viewport.rs"]
 mod native_git_compare_viewport;
 #[path = "../src/native_ui_theme.rs"]
@@ -11,15 +19,20 @@ mod quick_open_ui;
 #[path = "../src/win_ime.rs"]
 mod win_ime;
 
+use alera_gpui_desktop::git_branch_compare::{
+    compare_commit_files, diff_compared_file, full_compared_file, BranchFileComparison,
+    CommittedFileProjection,
+};
 use alera_gpui_desktop::git_compare_search::{CompareFindLane, CompareSearchDocument};
+use native_compared_file_ui::{compared_file_row, ComparedFileAction, COMPARED_FILE_ROW_HEIGHT};
 use alera_gpui_desktop::git_file_split_diff::*;
 use alera_gpui_desktop::native_i18n::UiLocale;
 use alera_gpui_desktop::visual_tokens::{BG, BORDER};
 use gpui::Focusable;
 use gpui::{
     div, point, prelude::*, px, rgb, size, App, Bounds, Context, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Render, Window, WindowBounds,
-    WindowOptions,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Render,
+    UniformListScrollHandle, Window, WindowBounds, WindowOptions,
 };
 use gpui_kit::base::ScrollbarHandle;
 use native_git_compare_find_ui::{
@@ -43,7 +56,7 @@ struct Mode {
 }
 
 impl Mode {
-    fn new(document: CompareSearchDocument, full: bool, window: &mut Window, cx: &mut App) -> Self {
+    fn new(document: CompareSearchDocument, full: bool, owner: CompareViewportOwner, window: &mut Window, cx: &mut App) -> Self {
         let split = matches!(&document, CompareSearchDocument::Split(_));
         let (count, changes, folds, kinds, width) = match &document {
             CompareSearchDocument::Split(rows) => (
@@ -78,7 +91,7 @@ impl Mode {
         };
         let viewport = CompareViewport::new(
             CompareViewportKey {
-                owner: CompareViewportOwner::Pinned(1),
+                owner,
                 full,
                 split,
             },
@@ -95,10 +108,24 @@ impl Mode {
 }
 
 struct Harness {
+    snapshot: Arc<BranchFileComparison>,
     modes: Vec<Mode>,
     active: usize,
     find: CompareFindUi,
     rendered: Rc<RefCell<Vec<usize>>>,
+    files_scroll: UniformListScrollHandle,
+    original_requests: usize,
+}
+
+impl Harness {
+    fn select_file(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.snapshot.files.len() && index != self.active / 4 {
+            self.active = index * 4 + self.active % 4;
+            self.find = CompareFindUi::new(UiLocale::English, cx);
+            self.rendered.borrow_mut().clear();
+            cx.notify();
+        }
+    }
 }
 
 impl Render for Harness {
@@ -201,7 +228,26 @@ impl Render for Harness {
                 cx,
             ))
             .child(render_compare_body(list, &viewport, "find-smoke", owner));
-        bind_compare_find_actions(root, &self.find, &viewport, cx)
+        let snapshot = self.snapshot.clone();
+        let selected = self.active / 4;
+        let weak = cx.entity().downgrade();
+        let files = gpui::uniform_list("graph-smoke-files", snapshot.files.len(), move |range, _, _| {
+            range.filter_map(|index| {
+                let file = snapshot.files.get(index)?;
+                let weak = weak.clone();
+                Some(compared_file_row(index, file, selected == index, true, move |action, _, cx| {
+                    let _ = weak.update(cx, |this, cx| match action {
+                        ComparedFileAction::Preview => this.select_file(index, cx),
+                        ComparedFileAction::Original => this.original_requests += 1,
+                    });
+                }))
+            }).collect::<Vec<_>>()
+        }).track_scroll(&self.files_scroll).size_full();
+        div().size_full().flex()
+            .child(div().w(px(180.)).h_full().flex_shrink_0()
+                .border_r_1().border_color(rgb(BORDER)).child(files))
+            .child(div().flex_1().min_w_0().h_full()
+                .child(bind_compare_find_actions(root, &self.find, &viewport, cx)))
     }
 }
 
@@ -215,7 +261,10 @@ fn require(value: bool, message: &str) -> Result<(), String> {
 
 fn click_body(view: &CompareViewport, window: &mut Window, cx: &mut App) {
     let bounds = view.horizontal.viewport_bounds();
-    let position = point(bounds.left() + px(100.), bounds.top() + px(80.));
+    click_at(point(bounds.left() + px(100.), bounds.top() + px(80.)), window, cx);
+}
+
+fn click_at(position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut App) {
     let modifiers = Modifiers::default();
     window.dispatch_event(
         PlatformInput::MouseMove(MouseMoveEvent {
@@ -246,45 +295,68 @@ fn click_body(view: &CompareViewport, window: &mut Window, cx: &mut App) {
     );
 }
 
-fn modes(window: &mut Window, cx: &mut App) -> Vec<Mode> {
+fn modes(window: &mut Window, cx: &mut App) -> (Arc<BranchFileComparison>, Vec<Mode>) {
+    use git2::{Repository, Signature};
+    use std::path::Path;
+    let fixture = tempfile::tempdir().expect("isolated Git smoke fixture");
+    let root = fixture.path();
+    let repo = Repository::init(root).expect("init Git fixture");
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
     let mut old: Vec<_> = (0..200).map(|i| format!("line {i}")).collect();
     old[80] = format!("{} needle \u{4e2d}\u{1f600}", "x".repeat(500));
     old[150] = "let needle = 1;".into();
     let mut new = old.clone();
     new[5] = "modified line".into();
     new[150] = "let NEEDLE = 2;".into();
-    let patch = format!(
-        "@@ -6 +6 @@\n-{}\n+{}\n@@ -151 +151 @@\n-{}\n+{}\n",
-        old[5], new[5], old[150], new[150]
-    );
-    let diff = align_git_file_patch(&patch);
-    let full =
-        expand_git_patch_to_full_file(&patch, &(old.join("\n") + "\n"), &(new.join("\n") + "\n"))
-            .unwrap();
-    [
-        (
-            CompareSearchDocument::Split(Arc::new(full.rows.clone())),
-            true,
-        ),
-        (
-            CompareSearchDocument::Split(Arc::new(diff.rows.clone())),
-            false,
-        ),
-        (
-            CompareSearchDocument::Patch(Arc::new(
-                project_unified_patch(&patch, &diff.rows).unwrap(),
-            )),
-            false,
-        ),
-        (
-            CompareSearchDocument::Unified(Arc::new(flatten_full_file_rows(&full))),
-            true,
-        ),
-    ]
-    .into_iter()
-    .map(|(doc, full)| Mode::new(doc, full, window, cx))
-    .collect()
+    let commit = |first: &[String], second: &str, subject: &str| {
+        std::fs::write(root.join("a.txt"), first.join("\n") + "\n").unwrap();
+        std::fs::write(root.join("b.txt"), second).unwrap();
+        let mut index = repo.index().unwrap();
+        for path in ["a.txt", "b.txt"] {
+            index.add_path(Path::new(path)).unwrap();
+        }
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = Signature::now("Smoke", "smoke@example.invalid").unwrap();
+        let parent = repo.head().ok().and_then(|head| head.peel_to_commit().ok());
+        let parents = parent.iter().collect::<Vec<_>>();
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, subject, &tree, &parents).unwrap();
+        index.write().unwrap();
+        oid
+    };
+    commit(&old, "secondary old\n", "base");
+    let target = commit(&new, "second_unique\n", "change two files");
+    let index_before = std::fs::read(repo.path().join("index")).unwrap();
+    std::fs::write(root.join("a.txt"), "live worktree needle\n").unwrap();
+    std::fs::write(root.join("b.txt"), "live worktree needle\n").unwrap();
+    let snapshot = Arc::new(compare_commit_files(root, &target.to_string()).unwrap());
+    assert_eq!(snapshot.files.len(), 2);
+    assert_eq!(snapshot.files[0].display_path(), "a.txt");
+    assert_eq!(snapshot.files[1].display_path(), "b.txt");
+    let mut modes = Vec::new();
+    for index in 0..snapshot.files.len() {
+        let patch = diff_compared_file(root, &snapshot, index).unwrap();
+        let full = full_compared_file(root, &snapshot, index, &patch);
+        assert!(!patch.contains("live worktree"));
+        assert!(!patch.contains(if index == 0 { "second_unique" } else { "let NEEDLE" }));
+        let projection = CommittedFileProjection::new(&patch, full);
+        assert!(projection.full_error.is_none(), "{:?}", projection.full_error);
+        let owner = CompareViewportOwner::Graph(index as u64 + 1);
+        for (doc, full) in [
+            (CompareSearchDocument::Split(projection.full_rows.unwrap()), true),
+            (CompareSearchDocument::Split(projection.split_rows.unwrap()), false),
+            (CompareSearchDocument::Patch(projection.structured.unwrap()), false),
+            (CompareSearchDocument::Unified(projection.full_unified_rows.unwrap()), true),
+        ] {
+            modes.push(Mode::new(doc, full, owner, window, cx));
+        }
+    }
+    assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index_before);
+    assert_eq!(repo.head().unwrap().target(), Some(target));
+    assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(), "live worktree needle\n");
+    println!("PASS real committed Git fixture, two files and immutable source projections");
+    (snapshot, modes)
 }
+
 
 fn step(
     index: usize,
@@ -428,6 +500,33 @@ fn step(
             )?;
             println!("PASS Esc / reopen and Unicode query");
         }
+        13 => {
+            require(this.active == 7, "file row did not select second committed file and retain mode")?;
+            require(this.original_requests == 0, "file selection unexpectedly invoked original action")?;
+            require(!this.find.is_visible() && this.find.input.read(cx).query().is_empty(),
+                "file switch retained previous file's search state")?;
+            require(view.search_count() == (0, 0), "previous file's hits leaked into second file")?;
+            this.find.show(window, cx);
+            this.find.input.update(cx, |input, cx| input.set_query("needle", cx));
+        }
+        14 => {
+            require(view.search_count() == (0, 0), "first file's matches leaked into second file")?;
+            this.find.input.update(cx, |input, cx| input.set_query("second_unique", cx));
+        }
+        15 => {
+            require(view.search_count() == (1, 1), "second file's unique search result missing")?;
+            require(view.horizontal.viewport_bounds().size.width > px(200.),
+                "narrow comparison viewport collapsed")?;
+            println!("PASS native file-list click, retained mode, isolated search, narrow viewport");
+        }
+        16 => {
+            require(this.active == 3, "return to first file did not retain full unified layout")?;
+            require(!this.find.is_visible() && this.find.input.read(cx).query().is_empty(),
+                "return to first file restored stale query")?;
+            require(view.search_count() == (0, 0), "stale first-file highlights survived switching")?;
+            require(this.original_requests == 0, "row click invoked wrong action")?;
+            println!("PASS return to first file with clean search state");
+        }
         _ => {}
     }
     Ok(())
@@ -452,12 +551,15 @@ fn main() {
                 },
                 cx,
                 |window, cx| {
-                    let modes = modes(window, cx);
+                    let (snapshot, modes) = modes(window, cx);
                     cx.new(|cx| Harness {
+                        snapshot,
                         modes,
                         active: 0,
                         find: CompareFindUi::new(UiLocale::English, cx),
                         rendered: Default::default(),
+                        files_scroll: UniformListScrollHandle::new(),
+                        original_requests: 0,
                     })
                 },
             )
@@ -466,7 +568,7 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(900.), px(460.))))
                 .expect("resize find window");
             cx.spawn(async move |cx| {
-                for frame in 0..14 {
+                for frame in 0..18 {
                     let index = if frame >= 2 { frame - 1 } else { frame };
                     cx.background_executor()
                         .timer(Duration::from_millis(180))
@@ -498,6 +600,18 @@ fn main() {
                         } else if index == 1 {
                             for key in ["n", "e", "e", "d", "l", "e"] {
                                 window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+                            }
+                        } else if index == 12 || index == 15 {
+                            let position = {
+                                let this = model.read(cx);
+                                let bounds = this.files_scroll.0.borrow().base_handle.bounds();
+                                let row = if index == 12 { 1. } else { 0. };
+                                point(bounds.left() + px(50.),
+                                    bounds.top() + px(COMPARED_FILE_ROW_HEIGHT * (row + 0.5)))
+                            };
+                            click_at(position, window, cx);
+                            if index == 12 {
+                                window.resize(size(px(700.), px(420.)));
                             }
                         } else if matches!(index, 2 | 3 | 4 | 7 | 9) {
                             let chord = match index {

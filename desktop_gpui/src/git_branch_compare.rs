@@ -642,6 +642,51 @@ pub fn full_compared_file(
     crate::git_file_split_diff::expand_git_patch_to_full_file(patch, &old, &new)
 }
 
+/// Immutable row projections shared by Graph's production viewport and
+/// native interaction tests. Each layout uses the same selected-file patch.
+#[derive(Debug, Default)]
+pub struct CommittedFileProjection {
+    pub structured: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitUnifiedPatchRow>>>,
+    pub split_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitSplitDiffRow>>>,
+    pub full_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitSplitDiffRow>>>,
+    pub full_unified_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitDiffCell>>>,
+    pub full_error: Option<String>,
+}
+
+impl CommittedFileProjection {
+    pub fn new(
+        patch: &str,
+        full: Result<crate::git_file_split_diff::GitSplitDiffView, String>,
+    ) -> Self {
+        use crate::git_file_split_diff::{
+            align_git_file_patch, flatten_full_file_rows, project_unified_patch,
+        };
+        use std::sync::Arc;
+        let aligned = align_git_file_patch(patch);
+        let mut projection = Self {
+            structured: project_unified_patch(patch, &aligned.rows).map(Arc::new),
+            // Preserve the raw truncation warning rather than presenting a
+            // partial last line as an apparently complete two-column patch.
+            split_rows: (!patch.ends_with("\n... preview truncated")).then(|| Arc::new(aligned.rows)),
+            ..Self::default()
+        };
+        match full {
+            Ok(full) => {
+                projection.full_unified_rows = Some(Arc::new(flatten_full_file_rows(&full)));
+                projection.full_rows = Some(Arc::new(full.rows));
+            }
+            Err(error) => projection.full_error = Some(error),
+        }
+        projection
+    }
+
+    pub fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
+        let full = want_full && self.full_rows.is_some();
+        let split = want_split && (full || self.split_rows.is_some());
+        (full, split)
+    }
+}
+
 #[cfg(test)]
 #[path = "git_branch_compare_tests.rs"]
 mod tests;

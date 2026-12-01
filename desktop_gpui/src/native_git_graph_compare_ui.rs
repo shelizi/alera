@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::native_git_compare_viewport::CompareViewportOwner;
+use alera_gpui_desktop::git_branch_compare::CommittedFileProjection;
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, project_unified_patch, GitDiffCell,
-    GitSplitDiffRow, GitSplitDiffView, GitUnifiedPatchRow,
+    align_git_file_patch, project_unified_patch, GitSplitDiffView,
 };
 use alera_gpui_desktop::native_i18n::tr;
 use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction};
@@ -56,44 +56,26 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 pub(super) struct CenterBranchPatch {
     rows: Vec<CenterBranchPatchRow>,
     hunks: Vec<usize>,
-    structured: Option<Arc<Vec<GitUnifiedPatchRow>>>,
-    split_rows: Option<Arc<Vec<GitSplitDiffRow>>>,
-    full_rows: Option<Arc<Vec<GitSplitDiffRow>>>,
-    full_unified_rows: Option<Arc<Vec<GitDiffCell>>>,
-    full_error: Option<String>,
+    projection: CommittedFileProjection,
 }
 
 impl CenterBranchPatch {
     pub(super) fn parse(patch: &str) -> Self {
         let mut parsed = Self::from_rows(parse_center_branch_patch_rows(patch));
         let aligned = align_git_file_patch(patch);
-        parsed.structured = project_unified_patch(patch, &aligned.rows).map(Arc::new);
+        parsed.projection.structured = project_unified_patch(patch, &aligned.rows).map(Arc::new);
         parsed
     }
 
     pub(super) fn with_full(patch: &str, full: Result<GitSplitDiffView, String>) -> Self {
-        let mut parsed = Self::from_rows(parse_center_branch_patch_rows(patch));
-        let aligned = align_git_file_patch(patch);
-        parsed.structured = project_unified_patch(patch, &aligned.rows).map(Arc::new);
-        // A truncated raw patch may end mid-line. Keep its original warning
-        // instead of presenting an apparently complete two-column projection.
-        if !patch.ends_with("\n... preview truncated") {
-            parsed.split_rows = Some(Arc::new(aligned.rows));
+        Self {
+            projection: CommittedFileProjection::new(patch, full),
+            ..Self::from_rows(parse_center_branch_patch_rows(patch))
         }
-        match full {
-            Ok(full) => {
-                parsed.full_unified_rows = Some(Arc::new(flatten_full_file_rows(&full)));
-                parsed.full_rows = Some(Arc::new(full.rows));
-            }
-            Err(error) => parsed.full_error = Some(error),
-        }
-        parsed
     }
 
     fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
-        let full = want_full && self.full_rows.is_some();
-        let split = want_split && (full || self.split_rows.is_some());
-        (full, split)
+        self.projection.displayed_modes(want_full, want_split)
     }
 
     fn from_rows(rows: Vec<CenterBranchPatchRow>) -> Self {
@@ -264,23 +246,23 @@ impl Workbench {
         let owner = CompareViewportOwner::Graph(ticket);
         let ready = has_comparison && !preview_loading && !loading && selected_index.is_some();
         let (full, split) = patch.displayed_modes(self.git_graph_compare_full, self.git_graph_compare_split);
-        let full_available = ready && patch.full_rows.is_some();
-        let split_available = ready && (full || patch.split_rows.is_some());
+        let full_available = ready && patch.projection.full_rows.is_some();
+        let split_available = ready && (full || patch.projection.split_rows.is_some());
         let shared_patch = if ready {
             if full && split {
-                patch.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
+                patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
             } else if full {
-                patch.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
+                patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
             } else if split {
-                patch.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
+                patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
             } else {
-                patch.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
+                patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
             }
         } else { None };
         let locale = self.settings_menu_locale;
         let full_patch = patch.clone();
         let split_patch = patch.clone();
-        let mode_notice = ready.then(|| patch.full_error.clone()).flatten();
+        let mode_notice = ready.then(|| patch.projection.full_error.clone()).flatten();
         let file_label = selected_index.and_then(|index| comparison.as_ref()?.files.get(index)).map(|file| file.display_path());
         let patch_count = if has_comparison && shared_patch.is_none() { patch.rows.len() } else { 0 };
         let hunk_count = if has_comparison && shared_patch.is_none() { patch.hunks.len() } else { 0 };
@@ -545,21 +527,21 @@ mod tests {
         for (full, split) in [(false, false), (false, true), (true, false), (true, true)] {
             assert_eq!(projection.displayed_modes(full, split), (full, split));
         }
-        assert!(projection.structured.is_some());
-        assert!(projection.split_rows.is_some());
-        let rows = projection.full_unified_rows.as_ref().unwrap();
+        assert!(projection.projection.structured.is_some());
+        assert!(projection.projection.split_rows.is_some());
+        let rows = projection.projection.full_unified_rows.as_ref().unwrap();
         assert!(rows.iter().any(|row| row.text == "context"));
         assert!(rows.iter().any(|row| row.text == "end"));
-        assert!(projection.full_error.is_none());
+        assert!(projection.projection.full_error.is_none());
         let fallback = CenterBranchPatch::with_full(patch, Err("Binary object".into()));
         assert_eq!(fallback.displayed_modes(true, true), (false, true));
-        assert_eq!(fallback.full_error.as_deref(), Some("Binary object"));
+        assert_eq!(fallback.projection.full_error.as_deref(), Some("Binary object"));
         let truncated = CenterBranchPatch::with_full(
             "@@ -1 +1 @@\n-old\n+new\n... preview truncated",
             Err("Truncated".into()),
         );
         assert_eq!(truncated.displayed_modes(true, true), (false, false));
-        assert!(truncated.split_rows.is_none());
+        assert!(truncated.projection.split_rows.is_none());
     }
 
     #[test]
