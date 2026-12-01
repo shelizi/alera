@@ -3,7 +3,8 @@
 //! In particular, closing a comparison cannot stage, checkout, or discard.
 use crate::git_file_revision_compare::GitFileRevisionComparison;
 use crate::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, GitDiffCell, GitSplitDiffRow,
+    align_git_file_patch, flatten_full_file_rows, project_unified_patch, GitDiffCell,
+    GitSplitDiffRow, GitUnifiedPatchRow,
 };
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ pub struct GitFileCompareTab {
     pub split: bool,
     pub full: bool,
     pub diff_rows: Arc<Vec<GitSplitDiffRow>>,
+    pub unified_patch_rows: Option<Arc<Vec<GitUnifiedPatchRow>>>,
     pub full_rows: Arc<Vec<GitSplitDiffRow>>,
     pub full_unified_rows: Arc<Vec<GitDiffCell>>,
     pub full_error: Option<String>,
@@ -82,6 +84,8 @@ impl GitFileCompareTabs {
             );
         }
         let aligned = align_git_file_patch(&comparison.patch);
+        let unified_patch_rows =
+            project_unified_patch(&comparison.patch, &aligned.rows).map(Arc::new);
         let (full_rows, full_unified_rows, full_error) = match &comparison.full_file {
             Ok(full) => (
                 Arc::new(full.rows.clone()),
@@ -108,6 +112,7 @@ impl GitFileCompareTabs {
             deletions: aligned.deletions,
             diff_clipped: aligned.clipped,
             diff_rows: Arc::new(aligned.rows),
+            unified_patch_rows,
             full_rows,
             full_unified_rows,
             full_error,
@@ -139,15 +144,15 @@ mod tests {
     use std::path::PathBuf;
 
     fn revision(path: &str, new_text: &str) -> GitFileRevisionComparison {
-        let patch = format!("@@ -1,2 +1,2 @@\n before\n-old\n+{new_text}\n");
+        let patch = format!("@@ -1,2 +1,2 @@\n before\n-value = old\n+value = {new_text}\n");
         GitFileRevisionComparison {
             relative: PathBuf::from(path),
             reference: "HEAD".into(),
             revision_oid: "a".repeat(40),
             full_file: expand_git_patch_to_full_file(
                 &patch,
-                "before\nold\n",
-                &format!("before\n{new_text}\n"),
+                "before\nvalue = old\n",
+                &format!("before\nvalue = {new_text}\n"),
             ),
             patch,
         }
@@ -186,6 +191,7 @@ mod tests {
         assert!(!tab.displayed_full());
         assert!(!tab.set_full(true));
         assert_eq!(tab.diff_rows.len(), 3);
+        assert_eq!(tab.unified_patch_rows.as_ref().unwrap().len(), 4);
         assert_eq!(tab.full_error.as_deref(), Some("Full file too large"));
     }
 
@@ -239,9 +245,11 @@ mod tests {
             .patch
             .contains("changed after pin"));
         assert_eq!(
-            tabs.get(id).unwrap().full_rows[0]
-                .new
-                .as_ref()
+            tabs.get(id)
+                .unwrap()
+                .full_rows
+                .iter()
+                .find_map(|row| row.new.as_ref())
                 .unwrap()
                 .text,
             "before pin"

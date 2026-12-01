@@ -126,19 +126,86 @@ final class _EditableDiffInputs {
   const _EditableDiffInputs({
     required this.oldLines,
     required this.newLines,
-    required this.steps,
+    required this.changeRuns,
+    required this.oldText,
+    required this.newText,
     required this.oldRenderedLineCount,
     required this.newRenderedLineCount,
   });
 
   final List<String> oldLines;
   final List<String> newLines;
-  final List<_EditableLineDiffStep> steps;
+  final List<_EditableDiffChangeRun> changeRuns;
+  final String oldText;
+  final String newText;
   // The native CodeForge rope renders a trailing empty row after a final
   // newline, and an empty document still has one editable visual row. The
   // diff matcher deliberately excludes those rows for source comparison.
   final int oldRenderedLineCount;
   final int newRenderedLineCount;
+}
+
+final class _EditableDiffChangeRun {
+  const _EditableDiffChangeRun(this.oldStart, this.newStart, this.rows);
+
+  final int oldStart;
+  final int newStart;
+  final List<(int?, int?)> rows;
+}
+
+/// Preserve the exact diff's change counts and equal anchors; refine only
+/// the visual pairing within each contiguous change block.
+List<_EditableDiffChangeRun> _editableChangeRuns(
+  List<String> oldLines,
+  List<String> newLines,
+  List<_EditableLineDiffStep> steps,
+) {
+  final runs = <_EditableDiffChangeRun>[];
+  var oldCursor = 0;
+  var newCursor = 0;
+  var oldStart = 0;
+  var newStart = 0;
+
+  void flush() {
+    if (oldStart == oldCursor && newStart == newCursor) return;
+    runs.add(
+      _EditableDiffChangeRun(
+        oldStart,
+        newStart,
+        _alignDiffChangedLines(
+          oldLines.sublist(oldStart, oldCursor),
+          newLines.sublist(newStart, newCursor),
+        ),
+      ),
+    );
+  }
+
+  for (final step in steps) {
+    switch (step.kind) {
+      case _EditableLineDiffKind.equal:
+        flush();
+        oldStart = ++oldCursor;
+        newStart = ++newCursor;
+      case _EditableLineDiffKind.deletion:
+        oldCursor++;
+      case _EditableLineDiffKind.addition:
+        newCursor++;
+    }
+  }
+  flush();
+  return runs;
+}
+
+void _appendEditableSpacer(
+  List<_EditableDiffSpacer> spacers,
+  int afterLine,
+  int count,
+) {
+  if (count <= 0) return;
+  if (spacers.isNotEmpty && spacers.last.afterLine == afterLine) {
+    count += spacers.removeLast().count;
+  }
+  spacers.add(_EditableDiffSpacer(afterLine: afterLine, count: count));
 }
 
 int _editableRenderedLineCount(String text, List<String> normalizedLines) {
@@ -148,7 +215,7 @@ int _editableRenderedLineCount(String text, List<String> normalizedLines) {
 }
 
 /// Parse and align once per editor revision. Both the spacer projection and
-/// character highlights consume this same sequence of Myers steps.
+/// character highlights consume this same similarity-aligned change plan.
 _EditableDiffInputs _prepareEditableDiff(
   String baseline,
   String current,
@@ -176,7 +243,9 @@ _EditableDiffInputs _prepareEditableDiff(
   return _EditableDiffInputs(
     oldLines: oldLines,
     newLines: newLines,
-    steps: steps,
+    changeRuns: _editableChangeRuns(oldLines, newLines, steps),
+    oldText: baseline,
+    newText: current,
     oldRenderedLineCount: _editableRenderedLineCount(baseline, oldLines),
     newRenderedLineCount: _editableRenderedLineCount(current, newLines),
   );
@@ -376,58 +445,29 @@ _EditableDiffAlignment _editableDiffAlignmentFromInputs(
 ) {
   final oldLines = inputs.oldLines;
   final newLines = inputs.newLines;
-  final steps = inputs.steps;
   final oldChanged = <int>{};
   final newChanged = <int>{};
   final oldSpacers = <_EditableDiffSpacer>[];
   final newSpacers = <_EditableDiffSpacer>[];
-  var oldCursor = 0;
-  var newCursor = 0;
-  var pendingOld = 0;
-  var pendingNew = 0;
-  var added = 0;
-  var removed = 0;
 
-  void flushChangeRun() {
-    if (pendingOld == 0 && pendingNew == 0) return;
-    added += pendingNew;
-    removed += pendingOld;
-    if (pendingNew > pendingOld) {
-      oldSpacers.add(
-        _EditableDiffSpacer(
-          afterLine: oldCursor - 1,
-          count: pendingNew - pendingOld,
-        ),
-      );
-    } else if (pendingOld > pendingNew) {
-      newSpacers.add(
-        _EditableDiffSpacer(
-          afterLine: newCursor - 1,
-          count: pendingOld - pendingNew,
-        ),
-      );
-    }
-    pendingOld = 0;
-    pendingNew = 0;
-  }
-
-  for (final step in steps) {
-    switch (step.kind) {
-      case _EditableLineDiffKind.equal:
-        flushChangeRun();
-        oldCursor += 1;
-        newCursor += 1;
-      case _EditableLineDiffKind.deletion:
-        oldChanged.add(step.oldIndex!);
-        oldCursor += 1;
-        pendingOld += 1;
-      case _EditableLineDiffKind.addition:
-        newChanged.add(step.newIndex!);
-        newCursor += 1;
-        pendingNew += 1;
+  for (final run in inputs.changeRuns) {
+    var oldCursor = run.oldStart;
+    var newCursor = run.newStart;
+    for (final (oldIndex, newIndex) in run.rows) {
+      if (oldIndex == null) {
+        _appendEditableSpacer(oldSpacers, oldCursor - 1, 1);
+      } else {
+        oldChanged.add(run.oldStart + oldIndex);
+        oldCursor = run.oldStart + oldIndex + 1;
+      }
+      if (newIndex == null) {
+        _appendEditableSpacer(newSpacers, newCursor - 1, 1);
+      } else {
+        newChanged.add(run.newStart + newIndex);
+        newCursor = run.newStart + newIndex + 1;
+      }
     }
   }
-  flushChangeRun();
 
   var oldVisualCount =
       inputs.oldRenderedLineCount +
@@ -439,19 +479,17 @@ _EditableDiffAlignment _editableDiffAlignmentFromInputs(
   // scroll extents include it. Balance the remaining visual row on the pane
   // that lacks a final newline (or represents an empty document).
   if (oldVisualCount > newVisualCount) {
-    newSpacers.add(
-      _EditableDiffSpacer(
-        afterLine: newLines.length - 1,
-        count: oldVisualCount - newVisualCount,
-      ),
+    _appendEditableSpacer(
+      newSpacers,
+      newLines.length - 1,
+      oldVisualCount - newVisualCount,
     );
     newVisualCount = oldVisualCount;
   } else if (newVisualCount > oldVisualCount) {
-    oldSpacers.add(
-      _EditableDiffSpacer(
-        afterLine: oldLines.length - 1,
-        count: newVisualCount - oldVisualCount,
-      ),
+    _appendEditableSpacer(
+      oldSpacers,
+      oldLines.length - 1,
+      newVisualCount - oldVisualCount,
     );
     oldVisualCount = newVisualCount;
   }
@@ -460,8 +498,8 @@ _EditableDiffAlignment _editableDiffAlignmentFromInputs(
     newChangedLines: newChanged,
     oldSpacers: oldSpacers,
     newSpacers: newSpacers,
-    added: added,
-    removed: removed,
+    added: newChanged.length,
+    removed: oldChanged.length,
     visualLineCount: math.max(oldVisualCount, newVisualCount),
   );
 }
@@ -673,59 +711,40 @@ List<(int, int)> _editableChangedLineRanges(Set<int> lines) {
 _editableIntralineRangesFromInputs(_EditableDiffInputs inputs) {
   final oldLines = inputs.oldLines;
   final newLines = inputs.newLines;
-  final steps = inputs.steps;
-  final oldOffsets = <int>[];
-  final newOffsets = <int>[];
-  var offset = 0;
-  for (final line in oldLines) {
-    oldOffsets.add(offset);
-    offset += line.length + 1;
-  }
-  offset = 0;
-  for (final line in newLines) {
-    newOffsets.add(offset);
-    offset += line.length + 1;
-  }
+  final oldOffsets = _editableDiffLineOffsets(inputs.oldText, oldLines.length);
+  final newOffsets = _editableDiffLineOffsets(inputs.newText, newLines.length);
   final left = <_IntralineRange>[];
   final right = <_IntralineRange>[];
-  final deletions = <int>[];
-  final additions = <int>[];
-
-  void flush() {
-    final pairs = math.min(deletions.length, additions.length);
-    for (var i = 0; i < pairs; i++) {
-      final oldIndex = deletions[i];
-      final newIndex = additions[i];
-      final pair = _intralineDiff(oldLines[oldIndex], newLines[newIndex]);
-      for (final range in pair.left) {
-        left.add(
-          _IntralineRange(
-            oldOffsets[oldIndex] + range.start,
-            oldOffsets[oldIndex] + range.end,
-          ),
-        );
-      }
-      for (final range in pair.right) {
-        right.add(
-          _IntralineRange(
-            newOffsets[newIndex] + range.start,
-            newOffsets[newIndex] + range.end,
-          ),
-        );
-      }
-    }
-    for (final oldIndex in deletions.skip(pairs)) {
-      if (oldLines[oldIndex].isNotEmpty) {
+  for (final run in inputs.changeRuns) {
+    for (final (oldRelative, newRelative) in run.rows) {
+      final oldIndex = oldRelative == null ? null : run.oldStart + oldRelative;
+      final newIndex = newRelative == null ? null : run.newStart + newRelative;
+      if (oldIndex != null && newIndex != null) {
+        final pair = _intralineDiff(oldLines[oldIndex], newLines[newIndex]);
+        for (final range in pair.left) {
+          left.add(
+            _IntralineRange(
+              oldOffsets[oldIndex] + range.start,
+              oldOffsets[oldIndex] + range.end,
+            ),
+          );
+        }
+        for (final range in pair.right) {
+          right.add(
+            _IntralineRange(
+              newOffsets[newIndex] + range.start,
+              newOffsets[newIndex] + range.end,
+            ),
+          );
+        }
+      } else if (oldIndex != null && oldLines[oldIndex].isNotEmpty) {
         left.add(
           _IntralineRange(
             oldOffsets[oldIndex],
             oldOffsets[oldIndex] + oldLines[oldIndex].length,
           ),
         );
-      }
-    }
-    for (final newIndex in additions.skip(pairs)) {
-      if (newLines[newIndex].isNotEmpty) {
+      } else if (newIndex != null && newLines[newIndex].isNotEmpty) {
         right.add(
           _IntralineRange(
             newOffsets[newIndex],
@@ -734,29 +753,69 @@ _editableIntralineRangesFromInputs(_EditableDiffInputs inputs) {
         );
       }
     }
-    deletions.clear();
-    additions.clear();
   }
-
-  for (final step in steps) {
-    switch (step.kind) {
-      case _EditableLineDiffKind.equal:
-        flush();
-      case _EditableLineDiffKind.deletion:
-        deletions.add(step.oldIndex!);
-      case _EditableLineDiffKind.addition:
-        additions.add(step.newIndex!);
-    }
-  }
-  flush();
   return (left: left, right: right);
 }
 
+// Line comparison normalizes line endings, but highlight coordinates must
+// refer to the original displayed text (including both units of CRLF).
+List<int> _editableDiffLineOffsets(String text, int lineCount) {
+  if (lineCount == 0) return const [];
+  final offsets = <int>[0];
+  for (var i = 0; i < text.length && offsets.length < lineCount; i++) {
+    final unit = text.codeUnitAt(i);
+    if (unit == 0x0d) {
+      if (i + 1 < text.length && text.codeUnitAt(i + 1) == 0x0a) i++;
+      offsets.add(i + 1);
+    } else if (unit == 0x0a) {
+      offsets.add(i + 1);
+    }
+  }
+  return offsets;
+}
+
+// Flutter's TextSpan expects UTF-16 indices, whereas CodeForge's Rope and
+// SearchHighlight use Unicode scalar indices. Translate sorted ranges in a
+// single scan of supplementary characters, rather than rescanning the
+// document for each match.
+final _diffSupplementaryCharacters = RegExp(r'[\uD800-\uDBFF][\uDC00-\uDFFF]');
+
+List<_IntralineRange> _codeForgeDiffHighlightRanges(
+  String text,
+  List<_IntralineRange> ranges,
+) {
+  if (ranges.isEmpty) return ranges;
+  final pairs = _diffSupplementaryCharacters.allMatches(text).iterator;
+  var hasPair = pairs.moveNext();
+  if (!hasPair || pairs.current.end > ranges.last.end) return ranges;
+  var adjustment = 0;
+
+  int scalarOffset(int utf16Offset) {
+    while (hasPair && pairs.current.end <= utf16Offset) {
+      adjustment++;
+      hasPair = pairs.moveNext();
+    }
+    return utf16Offset - adjustment;
+  }
+
+  return [
+    for (final range in ranges)
+      _IntralineRange(scalarOffset(range.start), scalarOffset(range.end)),
+  ];
+}
+
 final class _EditableDiffSnapshot {
-  const _EditableDiffSnapshot({required this.alignment, required this.ranges});
+  const _EditableDiffSnapshot({
+    required this.alignment,
+    required this.ranges,
+    required this.oldText,
+    required this.newText,
+  });
 
   final _EditableDiffAlignment alignment;
   final ({List<_IntralineRange> left, List<_IntralineRange> right}) ranges;
+  final String oldText;
+  final String newText;
 }
 
 _EditableDiffSnapshot _computeEditableDiffSnapshot(
@@ -768,6 +827,8 @@ _EditableDiffSnapshot _computeEditableDiffSnapshot(
   return _EditableDiffSnapshot(
     alignment: _editableDiffAlignmentFromInputs(inputs),
     ranges: _editableIntralineRangesFromInputs(inputs),
+    oldText: baseline,
+    newText: current,
   );
 }
 
@@ -811,6 +872,38 @@ workspaceEditableDiffSnapshotForTesting({
     added: snapshot.alignment.added,
     removed: snapshot.alignment.removed,
     visualLineCount: snapshot.alignment.visualLineCount,
+  );
+}
+
+@visibleForTesting
+({
+  List<({int start, int end})> oldHighlights,
+  List<({int start, int end})> newHighlights,
+})
+workspaceEditableDiffNativeHighlightsForTesting({
+  required String baseline,
+  required String current,
+}) {
+  final snapshot = _computeEditableDiffSnapshot(
+    baseline,
+    current,
+    GitDiffWhitespaceMode.normal,
+  );
+  return (
+    oldHighlights: [
+      for (final range in _codeForgeDiffHighlightRanges(
+        baseline,
+        snapshot.ranges.left,
+      ))
+        (start: range.start, end: range.end),
+    ],
+    newHighlights: [
+      for (final range in _codeForgeDiffHighlightRanges(
+        current,
+        snapshot.ranges.right,
+      ))
+        (start: range.start, end: range.end),
+    ],
   );
 }
 
@@ -1620,14 +1713,20 @@ class _EditableWorkingTreeDiffState extends State<_EditableWorkingTreeDiff> {
   }
 
   void _applyAlignmentDecorations() {
-    // Reuse the same Myers result that produced the line-level spacers.
+    // Reuse the same visual row projection that produced line-level spacers.
     final ranges = _diffSnapshot.ranges;
     _leftFallbackController.updateHighlightRanges(ranges.left);
     _fallbackController.updateHighlightRanges(ranges.right);
     if (_usesCodeForge) {
       for (final (controller, positions) in [
-        (_leftController!, ranges.left),
-        (_controller!, ranges.right),
+        (
+          _leftController!,
+          _codeForgeDiffHighlightRanges(_diffSnapshot.oldText, ranges.left),
+        ),
+        (
+          _controller!,
+          _codeForgeDiffHighlightRanges(_diffSnapshot.newText, ranges.right),
+        ),
       ]) {
         controller.searchHighlights = [
           for (final position in positions)

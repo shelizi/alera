@@ -665,7 +665,7 @@ impl Workbench {
         });
         let compare_panel = self
             .git_graph_compare_center
-            .then(|| self.render_center_branch_compare(cx));
+            .then(|| self.render_center_branch_compare(window, cx));
         div()
             .id("git-center-full-graph")
             .flex_1()

@@ -2762,6 +2762,79 @@ void main() {
     );
 
     testWidgets(
+      'native CodeForge receives exact CRLF and Unicode character highlights',
+      (tester) async {
+        const oldCode =
+            'head\u{1f600}\r\n\tvar value = "\u{4e2d}\u{1f601}";\r\nend\r\n';
+        const newCode =
+            'head\u{1f600}\r\nlog();\r\n\tvar value = "\u{4e2d}\u{1f602}";\r\nend\r\n';
+        final backend = FakeGitBackend()
+          ..gitDiffResult = const GitDiffResult(
+            files: <GitDiffFile>[
+              GitDiffFile(
+                path: 'lib/main.dart',
+                area: .unstaged,
+                status: .modified,
+                lines: <GitDiffLine>[
+                  GitDiffLine.hunk('@@ -1,3 +1,4 @@'),
+                  GitDiffLine.context(' head\u{1f600}'),
+                  GitDiffLine.deletion('-\tvar value = "\u{4e2d}\u{1f601}";'),
+                  GitDiffLine.addition('+log();'),
+                  GitDiffLine.addition('+\tvar value = "\u{4e2d}\u{1f602}";'),
+                  GitDiffLine.context(' end'),
+                ],
+              ),
+            ],
+          )
+          ..diffBlobBytesBySide[(filePath: 'lib/main.dart', oldSide: true)] =
+              Uint8List.fromList(utf8.encode(oldCode))
+          ..diffBlobBytesBySide[(filePath: 'lib/main.dart', oldSide: false)] =
+              Uint8List.fromList(utf8.encode(newCode));
+
+        await _pumpDiffSurface(
+          tester,
+          backend: backend,
+          workspaceFileService: _EditableDiffFileService(content: newCode),
+          tab: _diffTab(filePath: 'lib/main.dart', title: 'main.dart unstaged'),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Switch to Side-by-Side View'));
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        code_forge.CodeForgeController controller(String key) => tester
+            .widget<code_forge.CodeForge>(find.byKey(ValueKey(key)))
+            .controller!;
+        final left = controller('git-diff-working-tree-original-lib/main.dart');
+        final right = controller('git-diff-working-tree-editor-lib/main.dart');
+
+        List<String> highlighted(code_forge.CodeForgeController editor) =>
+            editor.searchHighlights
+                .map(
+                  (range) => String.fromCharCodes(
+                    editor.text.runes
+                        .skip(range.start)
+                        .take(range.end - range.start),
+                  ),
+                )
+                .toList();
+        expect(highlighted(left), ['\u{1f601}']);
+        expect(highlighted(right), ['log();', '\u{1f602}']);
+        expect(left.virtualRemovedBlocks, isNotEmpty);
+
+        // Reverting an edit must clear old highlight coordinates, not just the
+        // line decorations.
+        right.text = left.text;
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(left.searchHighlights, isEmpty);
+        expect(right.searchHighlights, isEmpty);
+      },
+    );
+
+    testWidgets(
       'native CodeForge scrollToLine includes preceding virtual diff spacers',
       (tester) async {
         final controller = code_forge.CodeForgeController()

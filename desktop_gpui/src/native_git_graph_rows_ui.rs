@@ -53,6 +53,7 @@ impl Workbench {
         let is_merge = row.commit.parent_ids.len() > 1;
         let selected = self.git_graph_selected_commit.as_deref() == Some(oid.as_str());
         let generation = self.workspace_generation;
+        let history_request = self.git_history_request;
         let badge_limit = if compact_graph { 1 } else { 3 };
         let hidden_labels = row.labels.len().saturating_sub(badge_limit);
         let overflow_menu = (hidden_labels > 0).then(|| Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(), oid.clone(), row.labels[badge_limit..].to_vec(), generation, self.git_history_request));
@@ -119,8 +120,11 @@ impl Workbench {
                 .child(meta_cell(relative_commit_time(row.commit.timestamp, chrono::Utc::now().timestamp()), DATE_WIDTH)))
             .child(meta_cell(row.commit.short.clone(), HASH_WIDTH))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if this.workspace_generation == generation {
-                    this.preview_git_history(GitReadRequest::Commit(oid.clone()), cx);
+                if this.workspace_generation == generation
+                    && this.git_history_request == history_request
+                    && !this.git_history_loading
+                {
+                    this.preview_git_graph_commit(oid.clone(), cx);
                 }
             }))
             .context_menu(Self::kit_git_graph_commit_menu(

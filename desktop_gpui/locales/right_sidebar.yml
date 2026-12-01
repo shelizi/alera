@@ -301,6 +301,12 @@ _version: 2
   zh-TW: "完整檔案"
   zh-CN: "完整文件"
   ja: "ファイル全体"
+"Loading full file...":
+  en: "Loading full file..."
+  zh-TW: "正在載入完整檔案..."
+  zh-CN: "正在加载完整文件..."
+  ja: "ファイル全体を読み込み中..."
+
 "Differences only":
   en: "Differences only"
   zh-TW: "僅差異內容"
@@ -326,3 +332,73 @@ _version: 2
   zh-TW: "釘選比較到中央分頁"
   zh-CN: "固定比较到中央标签页"
   ja: "比較をワークベンチにピン留め"
+"Page":
+  en: "Page"
+  zh-TW: "頁面"
+  zh-CN: "页面"
+  ja: "ページ"
+"Aligned rows":
+  en: "Aligned rows"
+  zh-TW: "對齊列"
+  zh-CN: "对齐行"
+  ja: "整列行"
+"First page":
+  en: "First page"
+  zh-TW: "第一頁"
+  zh-CN: "第一页"
+  ja: "最初のページ"
+"Previous page":
+  en: "Previous page"
+  zh-TW: "上一頁"
+  zh-CN: "上一页"
+  ja: "前のページ"
+"Next page":
+  en: "Next page"
+  zh-TW: "下一頁"
+  zh-CN: "下一页"
+  ja: "次のページ"
+"Last page":
+  en: "Last page"
+  zh-TW: "最後一頁"
+  zh-CN: "最后一页"
+  ja: "最後のページ"
+"First change page":
+  en: "First change page"
+  zh-TW: "第一個變更所在頁"
+  zh-CN: "第一个变更所在页"
+  ja: "最初の変更ページ"
+"Search and navigation are limited to this page":
+  en: "Search and navigation are limited to this page"
+  zh-TW: "搜尋與差異導航僅限目前頁面"
+  zh-CN: "搜索与差异导航仅限当前页面"
+  ja: "検索と差分移動は現在のページ内のみ"
+"Previous change page":
+  en: "Previous change page"
+  zh-TW: "上一個變更所在頁"
+  zh-CN: "上一个变更所在页"
+  ja: "前の変更ページ"
+"Next change page":
+  en: "Next change page"
+  zh-TW: "下一個變更所在頁"
+  zh-CN: "下一个变更所在页"
+  ja: "次の変更ページ"
+"Search is limited to this page":
+  en: "Search is limited to this page"
+  zh-TW: "搜尋僅限目前頁面"
+  zh-CN: "搜索仅限当前页面"
+  ja: "検索は現在のページ内のみ"
+"Search entire file":
+  en: "Search entire file"
+  zh-TW: "搜尋完整檔案"
+  zh-CN: "搜索完整文件"
+  ja: "ファイル全体を検索"
+"Searching full file...":
+  en: "Searching full file..."
+  zh-TW: "正在搜尋完整檔案..."
+  zh-CN: "正在搜索完整文件..."
+  ja: "ファイル全体を検索中..."
+"Full-file search failed":
+  en: "Full-file search failed"
+  zh-TW: "完整檔案搜尋失敗"
+  zh-CN: "完整文件搜索失败"
+  ja: "ファイル全体の検索に失敗しました"

@@ -1,0 +1,564 @@
+//! Opt-in debug-only acceptance of the real Workbench, with an owned Git
+//! fixture and no user session/settings/Host startup. The regular widgets,
+//! file-row listeners, workers, viewport and keyboard dispatch are used.
+use super::*;
+use alera_gpui_desktop::git_compare_search::CompareFindLane;
+use gpui_kit::base::ScrollbarHandle;
+use native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner};
+
+pub(super) struct Fixture {
+    pub root: PathBuf,
+    pub target: String,
+    index: Vec<u8>,
+}
+
+impl Fixture {
+    pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!("alera-graph-smoke-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root)?;
+        // The guard is created before Git operations, so failures also clean up.
+        let mut fixture = Self {
+            root,
+            target: String::new(),
+            index: Vec::new(),
+        };
+        let repo = git2::Repository::init(&fixture.root)?;
+        repo.config()?.set_bool("core.autocrlf", false)?;
+        let sig = git2::Signature::now("Alera smoke", "smoke@example.invalid")?;
+        let before: String = (1..=12_000)
+            .map(|line| match line {
+                520 => "prefix needle\n".to_owned(),
+                4500 => "let needle = 1;\n".to_owned(),
+                11000 => "tail marker\n".to_owned(),
+                _ => format!("record {line:05} unchanged source line\n"),
+            })
+            .collect();
+        let after = before.replace("let needle = 1;", "let NEEDLE = 2;");
+        let commit = |large: &str,
+                      small: &str,
+                      message: &str,
+                      parent: Option<git2::Oid>|
+         -> Result<git2::Oid, Box<dyn std::error::Error>> {
+            std::fs::write(fixture.root.join("a-large.txt"), large)?;
+            std::fs::write(fixture.root.join("b-small.txt"), small)?;
+            let mut index = repo.index()?;
+            index.add_path(Path::new("a-large.txt"))?;
+            index.add_path(Path::new("b-small.txt"))?;
+            index.write()?;
+            let tree = repo.find_tree(index.write_tree()?)?;
+            let parent = parent.map(|oid| repo.find_commit(oid)).transpose()?;
+            let parents: Vec<_> = parent.iter().collect();
+            Ok(repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)?)
+        };
+        let base = commit(&before, "old small\n", "fixture base", None)?;
+        repo.branch("fixture-base", &repo.find_commit(base)?, false)?;
+        let target = commit(&after, "small unique\n", "fixture target", Some(base))?;
+        fixture.target = target.to_string();
+        fixture.index = std::fs::read(repo.path().join("index"))?;
+        std::fs::write(
+            fixture.root.join("a-large.txt"),
+            "dirty worktree sentinel\n",
+        )?;
+        std::fs::write(
+            fixture.root.join("b-small.txt"),
+            "dirty worktree sentinel\n",
+        )?;
+        Ok(fixture)
+    }
+
+    fn verify_untouched(&self) -> Result<(), String> {
+        let repo = git2::Repository::open(&self.root).map_err(|e| e.to_string())?;
+        require(
+            repo.head()
+                .ok()
+                .and_then(|head| head.target())
+                .map(|oid| oid.to_string())
+                .as_deref()
+                == Some(&self.target),
+            "HEAD changed",
+        )?;
+        require(
+            std::fs::read(repo.path().join("index")).map_err(|e| e.to_string())? == self.index,
+            "Git index changed",
+        )?;
+        for file in ["a-large.txt", "b-small.txt"] {
+            require(
+                std::fs::read_to_string(self.root.join(file)).map_err(|e| e.to_string())?
+                    == "dirty worktree sentinel\n",
+                "working file changed",
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn require(ok: bool, message: &str) -> Result<(), String> {
+    if ok {
+        Ok(())
+    } else {
+        Err(message.to_owned())
+    }
+}
+
+fn click(position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut App) {
+    let modifiers = gpui::Modifiers::default();
+    window.dispatch_event(
+        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+            position,
+            modifiers,
+            pressed_button: None,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
+    window.dispatch_event(
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            button: gpui::MouseButton::Left,
+            position,
+            modifiers,
+            click_count: 1,
+        }),
+        cx,
+    );
+}
+
+fn key(chord: &'static str, window: &mut Window, cx: &mut App) {
+    window.dispatch_keystroke(gpui::Keystroke::parse(chord).unwrap(), cx);
+}
+
+fn viewport(view: &Workbench, full: bool, split: bool) -> Option<CompareViewport> {
+    view.git_compare_viewports
+        .get(&CompareViewportKey {
+            owner: CompareViewportOwner::Graph(view.git_diff_request),
+            full,
+            split,
+        })
+        .cloned()
+}
+
+fn find(view: &Workbench) -> Option<native_git_compare_find_ui::CompareFindUi> {
+    view.git_compare_find
+        .get(&CompareViewportOwner::Graph(view.git_diff_request))
+        .cloned()
+}
+
+fn ready(view: &Workbench, index: usize) -> bool {
+    view.git_graph_compare_center
+        && !view.git_diff_loading
+        && !view.git_branch_compare_loading
+        && view.git_graph_compare_selected == Some(index)
+}
+
+fn page(view: &Workbench) -> Option<usize> {
+    view.git_graph_compare_patch.full_page.map(|info| info.page)
+}
+
+pub(super) struct Scenario {
+    step: usize,
+    waited: usize,
+}
+
+impl Scenario {
+    pub fn new() -> Self {
+        Self { step: 0, waited: 0 }
+    }
+
+    pub fn tick(
+        &mut self,
+        fixture: &Fixture,
+        entity: &Entity<Workbench>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<bool, String> {
+        let advanced = self
+            .advance(fixture, entity, window, cx)
+            .map_err(|error| format!("step {}: {error}", self.step))?;
+        if advanced {
+            self.step += 1;
+            self.waited = 0;
+        } else {
+            self.waited += 1;
+            if self.waited > 140 {
+                let view = entity.read(cx);
+                return Err(format!("step {} timed out: selected={:?} page={:?} history={:?} history_loaded={} history_loading={} graph_cache={} graph_open={} tab_open={} pane={:?} viewport={:?} graph_bounds={:?} preview_loading={} branch_loading={} diff={:?}",
+                    self.step, view.git_graph_compare_selected, page(view), view.git_history_error,
+                    view.git_history.is_some(), view.git_history_loading, view.git_graph_render_cache.is_some(),
+                    view.git_graph_center_open, view.git_history_tab_open, view.mixed_panes.active_in(PaneSlot::Primary),
+                    window.viewport_size(), view.git_center_graph_scroll.0.borrow().base_handle.bounds(),
+                    view.git_diff_loading, view.git_branch_compare_loading,
+                    view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
+            }
+        }
+        Ok(self.step >= 18)
+    }
+
+    fn advance(
+        &self,
+        fixture: &Fixture,
+        entity: &Entity<Workbench>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<bool, String> {
+        let view = entity.read(cx);
+        match self.step {
+            0 => {
+                require(
+                    view.runtime_bridge.is_none()
+                        && view.session_store.is_none()
+                        && view.native_settings_store.is_none(),
+                    "fixture was not isolated",
+                )?;
+                entity.update(cx, |view, cx| view.open_center_git_graph(cx));
+            }
+            1 => {
+                if view.git_history_loading || view.git_history.is_none() {
+                    return Ok(false);
+                }
+                let Some(cache) = &view.git_graph_render_cache else {
+                    return Ok(false);
+                };
+                require(
+                    cache
+                        .prepared
+                        .rows
+                        .first()
+                        .is_some_and(|row| row.commit.oid == fixture.target),
+                    "expected target at top of Graph",
+                )?;
+                let bounds = view.git_center_graph_scroll.0.borrow().base_handle.bounds();
+                if bounds.size.height < px(28.) || bounds.size.width < px(100.) {
+                    return Ok(false);
+                }
+                click(
+                    gpui::point(bounds.left() + px(70.), bounds.top() + px(14.)),
+                    window,
+                    cx,
+                );
+            }
+            2 => {
+                if !ready(view, 0) {
+                    return Ok(false);
+                }
+                let comparison = view
+                    .git_branch_comparison
+                    .as_ref()
+                    .ok_or("missing commit comparison")?;
+                require(
+                    comparison.target_oid == fixture.target && comparison.files.len() == 2,
+                    "commit comparison snapshot wrong",
+                )?;
+                require(
+                    view.git_diff.as_ref().is_some_and(|text| {
+                        text.contains("NEEDLE")
+                            && !text.contains("small unique")
+                            && !text.contains("dirty worktree")
+                    }),
+                    "selected patch not isolated",
+                )?;
+                require(
+                    view.git_graph_compare_patch.full_deferred(),
+                    "full projection was not lazy",
+                )?;
+                if viewport(view, false, false).is_none() {
+                    return Ok(false);
+                }
+                println!("PASS real Workbench Graph row click, automatic first-file selection and lazy patch");
+                entity.update(cx, |view, cx| {
+                    view.git_graph_compare_full = true;
+                    view.git_graph_compare_split = true;
+                    view.ensure_graph_full_preview(cx);
+                    cx.notify();
+                });
+            }
+            3 => {
+                if page(view) != Some(0) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                let bounds = vp.horizontal.viewport_bounds();
+                if bounds.size.height < px(50.) || bounds.size.width < px(80.) {
+                    return Ok(false);
+                }
+                click(
+                    gpui::point(bounds.left() + px(65.), bounds.top() + px(32.)),
+                    window,
+                    cx,
+                );
+                key("ctrl-f", window, cx);
+            }
+            4 => {
+                let Some(find) = find(view) else {
+                    return Ok(false);
+                };
+                if !find.is_visible() || !find.input.focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                for letter in ["n", "e", "e", "d", "l", "e"] {
+                    key(letter, window, cx);
+                }
+            }
+            5 => {
+                if page(view) != Some(1) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true)
+                    || vp.search_count() != (1, 1)
+                {
+                    return Ok(false);
+                }
+                require(
+                    vp.search_ranges(7, CompareFindLane::Left) == vec![(7..13, true)],
+                    "incorrect left hit",
+                )?;
+                require(
+                    vp.search_ranges(7, CompareFindLane::Right) == vec![(7..13, true)],
+                    "incorrect right hit",
+                )?;
+                require(
+                    find.input.focus_handle(cx).is_focused(window),
+                    "search focus lost on real automatic page load",
+                )?;
+                println!(
+                    "PASS real Workbench cross-page Ctrl+F and precise shared context highlight"
+                );
+                key("enter", window, cx);
+            }
+            6 => {
+                if page(view) != Some(8) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("2/3".into(), true)
+                    || vp.search_count() != (1, 2)
+                {
+                    return Ok(false);
+                }
+                key("enter", window, cx);
+            }
+            7 => {
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("3/3".into(), true)
+                    || vp.search_count() != (2, 2)
+                {
+                    return Ok(false);
+                }
+                entity.update(cx, |view, cx| {
+                    view.git_graph_compare_split = false;
+                    cx.notify();
+                });
+            }
+            8 => {
+                let (Some(vp), Some(find)) = (viewport(view, true, false), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("3/3".into(), true)
+                    || vp.search_count() != (2, 2)
+                {
+                    return Ok(false);
+                }
+                require(
+                    find.input.focus_handle(cx).is_focused(window),
+                    "layout toggle lost focus",
+                )?;
+                key("shift-enter", window, cx);
+            }
+            9 => {
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                if vp.search_count() != (1, 2) {
+                    return Ok(false);
+                }
+                key("shift-enter", window, cx);
+            }
+            10 => {
+                if page(view) != Some(1) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (viewport(view, true, false), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true) {
+                    return Ok(false);
+                }
+                println!("PASS real Workbench Enter/Shift+Enter and unified layout ordinal");
+                let bounds = view
+                    .git_graph_compare_files_scroll
+                    .0
+                    .borrow()
+                    .base_handle
+                    .bounds();
+                let y = native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT * 1.5;
+                require(bounds.size.height > px(y), "second file not visible")?;
+                click(
+                    gpui::point(bounds.left() + px(50.), bounds.top() + px(y)),
+                    window,
+                    cx,
+                );
+            }
+            11 => {
+                if !ready(view, 1) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                require(
+                    view.git_diff.as_ref().is_some_and(|text| {
+                        text.contains("small unique") && !text.contains("NEEDLE")
+                    }),
+                    "wrong second file patch",
+                )?;
+                require(
+                    vp.search_count() == (0, 0) && find(view).is_some_and(|f| !f.is_visible()),
+                    "search leaked across file switch",
+                )?;
+                let bounds = view
+                    .git_graph_compare_files_scroll
+                    .0
+                    .borrow()
+                    .base_handle
+                    .bounds();
+                click(
+                    gpui::point(
+                        bounds.left() + px(50.),
+                        bounds.top() + px(native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT * 0.5),
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            12 => {
+                if !ready(view, 0) || page(view) != Some(1) {
+                    return Ok(false);
+                }
+                require(
+                    find(view).is_some_and(|f| !f.is_visible()),
+                    "cached file restored stale search",
+                )?;
+                window.resize(size(px(900.), px(680.)));
+                entity.update(cx, |view, cx| {
+                    view.git_graph_compare_full = false;
+                    cx.notify();
+                });
+            }
+            13 => {
+                let Some(vp) = viewport(view, false, false) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.horizontal.viewport_bounds().size.width > px(80.),
+                    "narrow diff viewport collapsed",
+                )?;
+                entity.update(cx, |view, cx| {
+                    view.git_graph_compare_split = true;
+                    cx.notify();
+                });
+            }
+            14 => {
+                let Some(vp) = viewport(view, false, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.horizontal.viewport_bounds().size.width > px(80.),
+                    "narrow split patch collapsed",
+                )?;
+                println!("PASS real Workbench native file clicks, cached page, narrow layout and all four modes");
+                entity.update(cx, |view, cx| {
+                    view.close_center_branch_compare(cx);
+                    view.compare_git_graph_center_branch(
+                        "fixture-base".into(),
+                        CompareDirection::SelectedToCurrent,
+                        view.workspace_generation,
+                        cx,
+                    );
+                });
+            }
+            15 => {
+                if !ready(view, 0) {
+                    return Ok(false);
+                }
+                let comparison = view
+                    .git_branch_comparison
+                    .as_ref()
+                    .ok_or("branch comparison absent")?;
+                require(
+                    comparison.basis
+                        == alera_gpui_desktop::git_branch_compare::ComparisonBasis::BranchTips
+                        && comparison.target_oid == fixture.target
+                        && comparison.files.len() == 2,
+                    "branch comparison did not share correct immutable source",
+                )?;
+                require(
+                    view.git_diff.as_ref().is_some_and(|text| {
+                        text.contains("NEEDLE") && !text.contains("dirty worktree")
+                    }),
+                    "branch patch wrong",
+                )?;
+                println!("PASS real Workbench branch-tip comparison reuses committed navigator");
+                entity.update(cx, |view, cx| {
+                    // Competing async commit/preview requests must not reopen
+                    // the comparison after the tab closes.
+                    for _ in 0..32 {
+                        view.preview_git_graph_commit(fixture.target.clone(), cx);
+                    }
+                    view.close_center_git_graph(cx);
+                });
+            }
+            16 => {
+                require(
+                    !view.git_history_tab_open
+                        && !view.git_graph_compare_center
+                        && view.git_branch_comparison.is_none(),
+                    "closed comparison reappeared",
+                )?;
+                require(
+                    view.git_compare_find
+                        .keys()
+                        .all(|key| !matches!(key, CompareViewportOwner::Graph(_))),
+                    "closed Graph retained find owner",
+                )?;
+                // Ensure background results have time to arrive before the final check.
+            }
+            17 => {
+                require(
+                    !view.git_history_tab_open
+                        && !view.git_graph_compare_center
+                        && view.git_branch_comparison.is_none(),
+                    "late worker reopened closed Graph",
+                )?;
+                if self.waited < 8 {
+                    return Ok(false);
+                }
+                fixture.verify_untouched()?;
+                println!("PASS real Workbench close during request burst; HEAD, Git index and dirty files unchanged");
+            }
+            _ => return Err("invalid smoke step".into()),
+        }
+        Ok(true)
+    }
+}

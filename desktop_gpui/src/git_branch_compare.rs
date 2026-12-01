@@ -20,6 +20,7 @@ pub enum CompareDirection {
 pub enum ComparisonBasis {
     MergeBase,
     BranchTips,
+    CommitParent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +60,12 @@ pub struct BranchFileComparison {
 
 impl BranchFileComparison {
     pub fn title(&self) -> String {
+        if self.basis == ComparisonBasis::CommitParent {
+            return format!(
+                "{}: {} ({})",
+                self.target_branch, self.selected_branch, self.source_branch
+            );
+        }
         format!(
             "{} -> {} ({})",
             self.source_branch,
@@ -66,11 +73,21 @@ impl BranchFileComparison {
             match self.basis {
                 ComparisonBasis::MergeBase => "merge-base..target",
                 ComparisonBasis::BranchTips => "committed tips",
+                ComparisonBasis::CommitParent => "first parent",
             }
         )
     }
 
     pub fn summary(&self) -> String {
+        if self.basis == ComparisonBasis::CommitParent {
+            return format!(
+                "Commit {}\n{}\nSource: {}\nChanged files: {}\nRead only - no branch switch",
+                self.target_oid,
+                self.selected_branch,
+                self.source_branch,
+                self.files.len()
+            );
+        }
         format!(
             "Compare: {}\nMerge base: {}\nSource: {}\nTarget: {}\nTarget: {} ahead / {} behind\nChanged files: {}\nRead only - no branch switch",
             self.title(), self.merge_base_oid, self.source_oid, self.target_oid,
@@ -246,6 +263,81 @@ fn compare_branch_files_with_basis(
     })
 }
 
+/// Compare the selected immutable commit against its first parent, exactly
+/// like the existing Git Graph commit preview. Root commits use an empty tree.
+/// This is independent of the checked-out branch, index and working files.
+pub fn compare_commit_files(root: &Path, sha: &str) -> Result<BranchFileComparison, String> {
+    const MAX_COMMIT_FILES: usize = 8192;
+    if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid full commit ID".into());
+    }
+    let repo = repo_at(root)?;
+    let target = repo
+        .find_commit(Oid::from_str(sha).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    let parent = if target.parent_count() == 0 {
+        None
+    } else {
+        Some(target.parent(0).map_err(|error| error.to_string())?)
+    };
+    let source_tree = parent
+        .as_ref()
+        .map(|commit| commit.tree())
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let target_tree = target.tree().map_err(|error| error.to_string())?;
+    let mut diff = repo
+        .diff_tree_to_tree(source_tree.as_ref(), Some(&target_tree), None)
+        .map_err(|error| error.to_string())?;
+    if diff.deltas().len() <= 512 {
+        let mut options = DiffFindOptions::new();
+        options.renames(true).rename_limit(200);
+        diff.find_similar(Some(&mut options))
+            .map_err(|error| error.to_string())?;
+    }
+    if diff.deltas().len() > MAX_COMMIT_FILES {
+        return Err(format!(
+            "Too many changed files for commit comparison (limit {MAX_COMMIT_FILES})"
+        ));
+    }
+    let files = diff
+        .deltas()
+        .map(|item| ComparedFile {
+            old_path: item.old_file().path().map(Path::to_path_buf),
+            new_path: item.new_file().path().map(Path::to_path_buf),
+            status: status(item.status()),
+        })
+        .collect();
+    let source_oid = parent
+        .as_ref()
+        .map(|commit| commit.id().to_string())
+        .unwrap_or_default();
+    let source_branch = if source_oid.is_empty() {
+        "empty tree".to_owned()
+    } else {
+        format!("parent {}", &source_oid[..8])
+    };
+    Ok(BranchFileComparison {
+        current_branch: String::new(),
+        selected_branch: target
+            .summary()
+            .ok()
+            .flatten()
+            .unwrap_or("(no subject)")
+            .to_owned(),
+        direction: CompareDirection::CurrentToSelected,
+        basis: ComparisonBasis::CommitParent,
+        merge_base_oid: source_oid.clone(),
+        source_oid,
+        source_branch,
+        target_oid: target.id().to_string(),
+        target_branch: format!("commit {}", &sha[..8]),
+        ahead: 0,
+        behind: 0,
+        files,
+    })
+}
+
 /// Resolve the Graph's source-control scope without escaping the active workspace.
 pub fn range_comparison_root(workspace: &Path, scope: Option<&str>) -> Result<PathBuf, String> {
     let workspace = dunce::canonicalize(workspace).map_err(|e| e.to_string())?;
@@ -352,6 +444,12 @@ pub fn original_compared_file(
     if !safe_git_path(path) {
         return Err("Unsafe Git comparison path".into());
     }
+    if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+        return Ok(format!(
+            "{}\n(New file; no original at comparison source)",
+            path.display()
+        ));
+    }
     let repo = repo_at(root)?;
     let source = repo
         .find_commit(
@@ -400,6 +498,9 @@ pub fn open_compared_original_snapshot(
     if !safe_git_path(path) {
         return Err("Unsafe comparison original path".into());
     }
+    if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+        return Err("Root commit has no source original to open".into());
+    }
     if comparison.source_oid.len() != 40
         || !comparison
             .source_oid
@@ -435,15 +536,58 @@ pub fn open_compared_original_snapshot(
         content,
         revision_label: Some(format!(
             "{} {}",
-            if comparison.basis == ComparisonBasis::MergeBase {
-                "MERGE BASE"
-            } else {
-                "SOURCE"
+            match comparison.basis {
+                ComparisonBasis::MergeBase => "MERGE BASE",
+                ComparisonBasis::BranchTips => "SOURCE",
+                ComparisonBasis::CommitParent => "PARENT",
             },
             &comparison.source_oid[..8]
         )),
     })
 }
+fn matches_delta(selected: &ComparedFile, delta: &git2::DiffDelta<'_>) -> bool {
+    selected.old_path.as_deref() == delta.old_file().path()
+        && selected.new_path.as_deref() == delta.new_file().path()
+        && selected.status == status(delta.status())
+}
+
+/// Restrict the second tree diff to the already captured exact file paths.
+/// Rename detection was done while listing the comparison: don't accidentally
+/// turn its intentionally separate additions/deletions into local renames.
+/// For a captured rename, reconstitute that exact pair and verify its status.
+/// File/directory collisions or ambiguous pairs retain the full-tree fallback.
+fn scoped_file_diff<'repo>(
+    repo: &'repo Repository,
+    source: Option<&git2::Tree<'_>>,
+    target: &git2::Tree<'_>,
+    selected: &ComparedFile,
+) -> Result<Option<git2::Diff<'repo>>, String> {
+    let Some(first) = selected.old_path.as_deref().or(selected.new_path.as_deref()) else {
+        return Ok(None);
+    };
+    let mut options = DiffOptions::new();
+    options.context_lines(3).disable_pathspec_match(true).pathspec(first);
+    if let Some(second) = selected.new_path.as_deref().filter(|path| *path != first) {
+        options.pathspec(second);
+    }
+    let mut diff = repo
+        .diff_tree_to_tree(source, Some(target), Some(&mut options))
+        .map_err(|error| error.to_string())?;
+    if selected.status == "R" && diff.deltas().len() <= 512 {
+        let mut find = DiffFindOptions::new();
+        find.renames(true).rename_limit(200);
+        diff.find_similar(Some(&mut find))
+            .map_err(|error| error.to_string())?;
+    }
+    if diff.deltas().len() == 1
+        && diff.get_delta(0).is_some_and(|delta| matches_delta(selected, &delta))
+    {
+        Ok(Some(diff))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Show the patch for a selected file using the captured immutable Git trees.
 /// The result is bounded and never operates on the current index/workdir.
 pub fn diff_compared_file(
@@ -451,6 +595,45 @@ pub fn diff_compared_file(
     comparison: &BranchFileComparison,
     index: usize,
 ) -> Result<String, String> {
+    diff_compared_file_impl(root, comparison, index, true)
+}
+
+/// A queued preview checks cancellation before opening Git and between
+/// synchronous stages, as well as during patch output. No partial result is
+/// returned to the caller after cancellation.
+pub fn diff_compared_file_cancellable(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String, String> {
+    diff_compared_file_checked(root, comparison, index, true, || {
+        cancel.load(std::sync::atomic::Ordering::Acquire)
+    })
+}
+
+fn diff_compared_file_impl(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    scoped: bool,
+) -> Result<String, String> {
+    diff_compared_file_checked(root, comparison, index, scoped, || false)
+}
+
+fn diff_compared_file_checked(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    scoped: bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<String, String> {
+    let check = || if cancelled() {
+        Err("Committed preview cancelled".to_owned())
+    } else {
+        Ok(())
+    };
+    check()?;
     let selected = comparison
         .files
         .get(index)
@@ -464,43 +647,53 @@ pub fn diff_compared_file(
         }
     }
     let repo = repo_at(root)?;
-    let source = repo
-        .find_commit(
-            Oid::from_str(&comparison.source_oid).map_err(|_| "Invalid comparison source ID")?,
-        )
-        .and_then(|commit| commit.tree())
-        .map_err(|error| error.to_string())?;
+    let source =
+        if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+            None
+        } else {
+            Some(
+                repo.find_commit(
+                    Oid::from_str(&comparison.source_oid)
+                        .map_err(|_| "Invalid comparison source ID")?,
+                )
+                .and_then(|commit| commit.tree())
+                .map_err(|error| error.to_string())?,
+            )
+        };
     let target = repo
         .find_commit(
             Oid::from_str(&comparison.target_oid).map_err(|_| "Invalid comparison target ID")?,
         )
         .and_then(|commit| commit.tree())
         .map_err(|error| error.to_string())?;
-    let mut options = DiffOptions::new();
-    options.context_lines(3);
-    let mut diff = repo
-        .diff_tree_to_tree(Some(&source), Some(&target), Some(&mut options))
-        .map_err(|error| error.to_string())?;
-    if diff.deltas().len() <= 512 {
-        let mut find = DiffFindOptions::new();
-        find.renames(true).rename_limit(200);
-        diff.find_similar(Some(&mut find))
-            .map_err(|error| error.to_string())?;
-    }
-    // Filter the final full-tree diff by exact delta identity, not pathspec.
-    // Pathspec loses rename identity and can inadvertently combine two files.
-    let same_file = |old: Option<&Path>, new: Option<&Path>, delta_status: Delta| {
-        selected.old_path.as_deref() == old
-            && selected.new_path.as_deref() == new
-            && selected.status == status(delta_status)
+    check()?;
+    let narrow = if scoped {
+        scoped_file_diff(&repo, source.as_ref(), &target, selected)?
+    } else {
+        None
     };
-    if !diff.deltas().any(|item| {
-        same_file(
-            item.old_file().path(),
-            item.new_file().path(),
-            item.status(),
-        )
-    }) {
+    check()?;
+    let diff = if let Some(diff) = narrow {
+        diff
+    } else {
+        // Preserve the exact original semantics if the literal path filter
+        // couldn't reproduce the captured delta (e.g. file/directory changes).
+        let mut options = DiffOptions::new();
+        options.context_lines(3);
+        let mut diff = repo
+            .diff_tree_to_tree(source.as_ref(), Some(&target), Some(&mut options))
+            .map_err(|error| error.to_string())?;
+        check()?;
+        if diff.deltas().len() <= 512 {
+            let mut find = DiffFindOptions::new();
+            find.renames(true).rename_limit(200);
+            diff.find_similar(Some(&mut find))
+                .map_err(|error| error.to_string())?;
+        }
+        diff
+    };
+    check()?;
+    if !diff.deltas().any(|delta| matches_delta(selected, &delta)) {
         return Err("Comparison file changed; refresh before preview".into());
     }
     let mut result = format!(
@@ -510,12 +703,11 @@ pub fn diff_compared_file(
         selected.status
     );
     let mut truncated = false;
-    diff.print(DiffFormat::Patch, |delta, _, line| {
-        if !same_file(
-            delta.old_file().path(),
-            delta.new_file().path(),
-            delta.status(),
-        ) {
+    let printed = diff.print(DiffFormat::Patch, |delta, _, line| {
+        if cancelled() {
+            return false;
+        }
+        if !matches_delta(selected, &delta) {
             return true;
         }
         if result.len() >= MAX_PREVIEW_BYTES {
@@ -534,12 +726,219 @@ pub fn diff_compared_file(
         result.push_str(&content[..boundary]);
         truncated |= boundary < content.len();
         true
-    })
-    .map_err(|error| error.to_string())?;
+    });
+    check()?;
+    printed.map_err(|error| error.to_string())?;
     if truncated {
         result.push_str("\n... preview truncated");
     }
     Ok(result)
+}
+
+const MAX_FULL_FILE_BYTES: usize = 256 * 1024;
+const MAX_PAGED_FULL_FILE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Load the exact committed text on one side of the selected delta. Missing
+/// sides are represented only by an explicit add/delete or root comparison.
+fn committed_comparison_text(
+    repo: &Repository,
+    oid: &str,
+    path: Option<&Path>,
+    max_bytes: usize,
+) -> Result<String, String> {
+    let path = path.ok_or("Comparison has no committed file path")?;
+    if !safe_git_path(path) {
+        return Err("Unsafe Git comparison path".into());
+    }
+    let tree = repo
+        .find_commit(Oid::from_str(oid).map_err(|error| error.to_string())?)
+        .and_then(|commit| commit.tree())
+        .map_err(|error| error.to_string())?;
+    let entry = tree.get_path(path).map_err(|error| error.to_string())?;
+    if !matches!(entry.filemode(), 0o100644 | 0o100755) {
+        return Err("Full-file preview requires regular committed text files".into());
+    }
+    let limit_error = || format!("Committed file exceeds {} KiB full-file preview limit", max_bytes / 1024);
+    // Check object metadata before inflating an arbitrarily large blob.
+    let (size, kind) = repo.odb().and_then(|odb| odb.read_header(entry.id()))
+        .map_err(|error| error.to_string())?;
+    if kind != git2::ObjectType::Blob {
+        return Err("Full-file preview requires regular committed text files".into());
+    }
+    if size > max_bytes {
+        return Err(limit_error());
+    }
+    let blob = repo.find_blob(entry.id()).map_err(|error| error.to_string())?;
+    if blob.content().len() > max_bytes {
+        return Err(limit_error());
+    }
+    if blob.is_binary() || blob.content().contains(&0) {
+        return Err("Committed file is binary; use Differences only".into());
+    }
+    std::str::from_utf8(blob.content())
+        .map(str::to_owned)
+        .map_err(|_| "Committed file is not UTF-8; use Differences only".into())
+}
+
+/// Read both immutable blob versions, then verify the existing patch against
+/// them. Never use HEAD, the index or a working file as a replacement source.
+pub fn full_compared_file(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+) -> Result<crate::git_file_split_diff::GitSplitDiffView, String> {
+    let (old, new) = committed_comparison_texts(root, comparison, index, patch, MAX_FULL_FILE_BYTES, &|| Ok(()))?;
+    crate::git_file_split_diff::expand_git_patch_to_full_file(patch, &old, &new)
+}
+
+/// Keep the legacy bounded whole-file API intact. Graph may opt into paging
+/// using a larger (but still bounded) blob/line budget and the same verifier.
+pub fn full_compared_file_preview(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+    page: Option<usize>,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<crate::git_file_split_diff::FullFilePreview, String> {
+    use crate::git_file_split_diff::{expand_git_patch_to_full_file_window, MAX_FULL_FILE_LINES};
+    let (old, new) = committed_comparison_texts(root, comparison, index, patch, MAX_PAGED_FULL_FILE_BYTES, &check)?;
+    let needs_page = old.len() > MAX_FULL_FILE_BYTES || new.len() > MAX_FULL_FILE_BYTES
+        || old.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES
+        || new.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES;
+    if let Some(page) = page {
+        return expand_git_patch_to_full_file_window(patch, &old, &new, Some(page), check);
+    }
+    if !needs_page {
+        match expand_git_patch_to_full_file_window(patch, &old, &new, None, &check) {
+            // Both sides can fit independently while the aligned row count
+            // exceeds the whole-file viewport limit.
+            Err(error) if error == "Full-file comparison exceeds 8,192 rows; use Differences only" => {}
+            result => return result,
+        }
+    }
+    expand_git_patch_to_full_file_window(patch, &old, &new, Some(0), check)
+}
+
+/// Build a compact verified index only when the larger-file path needs it.
+/// The returned Arc belongs to the exact immutable comparison/file preview.
+pub fn full_compared_file_indexed_preview(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+    page: Option<usize>,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<(crate::git_file_split_diff::FullFilePreview, Option<std::sync::Arc<crate::git_file_split_diff::PagedFullFileIndex>>), String> {
+    use crate::git_file_split_diff::{build_paged_full_file_index, expand_git_patch_to_full_file_window, MAX_FULL_FILE_LINES};
+    let (old, new) = committed_comparison_texts(root, comparison, index, patch, MAX_PAGED_FULL_FILE_BYTES, &check)?;
+    let needs_page = old.len() > MAX_FULL_FILE_BYTES || new.len() > MAX_FULL_FILE_BYTES
+        || old.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES
+        || new.lines().take(MAX_FULL_FILE_LINES + 1).count() > MAX_FULL_FILE_LINES;
+    if page.is_none() && !needs_page {
+        match expand_git_patch_to_full_file_window(patch, &old, &new, None, &check) {
+            Err(error) if error == "Full-file comparison exceeds 8,192 rows; use Differences only" => {}
+            result => return result.map(|preview| (preview, None)),
+        }
+    }
+    let index = std::sync::Arc::new(build_paged_full_file_index(patch, &old, new, &check)?);
+    let preview = index.page(page.unwrap_or(0), &check)?;
+    Ok((preview, Some(index)))
+}
+
+fn committed_comparison_texts(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    patch: &str,
+    max_bytes: usize,
+    check: &impl Fn() -> Result<(), String>,
+) -> Result<(String, String), String> {
+    check()?;
+    let selected = comparison.files.get(index).ok_or("Comparison file index is stale")?;
+    if patch.ends_with("\n... preview truncated") {
+        return Err("Git patch was truncated; full-file preview is unavailable".into());
+    }
+    let repo = repo_at(root)?;
+    let old = if selected.status == "A" {
+        String::new()
+    } else {
+        committed_comparison_text(&repo, &comparison.source_oid, selected.old_path.as_deref(), max_bytes)?
+    };
+    check()?;
+    let new = if selected.status == "D" {
+        String::new()
+    } else {
+        committed_comparison_text(&repo, &comparison.target_oid, selected.new_path.as_deref(), max_bytes)?
+    };
+    check()?;
+    Ok((old, new))
+}
+
+/// Immutable row projections shared by Graph's production viewport and
+/// native interaction tests. Each layout uses the same selected-file patch.
+#[derive(Clone, Debug, Default)]
+pub struct CommittedFileProjection {
+    pub structured: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitUnifiedPatchRow>>>,
+    pub split_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitSplitDiffRow>>>,
+    pub full_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitSplitDiffRow>>>,
+    pub full_unified_rows: Option<std::sync::Arc<Vec<crate::git_file_split_diff::GitDiffCell>>>,
+    pub full_error: Option<String>,
+    /// The committed blobs have not been requested yet. This is not an error.
+    pub full_deferred: bool,
+}
+
+impl CommittedFileProjection {
+    pub fn new(
+        patch: &str,
+        full: Result<crate::git_file_split_diff::GitSplitDiffView, String>,
+    ) -> Self {
+        Self::differences(patch).with_full(full)
+    }
+
+    /// Build only the changed rows and hunk metadata. Full-file work is
+    /// intentionally deferred until the user requests it.
+    pub fn differences(patch: &str) -> Self {
+        use crate::git_file_split_diff::{align_git_file_patch, project_unified_patch};
+        use std::sync::Arc;
+        let aligned = align_git_file_patch(patch);
+        let truncated = patch.ends_with("\n... preview truncated");
+        Self {
+            structured: project_unified_patch(patch, &aligned.rows).map(Arc::new),
+            // Preserve the raw truncation warning rather than presenting a
+            // partial last line as an apparently complete two-column patch.
+            split_rows: (!truncated).then(|| Arc::new(aligned.rows)),
+            full_deferred: !truncated,
+            full_error: truncated.then(|| "Git patch was truncated; full-file preview is unavailable".into()),
+            ..Self::default()
+        }
+    }
+
+    /// Upgrade the existing immutable changed-row projection. Arc clones
+    /// retain the exact same split/unified allocations.
+    pub fn with_full(mut self, full: Result<crate::git_file_split_diff::GitSplitDiffView, String>) -> Self {
+        use crate::git_file_split_diff::flatten_full_file_rows;
+        use std::sync::Arc;
+        self.full_deferred = false;
+        self.full_rows = None;
+        self.full_unified_rows = None;
+        self.full_error = None;
+        match full {
+            Ok(full) => {
+                self.full_unified_rows = Some(Arc::new(flatten_full_file_rows(&full)));
+                self.full_rows = Some(Arc::new(full.rows));
+            }
+            Err(error) => self.full_error = Some(error),
+        }
+        self
+    }
+
+    pub fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
+        let full = want_full && self.full_rows.is_some();
+        let split = want_split && (full || self.split_rows.is_some());
+        (full, split)
+    }
 }
 
 #[cfg(test)]

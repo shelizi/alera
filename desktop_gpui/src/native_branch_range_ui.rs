@@ -4,7 +4,7 @@ use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use crate::native_compared_file_ui::{compared_file_row, ComparedFileAction};
 use crate::native_git_graph_compare_ui::CenterBranchPatch;
-use alera_gpui_desktop::git_branch_compare::{compare_branch_range, range_comparison_root};
+use alera_gpui_desktop::git_branch_compare::{compare_branch_range, diff_compared_file, range_comparison_root};
 use std::rc::Rc;
 
 pub(super) struct NativeBranchRangeTab {

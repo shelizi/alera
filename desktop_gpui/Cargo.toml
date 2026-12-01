@@ -16,6 +16,14 @@ required-features = ["native-ui"]
 name = "kit_component_smoke"
 required-features = ["kit-interaction-smoke"]
 
+[[example]]
+name = "git_compare_viewport_smoke"
+required-features = ["kit-interaction-smoke"]
+
+[[example]]
+name = "git_compare_find_smoke"
+required-features = ["kit-interaction-smoke"]
+
 # Deliberately separate from rust/Cargo.toml: Flutter, mobile, and the
 # production CLI/host must not acquire GPUI dependencies in this experiment.
 [workspace]
@@ -26,6 +34,8 @@ default = ["native-ui"]
 native-ui = ["dep:gpui-kit"]
 # Explicit fixture-only access to native input states; no runtime dependencies.
 kit-interaction-smoke = ["native-ui"]
+# Opt-in debug acceptance of the complete Workbench using an owned Git fixture.
+workbench-graph-smoke = ["kit-interaction-smoke"]
 # Explicitly opt-in visual QA build only; never enabled by default or
 # in a release build. The app does not contact the real Host in fixture mode.
 quota-visual-fixture = []

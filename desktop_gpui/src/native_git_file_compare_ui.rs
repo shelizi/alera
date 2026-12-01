@@ -3,61 +3,102 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
+use crate::native_git_compare_find_ui::{CompareFindUi, render_compare_find_toolbar, bind_compare_find_actions};
+use alera_gpui_desktop::git_compare_search::{CompareFindLane, CompareSearchDocument};
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_compare_body, render_compare_fold_row, render_active_compare_row, render_searchable_compare_cell};
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, GitDiffCell, GitDiffCellKind, GitSplitDiffRow,
+    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, split_context_folds, unified_context_folds, split_overview_kinds, unified_overview_kinds, CompareOverviewKind, CompareDisplayRow, GitDiffCell, GitSplitDiffRow, GitUnifiedPatchRow, project_unified_patch, patch_change_starts, patch_overview_kinds,
 };
 use alera_gpui_desktop::native_i18n::tr;
 
-fn render_git_compare_cell(cell: Option<&GitDiffCell>) -> gpui::AnyElement {
-    let (line, content, background, ink) = match cell {
-        Some(cell) => {
-            let background = match cell.kind {
-                GitDiffCellKind::Context => BG,
-                GitDiffCellKind::Removed => 0x3a282d,
-                GitDiffCellKind::Added => 0x183b30,
-            };
-            (cell.line.to_string(), cell.text.clone(), background, TEXT)
-        }
-        None => (String::new(), String::new(), PANEL, MUTED),
-    };
-    div()
-        .flex_1()
-        .min_w_0()
-        .h(px(24.0))
-        .flex()
-        .items_center()
-        .gap_1()
-        .bg(rgb(background))
-        .child(
-            div()
-                .w(px(48.0))
-                .flex_shrink_0()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .flex()
-                .justify_end()
-                .child(line),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_family("Consolas")
-                .text_sm()
-                .text_color(rgb(ink))
-                .child(content),
-        )
-        .into_any_element()
-}
-
 impl Workbench {
+    fn compare_viewport<'a>(
+        &mut self,
+        key: CompareViewportKey,
+        changes: impl FnOnce() -> Vec<usize>,
+        source_len: usize,
+        folds: impl FnOnce() -> Vec<std::ops::Range<usize>>,
+        kinds: impl FnOnce() -> Vec<CompareOverviewKind>,
+        document: CompareSearchDocument,
+        cells: impl Iterator<Item = &'a GitDiffCell>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> CompareViewport {
+        self.git_compare_viewports.entry(key).or_insert_with(|| {
+            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds(), kinds(), cx.focus_handle()).with_search_document(document)
+        }).clone()
+    }
+
+    fn compare_find(&mut self, key: CompareViewportKey, viewport: &CompareViewport, window: &mut Window, cx: &mut Context<Self>) -> CompareFindUi {
+        let find = self.git_compare_find.entry(key.owner).or_insert_with(|| CompareFindUi::new(self.settings_menu_locale, cx)).clone();
+        if let CompareViewportOwner::Graph(ticket) = key.owner {
+            let patch = self.git_graph_compare_patch.clone();
+            if key.full && self.git_graph_compare_full && ticket == self.git_diff_request {
+                if let (Some(page), Some(index)) = (patch.full_page, patch.full_index.as_ref()) {
+                    let target = find.refresh_paged(index.clone(), page.page, viewport, window, cx);
+                    self.request_graph_search_page(target, &patch, self.workspace_generation, ticket, cx);
+                    return find;
+                }
+            }
+        }
+        find.refresh(viewport, window, cx);
+        find
+    }
+
+    fn render_compare_navigation(
+        &self,
+        viewport: &CompareViewport,
+        find: &CompareFindUi,
+        scope: &str,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let count = viewport.changes.len();
+        let selected = viewport.selected.get().map_or(0, |index| index + 1);
+        let previous = viewport.clone();
+        let next = viewport.clone();
+        let all_folds = viewport.clone();
+        let show_find = find.clone();
+        div().h(px(28.)).flex_shrink_0().flex().items_center().gap_2().px_2()
+            .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
+            .child(div().text_xs().text_color(rgb(MUTED))
+                .child(format!("{} {selected}/{count}", tr(locale, "Difference"))))
+            .child(native_components::compact_action(
+                format!("compare-prev-{scope}"), tr(locale, "Previous difference"), previous.target(false).is_some(),
+            ).on_click(cx.listener(move |_, _, window, cx| {
+                window.focus(&previous.focus, cx);
+                previous.navigate(false);
+                cx.notify();
+            })))
+            .child(native_components::compact_action(
+                format!("compare-next-{scope}"), tr(locale, "Next difference"), next.target(true).is_some(),
+            ).on_click(cx.listener(move |_, _, window, cx| {
+                window.focus(&next.focus, cx);
+                next.navigate(true);
+                cx.notify();
+            })))
+            .child(native_components::compact_action(format!("compare-find-show-{scope}"), tr(locale, "Find in comparison"), true).on_click(cx.listener(move |_, _, window, cx| {
+                show_find.show(window, cx);
+                cx.notify();
+            })))
+            .when(viewport.has_folds(), |bar| bar.child(native_components::compact_action(
+                format!("compare-fold-all-{scope}"),
+                tr(locale, if all_folds.all_expanded() { "Collapse all unchanged" } else { "Expand all unchanged" }),
+                true,
+            ).on_click(cx.listener(move |_, _, _, cx| {
+                all_folds.toggle_all_folds();
+                cx.notify();
+            }))))
+            .into_any_element()
+    }
+
     fn render_git_file_split_table(
         &mut self,
         full: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let rows = if full {
@@ -65,193 +106,205 @@ impl Workbench {
         } else {
             self.git_file_compare_rows.clone()
         };
-        self.render_git_file_split_rows(rows, full, false, "dialog".into(), cx)
+        self.render_git_file_split_rows(
+            rows, full, false, CompareViewportOwner::Dialog(self.git_file_compare_ticket), window, cx,
+        )
     }
 
-    fn render_git_file_split_rows(
+    pub(super) fn render_git_file_split_rows(
         &mut self,
         rows: Arc<Vec<GitSplitDiffRow>>,
         full: bool,
         embedded: bool,
-        scope: String,
+        owner: CompareViewportOwner,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let count = rows.len();
-        div()
-            .id(format!("git-file-compare-split-table-{scope}"))
+        let key = CompareViewportKey { owner, full, split: true };
+        let scope = key.scope();
+        let viewport = self.compare_viewport(
+            key,
+            || split_change_starts(&rows),
+            rows.len(),
+            || if full { split_context_folds(&rows) } else { Vec::new() },
+            || split_overview_kinds(&rows),
+            CompareSearchDocument::Split(rows.clone()),
+            rows.iter().flat_map(|row| [&row.old, &row.new].into_iter().flatten()),
+            window,
+            cx,
+        );
+        let find = self.compare_find(key, &viewport, window, cx);
+        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
+        let horizontal = viewport.horizontal.clone();
+        let display_rows = viewport.rows();
+        let fold_view = viewport.clone();
+        let active_viewport = viewport.clone();
+        let fold_scope = scope.clone();
+        let locale = self.settings_menu_locale;
+        let list = gpui::uniform_list(
+            format!("git-compare-{scope}-split"),
+            display_rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|index| display_rows.get(index)).map(|display| {
+                    let (source, row) = match *display {
+                        CompareDisplayRow::Source(index) => (index, &rows[index]),
+                        CompareDisplayRow::Fold { start, len, expanded } => {
+                            let fold_view = fold_view.clone();
+                            return render_compare_fold_row(
+                                format!("compare-fold-{fold_scope}-{start}"),
+                                tr(locale, if expanded { "Hide unchanged lines" } else { "Show unchanged lines" }),
+                                len, expanded,
+                                cx.listener(move |_, _, _, cx| {
+                                    fold_view.toggle_fold(start);
+                                    cx.notify();
+                                }),
+                            );
+                        }
+                    };
+                    if let Some(label) = row.label.as_ref() {
+                        div().h(px(COMPARE_ROW_HEIGHT)).bg(rgb(0x28364a))
+                            .flex().items_center().px_3().text_xs().text_color(rgb(TEXT))
+                            .min_w_0().truncate().child(label.clone()).into_any_element()
+                    } else {
+                        let content = div().h(px(COMPARE_ROW_HEIGHT)).flex().flex_1().min_w_0().items_center()
+                            .child(render_searchable_compare_cell(row.old.as_ref(), &horizontal, false, &active_viewport.search_ranges(source, CompareFindLane::Left)))
+                            .child(div().w(px(COMPARE_DIVIDER)).h_full().flex_shrink_0().bg(rgb(BORDER)))
+                            .child(render_searchable_compare_cell(row.new.as_ref(), &horizontal, false, &active_viewport.search_ranges(source, CompareFindLane::Right)))
+                            .into_any_element();
+                        render_active_compare_row(content, active_viewport.source_is_selected(source))
+                    }
+                }).collect::<Vec<_>>()
+            }),
+        );
+        let root = div().id(format!("git-file-compare-split-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
-            .when(!embedded, |node| node.h(px(418.0)))
-            .flex()
-            .flex_col()
-            .bg(rgb(BG))
+            .when(!embedded, |node| node.h(px(418.)))
+            .flex().flex_col().min_w_0().bg(rgb(BG))
+            .child(navigation)
+            .child(find_bar)
             .child(
-                div()
-                    .h(px(28.0))
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .bg(rgb(TOOLBAR))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .px_2()
-                            .child("Committed reference · old"),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .px_2()
-                            .border_l_1()
-                            .border_color(rgb(BORDER))
-                            .child("Current working file · new"),
-                    ),
+                div().h(px(28.)).flex_shrink_0().flex().items_center()
+                    .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
+                    .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
+                        .child(if matches!(owner, CompareViewportOwner::Graph(_)) {
+                            "Committed source \u{00b7} old"
+                        } else { "Committed reference \u{00b7} old" }))
+                    .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
+                        .border_l_1().border_color(rgb(BORDER))
+                        .child(if matches!(owner, CompareViewportOwner::Graph(_)) {
+                            "Committed target \u{00b7} new"
+                        } else { "Current working file \u{00b7} new" })),
             )
-            .child(
-                gpui::uniform_list(
-                    format!(
-                        "git-compare-{scope}-{}-split",
-                        if full { "full" } else { "diff" }
-                    ),
-                    count,
-                    cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                        range
-                            .filter_map(|index| rows.get(index))
-                            .map(|row| {
-                                if let Some(label) = row.label.as_ref() {
-                                    div()
-                                        .h(px(24.0))
-                                        .bg(rgb(0x28364a))
-                                        .flex()
-                                        .items_center()
-                                        .px_3()
-                                        .text_xs()
-                                        .text_color(rgb(TEXT))
-                                        .child(label.clone())
-                                        .into_any_element()
-                                } else {
-                                    div()
-                                        .h(px(24.0))
-                                        .flex()
-                                        .items_center()
-                                        .child(render_git_compare_cell(row.old.as_ref()))
-                                        .child(div().w(px(1.0)).h_full().bg(rgb(BORDER)))
-                                        .child(render_git_compare_cell(row.new.as_ref()))
-                                        .into_any_element()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .w_full(),
-            )
-            .into_any_element()
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+        bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
-    fn render_git_file_full_unified(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn render_git_file_full_unified(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.render_git_file_full_unified_rows(
-            self.git_file_compare_full_unified_rows.clone(),
-            false,
-            "dialog".into(),
-            cx,
+            self.git_file_compare_full_unified_rows.clone(), false,
+            CompareViewportOwner::Dialog(self.git_file_compare_ticket), window, cx,
         )
     }
 
-    fn render_git_file_full_unified_rows(
+    pub(super) fn render_git_file_full_unified_rows(
         &mut self,
         rows: Arc<Vec<GitDiffCell>>,
         embedded: bool,
-        scope: String,
+        owner: CompareViewportOwner,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let key = CompareViewportKey { owner, full: true, split: false };
+        let scope = key.scope();
         if rows.is_empty() {
-            return div()
-                .id(format!("git-file-full-unified-empty-{scope}"))
+            return div().id(format!("git-file-full-unified-empty-{scope}"))
                 .when(embedded, |node| node.flex_1().min_h_0())
-                .when(!embedded, |node| node.h(px(418.0)))
-                .p_3()
-                .text_color(rgb(MUTED))
-                .child("Both files are empty")
-                .into_any_element();
+                .when(!embedded, |node| node.h(px(418.)))
+                .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
-        let count = rows.len();
-        div()
-            .id(format!("git-file-full-unified-table-{scope}"))
+        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), CompareSearchDocument::Unified(rows.clone()), rows.iter(), window, cx);
+        let find = self.compare_find(key, &viewport, window, cx);
+        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
+        let horizontal = viewport.horizontal.clone();
+        let display_rows = viewport.rows();
+        let fold_view = viewport.clone();
+        let active_viewport = viewport.clone();
+        let fold_scope = scope.clone();
+        let locale = self.settings_menu_locale;
+        let list = gpui::uniform_list(
+            format!("git-compare-{scope}-unified"),
+            display_rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|index| display_rows.get(index)).map(|display| match *display {
+                    CompareDisplayRow::Source(index) => render_active_compare_row(render_searchable_compare_cell(Some(&rows[index]), &horizontal, true, &active_viewport.search_ranges(index, CompareFindLane::Unified)), active_viewport.source_is_selected(index)),
+                    CompareDisplayRow::Fold { start, len, expanded } => {
+                        let fold_view = fold_view.clone();
+                        render_compare_fold_row(
+                            format!("compare-fold-{fold_scope}-{start}"),
+                            tr(locale, if expanded { "Hide unchanged lines" } else { "Show unchanged lines" }),
+                            len, expanded,
+                            cx.listener(move |_, _, _, cx| {
+                                fold_view.toggle_fold(start);
+                                cx.notify();
+                            }),
+                        )
+                    }
+                }).collect::<Vec<_>>()
+            }),
+        );
+        let root = div().id(format!("git-file-full-unified-table-{scope}"))
             .when(embedded, |node| node.flex_1().min_h_0())
-            .when(!embedded, |node| node.h(px(418.0)))
-            .flex()
-            .flex_col()
-            .bg(rgb(BG))
-            .child(
-                div()
-                    .h(px(28.0))
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .bg(rgb(TOOLBAR))
-                    .border_b_1()
-                    .border_color(rgb(BORDER))
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Complete file · old deletions and new additions · read-only"),
-            )
-            .child(
-                gpui::uniform_list(
-                    format!("git-compare-{scope}-full-unified"),
-                    count,
-                    cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                        range
-                            .filter_map(|index| rows.get(index))
-                            .map(|cell| {
-                                let (marker, background) = match cell.kind {
-                                    GitDiffCellKind::Context => (" ", BG),
-                                    GitDiffCellKind::Removed => ("-", 0x3a282d),
-                                    GitDiffCellKind::Added => ("+", 0x183b30),
-                                };
-                                div()
-                                    .h(px(24.0))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .px_2()
-                                    .bg(rgb(background))
-                                    .font_family("Consolas")
-                                    .text_sm()
-                                    .child(
-                                        div()
-                                            .w(px(48.0))
-                                            .flex_shrink_0()
-                                            .flex()
-                                            .justify_end()
-                                            .text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child(cell.line.to_string()),
-                                    )
-                                    .child(div().w(px(10.0)).text_color(rgb(MUTED)).child(marker))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_color(rgb(TEXT))
-                                            .child(cell.text.clone()),
-                                    )
-                                    .into_any_element()
-                            })
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .w_full(),
-            )
-            .into_any_element()
+            .when(!embedded, |node| node.h(px(418.)))
+            .flex().flex_col().min_w_0().bg(rgb(BG))
+            .child(navigation)
+            .child(find_bar)
+            .child(div().h(px(28.)).flex_shrink_0().flex().items_center().px_3()
+                .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
+                .text_xs().text_color(rgb(MUTED))
+                .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+        bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
+    }
+
+    pub(super) fn render_git_file_patch_unified_rows(
+        &mut self,
+        rows: Arc<Vec<GitUnifiedPatchRow>>,
+        embedded: bool,
+        owner: CompareViewportOwner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let key = CompareViewportKey { owner, full: false, split: false };
+        let scope = key.scope();
+        let viewport = self.compare_viewport(
+            key, || patch_change_starts(&rows), rows.len(), Vec::new,
+            || patch_overview_kinds(&rows), CompareSearchDocument::Patch(rows.clone()), rows.iter().map(|row| &row.cell), window, cx,
+        );
+        let find = self.compare_find(key, &viewport, window, cx);
+        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
+        let horizontal = viewport.horizontal.clone();
+        let active_viewport = viewport.clone();
+        let list = gpui::uniform_list(
+            format!("git-compare-{scope}-patch"),
+            rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                range.filter_map(|index| rows.get(index).map(|row| {
+                    let content = render_searchable_compare_cell(Some(&row.cell), &horizontal, true, &active_viewport.search_ranges(index, CompareFindLane::Unified));
+                    render_active_compare_row(content, active_viewport.source_is_selected(index))
+                })).collect::<Vec<_>>()
+            }),
+        );
+        let root = div().id(format!("git-file-unified-patch-table-{scope}"))
+            .when(embedded, |node| node.flex_1().min_h_0())
+            .when(!embedded, |node| node.h(px(418.)))
+            .flex().flex_col().min_w_0().bg(rgb(BG))
+            .child(navigation)
+            .child(find_bar)
+            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+        bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
     /// A pinned comparison is a snapshot, not the live transient dialog.
@@ -260,6 +313,7 @@ impl Workbench {
     pub(super) fn render_git_file_compare_center_tab(
         &mut self,
         instance: u64,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let Some(tab) = self.git_compare_tabs.get(instance).cloned() else {
@@ -274,7 +328,7 @@ impl Workbench {
         let generation = self.workspace_generation;
         let full = tab.displayed_full();
         let split = tab.split;
-        let scope = format!("pinned-{}", instance);
+        let owner = CompareViewportOwner::Pinned(instance);
         let content = if split {
             self.render_git_file_split_rows(
                 if full {
@@ -284,17 +338,23 @@ impl Workbench {
                 },
                 full,
                 true,
-                scope.clone(),
+                owner,
+                window,
                 cx,
             )
         } else if full {
-            self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, scope, cx)
+            self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, owner, window, cx)
+        } else if let Some(rows) = tab.unified_patch_rows.clone() {
+            self.render_git_file_patch_unified_rows(rows, true, owner, window, cx)
         } else {
             div()
                 .id("pinned-git-compare-unified-patch")
                 .flex_1()
                 .min_h_0()
+                .min_w_0()
                 .overflow_y_scroll()
+                .overflow_x_scroll()
+                .whitespace_nowrap()
                 .bg(rgb(BG))
                 .p_3()
                 .font_family("Consolas")
@@ -468,6 +528,7 @@ impl Workbench {
         ticket: u64,
         requested_path: &str,
         requested_ref: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         if self.workspace_generation != generation || self.git_file_compare_ticket != ticket {
@@ -519,14 +580,19 @@ impl Workbench {
         let full_error = self.git_file_compare_full_error.clone();
         let locale = self.settings_menu_locale;
         let displayed = if valid && split {
-            self.render_git_file_split_table(full, cx)
+            self.render_git_file_split_table(full, window, cx)
         } else if valid && full {
-            self.render_git_file_full_unified(cx)
+            self.render_git_file_full_unified(window, cx)
+        } else if let Some(rows) = self.git_file_compare_patch_rows.clone().filter(|_| valid) {
+            self.render_git_file_patch_unified_rows(rows, false, CompareViewportOwner::Dialog(ticket), window, cx)
         } else {
             div()
                 .id("git-file-compare-unified-patch")
                 .h(px(418.0))
+                .min_w_0()
                 .overflow_y_scroll()
+                .overflow_x_scroll()
+                .whitespace_nowrap()
                 .bg(rgb(BG))
                 .p_3()
                 .font_family("Consolas")
@@ -622,6 +688,8 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Dialog(_)));
+        self.git_compare_find.retain(|owner, _| !matches!(owner, CompareViewportOwner::Dialog(_)));
         self.git_file_compare_ticket = self.git_file_compare_ticket.wrapping_add(1);
         let ticket = self.git_file_compare_ticket;
         let generation = self.workspace_generation;
@@ -632,6 +700,7 @@ impl Workbench {
         self.git_file_compare_full = true;
         self.git_file_compare_rows = Arc::new(Vec::new());
         self.git_file_compare_full_rows = Arc::new(Vec::new());
+        self.git_file_compare_patch_rows = None;
         self.git_file_compare_full_unified_rows = Arc::new(Vec::new());
         self.git_file_compare_full_error = None;
         self.git_file_compare_additions = 0;
@@ -644,7 +713,7 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let dialog_path = relative.display().to_string();
         let locale = self.settings_menu_locale;
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let content = owner
                 .upgrade()
                 .map(|entity| {
@@ -654,6 +723,7 @@ impl Workbench {
                             ticket,
                             &dialog_path,
                             &label,
+                            window,
                             cx,
                         )
                     })
@@ -668,7 +738,7 @@ impl Workbench {
                 .child(content)
         });
         cx.spawn(async move |view, cx| {
-            let (result, aligned, full_flat) = cx
+            let (result, aligned, full_flat, patch_rows) = cx
                 .background_spawn(async move {
                     let result =
                         compare_file_with_git_reference(&root, &relative, branch.as_deref());
@@ -681,7 +751,9 @@ impl Workbench {
                         .ok()
                         .and_then(|diff| diff.full_file.as_ref().ok())
                         .map(flatten_full_file_rows);
-                    (result, aligned, full_flat)
+                    let patch_rows = result.as_ref().ok().zip(aligned.as_ref())
+                        .and_then(|(diff, aligned)| project_unified_patch(&diff.patch, &aligned.rows));
+                    (result, aligned, full_flat, patch_rows)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -689,6 +761,7 @@ impl Workbench {
                 {
                     return;
                 }
+                view.git_file_compare_patch_rows = patch_rows.map(Arc::new);
                 if let Some(aligned) = aligned {
                     view.git_file_compare_additions = aligned.additions;
                     view.git_file_compare_deletions = aligned.deletions;
