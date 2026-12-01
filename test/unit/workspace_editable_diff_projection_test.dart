@@ -142,8 +142,9 @@ void main() {
         baseline: unrelatedBefore,
         current: unrelatedAfter,
       );
-      expect(snapshot.oldSpacers, isEmpty);
-      expect(snapshot.newSpacers, isEmpty);
+      expect(snapshot.oldSpacers, [(afterLine: 0, count: 1)]);
+      expect(snapshot.newSpacers, [(afterLine: -1, count: 1)]);
+      expect(snapshot.visualLineCount, 2);
       expect(snapshot.oldHighlights, [(start: 0, end: 3)]);
       expect(snapshot.newHighlights, [(start: 0, end: 3)]);
       final similar = workspaceEditableDiffSnapshotForTesting(
@@ -250,17 +251,70 @@ void main() {
     expect(result.newHighlights, <({int start, int end})>[(start: 1, end: 3)]);
   });
 
+  test('interior insertion aligns edited lines and character highlights', () {
+    const before = 'alpha = 1;\nbeta = 2;\nend\n';
+    const after = 'alpha = 10;\nlog();\nbeta = 20;\nend\n';
+    final result = workspaceEditableDiffSnapshotForTesting(
+      baseline: before,
+      current: after,
+    );
+    expect(result.oldSpacers, [(afterLine: 0, count: 1)]);
+    expect(result.newSpacers, isEmpty);
+    expect(result.added, 3);
+    expect(result.removed, 2);
+    expect(
+      result.newHighlights,
+      contains((
+        start: after.indexOf('log();'),
+        end: after.indexOf('log();') + 6,
+      )),
+    );
+    final beta = after.indexOf('beta');
+    expect(
+      result.newHighlights.any(
+        (range) => range.start < beta + 4 && range.end > beta,
+      ),
+      isFalse,
+    );
+  });
+
+  test('unrelated replacements keep both real lines and blank partners', () {
+    final result = workspaceEditableDiffSnapshotForTesting(
+      baseline: 'abc\n',
+      current: 'XYZ\n',
+    );
+    expect(result.oldSpacers, [(afterLine: 0, count: 1)]);
+    expect(result.newSpacers, [(afterLine: -1, count: 1)]);
+    expect(result.oldHighlights, [(start: 0, end: 3)]);
+    expect(result.newHighlights, [(start: 0, end: 3)]);
+    expect(result.visualLineCount, 3);
+  });
+
+  test('large changed block keeps matching identifiers after insertions', () {
+    final oldLines = [for (var i = 0; i < 120; i++) 'entry_$i = before_value;'];
+    final newLines = [for (var i = 0; i < 120; i++) 'entry_$i = after_value;'];
+    newLines.insertAll(50, ['log();', 'exit();']);
+    final result = workspaceEditableDiffSnapshotForTesting(
+      baseline: oldLines.join('\n'),
+      current: newLines.join('\n'),
+    );
+    expect(result.oldSpacers, [(afterLine: 49, count: 2)]);
+    expect(result.newSpacers, isEmpty);
+    expect(result.added, 122);
+    expect(result.removed, 120);
+  });
+
   test('large replacement preserves unchanged prefix and suffix anchors', () {
     final leading = [for (var i = 0; i < 200; i++) 'unchanged prefix $i'];
     final trailing = [for (var i = 0; i < 200; i++) 'unchanged suffix $i'];
     final before = [
       ...leading,
-      for (var i = 0; i < 600; i++) 'before name $i',
+      for (var i = 0; i < 600; i++) 'entry_$i = before_value;',
       ...trailing,
     ].join('\n');
     final after = [
       ...leading,
-      for (var i = 0; i < 600; i++) 'after value $i',
+      for (var i = 0; i < 600; i++) 'entry_$i = after_value;',
       ...trailing,
     ].join('\n');
     final result = workspaceEditableDiffSnapshotForTesting(
@@ -588,8 +642,9 @@ void main() {
     );
     expect(result.added, 600);
     expect(result.removed, 600);
-    expect(result.oldSpacers, isEmpty);
-    expect(result.newSpacers, isEmpty);
+    expect(result.oldSpacers, [(afterLine: 599, count: 600)]);
+    expect(result.newSpacers, [(afterLine: -1, count: 600)]);
+    expect(result.visualLineCount, 1200);
     expect(result.oldHighlights, isNotEmpty);
     expect(result.newHighlights, isNotEmpty);
   });
