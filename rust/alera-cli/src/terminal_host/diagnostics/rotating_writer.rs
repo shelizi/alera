@@ -18,6 +18,7 @@ pub struct RotatingFileWriter {
     max_files: usize,
     file: Option<File>,
     written: u64,
+    reported_failure: bool,
 }
 
 impl RotatingFileWriter {
@@ -34,7 +35,30 @@ impl RotatingFileWriter {
             max_files: max_files.max(1),
             file: None,
             written: 0,
+            reported_failure: false,
         }
+    }
+
+    /// Reset the file handle after an IO failure and retry on the next
+    /// record. Record only the first failure in an independent journal.
+    pub(super) fn report_write_failure(&mut self, error: &io::Error) {
+        self.file = None;
+        self.written = 0;
+        if !self.reported_failure {
+            self.reported_failure = true;
+            if let Some(runtime_dir) = self.directory.parent() {
+                super::startup_event(
+                    runtime_dir,
+                    "ERROR",
+                    "runtime-log-write-failed",
+                    &error.to_string(),
+                );
+            }
+        }
+    }
+
+    pub(super) fn clear_write_failure(&mut self) {
+        self.reported_failure = false;
     }
 
     /// Path of the active file (`index` 0) or of a backup.
@@ -89,6 +113,7 @@ impl RotatingFileWriter {
 impl Write for RotatingFileWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.ensure_open()?;
+        // New contenders use startup.log and never touch runtime.log.
         // Rotating only when something is already written keeps a single record
         // larger than the cap from producing an endless run of empty files.
         if self.written > 0 && self.written.saturating_add(buf.len() as u64) > self.max_bytes {

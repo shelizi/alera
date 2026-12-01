@@ -39,9 +39,15 @@ class RotatingLogSink({
     if (_closed) {
       return Future<void>.value();
     }
-    _queue = _queue.then((_) => _writeLine(line)).catchError((Object _) {
-      // A logging failure must stay silent: reporting it through the logger
-      // would recurse straight back into this sink.
+    _queue = _queue.then((_) => _writeLine(line)).catchError((Object _) async {
+      // A failed buffered sink must not remain cached forever. Close it
+      // best-effort so the next queued record can reopen the active path.
+      try {
+        await _closeSink();
+      } catch (_) {
+        // Do not report via Logger: that would recurse into this sink.
+      }
+      _written = 0;
     });
     return _queue;
   }
@@ -55,6 +61,8 @@ class RotatingLogSink({
       await _rotate();
     }
     _sink?.writeln(line);
+    // Persist promptly even if the GUI later exits abnormally.
+    await _sink?.flush();
     _written += bytes;
   }
 
@@ -67,7 +75,12 @@ class RotatingLogSink({
     }
     final active = fileFor(0);
     _written = active.existsSync() ? await active.length() : 0;
-    _sink = active.openWrite(mode: .append);
+    final sink = active.openWrite(mode: .append);
+    // IOSink.done may fail asynchronously even before flush is awaited.
+    unawaited(
+      sink.done.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    );
+    _sink = sink;
   }
 
   Future<void> _rotate() async {
@@ -107,8 +120,11 @@ class RotatingLogSink({
     if (sink == null) {
       return;
     }
-    await sink.flush();
-    await sink.close();
+    try {
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
   }
 
   /// Waits for queued writes to reach the file.

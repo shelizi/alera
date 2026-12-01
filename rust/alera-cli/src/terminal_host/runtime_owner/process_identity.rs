@@ -10,6 +10,9 @@ pub(super) struct ProcessIdentity {
 pub(super) enum ProcessLookup {
     Live(ProcessIdentity),
     Exited,
+    // Windows OpenProcess access denial is not proof that a process exited.
+    #[allow(dead_code)]
+    AccessDenied(String),
     Unknown(String),
 }
 
@@ -22,7 +25,9 @@ impl fmt::Display for ProcessLookup {
                 identity.pid, identity.start_marker
             ),
             ProcessLookup::Exited => formatter.write_str("process has exited"),
-            ProcessLookup::Unknown(reason) => formatter.write_str(reason),
+            ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => {
+                formatter.write_str(reason)
+            }
         }
     }
 }
@@ -44,7 +49,7 @@ pub(super) fn current_process_identity() -> Result<ProcessIdentity, String> {
     match SystemProcessIdentityProbe.lookup(pid) {
         ProcessLookup::Live(identity) => Ok(identity),
         ProcessLookup::Exited => Err(format!("current process {pid} was not found")),
-        ProcessLookup::Unknown(reason) => Err(format!(
+        ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => Err(format!(
             "current process {pid} identity could not be read: {reason}"
         )),
     }
@@ -92,7 +97,9 @@ mod platform {
                 ));
             }
             ProcessLookup::Exited => return Ok(()),
-            ProcessLookup::Unknown(reason) => return Err(reason),
+            ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => {
+                return Err(reason)
+            }
         }
         let result = unsafe { libc::kill(identity.pid as libc::pid_t, libc::SIGTERM) };
         if result == 0 {
@@ -203,7 +210,9 @@ mod platform {
                 ));
             }
             ProcessLookup::Exited => return Ok(()),
-            ProcessLookup::Unknown(reason) => return Err(reason),
+            ProcessLookup::AccessDenied(reason) | ProcessLookup::Unknown(reason) => {
+                return Err(reason)
+            }
         }
         let result = unsafe { libc::kill(identity.pid as libc::pid_t, libc::SIGTERM) };
         if result == 0 {
@@ -223,9 +232,7 @@ mod platform {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use windows::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, FILETIME,
-    };
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
     use windows::Win32::System::Threading::{
         GetExitCodeProcess, GetProcessTimes, OpenProcess, TerminateProcess,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
@@ -237,11 +244,13 @@ mod platform {
         let handle = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
             Ok(handle) => handle,
             Err(error) => {
-                let code = unsafe { GetLastError() };
-                return if code == ERROR_INVALID_PARAMETER {
-                    ProcessLookup::Exited
-                } else {
-                    ProcessLookup::Unknown(format!("OpenProcess failed for process {pid}: {error}"))
+                // The Windows binding captured the HRESULT already. Reading
+                // thread-local GetLastError again could return a different code.
+                let reason = format!("OpenProcess failed for process {pid}: {error}");
+                return match error.code().0 as u32 {
+                    0x80070057 => ProcessLookup::Exited, // ERROR_INVALID_PARAMETER
+                    0x80070005 => ProcessLookup::AccessDenied(reason), // ERROR_ACCESS_DENIED
+                    _ => ProcessLookup::Unknown(reason),
                 };
             }
         };

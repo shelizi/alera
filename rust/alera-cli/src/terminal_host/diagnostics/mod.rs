@@ -9,6 +9,7 @@ pub mod panic_hook;
 pub mod redaction;
 pub mod rotating_writer;
 pub mod sentry_error_layer;
+mod startup;
 // Kept for re-enabling crash reporting; the portable privacy build does not initialize Sentry.
 #[allow(dead_code)]
 pub mod sentry_reporting;
@@ -29,6 +30,17 @@ pub const LOG_LEVEL_ENV: &str = "ALERA_HOST_LOG";
 pub const LOG_DIRECTORY_NAME: &str = "logs";
 pub const LOG_BASE_NAME: &str = "runtime";
 pub const DEFAULT_LOG_LEVEL: &str = "info";
+
+/// Best-effort startup records do not require a live Host or tracing subscriber.
+/// Never recurse into tracing on a filesystem failure.
+pub(crate) fn startup_event(runtime_dir: &Path, level: &str, stage: &str, message: &str) {
+    if let Err(error) = startup::write(runtime_dir, level, stage, message) {
+        eprintln!(
+            "Alera startup journal unavailable ({stage}): {}",
+            redaction::redact(&error.to_string())
+        );
+    }
+}
 
 static LOG_DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
 

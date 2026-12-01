@@ -21,11 +21,16 @@ pub(crate) async fn run(args: TerminalHostArgs) -> i32 {
         return USAGE_EXIT_CODE;
     }
 
-    // Diagnostics remain local-only in the privacy portable build.
-    diagnostics::init(
-        diagnostics::DiagnosticsConfig::new(&runtime_dir).with_level(args.log_level.clone()),
-    );
+    // The independent journal is available even when ownership or stores
+    // cannot be opened. Only the owning process initializes runtime.log.
     diagnostics::redaction::register_secret(&token);
+    let startup_dir = PathBuf::from(&runtime_dir);
+    diagnostics::startup_event(
+        &startup_dir,
+        "INFO",
+        "begin",
+        "runtime host startup requested",
+    );
 
     let config = TerminalHostConfig {
         empty_shutdown_delay_seconds: args.empty_shutdown_delay_seconds,
@@ -44,6 +49,12 @@ pub(crate) async fn run(args: TerminalHostArgs) -> i32 {
         }
         (None, None) => None,
         _ => {
+            diagnostics::startup_event(
+                &startup_dir,
+                "ERROR",
+                "invalid-handoff",
+                "exit code 64: owner handoff requires both PID and process start marker",
+            );
             eprintln!("Runtime owner handoff requires both PID and process start marker.");
             return USAGE_EXIT_CODE;
         }
@@ -55,14 +66,35 @@ pub(crate) async fn run(args: TerminalHostArgs) -> i32 {
         token,
         config,
         handoff_owner,
+        &args.log_level,
     )
     .await
     {
-        Ok(TerminalHostExit::Shutdown) => 0,
+        Ok(TerminalHostExit::Shutdown) => {
+            diagnostics::startup_event(
+                &startup_dir,
+                "INFO",
+                "shutdown",
+                "runtime host exited (code 0)",
+            );
+            0
+        }
         Ok(TerminalHostExit::Restart(config)) => {
+            diagnostics::startup_event(
+                &startup_dir,
+                "INFO",
+                "restart",
+                "runtime host requested restart",
+            );
             match crate::terminal_host::restart::spawn_replacement_runtime_host(&args, config) {
                 Ok(()) => 0,
                 Err(error) => {
+                    diagnostics::startup_event(
+                        &startup_dir,
+                        "ERROR",
+                        "restart-failed",
+                        &format!("exit code 1: {error:#}"),
+                    );
                     tracing::error!(
                         target: "alera.host",
                         "failed to restart runtime host: {error}"
@@ -72,8 +104,14 @@ pub(crate) async fn run(args: TerminalHostArgs) -> i32 {
             }
         }
         Err(error) => {
+            diagnostics::startup_event(
+                &startup_dir,
+                "ERROR",
+                "exit-error",
+                &format!("exit code 1: {error:#}"),
+            );
             log_runtime_host_error(&error);
-            eprintln!("{error}");
+            eprintln!("{}", diagnostics::redaction::redact(&format!("{error:#}")));
             1
         }
     }

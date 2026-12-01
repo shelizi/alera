@@ -5,6 +5,7 @@ import 'package:alera/src/core/build_flavor.dart';
 import 'package:alera/src/shared/infra/runtime/alera_cli_sidecar.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:path/path.dart' as p;
+import 'package:logging/logging.dart';
 import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 
 const _compiledRuntimeArchivePublicKey = String.fromEnvironment(
@@ -38,7 +39,7 @@ final class DefaultTerminalHostProcessLauncher._(
     required TerminalHostConfig config,
   }) async {
     final command = await _cliResolver.resolve(runtimeDir: runtimeDir);
-    await Process.start(
+    final process = await Process.start(
       command.executable,
       <String>[
         ...command.prefixArguments,
@@ -61,6 +62,8 @@ final class DefaultTerminalHostProcessLauncher._(
       mode: ProcessStartMode.detached,
       environment: await _terminalHostEnvironment(),
     );
+    Logger('TerminalHostProcessLauncher')
+        .info('spawned runtime host pid=${process.pid}');
   }
 }
 

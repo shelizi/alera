@@ -224,6 +224,39 @@ fn unverifiable_stale_owner_fails_closed() {
 }
 
 #[test]
+fn access_denied_owner_is_recovered_only_with_exclusive_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = identity(100, 1_000);
+    let replacement = identity(200, 2_000);
+    write_owner_record(dir.path(), &RuntimeOwnerRecord::new(old)).unwrap();
+    let denied = probe([(old.pid, ProcessLookup::AccessDenied("access denied".into()))]);
+    let held = open_lock_file(&dir.path().join(LOCK_FILE_NAME)).unwrap();
+    held.lock().unwrap();
+    assert!(RuntimeOwnerGuard::acquire_with_probe(dir.path(), replacement, &denied).is_err());
+    assert_eq!(
+        read_owner_record(dir.path()).unwrap().unwrap(),
+        RuntimeOwnerRecord::new(old)
+    );
+    drop(held);
+    // Destructive clear and explicit handoff remain fail closed.
+    assert!(validate_clear_owner(dir.path(), &denied).is_err());
+    assert!(RuntimeOwnerGuard::acquire_handoff_with_probe(
+        dir.path(),
+        RuntimeOwnerIdentity::from(old),
+        replacement,
+        &denied
+    )
+    .is_err());
+    let _guard = RuntimeOwnerGuard::acquire_with_probe(dir.path(), replacement, &denied).unwrap();
+    assert_eq!(
+        read_owner_record(dir.path()).unwrap().unwrap(),
+        RuntimeOwnerRecord::new(replacement)
+    );
+    let log = std::fs::read_to_string(dir.path().join("logs/startup.log")).unwrap();
+    assert!(log.contains("owner-access-denied-recovery"));
+}
+
+#[test]
 fn malformed_owner_metadata_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(OWNER_FILE_NAME);
