@@ -489,3 +489,164 @@ fn commit_comparison_merge_uses_first_parent_not_head_or_second_parent() {
         .unwrap()
         .contains("+second"));
 }
+
+
+// Build committed trees directly: no checkout, user files or index needed.
+fn commit_fixture_tree(repo: &Repository, tree: Oid, title: &str) -> Oid {
+    let tree = repo.find_tree(tree).unwrap();
+    let sig = Signature::now("Test", "test@example.invalid").unwrap();
+    let parent = repo.head().ok().and_then(|head| head.peel_to_commit().ok());
+    let parents = parent.iter().collect::<Vec<_>>();
+    repo.commit(Some("HEAD"), &sig, &sig, title, &tree, &parents).unwrap()
+}
+
+fn fixture_blob(
+    repo: &Repository,
+    builder: &mut git2::TreeBuilder<'_>,
+    name: &str,
+    bytes: &[u8],
+    mode: i32,
+) {
+    builder.insert(name, repo.blob(bytes).unwrap(), mode).unwrap();
+}
+
+#[test]
+fn scoped_preview_matches_full_tree_for_literal_paths_renames_and_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = Repository::init(root).unwrap();
+    let mut old = repo.treebuilder(None).unwrap();
+    let mut new = repo.treebuilder(None).unwrap();
+    for (name, before, after) in [
+        ("a[1].txt", "literal bracket old\n", "literal bracket new\n"),
+        ("a1.txt", "different path old\n", "different path new\n"),
+        ("mode.txt", "same mode content\n", "same mode content\n"),
+    ] {
+        fixture_blob(&repo, &mut old, name, before.as_bytes(), 0o100644);
+        fixture_blob(&repo, &mut new, name, after.as_bytes(), if name == "mode.txt" { 0o100755 } else { 0o100644 });
+    }
+    fixture_blob(&repo, &mut old, "binary.bin", &[0, 1, 2], 0o100644);
+    fixture_blob(&repo, &mut new, "binary.bin", &[0, 3, 4], 0o100644);
+    fixture_blob(&repo, &mut old, "deleted.txt", b"only in old\n", 0o100644);
+    fixture_blob(&repo, &mut new, "added.txt", b"only in new\n", 0o100644);
+    let renamed = (0..40).map(|i| format!("renamed content unique line {i}\n")).collect::<String>();
+    fixture_blob(&repo, &mut old, "rename-old.txt", renamed.as_bytes(), 0o100644);
+    fixture_blob(&repo, &mut new, "rename-new.txt",
+        renamed.replace("unique line 20", "unique revised line 20").as_bytes(), 0o100644);
+    fixture_blob(&repo, &mut old, "shape", b"old top-level file\n", 0o100644);
+    let mut directory = repo.treebuilder(None).unwrap();
+    fixture_blob(&repo, &mut directory, "inside.txt", b"new nested file\n", 0o100644);
+    new.insert("shape", directory.write().unwrap(), 0o040000).unwrap();
+    let base = commit_fixture_tree(&repo, old.write().unwrap(), "mixed base");
+    let target = commit_fixture_tree(&repo, new.write().unwrap(), "mixed target");
+    let snapshot = compare_commit_files(root, &target.to_string()).unwrap();
+    assert!(snapshot.files.iter().any(|file| file.status == "R"));
+    assert!(snapshot.files.iter().any(|file| file.status == "A"));
+    assert!(snapshot.files.iter().any(|file| file.status == "D"));
+    let source = repo.find_commit(base).unwrap().tree().unwrap();
+    let target = repo.find_commit(target).unwrap().tree().unwrap();
+    for (i, file) in snapshot.files.iter().enumerate() {
+        let fast = diff_compared_file(root, &snapshot, i).unwrap();
+        let original = diff_compared_file_impl(root, &snapshot, i, false).unwrap();
+        assert_eq!(fast, original, "{}", file.display_path());
+        if ["a[1].txt", "a1.txt", "mode.txt", "binary.bin", "added.txt", "deleted.txt"].contains(&file.display_path().as_str()) || file.status == "R" {
+            let narrow = scoped_file_diff(&repo, Some(&source), &target, file).unwrap().expect("ordinary deltas must use the scoped path");
+            assert_eq!(narrow.deltas().len(), 1);
+            assert!(matches_delta(file, &narrow.get_delta(0).unwrap()));
+        }
+        if file.display_path() == "a[1].txt" {
+            assert!(fast.contains("+literal bracket new"));
+            assert!(!fast.contains("different path"));
+        }
+        if file.status == "R" {
+            assert!(fast.contains("rename-old.txt") && fast.contains("rename-new.txt"));
+            assert!(full_compared_file(root, &snapshot, i, &fast).is_ok());
+        }
+    }
+    let root_snapshot = compare_commit_files(root, &base.to_string()).unwrap();
+    for i in 0..root_snapshot.files.len() {
+        assert_eq!(
+            diff_compared_file(root, &root_snapshot, i).unwrap(),
+            diff_compared_file_impl(root, &root_snapshot, i, false).unwrap(),
+        );
+    }
+}
+
+fn large_comparison_fixture(
+    count: usize,
+    lines: usize,
+) -> (tempfile::TempDir, BranchFileComparison) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    let mut old = repo.treebuilder(None).unwrap();
+    let mut new = repo.treebuilder(None).unwrap();
+    for i in 0..count {
+        let path = format!("file-{i:05}.txt");
+        let before = (0..lines).map(|line| format!("file {i:05} value {line:03} = old\n")).collect::<String>();
+        let after = before.replace("= old", "= new");
+        fixture_blob(&repo, &mut old, &path, before.as_bytes(), 0o100644);
+        fixture_blob(&repo, &mut new, &path, after.as_bytes(), 0o100644);
+    }
+    // The global rename threshold deliberately leaves this pair as A / D.
+    // Scoping the preview to one file must not silently reclassify it.
+    fixture_blob(&repo, &mut old, "renamed-before.txt", b"same rename candidate\n", 0o100644);
+    fixture_blob(&repo, &mut new, "renamed-after.txt", b"same rename candidate\n", 0o100644);
+    commit_fixture_tree(&repo, old.write().unwrap(), "large base");
+    let oid = commit_fixture_tree(&repo, new.write().unwrap(), "large target");
+    let snapshot = compare_commit_files(dir.path(), &oid.to_string()).unwrap();
+    assert_eq!(snapshot.files.len(), count + 2);
+    (dir, snapshot)
+}
+
+#[test]
+fn large_commit_scopes_preview_to_one_delta_without_reclassifying_renames() {
+    let (dir, snapshot) = large_comparison_fixture(600, 8);
+    let repo = Repository::open(dir.path()).unwrap();
+    let source = repo.find_commit(Oid::from_str(&snapshot.source_oid).unwrap()).unwrap().tree().unwrap();
+    let target = repo.find_commit(Oid::from_str(&snapshot.target_oid).unwrap()).unwrap().tree().unwrap();
+    assert_eq!(snapshot.files[600].status, "A");
+    assert_eq!(snapshot.files[601].status, "D");
+    for index in [0, 299, 599, 600, 601] {
+        let file = &snapshot.files[index];
+        let narrow = scoped_file_diff(&repo, Some(&source), &target, file).unwrap().unwrap();
+        assert_eq!(narrow.deltas().len(), 1);
+        let fast = diff_compared_file(dir.path(), &snapshot, index).unwrap();
+        assert_eq!(fast, diff_compared_file_impl(dir.path(), &snapshot, index, false).unwrap());
+        assert!(full_compared_file(dir.path(), &snapshot, index, &fast).is_ok());
+    }
+}
+
+#[test]
+#[ignore = "paired wall-clock benchmark on a large committed tree"]
+fn benchmark_large_commit_single_file_preview() {
+    use std::hint::black_box;
+    use std::time::Instant;
+    let (dir, snapshot) = large_comparison_fixture(1200, 96);
+    let root = dir.path();
+    let indices = [0, 599, 1199];
+    let run = |scoped| {
+        let start = Instant::now();
+        let previews = indices.iter().map(|&index| {
+            black_box(diff_compared_file_impl(root, &snapshot, index, scoped).unwrap())
+        }).collect::<Vec<_>>();
+        (start.elapsed().as_secs_f64() * 1000., previews)
+    };
+    let (warm_old, warm_fast) = (run(false), run(true));
+    assert_eq!(warm_old.1, warm_fast.1);
+    let (mut old, mut fast) = (Vec::new(), Vec::new());
+    for round in 0..7 {
+        let (baseline, scoped) = if round % 2 == 0 {
+            (run(false), run(true))
+        } else {
+            let scoped = run(true);
+            (run(false), scoped)
+        };
+        assert_eq!(baseline.1, scoped.1);
+        old.push(baseline.0 / indices.len() as f64);
+        fast.push(scoped.0 / indices.len() as f64);
+    }
+    old.sort_by(f64::total_cmp);
+    fast.sort_by(f64::total_cmp);
+    println!("LARGE_COMMIT_PREVIEW files={} lines_per_file=96 switches_per_round={} rounds=7 old_median_ms={:.3} scoped_median_ms={:.3} speedup={:.2}x",
+        snapshot.files.len(), indices.len(), old[3], fast[3], old[3] / fast[3]);
+}

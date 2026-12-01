@@ -479,12 +479,64 @@ pub fn open_compared_original_snapshot(
         )),
     })
 }
+fn matches_delta(selected: &ComparedFile, delta: &git2::DiffDelta<'_>) -> bool {
+    selected.old_path.as_deref() == delta.old_file().path()
+        && selected.new_path.as_deref() == delta.new_file().path()
+        && selected.status == status(delta.status())
+}
+
+/// Restrict the second tree diff to the already captured exact file paths.
+/// Rename detection was done while listing the comparison: don't accidentally
+/// turn its intentionally separate additions/deletions into local renames.
+/// For a captured rename, reconstitute that exact pair and verify its status.
+/// File/directory collisions or ambiguous pairs retain the full-tree fallback.
+fn scoped_file_diff<'repo>(
+    repo: &'repo Repository,
+    source: Option<&git2::Tree<'_>>,
+    target: &git2::Tree<'_>,
+    selected: &ComparedFile,
+) -> Result<Option<git2::Diff<'repo>>, String> {
+    let Some(first) = selected.old_path.as_deref().or(selected.new_path.as_deref()) else {
+        return Ok(None);
+    };
+    let mut options = DiffOptions::new();
+    options.context_lines(3).disable_pathspec_match(true).pathspec(first);
+    if let Some(second) = selected.new_path.as_deref().filter(|path| *path != first) {
+        options.pathspec(second);
+    }
+    let mut diff = repo
+        .diff_tree_to_tree(source, Some(target), Some(&mut options))
+        .map_err(|error| error.to_string())?;
+    if selected.status == "R" && diff.deltas().len() <= 512 {
+        let mut find = DiffFindOptions::new();
+        find.renames(true).rename_limit(200);
+        diff.find_similar(Some(&mut find))
+            .map_err(|error| error.to_string())?;
+    }
+    if diff.deltas().len() == 1
+        && diff.get_delta(0).is_some_and(|delta| matches_delta(selected, &delta))
+    {
+        Ok(Some(diff))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Show the patch for a selected file using the captured immutable Git trees.
 /// The result is bounded and never operates on the current index/workdir.
 pub fn diff_compared_file(
     root: &Path,
     comparison: &BranchFileComparison,
     index: usize,
+) -> Result<String, String> {
+    diff_compared_file_impl(root, comparison, index, true)
+}
+
+fn diff_compared_file_impl(
+    root: &Path,
+    comparison: &BranchFileComparison,
+    index: usize,
+    scoped: bool,
 ) -> Result<String, String> {
     let selected = comparison
         .files
@@ -518,31 +570,30 @@ pub fn diff_compared_file(
         )
         .and_then(|commit| commit.tree())
         .map_err(|error| error.to_string())?;
-    let mut options = DiffOptions::new();
-    options.context_lines(3);
-    let mut diff = repo
-        .diff_tree_to_tree(source.as_ref(), Some(&target), Some(&mut options))
-        .map_err(|error| error.to_string())?;
-    if diff.deltas().len() <= 512 {
-        let mut find = DiffFindOptions::new();
-        find.renames(true).rename_limit(200);
-        diff.find_similar(Some(&mut find))
-            .map_err(|error| error.to_string())?;
-    }
-    // Filter the final full-tree diff by exact delta identity, not pathspec.
-    // Pathspec loses rename identity and can inadvertently combine two files.
-    let same_file = |old: Option<&Path>, new: Option<&Path>, delta_status: Delta| {
-        selected.old_path.as_deref() == old
-            && selected.new_path.as_deref() == new
-            && selected.status == status(delta_status)
+    let narrow = if scoped {
+        scoped_file_diff(&repo, source.as_ref(), &target, selected)?
+    } else {
+        None
     };
-    if !diff.deltas().any(|item| {
-        same_file(
-            item.old_file().path(),
-            item.new_file().path(),
-            item.status(),
-        )
-    }) {
+    let diff = if let Some(diff) = narrow {
+        diff
+    } else {
+        // Preserve the exact original semantics if the literal path filter
+        // couldn't reproduce the captured delta (e.g. file/directory changes).
+        let mut options = DiffOptions::new();
+        options.context_lines(3);
+        let mut diff = repo
+            .diff_tree_to_tree(source.as_ref(), Some(&target), Some(&mut options))
+            .map_err(|error| error.to_string())?;
+        if diff.deltas().len() <= 512 {
+            let mut find = DiffFindOptions::new();
+            find.renames(true).rename_limit(200);
+            diff.find_similar(Some(&mut find))
+                .map_err(|error| error.to_string())?;
+        }
+        diff
+    };
+    if !diff.deltas().any(|delta| matches_delta(selected, &delta)) {
         return Err("Comparison file changed; refresh before preview".into());
     }
     let mut result = format!(
@@ -553,11 +604,7 @@ pub fn diff_compared_file(
     );
     let mut truncated = false;
     diff.print(DiffFormat::Patch, |delta, _, line| {
-        if !same_file(
-            delta.old_file().path(),
-            delta.new_file().path(),
-            delta.status(),
-        ) {
+        if !matches_delta(selected, &delta) {
             return true;
         }
         if result.len() >= MAX_PREVIEW_BYTES {
