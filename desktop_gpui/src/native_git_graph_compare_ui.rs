@@ -98,8 +98,62 @@ impl CenterBranchPatch {
     }
 }
 
+/// Reusable immutable preview; UI focus, search and viewport state are
+/// deliberately not cached. Weight includes all owned projection allocations.
+pub(super) struct CachedGraphPreview {
+    pub(super) text: String,
+    pub(super) patch: Arc<CenterBranchPatch>,
+    pub(super) retained_bytes: usize,
+}
+
+impl CachedGraphPreview {
+    pub(super) fn new(text: String, patch: CenterBranchPatch) -> Self {
+        use alera_gpui_desktop::git_file_split_diff::{GitDiffCell, GitSplitDiffRow};
+        use std::mem::{size_of, size_of_val};
+        fn cell_heap(cell: &GitDiffCell) -> usize {
+            cell.text.capacity() + cell.highlights.capacity() * size_of::<std::ops::Range<usize>>()
+        }
+        fn split_heap(rows: &Vec<GitSplitDiffRow>) -> usize {
+            rows.capacity() * size_of::<GitSplitDiffRow>() + rows.iter().map(|row| {
+                row.old.as_ref().map_or(0, cell_heap)
+                    + row.new.as_ref().map_or(0, cell_heap)
+                    + row.label.as_ref().map_or(0, String::capacity)
+            }).sum::<usize>()
+        }
+        let p = &patch.projection;
+        let mut bytes = size_of::<Self>() + size_of_val(&patch) + text.capacity()
+            + patch.rows.capacity() * size_of::<CenterBranchPatchRow>()
+            + patch.rows.iter().map(|row| row.text.capacity()).sum::<usize>()
+            + patch.hunks.capacity() * size_of::<usize>()
+            + p.full_error.as_ref().map_or(0, String::capacity);
+        if let Some(rows) = &p.structured {
+            bytes += size_of_val(rows.as_ref()) + rows.capacity() * size_of::<alera_gpui_desktop::git_file_split_diff::GitUnifiedPatchRow>()
+                + rows.iter().map(|row| cell_heap(&row.cell)).sum::<usize>();
+        }
+        if let Some(rows) = &p.split_rows {
+            bytes += size_of_val(rows.as_ref()) + split_heap(rows);
+        }
+        if let Some(rows) = &p.full_rows {
+            bytes += size_of_val(rows.as_ref()) + split_heap(rows);
+        }
+        if let Some(rows) = &p.full_unified_rows {
+            bytes += size_of_val(rows.as_ref()) + rows.capacity() * size_of::<GitDiffCell>()
+                + rows.iter().map(cell_heap).sum::<usize>();
+        }
+        // Allowance for the Arc headers and LRU metadata. This is a retention
+        // estimate, not a cap on allocator overhead or currently displayed UI.
+        bytes += 256;
+        Self { text, patch: Arc::new(patch), retained_bytes: bytes }
+    }
+}
+
 impl Workbench {
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_graph_preview_cache.clear();
+        self.reset_center_branch_viewport();
+    }
+
+    pub(super) fn reset_center_branch_viewport(&mut self) {
         self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Graph(_)));
         self.git_compare_find.retain(|owner, _| !matches!(owner, CompareViewportOwner::Graph(_)));
         self.git_graph_compare_patch = Arc::new(CenterBranchPatch::default());
@@ -174,9 +228,10 @@ impl Workbench {
     }
 
     fn jump_center_branch_compare_hunk(
-        &mut self, expected: &Arc<CenterBranchPatch>, generation: u64, next: bool, cx: &mut Context<Self>,
+        &mut self, expected: &Arc<CenterBranchPatch>, generation: u64, ticket: u64, next: bool, cx: &mut Context<Self>,
     ) {
         if self.workspace_generation != generation
+            || self.git_diff_request != ticket
             || !self.git_graph_compare_center
             || !self.git_history_tab_open
             || self.git_branch_comparison.is_none()
@@ -423,7 +478,7 @@ impl Workbench {
                                     "Previous committed comparison hunk",
                                     false,
                                 ).disabled(!previous_available).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.jump_center_branch_compare_hunk(&previous_patch, generation, false, cx);
+                                    this.jump_center_branch_compare_hunk(&previous_patch, generation, ticket, false, cx);
                                 })))
                                 .child(icon_button(
                                     "git-center-compare-next-hunk",
@@ -431,7 +486,7 @@ impl Workbench {
                                     "Next committed comparison hunk",
                                     false,
                                 ).disabled(!next_available).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.jump_center_branch_compare_hunk(&next_patch, generation, true, cx);
+                                    this.jump_center_branch_compare_hunk(&next_patch, generation, ticket, true, cx);
                                 }))),
                         )
                     })
@@ -516,6 +571,99 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_graph_preview_reuses_real_git_projection_allocations() {
+        use alera_gpui_desktop::git_branch_compare::full_compared_file;
+        use alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache;
+        use git2::{Repository, Signature};
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let repo = Repository::init(root).unwrap();
+        let sig = Signature::now("Test", "test@example.invalid").unwrap();
+        let commit = |updated: bool| {
+            let mut tree = repo.treebuilder(None).unwrap();
+            for file in 0..3 {
+                let text = (0..200).map(|line| {
+                    let value = if updated && line % 13 == 0 { "new" } else { "old" };
+                    format!("file {file} line {line}: {value}\n")
+                }).collect::<String>();
+                tree.insert(format!("file-{file}.txt"), repo.blob(text.as_bytes()).unwrap(), 0o100644).unwrap();
+            }
+            let tree = repo.find_tree(tree.write().unwrap()).unwrap();
+            let parent = repo.head().ok().and_then(|head| head.peel_to_commit().ok());
+            let parents = parent.iter().collect::<Vec<_>>();
+            repo.commit(Some("HEAD"), &sig, &sig, "fixture", &tree, &parents).unwrap()
+        };
+        commit(false);
+        let oid = commit(true);
+        let snapshot = Arc::new(compare_commit_files(root, &oid.to_string()).unwrap());
+        let load = |index| {
+            let text = diff_compared_file(root, &snapshot, index).unwrap();
+            let full = full_compared_file(root, &snapshot, index, &text);
+            let patch = CenterBranchPatch::with_full(&text, full);
+            assert!(patch.projection.full_error.is_none());
+            Arc::new(CachedGraphPreview::new(text, patch))
+        };
+        let mut cache = CommittedPreviewCache::default();
+        cache.bind(1, &snapshot);
+        let previews = (0..3).map(|index| {
+            let preview = load(index);
+            assert!(preview.retained_bytes > preview.text.capacity());
+            assert!(cache.insert(1, &snapshot, index, preview.clone(), preview.retained_bytes));
+            preview
+        }).collect::<Vec<_>>();
+        let mut cold = Vec::new();
+        let mut warm = Vec::new();
+        for round in 0..7 {
+            let cold_run = || {
+                let start = Instant::now();
+                let actual = (0..3).map(|index| black_box(load(index))).collect::<Vec<_>>();
+                let elapsed = start.elapsed().as_secs_f64() * 1000. / 3.;
+                for (a, b) in actual.iter().zip(&previews) {
+                    assert_eq!(a.text, b.text);
+                    assert_eq!(a.patch.rows, b.patch.rows);
+                    assert_eq!(a.patch.projection.full_rows, b.patch.projection.full_rows);
+                    assert_eq!(a.patch.projection.structured, b.patch.projection.structured);
+                    assert_eq!(a.patch.projection.split_rows, b.patch.projection.split_rows);
+                    assert_eq!(a.patch.projection.full_unified_rows, b.patch.projection.full_unified_rows);
+                }
+                elapsed
+            };
+            let mut warm_run = || {
+                let start = Instant::now();
+                for _ in 0..1000 {
+                    for (index, expected) in previews.iter().enumerate() {
+                        let actual = cache.get(1, &snapshot, index).unwrap();
+                        assert!(Arc::ptr_eq(&actual, expected));
+                        black_box(actual.text.clone());
+                        black_box(actual.patch.clone());
+                    }
+                }
+                start.elapsed().as_secs_f64() * 1000. / 3000.
+            };
+            if round % 2 == 0 {
+                cold.push(cold_run());
+                warm.push(warm_run());
+            } else {
+                warm.push(warm_run());
+                cold.push(cold_run());
+            }
+        }
+        cold.sort_by(f64::total_cmp);
+        warm.sort_by(f64::total_cmp);
+        println!("GRAPH_PREVIEW_CACHE files=3 lines_per_file=200 rounds=7 cold_median_ms={:.6} warm_median_ms={:.6} retained_bytes={} hits=21000",
+            cold[3], warm[3], previews.iter().map(|p| p.retained_bytes).sum::<usize>());
+        let refreshed = Arc::new((*snapshot).clone());
+        cache.bind(1, &refreshed);
+        assert!(cache.get(1, &snapshot, 0).is_none());
+        assert!(cache.get(1, &refreshed, 0).is_none());
+        assert!(!cache.insert(1, &snapshot, 0, previews[0].clone(), previews[0].retained_bytes));
+    }
+
 
     #[test]
     fn graph_comparison_projects_all_four_modes_and_preserves_safe_fallback() {

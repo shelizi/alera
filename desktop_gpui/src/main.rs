@@ -1171,6 +1171,7 @@ struct Workbench {
     git_graph_compare_center: bool,
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
+    git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<native_git_graph_compare_ui::CachedGraphPreview>,
     // Independent Graph view preferences survive selected-file changes.
     git_graph_compare_full: bool,
     git_graph_compare_split: bool,
@@ -4622,11 +4623,24 @@ impl Workbench {
         let center = self.git_graph_compare_center;
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        if !self.compared_file_snapshot_is_current(generation, &expected, center, index) {
+            return;
+        }
         self.git_diff_request = self.git_diff_request.wrapping_add(1);
         let ticket = self.git_diff_request;
         self.git_diff_loading = true;
         self.git_graph_compare_selected = Some(index);
-        self.reset_center_branch_patch();
+        self.reset_center_branch_viewport();
+        if center && !original {
+            self.git_graph_preview_cache.bind(generation, &expected);
+            if let Some(preview) = self.git_graph_preview_cache.get(generation, &expected, index) {
+                self.git_diff_loading = false;
+                self.git_diff = Some(preview.text.clone());
+                self.git_graph_compare_patch = preview.patch.clone();
+                cx.notify();
+                return;
+            }
+        }
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -4647,7 +4661,7 @@ impl Workbench {
                     } else {
                         native_git_graph_compare_ui::CenterBranchPatch::default()
                     };
-                    Ok::<_, String>((text, patch))
+                    Ok::<_, String>(Arc::new(native_git_graph_compare_ui::CachedGraphPreview::new(text, patch)))
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -4660,11 +4674,16 @@ impl Workbench {
                     return;
                 }
                 match result {
-                    Ok((text, patch)) => {
-                        view.git_diff = Some(text);
+                    Ok(preview) => {
+                        view.git_diff = Some(preview.text.clone());
                         if center {
+                            if !original {
+                                view.git_graph_preview_cache.insert(
+                                    generation, &expected, index, preview.clone(), preview.retained_bytes,
+                                );
+                            }
                             view.git_graph_compare_selected = Some(index);
-                            view.git_graph_compare_patch = Arc::new(patch);
+                            view.git_graph_compare_patch = preview.patch.clone();
                             view.git_graph_compare_scroll
                                 .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
                         }
@@ -11926,6 +11945,11 @@ impl Workbench {
                 return;
             }
             WorkbenchTabIdentity::GitHistory => {
+                if self.git_graph_compare_center {
+                    self.close_center_branch_compare(cx);
+                } else {
+                    self.git_graph_preview_cache.clear();
+                }
                 self.git_history_tab_open = false;
                 self.git_graph_center_open = false;
                 self.git_history_open = self.git_history_sidebar_open;
@@ -19708,6 +19732,7 @@ fn main() {
                             git_graph_compare_center: false,
                             git_graph_compare_selected: None,
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
+                            git_graph_preview_cache: Default::default(),
                             git_graph_compare_full: false,
                             git_graph_compare_split: false,
                             git_graph_compare_hunk: None,
