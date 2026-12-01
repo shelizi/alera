@@ -96,6 +96,7 @@ const UNIFIED_PADDING: f32 = 8.;
 pub(super) enum CompareViewportOwner {
     Dialog(u64),
     Pinned(u64),
+    Graph(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

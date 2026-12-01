@@ -2,6 +2,8 @@
 //! It does not replace an Editor buffer or own a Terminal/Host session.
 
 use super::*;
+use crate::native_git_compare_viewport::CompareViewportOwner;
+use alera_gpui_desktop::git_file_split_diff::{align_git_file_patch, project_unified_patch, GitUnifiedPatchRow};
 use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction};
 
 /// Parsed once by the comparison background reader; uniform-list renders
@@ -50,18 +52,22 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 pub(super) struct CenterBranchPatch {
     rows: Vec<CenterBranchPatchRow>,
     hunks: Vec<usize>,
+    structured: Option<Arc<Vec<GitUnifiedPatchRow>>>,
 }
 
 impl CenterBranchPatch {
     pub(super) fn parse(patch: &str) -> Self {
-        Self::from_rows(parse_center_branch_patch_rows(patch))
+        let mut parsed = Self::from_rows(parse_center_branch_patch_rows(patch));
+        let aligned = align_git_file_patch(patch);
+        parsed.structured = project_unified_patch(patch, &aligned.rows).map(Arc::new);
+        parsed
     }
 
     fn from_rows(rows: Vec<CenterBranchPatchRow>) -> Self {
         let hunks = rows.iter().enumerate()
             .filter_map(|(index, row)| row.hunk.map(|_| index))
             .collect();
-        Self { rows, hunks }
+        Self { rows, hunks, structured: None }
     }
 
     fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
@@ -79,6 +85,8 @@ impl CenterBranchPatch {
 
 impl Workbench {
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Graph(_)));
+        self.git_compare_find.retain(|owner, _| !matches!(owner, CompareViewportOwner::Graph(_)));
         self.git_graph_compare_patch = Arc::new(CenterBranchPatch::default());
         self.git_graph_compare_hunk = None;
         self.git_graph_compare_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -175,6 +183,7 @@ impl Workbench {
 
     pub(super) fn render_center_branch_compare(
         &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let comparison = self.git_branch_comparison.clone();
@@ -189,6 +198,9 @@ impl Workbench {
         let summary = comparison
             .as_ref()
             .map(|c| {
+                if c.basis == ComparisonBasis::CommitParent {
+                    return format!("{} | {} files | read-only", c.title(), c.files.len());
+                }
                 format!(
                     "{} | {} ahead / {} behind | {} files | read-only",
                     c.title(),
@@ -199,14 +211,14 @@ impl Workbench {
             })
             .unwrap_or_else(|| {
                 if loading {
-                    "Comparing committed branch tips...".to_owned()
+                    "Loading committed comparison...".to_owned()
                 } else {
                     self.git_diff
                         .clone()
                         .unwrap_or_else(|| "No comparison selected".into())
                 }
             });
-        let selected_branch = comparison.as_ref().map(|c| c.selected_branch.clone());
+        let selected_branch = comparison.as_ref().filter(|c| c.basis != ComparisonBasis::CommitParent).map(|c| c.selected_branch.clone());
         let reverse = comparison
             .as_ref()
             .is_some_and(|c| c.direction == CompareDirection::SelectedToCurrent);
@@ -215,8 +227,11 @@ impl Workbench {
         let list = comparison.as_ref().map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
             .unwrap_or_else(|| div().into_any_element());
         let reverse_snapshot = comparison.clone();
-        let patch_count = if has_comparison { patch.rows.len() } else { 0 };
-        let hunk_count = if has_comparison { patch.hunks.len() } else { 0 };
+        let shared_patch = if has_comparison && !preview_loading && selected_index.is_some() {
+            patch.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, CompareViewportOwner::Graph(self.git_diff_request), window, cx))
+        } else { None };
+        let patch_count = if has_comparison && shared_patch.is_none() { patch.rows.len() } else { 0 };
+        let hunk_count = if has_comparison && shared_patch.is_none() { patch.hunks.len() } else { 0 };
         let active_hunk = self.git_graph_compare_hunk.filter(|index| *index < hunk_count).map_or(0, |index| index + 1);
         let previous_available = patch.hunk_target(self.git_graph_compare_hunk, false).is_some();
         let next_available = patch.hunk_target(self.git_graph_compare_hunk, true).is_some();
@@ -287,19 +302,7 @@ impl Workbench {
                         })),
                     ),
             )
-            .when(file_count > 0, |panel| {
-                panel.child(
-                    div()
-                        .id("git-center-compare-files")
-                        .h(px(if compact { 76.0 } else { 112.0 }))
-                        .flex_shrink_0()
-                        .min_w_0()
-                        .px_2()
-                        .border_b_1()
-                        .border_color(rgb(BORDER))
-                        .child(list),
-                )
-            })
+
             .when(file_count == 0 && !loading && has_comparison, |panel| {
                 panel.child(
                     div()
@@ -307,16 +310,30 @@ impl Workbench {
                         .py_2()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("No changed files at the compared commit tips"),
+                        .child("No changed files in this comparison"),
                 )
             })
             .child(
+                div().flex().flex_1().min_h_0().min_w_0()
+                    .when(file_count > 0, |panel| panel.child(
+                        div().id("git-center-compare-files")
+                            .w(px(if compact { 164. } else { 248. }))
+                            .max_w(gpui::relative(0.4))
+                            .flex_shrink_0().min_h_0().flex().flex_col()
+                            .border_r_1().border_color(rgb(BORDER))
+                            .child(div().h(px(28.)).flex_shrink_0().px_2().flex().items_center()
+                                .text_xs().text_color(rgb(MUTED)).child(format!("Changed files ({file_count})")))
+                            .child(div().flex_1().min_h_0().min_w_0().child(list))
+                    ))
+                    .child(
                 div()
                     .id("git-center-compare-patch")
                     .flex_1()
+                    .min_w_0()
                     .min_h_0()
                     .flex()
                     .flex_col()
+                    .when_some(shared_patch, |pane, content| pane.child(content))
                     .when(!preview_loading && hunk_count > 0, |pane| {
                         pane.child(
                             div()
@@ -420,6 +437,7 @@ impl Workbench {
                             .track_scroll(&self.git_graph_compare_scroll),
                         )
                     }),
+                )
             )
             .into_any_element()
     }

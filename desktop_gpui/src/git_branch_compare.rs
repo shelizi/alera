@@ -20,6 +20,7 @@ pub enum CompareDirection {
 pub enum ComparisonBasis {
     MergeBase,
     BranchTips,
+    CommitParent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +60,12 @@ pub struct BranchFileComparison {
 
 impl BranchFileComparison {
     pub fn title(&self) -> String {
+        if self.basis == ComparisonBasis::CommitParent {
+            return format!(
+                "{}: {} ({})",
+                self.target_branch, self.selected_branch, self.source_branch
+            );
+        }
         format!(
             "{} -> {} ({})",
             self.source_branch,
@@ -66,11 +73,21 @@ impl BranchFileComparison {
             match self.basis {
                 ComparisonBasis::MergeBase => "merge-base..target",
                 ComparisonBasis::BranchTips => "committed tips",
+                ComparisonBasis::CommitParent => "first parent",
             }
         )
     }
 
     pub fn summary(&self) -> String {
+        if self.basis == ComparisonBasis::CommitParent {
+            return format!(
+                "Commit {}\n{}\nSource: {}\nChanged files: {}\nRead only - no branch switch",
+                self.target_oid,
+                self.selected_branch,
+                self.source_branch,
+                self.files.len()
+            );
+        }
         format!(
             "Compare: {}\nMerge base: {}\nSource: {}\nTarget: {}\nTarget: {} ahead / {} behind\nChanged files: {}\nRead only - no branch switch",
             self.title(), self.merge_base_oid, self.source_oid, self.target_oid,
@@ -246,6 +263,81 @@ fn compare_branch_files_with_basis(
     })
 }
 
+/// Compare the selected immutable commit against its first parent, exactly
+/// like the existing Git Graph commit preview. Root commits use an empty tree.
+/// This is independent of the checked-out branch, index and working files.
+pub fn compare_commit_files(root: &Path, sha: &str) -> Result<BranchFileComparison, String> {
+    const MAX_COMMIT_FILES: usize = 8192;
+    if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid full commit ID".into());
+    }
+    let repo = repo_at(root)?;
+    let target = repo
+        .find_commit(Oid::from_str(sha).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    let parent = if target.parent_count() == 0 {
+        None
+    } else {
+        Some(target.parent(0).map_err(|error| error.to_string())?)
+    };
+    let source_tree = parent
+        .as_ref()
+        .map(|commit| commit.tree())
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let target_tree = target.tree().map_err(|error| error.to_string())?;
+    let mut diff = repo
+        .diff_tree_to_tree(source_tree.as_ref(), Some(&target_tree), None)
+        .map_err(|error| error.to_string())?;
+    if diff.deltas().len() <= 512 {
+        let mut options = DiffFindOptions::new();
+        options.renames(true).rename_limit(200);
+        diff.find_similar(Some(&mut options))
+            .map_err(|error| error.to_string())?;
+    }
+    if diff.deltas().len() > MAX_COMMIT_FILES {
+        return Err(format!(
+            "Too many changed files for commit comparison (limit {MAX_COMMIT_FILES})"
+        ));
+    }
+    let files = diff
+        .deltas()
+        .map(|item| ComparedFile {
+            old_path: item.old_file().path().map(Path::to_path_buf),
+            new_path: item.new_file().path().map(Path::to_path_buf),
+            status: status(item.status()),
+        })
+        .collect();
+    let source_oid = parent
+        .as_ref()
+        .map(|commit| commit.id().to_string())
+        .unwrap_or_default();
+    let source_branch = if source_oid.is_empty() {
+        "empty tree".to_owned()
+    } else {
+        format!("parent {}", &source_oid[..8])
+    };
+    Ok(BranchFileComparison {
+        current_branch: String::new(),
+        selected_branch: target
+            .summary()
+            .ok()
+            .flatten()
+            .unwrap_or("(no subject)")
+            .to_owned(),
+        direction: CompareDirection::CurrentToSelected,
+        basis: ComparisonBasis::CommitParent,
+        merge_base_oid: source_oid.clone(),
+        source_oid,
+        source_branch,
+        target_oid: target.id().to_string(),
+        target_branch: format!("commit {}", &sha[..8]),
+        ahead: 0,
+        behind: 0,
+        files,
+    })
+}
+
 fn safe_git_path(path: &Path) -> bool {
     !path.as_os_str().is_empty()
         && path
@@ -285,6 +377,12 @@ pub fn original_compared_file(
         .ok_or("Comparison has no source path")?;
     if !safe_git_path(path) {
         return Err("Unsafe Git comparison path".into());
+    }
+    if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+        return Ok(format!(
+            "{}\n(New file; no original at comparison source)",
+            path.display()
+        ));
     }
     let repo = repo_at(root)?;
     let source = repo
@@ -334,6 +432,9 @@ pub fn open_compared_original_snapshot(
     if !safe_git_path(path) {
         return Err("Unsafe comparison original path".into());
     }
+    if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+        return Err("Root commit has no source original to open".into());
+    }
     if comparison.source_oid.len() != 40
         || !comparison
             .source_oid
@@ -369,10 +470,10 @@ pub fn open_compared_original_snapshot(
         content,
         revision_label: Some(format!(
             "{} {}",
-            if comparison.basis == ComparisonBasis::MergeBase {
-                "MERGE BASE"
-            } else {
-                "SOURCE"
+            match comparison.basis {
+                ComparisonBasis::MergeBase => "MERGE BASE",
+                ComparisonBasis::BranchTips => "SOURCE",
+                ComparisonBasis::CommitParent => "PARENT",
             },
             &comparison.source_oid[..8]
         )),
@@ -398,12 +499,19 @@ pub fn diff_compared_file(
         }
     }
     let repo = repo_at(root)?;
-    let source = repo
-        .find_commit(
-            Oid::from_str(&comparison.source_oid).map_err(|_| "Invalid comparison source ID")?,
-        )
-        .and_then(|commit| commit.tree())
-        .map_err(|error| error.to_string())?;
+    let source =
+        if comparison.basis == ComparisonBasis::CommitParent && comparison.source_oid.is_empty() {
+            None
+        } else {
+            Some(
+                repo.find_commit(
+                    Oid::from_str(&comparison.source_oid)
+                        .map_err(|_| "Invalid comparison source ID")?,
+                )
+                .and_then(|commit| commit.tree())
+                .map_err(|error| error.to_string())?,
+            )
+        };
     let target = repo
         .find_commit(
             Oid::from_str(&comparison.target_oid).map_err(|_| "Invalid comparison target ID")?,
@@ -413,7 +521,7 @@ pub fn diff_compared_file(
     let mut options = DiffOptions::new();
     options.context_lines(3);
     let mut diff = repo
-        .diff_tree_to_tree(Some(&source), Some(&target), Some(&mut options))
+        .diff_tree_to_tree(source.as_ref(), Some(&target), Some(&mut options))
         .map_err(|error| error.to_string())?;
     if diff.deltas().len() <= 512 {
         let mut find = DiffFindOptions::new();

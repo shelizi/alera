@@ -1263,10 +1263,7 @@ impl Workbench {
                             graph.commits.iter().any(|commit| commit.oid == preview_oid)
                         });
                         if exists {
-                            view.preview_git_history(
-                                GitReadRequest::Commit(preview_oid.clone()),
-                                cx,
-                            );
+                            view.preview_git_graph_commit(preview_oid.clone(), cx);
                         } else {
                             view.model
                                 .set_status("Commit list changed; refresh Git Graph");

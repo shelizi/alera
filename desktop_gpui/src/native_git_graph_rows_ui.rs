@@ -103,7 +103,7 @@ impl Workbench {
                     .child(row.commit.short.clone()),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.preview_git_history(GitReadRequest::Commit(oid.clone()), cx);
+                this.preview_git_graph_commit(oid.clone(), cx);
             }))
             .context_menu(Self::kit_git_graph_commit_menu(
                 cx.entity().downgrade(),

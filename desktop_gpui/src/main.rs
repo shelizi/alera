@@ -90,9 +90,9 @@ use alera_gpui_desktop::git_actions::{
     GitUntrackedTrashCandidate,
 };
 use alera_gpui_desktop::git_branch_compare::{
-    compare_branch_files, compare_branch_trees, diff_compared_file,
+    compare_branch_files, compare_branch_trees, compare_commit_files, diff_compared_file,
     open_compared_original_snapshot, original_compared_file, BranchFileComparison,
-    CompareDirection,
+    CompareDirection, ComparisonBasis,
 };
 use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
@@ -4678,6 +4678,58 @@ impl Workbench {
             .ok();
         })
         .detach();
+        cx.notify();
+    }
+
+    /// Open the shared committed-file navigator for a Graph commit. Sidebar
+    /// history keeps its existing compact preview path. Guard all async results
+    /// by generation and request ticket, including rapid commit selection.
+    fn preview_git_graph_commit(&mut self, oid: String, cx: &mut Context<Self>) {
+        if !self.git_history_tab_open {
+            self.preview_git_history(GitReadRequest::Commit(oid), cx);
+            return;
+        }
+        let root = self.model.root().to_path_buf();
+        let generation = self.workspace_generation;
+        self.git_diff_request = self.git_diff_request.wrapping_add(1);
+        let ticket = self.git_diff_request;
+        self.git_branch_comparison = None;
+        self.git_branch_compare_loading = true;
+        self.git_graph_compare_center = true;
+        self.git_graph_compare_selected = None;
+        self.reset_center_branch_patch();
+        self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        self.git_file_diff_paging = None;
+        self.center_git_diff_source = None;
+        self.center_git_diff_hunk = None;
+        self.center_git_diff_rows = Arc::new(Vec::new());
+        self.git_diff = None;
+        self.git_diff_loading = true;
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move { compare_commit_files(&root, &oid) }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation != generation || view.git_diff_request != ticket
+                    || !view.git_graph_compare_center || !view.git_history_tab_open {
+                    return;
+                }
+                view.git_branch_compare_loading = false;
+                view.git_diff_loading = false;
+                match result {
+                    Ok(comparison) => {
+                        let has_files = !comparison.files.is_empty();
+                        view.git_diff = Some(comparison.summary());
+                        view.git_branch_comparison = Some(Arc::new(comparison));
+                        if has_files {
+                            view.preview_git_compared_file(0, false, cx);
+                        }
+                    }
+                    Err(error) => {
+                        view.git_diff = Some(format!("Git commit comparison refused: {error}"));
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
         cx.notify();
     }
 

@@ -254,7 +254,7 @@ impl Workbench {
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
-    fn render_git_file_patch_unified_rows(
+    pub(super) fn render_git_file_patch_unified_rows(
         &mut self,
         rows: Arc<Vec<GitUnifiedPatchRow>>,
         embedded: bool,
