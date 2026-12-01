@@ -1,6 +1,6 @@
 ---
 name: alera-remote-release
-description: Build and publish Alera Classic (Flutter) and Alera Native (GPUI) Windows x64 semi-compiled Final-Link Kits to the internal file server. Route GPUI/Native requests to their separate one-command entrypoint; default unqualified Classic requests to the Classic entrypoint. Use for Alera Windows Release, internal half-compiled/Final-Link publish or refresh, repeat releases, and remote Release verification. Run the one-command release entrypoint for routine publishing. Use home-node for the Alera workspace, protect uncommitted work, verify Release flavor and kit metadata, compare local/remote SHA-256 and ZIP integrity, and never git-push unless the user explicitly asks.
+description: Build and publish Alera Classic (Flutter) and Alera Native (GPUI) Windows x64 semi-compiled Final-Link Kits to the internal file server. Default Windows half-compiled publication to coordinated Classic + GPUI release, one pinned version and shared Runtime CLI in two independent edition directories inside one ZIP. Standalone entrypoints are for explicit single-edition maintenance. Use for Alera Windows Release, internal half-compiled/Final-Link publish or refresh, repeat releases, and remote Release verification. Run the one-command release entrypoint for routine publishing. Use home-node for the Alera workspace, protect uncommitted work, verify Release flavor and kit metadata, compare local/remote SHA-256 and ZIP integrity, and never git-push unless the user explicitly asks.
 ---
 
 # Alera Remote Release
@@ -9,7 +9,19 @@ Use the project's tracked Windows Final-Link workflow to publish the reusable se
 
 ## Quick start: choose the requested desktop edition
 
-Bootstrap home-node, select the Alera workspace, confirm the Git repository (often the alera child directory), and use local main. For a repeat request, retain the edition established in the conversation. Otherwise default unqualified requests to Classic; any explicit GPUI/Native request must use the Native entrypoint. Never run both unless requested.
+Bootstrap home-node, select the Alera workspace, confirm the Git repository (often the alera child directory), and use local main. Default internal desktop half-compiled publishing to coordinated Classic + GPUI. Finish existing pending releases in their recorded mode before reserving a new version.
+
+### Coordinated Classic + GPUI half-compiled release (default)
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/release/release_desktop_final_link.ps1
+~~~
+
+- Append -Plan for read-only preview. One version/build and release commit for both editions; existing exclusive Classic version allocator lock, exact prepared-ancestor recovery if main advances.
+- Classic builds one validated local ZIP. GPUI verifies that archive and extracts its exact Runtime CLI instead of a second Cargo build. Frontend build targets remain independent; do not merge different Cargo feature graphs.
+- Verify every edition entry hash and shared CLI identity. Publish one versioned Alera-Desktop-Final-Link-Kit-v<version>-build<build>-<12-char-commit>.zip with Classic/ and GPUI/ independent kit directories, existing BAT/CMD launchers, desktop-release.json and README.txt. Each edition keeps its required copy of the identical CLI binary.
+- Retain local validated edition/bundle receipts. Retry the same version without rebuilding verified editions. Promote only the combined verified ZIP with hash-addressed staging and no-clobber rename. Require DESKTOP_PUBLICATION_OK, exact remote/container SHA-256, ZIP integrity and login/download HTTP 200/302. Use a managed operation with a fixed budget up to three hours and reattach to the same operation.
+- Preserve legacy standalone archive names/layouts for explicit single-edition maintenance; do not replace Classic stable with the incompatible combined directory layout. No GitHub push/tag or forced service restart. Distinguish offline regression from real end-to-end build/publication.
 
 ### GPUI / Native half-compiled release
 
@@ -30,7 +42,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/release/release_gpu
 
 ### Classic (Flutter) half-compiled release
 
-For a Classic or default unqualified request, run **one command** from local main:
+For an explicitly requested standalone Classic release or an existing Classic-only pending release, run **one command** from local main:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/release/release_windows_final_link.ps1

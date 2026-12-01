@@ -17,7 +17,8 @@ param(
     [switch]$AllowSamePublishedCommit,
     [switch]$VerifyPublishedOnly,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$ExpectedSha256,
-    [string]$ReceiptPath = ''
+    [string]$ReceiptPath = '',
+    [string]$LocalArchivePath
 )
 
 Set-StrictMode -Version Latest
@@ -464,6 +465,12 @@ if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:RepoRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir '..\..')).Path
+if ($LocalArchivePath) {
+    if (-not $NoPublish -or -not $ExpectedCommit -or -not $ExpectedVersion -or $UseCurrentWorktree -or $VerifyPublishedOnly) { throw 'Local artifact export requires pinned build-only mode.' }
+    $LocalArchivePath = [IO.Path]::GetFullPath($LocalArchivePath)
+    $localRoot = Join-Path $script:RepoRoot '.worktrees\desktop-final-link-releases'
+    if (-not $LocalArchivePath.StartsWith($localRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $LocalArchivePath) -or (Test-Path -LiteralPath "$LocalArchivePath.json")) { throw 'Use a new coordinated release archive path.' }
+}
 if ($VerifyPublishedOnly) {
     if ($ExpectedCommit -notmatch '^[0-9a-f]{40}$' -or $ExpectedVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$' -or -not $ExpectedSha256) {
         throw 'VerifyPublishedOnly requires exact commit, version and a previously validated local SHA-256.'
@@ -475,22 +482,24 @@ if ($VerifyPublishedOnly) {
 if ($env:CI -ne 'true') {
     & (Join-Path $script:RepoRoot 'tool\development\prepare_windows_build_storage.ps1') -RepoRoot $script:RepoRoot
 }
-$script:Ssh = (Get-Command ssh.exe -ErrorAction Stop).Source
-$script:Scp = (Get-Command scp.exe -ErrorAction Stop).Source
-$script:Rsync = Resolve-RsyncExecutable -ExplicitPath $RsyncPath
-$script:UploadTransport = $UploadTransport
-if ($UploadTransport -eq 'rsync' -and $null -eq $script:Rsync) {
-    throw 'UploadTransport=rsync was requested, but rsync could not be found. Install rsync or pass -RsyncPath.'
-}
-if ($UploadTransport -eq 'auto') {
-    $script:UploadTransport = if ($null -ne $script:Rsync) { 'rsync' } else { 'scp' }
-}
-if ($script:UploadTransport -eq 'rsync') {
-    $remoteRsync = Invoke-Checked -FilePath $script:Ssh -Arguments @(
-        $RemoteHost,
-        "command -v rsync >/dev/null && rsync --version | head -1"
-    ) -Capture
-    Write-Host "Remote rsync: $($remoteRsync[0])"
+if (-not $NoPublish) {
+    $script:Ssh = (Get-Command ssh.exe -ErrorAction Stop).Source
+    $script:Scp = (Get-Command scp.exe -ErrorAction Stop).Source
+    $script:Rsync = Resolve-RsyncExecutable -ExplicitPath $RsyncPath
+    $script:UploadTransport = $UploadTransport
+    if ($UploadTransport -eq 'rsync' -and $null -eq $script:Rsync) {
+        throw 'UploadTransport=rsync was requested, but rsync could not be found. Install rsync or pass -RsyncPath.'
+    }
+    if ($UploadTransport -eq 'auto') {
+        $script:UploadTransport = if ($null -ne $script:Rsync) { 'rsync' } else { 'scp' }
+    }
+    if ($script:UploadTransport -eq 'rsync') {
+        $remoteRsync = Invoke-Checked -FilePath $script:Ssh -Arguments @(
+            $RemoteHost,
+            "command -v rsync >/dev/null && rsync --version | head -1"
+        ) -Capture
+        Write-Host "Remote rsync: $($remoteRsync[0])"
+    }
 }
 
 $lockPath = Join-Path $script:RepoRoot 'build\windows-final-link-publish.lock'
@@ -513,7 +522,12 @@ try {
     if (-not $AllowNonMain -and $branch -ne 'main') {
         throw "Expected branch main, found $branch. Use -AllowNonMain only for an intentional test release."
     }
-    if ($ExpectedCommit -and $commit -ne $ExpectedCommit) { throw "Main changed: expected $ExpectedCommit, found $commit." }
+    if ($ExpectedCommit -and $commit -ne $ExpectedCommit) {
+        if (-not $LocalArchivePath -or $ExpectedCommit -notmatch '^[a-f0-9]{40}$') { throw "Main changed: expected $ExpectedCommit, found $commit." }
+        & git.exe -C $script:RepoRoot merge-base --is-ancestor $ExpectedCommit $commit
+        if ($LASTEXITCODE -ne 0) { throw 'Coordinated source must belong to main history.' }
+        $commit=$ExpectedCommit
+    }
     if ($ExpectedCommit -and $UseCurrentWorktree) { throw 'Pinned release requires an isolated worktree.' }
     Write-Host "Branch: $branch"
     Write-Host "Commit: $commit"
@@ -577,6 +591,18 @@ try {
     Write-Host "SHA256:  $($artifact.Sha256)"
 
     if ($NoPublish) {
+        if ($LocalArchivePath) {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $LocalArchivePath) -Force | Out-Null
+            $tmp="$LocalArchivePath.$PID.tmp"
+            Copy-Item -LiteralPath $artifact.ZipPath -Destination $tmp
+            if ((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -ne $artifact.Sha256) { throw 'Retained Classic artifact copy hash mismatch.' }
+            [IO.File]::Move($tmp,$LocalArchivePath)
+            $localReceipt=[ordered]@{schemaVersion=1;commit=$commit;version=$artifact.Version;sha256=$artifact.Sha256.ToLowerInvariant();size=$artifact.Size}
+            $receiptTmp="$LocalArchivePath.json.$PID.tmp"
+            [IO.File]::WriteAllText($receiptTmp,($localReceipt|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+            [IO.File]::Move($receiptTmp,"$LocalArchivePath.json")
+            Write-Host "CLASSIC_LOCAL_ARTIFACT_OK $LocalArchivePath"
+        }
         Write-Host 'Build/verification completed. Remote publication skipped by -NoPublish.' -ForegroundColor Yellow
         $releaseCompleted = $true
         return

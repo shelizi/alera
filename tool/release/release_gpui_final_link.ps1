@@ -2,12 +2,17 @@
 param(
     [ValidatePattern('^[0-9a-f]{40}$')][string]$SourceCommit,
     [ValidatePattern('^[a-f0-9]{64}$')][string]$ReplaceArchiveSha256,
+    [switch]$NoPublish,
+    [string]$SharedClassicArchive,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$SharedClassicSha256,
+    [string]$DesktopVersion,
     [switch]$Plan
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $utf8=[Text.UTF8Encoding]::new($false)
+. (Join-Path $PSScriptRoot 'desktop_final_link_artifacts.ps1')
 function Git-Text([string[]]$Argv){
     $out=@(& git.exe -C $repo @Argv)
     if($LASTEXITCODE -ne 0){throw "Git failed: $($Argv -join ' ')"}
@@ -122,15 +127,21 @@ if(-not $SourceCommit){$SourceCommit=$main}
 $short=$SourceCommit.Substring(0,12)
 $version="gpui-$short"
 $name="AleraNative-Final-Link-Kit-$short.zip"
-$releaseRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$short"
+$shared=$null
+if($SharedClassicArchive -or $SharedClassicSha256 -or $DesktopVersion){
+    if(-not $NoPublish -or -not $SharedClassicArchive -or -not $SharedClassicSha256 -or $DesktopVersion -notmatch '^\d+\.\d+\.\d+\+\d+$'){throw 'Shared CLI requires verified Classic archive, exact desktop version, SHA-256 and build-only mode.'}
+    $shared=Get-DesktopArchiveInfo $SharedClassicArchive $SourceCommit 'Classic' $DesktopVersion $SharedClassicSha256
+}
+$cacheKey=if($shared){$short+'-dual-'+$shared.cliSha256.Substring(0,16)}else{$short}
+$releaseRoot=Join-Path $repo ".worktrees\gpui-final-link-releases\$cacheKey"
 $receiptPath=Join-Path $releaseRoot 'validated.json'
 $hasReceipt=Test-Path -LiteralPath $receiptPath -PathType Leaf
-if($ReplaceArchiveSha256 -and -not $hasReceipt){throw 'Replacement requires a validated repair receipt; never rebuild to replace an existing archive.'}
+if($ReplaceArchiveSha256 -and ($NoPublish -or -not $hasReceipt)){throw 'Replacement requires a validated repair receipt; never rebuild to replace an existing archive.'}
 if($SourceCommit -ne $main){
     & git.exe -C $repo merge-base --is-ancestor $SourceCommit $main
-    if($LASTEXITCODE -ne 0 -or -not $hasReceipt){throw 'An older commit may only resume a verified local GPUI archive that belongs to main history.'}
+    if($LASTEXITCODE -ne 0 -or (-not $hasReceipt -and -not $shared)){throw 'An older commit may only resume a verified local GPUI archive that belongs to main history.'}
 }
-$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd')
+$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd','tool/release/desktop_final_link_artifacts.ps1')
 if(Git-Text (@('status','--porcelain','--')+$tools)){throw 'Commit reviewed GPUI release tools before running.'}
 if($Plan){
     [pscustomobject]@{sourceCommit=$SourceCommit;version=$version;archive=$name;hasValidatedArchive=$hasReceipt;mode=if($hasReceipt){'verify-or-upload-existing'}else{'build-relink-and-upload'}} | ConvertTo-Json
@@ -150,7 +161,7 @@ try{
     if($null -ne $verified){
         Write-Host "Recovering validated archive $version without compilation or relinking."
     }else{
-        if((Git-Text @('rev-parse','main')) -ne $SourceCommit){throw 'Main changed before build; preview again.'}
+        if(-not $shared -and (Git-Text @('rev-parse','main')) -ne $SourceCommit){throw 'Main changed before build; preview again.'}
         $attempt='attempt-'+[guid]::NewGuid().ToString('N')
         $run=Join-Path $releaseRoot $attempt
         New-Item -ItemType Directory -Path $run -Force | Out-Null
@@ -167,10 +178,16 @@ try{
             Cargo-Logged @('+1.98.0','rustc','--manifest-path','desktop_gpui/Cargo.toml','--release','--locked','--bin','alera-gpui-desktop','--target','x86_64-pc-windows-msvc','--target-dir',$nativeTarget,'--','-C','save-temps','--print','link-args') $nativeLog
             $exe=Join-Path $nativeTarget 'x86_64-pc-windows-msvc\release\alera-gpui-desktop.exe'
             if(-not (Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Missing compiled GPUI binary'}
-            Write-Host '==> Compile matching Runtime CLI sidecar from the same source'
-            Cargo-Logged @('+1.98.0','build','--manifest-path','rust/Cargo.toml','-p','alera-cli','--bin','alera','--release','--locked','--target','x86_64-pc-windows-msvc','--target-dir',$cliTarget) $cliLog
-            $cli=Join-Path $cliTarget 'x86_64-pc-windows-msvc\release\alera.exe'
-            if(-not (Test-Path -LiteralPath $cli -PathType Leaf)){throw 'Missing CLI sidecar'}
+            if($shared){
+                Write-Host '==> Reuse validated Classic Runtime CLI; skip duplicate Cargo build'
+                $cli=Join-Path $run 'shared-alera.exe'
+                Copy-DesktopSharedCli $shared $cli
+            }else{
+                Write-Host '==> Compile matching Runtime CLI sidecar from the same source'
+                Cargo-Logged @('+1.98.0','build','--manifest-path','rust/Cargo.toml','-p','alera-cli','--bin','alera','--release','--locked','--target','x86_64-pc-windows-msvc','--target-dir',$cliTarget) $cliLog
+                $cli=Join-Path $cliTarget 'x86_64-pc-windows-msvc\release\alera.exe'
+                if(-not (Test-Path -LiteralPath $cli -PathType Leaf)){throw 'Missing CLI sidecar'}
+            }
         }finally{Pop-Location}
         Write-Host '==> Export genuine native Final-Link inputs, excluding compiled UI EXE'
         $kit=Join-Path $run 'kit'
@@ -226,6 +243,14 @@ try{
         [IO.File]::Move($temporary,$receiptPath)
         Write-Host "GPUI_KIT_VERIFIED size=$size sha256=$sha name=$name"
         $verified=[pscustomobject]@{zip=$zip;size=$size;sha256=$sha}
+    }
+    if($shared){
+        $native=Get-DesktopArchiveInfo $verified.zip $SourceCommit 'GPUI' $DesktopVersion $verified.sha256
+        Assert-DesktopPair $shared $native
+    }
+    if($NoPublish){
+        Write-Host "GPUI_LOCAL_ARTIFACT_OK $($verified.zip)"
+        return
     }
     Write-Host '==> Publish only the separate versioned Native archive'
     $zip=$verified.zip

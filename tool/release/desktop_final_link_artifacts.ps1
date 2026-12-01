@@ -1,0 +1,131 @@
+# Shared, side-effect-free archive validation helpers for coordinated desktop releases.
+function Get-DesktopZipEntries($Archive) {
+    $entries=@{}
+    foreach($entry in $Archive.Entries){
+        $name=$entry.FullName.Replace('\','/')
+        if($name -match '(^/|^[A-Za-z]:|(^|/)\.\.?(/|$)|[<>:"|?*\x00-\x1f]|//)'){throw "Unsafe ZIP entry: $name"}
+        if($name.EndsWith('/')){continue}
+        if(-not $name -or $entries.ContainsKey($name)){throw "Duplicate or empty ZIP entry: $name"}
+        $entries[$name]=$entry
+    }
+    return $entries
+}
+function Read-DesktopZipJson($Entry){
+    if($null -eq $Entry){throw 'Missing ZIP JSON entry'}
+    $reader=[IO.StreamReader]::new($Entry.Open())
+    try{return ($reader.ReadToEnd() | ConvertFrom-Json)}finally{$reader.Dispose()}
+}
+function Get-DesktopEntryHash($Entry){
+    if($null -eq $Entry){throw 'Missing ZIP entry to hash'}
+    $stream=$Entry.Open()
+    try{return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant()}finally{$stream.Dispose()}
+}
+function Get-DesktopArchiveInfo([string]$Zip,[string]$Commit,[string]$Edition,[string]$Version,[string]$ExpectedSha,[switch]$VerifyAll){
+    if($Commit -notmatch '^[a-f0-9]{40}$' -or $Edition -notin @('Classic','GPUI')){throw 'Invalid desktop archive identity'}
+    $file=Get-Item -LiteralPath $Zip -ErrorAction Stop
+    $sha=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if($ExpectedSha -and ($ExpectedSha -notmatch '^[a-f0-9]{64}$' -or $sha -ne $ExpectedSha)){throw "$Edition archive SHA-256 mismatch"}
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $a=[IO.Compression.ZipFile]::OpenRead($file.FullName)
+    try{
+        $entries=Get-DesktopZipEntries $a
+        $m=Read-DesktopZipJson $entries['kit-manifest.json']
+        if($m.sourceCommit -ne $Commit -or $m.architecture -ne 'x64'){throw "$Edition source or architecture mismatch"}
+        if($Edition -eq 'Classic'){
+            if($m.product -ne 'Alera' -or $m.version -ne $Version -or $m.outputExecutable -ne 'Alera.exe'){throw 'Classic manifest identity mismatch'}
+            $cli='payload/resources/alera/alera.exe'
+            $required=@('finalize_windows.ps1','finalize_with_portable_sdk.cmd','AleraFinal.vcxproj','payload/data/app.so','CHANGELOG.md',$cli,'sha256sums.json')
+            $records=@(Read-DesktopZipJson $entries['sha256sums.json'])
+            if($entries.ContainsKey('Alera.exe') -or $entries.ContainsKey('payload/Alera.exe')){throw 'Completed Classic UI executable in Final-Link archive'}
+        }else{
+            if($m.product -ne 'Alera Native' -or $m.version -ne ('gpui-'+$Commit.Substring(0,12)) -or $m.requiresFinalLink -ne $true){throw 'GPUI manifest identity mismatch'}
+            $cli='alera.exe'
+            $required=@('finalize.bat','finalize_with_portable_sdk.cmd','finalize_native_windows.ps1','link.rsp',$cli,'sha256sums.json')
+            $records=@((Read-DesktopZipJson $entries['sha256sums.json']).files)
+            if(@($entries.Keys | Where-Object {$_ -match '(?i)(^|/)(AleraNative|alera-gpui-desktop)\.exe$'}).Count){throw 'Completed GPUI UI executable in Final-Link archive'}
+        }
+        foreach($r in $required){if(-not $entries.ContainsKey($r)){throw "$Edition ZIP missing $r"}}
+        $seen=@{}
+        foreach($record in $records){
+            $path=([string]$record.path).Replace('\','/')
+            if(-not $entries.ContainsKey($path) -or $seen.ContainsKey($path) -or $record.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $record.size -ne $entries[$path].Length){throw "$Edition invalid hash record $path"}
+            $seen[$path]=$record
+            if(($VerifyAll -or $path -eq $cli) -and (Get-DesktopEntryHash $entries[$path]) -ne $record.sha256){throw "$Edition entry hash mismatch: $path"}
+        }
+        foreach($path in $entries.Keys){
+            if($path -ne 'sha256sums.json' -and -not $seen.ContainsKey($path)){throw "$Edition unmanifested ZIP entry: $path"}
+        }
+        if(-not $seen.ContainsKey($cli)){throw "$Edition CLI not covered by manifest"}
+        return [pscustomobject]@{edition=$Edition;zip=$file.FullName;sha256=$sha;size=$file.Length;sourceCommit=$Commit;version=$m.version;cliEntry=$cli;cliSha256=([string]$seen[$cli].sha256).ToLowerInvariant();cliSize=$entries[$cli].Length}
+    }finally{$a.Dispose()}
+}
+function Copy-DesktopSharedCli($Info,[string]$Destination){
+    if(Test-Path -LiteralPath $Destination){throw 'Shared CLI output already exists'}
+    $a=[IO.Compression.ZipFile]::OpenRead($Info.zip)
+    try{
+        $entries=Get-DesktopZipEntries $a
+        $entry=$entries[$Info.cliEntry]
+        if((Get-DesktopEntryHash $entry) -ne $Info.cliSha256){throw 'Shared CLI changed before extraction'}
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$Destination,$false)
+    }finally{$a.Dispose()}
+    if((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $Info.cliSha256){throw 'Extracted shared CLI hash mismatch'}
+}
+function Assert-DesktopPair($Classic,$Native){
+    if($Classic.sourceCommit -ne $Native.sourceCommit -or $Classic.cliSha256 -ne $Native.cliSha256 -or $Classic.cliSize -ne $Native.cliSize){throw 'Both desktop editions must use identical CLI bytes from the same pinned source'}
+}
+function New-DesktopBundle([string]$Output,$Classic,$Native){
+    Assert-DesktopPair $Classic $Native
+    if(Test-Path -LiteralPath $Output){throw 'Bundle destination already exists'}
+    $out=[IO.Compression.ZipFile]::Open($Output,[IO.Compression.ZipArchiveMode]::Create)
+    try{
+        foreach($info in @($Classic,$Native)){
+            if((Get-FileHash -LiteralPath $info.zip -Algorithm SHA256).Hash -ne $info.sha256){throw 'Edition archive changed before bundle creation'}
+            $src=[IO.Compression.ZipFile]::OpenRead($info.zip)
+            try{
+                $entries=Get-DesktopZipEntries $src
+                foreach($name in @($entries.Keys | Sort-Object)){
+                    $target=$out.CreateEntry(($info.edition+'/'+$name),[IO.Compression.CompressionLevel]::Optimal)
+                    $input=$entries[$name].Open()
+                    $outputStream=$target.Open()
+                    try{$input.CopyTo($outputStream)}finally{$outputStream.Dispose();$input.Dispose()}
+                }
+            }finally{$src.Dispose()}
+        }
+        $manifest=[ordered]@{schemaVersion=1;product='Alera Desktop';architecture='x64';version=$Classic.version;sourceCommit=$Classic.sourceCommit;requiresFinalLink=$true;sharedCliSha256=$Classic.cliSha256;editions=@(
+            [ordered]@{name='Classic';directory='Classic';version=$Classic.version;sourceArchiveSha256=$Classic.sha256;launcher='Classic/finalize_with_portable_sdk.cmd';cli='Classic/'+$Classic.cliEntry},
+            [ordered]@{name='GPUI';directory='GPUI';version=$Native.version;sourceArchiveSha256=$Native.sha256;launcher='GPUI/finalize.bat';cli='GPUI/'+$Native.cliEntry}
+        )}
+        foreach($item in @(
+            @{name='desktop-release.json';content=($manifest|ConvertTo-Json -Depth 8)},
+            @{name='README.txt';content="Alera Desktop Final-Link Kit (Windows x64) version $($Classic.version). Extract the entire archive. Classic: open Classic\finalize_with_portable_sdk.cmd (portable SDK/v143). GPUI: open GPUI\finalize.bat (compatible MSVC x64/SDK). Each edition retains its own runtime layout and integrity manifest. Both contain the exact same CLI binary, built once. No completed UI executable is included. Both editions share the runtime host; do not send concurrent raw input to the same PTY."}
+        )){
+            $entry=$out.CreateEntry($item.name)
+            $writer=[IO.StreamWriter]::new($entry.Open(),[Text.UTF8Encoding]::new($false))
+            try{$writer.Write($item.content)}finally{$writer.Dispose()}
+        }
+    }finally{$out.Dispose()}
+    return (Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+function Assert-DesktopBundle([string]$Zip,$Classic,$Native,[string]$ExpectedSha){
+    Assert-DesktopPair $Classic $Native
+    if((Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash -ne $ExpectedSha){throw 'Bundle SHA-256 mismatch'}
+    $a=[IO.Compression.ZipFile]::OpenRead($Zip)
+    try{
+        $entries=Get-DesktopZipEntries $a
+        $m=Read-DesktopZipJson $entries['desktop-release.json']
+        if($m.product -ne 'Alera Desktop' -or $m.sourceCommit -ne $Classic.sourceCommit -or $m.version -ne $Classic.version -or $m.sharedCliSha256 -ne $Classic.cliSha256 -or $m.requiresFinalLink -ne $true){throw 'Bundle manifest identity mismatch'}
+        $expectedCount=2
+        foreach($info in @($Classic,$Native)){
+            $src=[IO.Compression.ZipFile]::OpenRead($info.zip)
+            try{
+                $original=Get-DesktopZipEntries $src
+                $expectedCount+=$original.Count
+                foreach($name in $original.Keys){
+                    $dest=$entries[$info.edition+'/'+$name]
+                    if($null -eq $dest -or $dest.Length -ne $original[$name].Length -or (Get-DesktopEntryHash $dest) -ne (Get-DesktopEntryHash $original[$name])){throw "Bundle differs from verified $($info.edition) input: $name"}
+                }
+            }finally{$src.Dispose()}
+        }
+        if($entries.Count -ne $expectedCount -or -not $entries.ContainsKey('README.txt')){throw 'Unexpected bundle entries'}
+    }finally{$a.Dispose()}
+}

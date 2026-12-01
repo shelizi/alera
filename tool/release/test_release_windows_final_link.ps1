@@ -217,5 +217,43 @@ Assert-True ($collisionPlan -match '"version":\s*"1.2.21"' -and $collisionPlan -
 Assert-True ((Git @('rev-parse','HEAD')) -eq $mainBefore -and (Get-Content $pub -Raw) -eq $localVersionBefore -and (Git @('rev-parse','v1.2.20^{}')) -eq $tagged -and -not (Test-Path $pending)) 'collision preview preserves main, tags and pending state'
 $null=Run-Release
 Assert-True ((Get-Content $pub -Raw) -match 'version: 1.2.21\+51' -and (Git @('rev-parse','v1.2.20^{}')) -eq $tagged) 'normal release skips allocated version without moving tag'
+# Exercise the coordinated wrapper, not only archive helper functions.
+$dual=Join-Path $fixture 'tool\release\publish_desktop_final_link.ps1'
+Write-Text $dual @'
+param([string]$ExpectedCommit,[string]$ExpectedVersion)
+$root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$manifest=(& git.exe -C $root show "$($ExpectedCommit):tool/release/prepared_release.json")|ConvertFrom-Json
+if($LASTEXITCODE -ne 0 -or $ExpectedVersion -ne "$($manifest.desktop.releaseVersion)+$($manifest.desktop.buildNumber)"){exit 31}
+if($env:ALERA_TEST_DUAL_PIN -and $env:ALERA_TEST_DUAL_PIN -ne $ExpectedCommit){exit 32}
+if($env:ALERA_TEST_DUAL_FAIL -eq '1'){exit 33}
+Write-Host "DUAL_STUB_OK $ExpectedCommit"
+exit 0
+'@
+Git @('add','--','tool/release/publish_desktop_final_link.ps1') | Out-Null
+Git @('commit','--only','-m','fixture dual publisher','--','tool/release/publish_desktop_final_link.ps1') | Out-Null
+$dualBefore=Git @('rev-parse','HEAD')
+$dualPlan=Run-Release @('-Both','-Plan')
+Assert-True ($dualPlan -match '"edition":\s*"dual"' -and (Git @('rev-parse','HEAD')) -eq $dualBefore -and -not (Test-Path $pending)) 'dual plan reserves no version or pending state'
+$env:ALERA_TEST_DUAL_FAIL='1'
+$failedDual=Run-Release @('-Both') -ExpectFailure
+$dualCommit=Git @('rev-parse','HEAD')
+$dualPending=Get-Content -LiteralPath $pending -Raw|ConvertFrom-Json
+Assert-True ($failedDual -match 'Dual-edition publisher failed' -and $dualPending.edition -eq 'dual' -and $dualPending.sourceCommit -eq $dualBefore -and $dualCommit -ne $dualBefore) 'failed coordinated release retains its exact version and mode'
+$blockedSingle=Run-Release -ExpectFailure
+Assert-True ($blockedSingle -match 'another edition mode' -and (Git @('rev-parse','HEAD')) -eq $dualCommit) 'single release cannot consume a pending dual release'
+$blockedRecovery=Run-Release @('-RecoverPublishedSha256',('a'*64)) -ExpectFailure
+Assert-True ($blockedRecovery -match 'Resume a dual-edition release' -and (Test-Path $pending)) 'single-edition recovery cannot clear dual pending state'
+Write-Text (Join-Path $fixture 'later.txt') 'later source change'
+Git @('add','--','later.txt')|Out-Null
+Git @('commit','--only','-m','later work','--','later.txt')|Out-Null
+$laterHead=Git @('rev-parse','HEAD')
+$env:ALERA_TEST_DUAL_PIN=$dualCommit
+$dualRetryPlan=Run-Release @('-Both','-Plan')
+Assert-True ($dualRetryPlan -match ('"Head":\s*"'+$dualCommit+'"') -and (Git @('rev-parse','HEAD')) -eq $laterHead) 'dual retry plan pins the prepared ancestor despite later main commits'
+$env:ALERA_TEST_DUAL_FAIL='0'
+$retry=Run-Release @('-Both')
+Assert-True ($retry -match ('DUAL_STUB_OK '+$dualCommit) -and $retry -match 'Verified coordinated internal publication' -and (Git @('rev-parse','HEAD')) -eq $laterHead -and -not (Test-Path $pending)) 'dual retry resumes exact prior commit without version bump and clears pending only on success'
+$env:ALERA_TEST_DUAL_PIN=$null
+$env:ALERA_TEST_DUAL_FAIL=$null
 Write-Host "PASS: $checks checks; no actual build, SSH, upload or push."
 Write-Host "Retained disposable fixture: $fixture"

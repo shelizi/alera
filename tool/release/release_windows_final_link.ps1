@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Plan,
+    [switch]$Both,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$RecoverPublishedSha256
 )
 
@@ -11,6 +12,7 @@ $paths = @('pubspec.yaml','tool/release/prepared_release.json')
 $pub = Join-Path $root $paths[0]
 $meta = Join-Path $root $paths[1]
 $publisher = Join-Path $PSScriptRoot 'publish_windows_final_link.ps1'
+$dualPublisher = Join-Path $PSScriptRoot 'publish_desktop_final_link.ps1'
 $utf8 = [Text.UTF8Encoding]::new($false)
 
 function Git-Text([string[]]$Arguments) {
@@ -30,6 +32,10 @@ function Assert-Inputs {
         if (Test-Path -LiteralPath $path) { throw "Git operation in progress: $operation" }
     }
     if (-not (Test-Path -LiteralPath $publisher -PathType Leaf)) { throw 'Publisher missing.' }
+    if($Both){
+        $coordinatedTools=@('tool/release/release_desktop_final_link.ps1','tool/release/publish_desktop_final_link.ps1','tool/release/desktop_final_link_artifacts.ps1','tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native_windows.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd')
+        if(-not (Test-Path -LiteralPath $dualPublisher -PathType Leaf) -or (Git-Text (@('status','--porcelain','--')+$coordinatedTools))){throw 'Commit reviewed coordinated release tools before publishing.'}
+    }
 }
 function Read-Version {
     $content = [IO.File]::ReadAllText($pub)
@@ -128,11 +134,23 @@ function Get-ReleasePlan {
     if ($existing) {
         $p = [IO.File]::ReadAllText($pendingPath) | ConvertFrom-Json
         if ($p.schemaVersion -ne 1 -or $p.sourceCommit -notmatch '^[0-9a-f]{40}$' -or $p.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $p.build -le 0 -or $p.previousTag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid pending release record.' }
-        if ($head -ne $p.sourceCommit) { Assert-Prepared $p $head; $prepared = $true }
+        $pendingEdition=$p.PSObject.Properties['edition']
+        $pendingBoth=$null -ne $pendingEdition -and $pendingEdition.Value -eq 'dual'
+        if ($pendingBoth -ne [bool]$Both) { throw 'A pending release belongs to another edition mode. Finish it before starting a new release.' }
+        if ($head -ne $p.sourceCommit) {
+            if ($pendingBoth) {
+                $candidates=@((Git-Text @('log','--format=%H','--fixed-strings',"--grep=release: v$($p.version)","$($p.sourceCommit)..HEAD")) -split '\r?\n' | Where-Object { $_ -match '^[a-f0-9]{40}$' -and (Git-Text @('rev-parse',"$_^")) -eq $p.sourceCommit -and (Git-Text @('log','-1','--format=%s',$_)) -eq "release: v$($p.version)" })
+                if($candidates.Count -ne 1){throw 'Cannot identify the exact prepared dual-edition commit.'}
+                $head=$candidates[0]
+                Assert-Prepared $p $head -Historical
+            }else{Assert-Prepared $p $head}
+            $prepared=$true
+        }
         elseif ($p.version -ne $next -or $p.build -ne $build -or $p.previousTag -ne (Previous-Tag $head)) { throw 'Pending plan no longer matches source.' }
     } else {
         if ([version]$m.desktop.releaseVersion -gt $v.SemVer -or [int]$m.desktop.buildNumber -gt $v.Build) { throw 'Prepared metadata is newer than pubspec; resolve before release.' }
         $p = [pscustomobject]@{schemaVersion=1;sourceCommit=$head;version=$next;build=$build;previousTag=(Previous-Tag $head)}
+        if($Both){$p | Add-Member -NotePropertyName edition -NotePropertyValue 'dual'}
     }
     if (Git-Text @('tag','--list',"v$($p.version)")) { throw 'Target local tag already exists.' }
     return [pscustomobject]@{Pending=$p;Existing=$existing;Prepared=$prepared;Head=$head}
@@ -143,7 +161,7 @@ if (-not [IO.Path]::IsPathRooted($gitDir)) { $gitDir = Join-Path $root $gitDir }
 $gitDir = (Resolve-Path $gitDir).Path
 $pendingPath = Join-Path $gitDir 'alera-final-link-pending.json'
 $lockPath = Join-Path $gitDir 'alera-final-link-release.lock'
-if ($Plan -and $RecoverPublishedSha256) { throw 'Plan and explicit recovery are mutually exclusive.' }
+if (($Plan -or $Both) -and $RecoverPublishedSha256) { throw 'Plan and explicit recovery are mutually exclusive.' }
 if ($Plan) { Get-ReleasePlan | ConvertTo-Json -Depth 8; return }
 
 $lock = $null
@@ -155,6 +173,7 @@ try {
         if (-not (Test-Path -LiteralPath $pendingPath -PathType Leaf)) { throw 'No pending release to recover.' }
         $p = [IO.File]::ReadAllText($pendingPath) | ConvertFrom-Json
         if ($p.schemaVersion -ne 1 -or $p.sourceCommit -notmatch '^[0-9a-f]{40}$' -or $p.version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $p.build -le 0 -or $p.previousTag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid pending release record.' }
+        if($p.PSObject.Properties['edition'] -and $p.edition -eq 'dual'){throw 'Resume a dual-edition release with release_desktop_final_link.ps1.'}
         # Reconcile an exact ancestor release, even if main advanced during repair.
         $candidates = @((Git-Text @('log','--format=%H','--fixed-strings',"--grep=release: v$($p.version)","$($p.sourceCommit)..HEAD")) -split '\r?\n' |
             Where-Object { $_ -match '^[0-9a-f]{40}$' -and (Git-Text @('rev-parse',"$_^")) -eq $p.sourceCommit -and (Git-Text @('log','-1','--format=%s',$_)) -eq "release: v$($p.version)" })
@@ -191,10 +210,17 @@ try {
         if ((Git-Text @('rev-parse','HEAD')) -ne $p.sourceCommit -or (Git-Text @('diff','--cached','--name-only'))) { throw 'Git changed before commit; inspect pending files.' }
         Write-Host (Git-Text (@('commit','--only','-m',"release: v$($p.version)",'--')+$paths))
     } else { Write-Host 'Resuming prepared release; no version bump.' }
-    $head = Git-Text @('rev-parse','HEAD')
+    $head = if($Both -and $r.Prepared){$r.Head}else{Git-Text @('rev-parse','HEAD')}
     Assert-Inputs
-    Assert-Prepared $p $head
+    Assert-Prepared $p $head -Historical:$Both
     Write-Host "Release commit: $head"
+    if($Both){
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dualPublisher -ExpectedCommit $head -ExpectedVersion "$($p.version)+$($p.build)"
+        if($LASTEXITCODE -ne 0){throw "Dual-edition publisher failed ($LASTEXITCODE). Re-run to resume the same release."}
+        [IO.File]::Delete($pendingPath)
+        Write-Host "Verified coordinated internal publication: $($p.version)+$($p.build) ($head)"
+        return
+    }
     $argsForPublisher = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$publisher,'-ExpectedCommit',$head,'-ExpectedVersion',"$($p.version)+$($p.build)",'-ProtectStableVersion')
     $receiptPath = Join-Path $gitDir "alera-final-link-receipt-$($p.version)-$head.json"
     if ($r.Existing -and (Test-Path -LiteralPath $receiptPath -PathType Leaf)) {
