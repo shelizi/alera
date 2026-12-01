@@ -8,41 +8,6 @@ pub struct GitIntralineRange {
     pub end: u32,
 }
 
-fn runes(text: &str) -> Vec<(char, u32, u32)> {
-    let mut offset = 0u32;
-    text.chars()
-        .map(|c| {
-            let start = offset;
-            offset += c.len_utf16() as u32;
-            (c, start, offset)
-        })
-        .collect()
-}
-
-fn changed_ranges(items: &[(char, u32, u32)], flags: &[bool]) -> Vec<GitIntralineRange> {
-    let mut ranges = Vec::new();
-    let mut current = None;
-    for (index, &(_, start, _)) in items.iter().enumerate() {
-        if flags[index] {
-            if current.is_none() {
-                current = Some(start);
-            }
-        } else if let Some(begin) = current.take() {
-            ranges.push(GitIntralineRange {
-                start: begin,
-                end: items[index - 1].2,
-            });
-        }
-    }
-    if let Some(begin) = current {
-        ranges.push(GitIntralineRange {
-            start: begin,
-            end: items.last().unwrap().2,
-        });
-    }
-    ranges
-}
-
 fn full(text: &str) -> Vec<GitIntralineRange> {
     let end = text.encode_utf16().count() as u32;
     if end == 0 {
@@ -53,69 +18,18 @@ fn full(text: &str) -> Vec<GitIntralineRange> {
 }
 
 fn pair(left: &str, right: &str) -> (Vec<GitIntralineRange>, Vec<GitIntralineRange>) {
-    if left == right {
-        return (vec![], vec![]);
-    }
-    let left = runes(left);
-    let right = runes(right);
-    if left.is_empty() || right.is_empty() {
-        return (
-            changed_ranges(&left, &vec![true; left.len()]),
-            changed_ranges(&right, &vec![true; right.len()]),
-        );
-    }
-    if left.len().saturating_mul(right.len()) > 65536 {
-        let mut prefix = 0;
-        while prefix < left.len() && prefix < right.len() && left[prefix].0 == right[prefix].0 {
-            prefix += 1;
-        }
-        let mut l_end = left.len();
-        let mut r_end = right.len();
-        while l_end > prefix && r_end > prefix && left[l_end - 1].0 == right[r_end - 1].0 {
-            l_end -= 1;
-            r_end -= 1;
-        }
-        let range = |items: &[(char, u32, u32)], end: usize| {
-            if end == prefix {
-                vec![]
-            } else {
-                vec![GitIntralineRange {
-                    start: items[prefix].1,
-                    end: items[end - 1].2,
-                }]
-            }
-        };
-        return (range(&left, l_end), range(&right, r_end));
-    }
-    let width = right.len() + 1;
-    let mut lcs = vec![0u32; (left.len() + 1) * width];
-    for i in (0..left.len()).rev() {
-        for j in (0..right.len()).rev() {
-            lcs[i * width + j] = if left[i].0 == right[j].0 {
-                1 + lcs[(i + 1) * width + j + 1]
-            } else {
-                lcs[(i + 1) * width + j].max(lcs[i * width + j + 1])
-            };
-        }
-    }
-    let mut lc = vec![true; left.len()];
-    let mut rc = vec![true; right.len()];
-    let (mut i, mut j) = (0, 0);
-    while i < left.len() && j < right.len() {
-        if left[i].0 == right[j].0 {
-            lc[i] = false;
-            rc[j] = false;
-            i += 1;
-            j += 1;
-        } else if lcs[(i + 1) * width + j] >= lcs[i * width + j + 1] {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    (changed_ranges(&left, &lc), changed_ranges(&right, &rc))
+    let (old, new) = alera_core::git_intraline::paired_utf16_ranges(left, right);
+    let project = |ranges: Vec<alera_core::git_intraline::Utf16Range>| {
+        ranges
+            .into_iter()
+            .map(|range| GitIntralineRange {
+                start: range.start,
+                end: range.end,
+            })
+            .collect()
+    };
+    (project(old), project(new))
 }
-
 /// Project character changes from a side-by-side row plan that has already
 /// aligned +/- lines. This avoids repeating the expensive line similarity DP
 /// that side_by_side_projection performed for the same GitDiffFile.

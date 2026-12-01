@@ -3,6 +3,7 @@ pub mod child_process;
 pub mod desktop_settings_contract;
 pub mod git;
 pub mod git_cli;
+pub mod git_intraline;
 pub mod git_line_alignment;
 pub mod global_agent_search;
 pub mod managed_agent_launch;

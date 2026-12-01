@@ -1,7 +1,7 @@
 //! Safe, bounded two-column projection of a single-file unified Git patch.
 //! It never reads a worktree or changes the index: all input is a read-only
 //! comparison already obtained by the caller.
-use alera_core::git_line_alignment::align_changed_lines;
+use alera_core::{git_intraline::paired_byte_ranges, git_line_alignment::align_changed_lines};
 use std::mem;
 
 const MAX_DIFF_BYTES: usize = 128 * 1024 + 160;
@@ -23,6 +23,8 @@ pub struct GitDiffCell {
     pub line: usize,
     pub text: String,
     pub kind: GitDiffCellKind,
+    /// UTF-8 byte ranges into text, computed only for paired replacements.
+    pub highlights: Vec<std::ops::Range<usize>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,10 +105,18 @@ fn flush_pair(
             pending_labels.clear();
             return;
         }
-        out.rows.push(GitSplitDiffRow::paired(
-            left.and_then(|_| old.next()),
-            right.and_then(|_| new.next()),
-        ));
+        let mut left = left.and_then(|_| old.next());
+        let mut right = right.and_then(|_| new.next());
+        if let (Some(left), Some(right)) = (&mut left, &mut right) {
+            // Never compare synthetic clipping annotations. The ordinary row
+            // tint remains sufficient for unmatched or clipped source lines.
+            let complete =
+                |text: &str| text.len() <= MAX_CELL_CHARS || text.chars().count() <= MAX_CELL_CHARS;
+            if complete(&left.text) && complete(&right.text) {
+                (left.highlights, right.highlights) = paired_byte_ranges(&left.text, &right.text);
+            }
+        }
+        out.rows.push(GitSplitDiffRow::paired(left, right));
     }
     // EOF metadata is not a line and must not split a replacement block.
     for label in pending_labels.drain(..) {
@@ -166,6 +176,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
                     line: number,
                     text: clip_cell(text, &mut out.clipped),
                     kind: GitDiffCellKind::Removed,
+                    highlights: Vec::new(),
                 });
                 old_number = number.checked_add(1);
                 out.deletions += 1;
@@ -176,6 +187,7 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
                     line: number,
                     text: clip_cell(text, &mut out.clipped),
                     kind: GitDiffCellKind::Added,
+                    highlights: Vec::new(),
                 });
                 new_number = number.checked_add(1);
                 out.additions += 1;
@@ -189,11 +201,13 @@ pub fn align_git_file_patch(patch: &str) -> GitSplitDiffView {
                         line: old,
                         text: content.clone(),
                         kind: GitDiffCellKind::Context,
+                        highlights: Vec::new(),
                     }),
                     Some(GitDiffCell {
                         line: new,
                         text: content,
                         kind: GitDiffCellKind::Context,
+                        highlights: Vec::new(),
                     }),
                 ));
                 old_number = old.checked_add(1);
@@ -286,11 +300,13 @@ fn append_unchanged_gap(
                 line: *old_cursor,
                 text: text.clone(),
                 kind: GitDiffCellKind::Context,
+                highlights: Vec::new(),
             }),
             Some(GitDiffCell {
                 line: *new_cursor,
                 text,
                 kind: GitDiffCellKind::Context,
+                highlights: Vec::new(),
             }),
         ));
         *old_cursor += 1;
@@ -441,6 +457,59 @@ mod tests {
     use super::*;
     use crate::git_inspect::{read_file_diff_page_for_area, GitChangeArea, GitSnapshot};
     use std::{fs, path::Path};
+
+    #[test]
+    fn paired_replacements_precompute_only_changed_utf8_ranges() {
+        let old = "head\n\tlet \u{4e2d}\u{1f600} = 1;\nend\n";
+        let new = "head\nlog();\n\tlet \u{4e2d}\u{1f601} = 2;\nend\n";
+        let patch = "@@ -1,3 +1,4 @@\n head\n-\tlet \u{4e2d}\u{1f600} = 1;\n+log();\n+\tlet \u{4e2d}\u{1f601} = 2;\n end\n";
+        let full = expand_git_patch_to_full_file(patch, old, new).unwrap();
+        assert_eq!(full.rows.len(), 4);
+        assert!(full.rows[0].old.as_ref().unwrap().highlights.is_empty());
+        assert!(full.rows[1].old.is_none());
+        assert!(full.rows[1].new.as_ref().unwrap().highlights.is_empty());
+        let left = full.rows[2].old.as_ref().unwrap();
+        let right = full.rows[2].new.as_ref().unwrap();
+        assert_eq!((left.line, right.line), (2, 3));
+        let highlighted = |cell: &GitDiffCell| {
+            cell.highlights
+                .iter()
+                .map(|r| cell.text[r.clone()].to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(highlighted(left), ["\u{1f600}", "1"]);
+        assert_eq!(highlighted(right), ["\u{1f601}", "2"]);
+        assert!(full.rows[3].new.as_ref().unwrap().highlights.is_empty());
+        let unified = flatten_full_file_rows(&full);
+        assert_eq!(
+            unified.iter().filter(|c| !c.highlights.is_empty()).count(),
+            2
+        );
+        let patch_view = align_git_file_patch(patch);
+        assert_eq!(patch_view.rows[3].old.as_ref(), Some(left));
+        assert_eq!(patch_view.rows[3].new.as_ref(), Some(right));
+    }
+
+    #[test]
+    fn unrelated_and_clipped_lines_have_only_line_level_tint() {
+        let view = align_git_file_patch("@@ -1 +1 @@\n-abc\n+XYZ\n");
+        assert!(view
+            .rows
+            .iter()
+            .flat_map(|r| [&r.old, &r.new])
+            .flatten()
+            .all(|c| c.highlights.is_empty()));
+        let prefix = "x".repeat(MAX_CELL_CHARS);
+        let patch = format!("@@ -1 +1 @@\n-{prefix}a\n+{prefix}b\n");
+        let view = align_git_file_patch(&patch);
+        assert!(view.clipped);
+        assert!(view
+            .rows
+            .iter()
+            .flat_map(|r| [&r.old, &r.new])
+            .flatten()
+            .all(|c| c.highlights.is_empty()));
+    }
 
     #[test]
     fn inserted_replacement_and_eof_marker_preserve_real_line_alignment() {

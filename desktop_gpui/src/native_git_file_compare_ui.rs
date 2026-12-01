@@ -11,17 +11,36 @@ use alera_gpui_desktop::git_file_split_diff::{
 };
 use alera_gpui_desktop::native_i18n::tr;
 
+fn render_git_compare_text(cell: &GitDiffCell) -> gpui::StyledText {
+    let accent = match cell.kind {
+        GitDiffCellKind::Removed => 0x733c46,
+        GitDiffCellKind::Added => 0x285e45,
+        GitDiffCellKind::Context => BG,
+    };
+    gpui::StyledText::new(cell.text.clone()).with_highlights(cell.highlights.iter().cloned().map(
+        |range| {
+            (
+                range,
+                gpui::HighlightStyle {
+                    background_color: Some(rgb(accent).into()),
+                    ..Default::default()
+                },
+            )
+        },
+    ))
+}
+
 fn render_git_compare_cell(cell: Option<&GitDiffCell>) -> gpui::AnyElement {
-    let (line, content, background, ink) = match cell {
+    let (line, background, ink) = match cell {
         Some(cell) => {
             let background = match cell.kind {
                 GitDiffCellKind::Context => BG,
                 GitDiffCellKind::Removed => 0x3a282d,
                 GitDiffCellKind::Added => 0x183b30,
             };
-            (cell.line.to_string(), cell.text.clone(), background, TEXT)
+            (cell.line.to_string(), background, TEXT)
         }
-        None => (String::new(), String::new(), PANEL, MUTED),
+        None => (String::new(), PANEL, MUTED),
     };
     div()
         .flex_1()
@@ -49,7 +68,7 @@ fn render_git_compare_cell(cell: Option<&GitDiffCell>) -> gpui::AnyElement {
                 .font_family("Consolas")
                 .text_sm()
                 .text_color(rgb(ink))
-                .child(content),
+                .when_some(cell, |node, cell| node.child(render_git_compare_text(cell))),
         )
         .into_any_element()
 }
@@ -240,7 +259,7 @@ impl Workbench {
                                             .min_w_0()
                                             .truncate()
                                             .text_color(rgb(TEXT))
-                                            .child(cell.text.clone()),
+                                            .child(render_git_compare_text(cell)),
                                     )
                                     .into_any_element()
                             })
