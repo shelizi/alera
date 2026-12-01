@@ -1,6 +1,6 @@
-use gpui::{div, prelude::*, px, App, IntoElement, UniformListScrollHandle, Window};
-use gpui_kit::component::list::ListItem;
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use gpui::{div, prelude::*, px, rgb, App, IntoElement, UniformListScrollHandle, Window};
+use gpui_kit::component::{list::ListItem, button::{Button, ButtonVariants as _}, Disableable as _, Selectable as _, Sizable as _};
+use std::{cell::{Cell, RefCell}, collections::HashSet, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BranchPickerRow {
@@ -10,6 +10,10 @@ pub(super) struct BranchPickerRow {
 }
 
 impl BranchPickerRow {
+    pub fn reference(&self) -> String {
+        if self.remote { format!("refs/remotes/{}", self.name) } else { self.name.clone() }
+    }
+
     pub fn identity(&self) -> String {
         format!("branch-choice:{}:{}", if self.remote { "remote" } else { "local" }, self.name)
     }
@@ -21,6 +25,7 @@ pub(super) struct BranchPickerViewport {
     scroll: UniformListScrollHandle,
     last_query: RefCell<Option<String>>,
     active: Cell<bool>,
+    collapsed_folders: RefCell<HashSet<String>>,
     #[cfg(feature = "kit-interaction-smoke")]
     rendered: Rc<RefCell<Vec<usize>>>,
 }
@@ -31,6 +36,7 @@ impl BranchPickerViewport {
             scroll: UniformListScrollHandle::new(),
             last_query: RefCell::new(None),
             active: Cell::new(true),
+            collapsed_folders: RefCell::new(HashSet::new()),
             #[cfg(feature = "kit-interaction-smoke")]
             rendered: Rc::new(RefCell::new(Vec::new())),
         }
@@ -63,6 +69,21 @@ impl BranchPickerViewport {
         std::mem::take(&mut *self.rendered.borrow_mut())
     }
 
+    pub fn entries(&self, rows: Vec<FavoriteBranchRow>) -> Vec<BranchPickerEntry> {
+        let searching = self.last_query.borrow().as_ref().is_some_and(|query| !query.is_empty());
+        grouped_branch_tree(rows, &self.collapsed_folders.borrow(), searching)
+    }
+
+    pub fn toggle_folder(&self, key: &str, expected_collapsed: bool) -> bool {
+        if !self.is_active() || self.last_query.borrow().as_ref().is_some_and(|query| !query.is_empty()) {
+            return false;
+        }
+        let mut collapsed = self.collapsed_folders.borrow_mut();
+        if collapsed.contains(key) != expected_collapsed { return false; }
+        if expected_collapsed { collapsed.remove(key); } else { collapsed.insert(key.to_owned()); }
+        true
+    }
+
     pub fn scroll_handle(&self) -> &UniformListScrollHandle {
         &self.scroll
     }
@@ -93,6 +114,158 @@ pub(super) fn render_branch_picker_results(
     }).track_scroll(viewport.scroll_handle()).flex_1().min_h_0().w_full().into_any_element()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct FavoriteBranchRow {
+    pub branch: BranchPickerRow,
+    pub current: bool,
+    pub favorite: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum BranchPickerEntry {
+    Heading(&'static str, usize),
+    Branch(FavoriteBranchRow),
+    NestedBranch(FavoriteBranchRow, usize),
+    Folder { key: String, segment: String, depth: usize, collapsed: bool },
+}
+
+/// Use a single grouping rule across the footer, Source Control and Graph.
+#[cfg(test)]
+fn grouped_branch_entries(rows: Vec<FavoriteBranchRow>) -> Vec<BranchPickerEntry> {
+    grouped_branch_tree(rows, &HashSet::new(), true)
+}
+
+/// Favorites/current remain top-level. Ordinary refs form separate local
+/// and remote path trees. Searching bypasses collapse and shows full paths.
+fn grouped_branch_tree(
+    mut rows: Vec<FavoriteBranchRow>, collapsed: &HashSet<String>, searching: bool,
+) -> Vec<BranchPickerEntry> {
+    rows.sort_by(|a, b| b.current.cmp(&a.current)
+        .then(b.favorite.cmp(&a.favorite))
+        .then(a.branch.remote.cmp(&b.branch.remote))
+        .then_with(|| a.branch.name.cmp(&b.branch.name)));
+    let mut entries = Vec::new();
+    for (label, group) in [("Current branch", 0), ("Favorite Branches", 1),
+        ("Local branches", 2), ("Remote branches", 3)] {
+        let members = rows.iter().filter(|row| {
+            let index = if row.current { 0 } else if row.favorite { 1 } else if row.branch.remote { 3 } else { 2 };
+            index == group
+        });
+        let count = members.clone().count();
+        if count > 0 {
+            entries.push(BranchPickerEntry::Heading(label, count));
+            if group < 2 || searching {
+                entries.extend(members.cloned().map(BranchPickerEntry::Branch));
+                continue;
+            }
+            let mut seen = HashSet::new();
+            for row in members {
+                let parts: Vec<&str> = row.branch.name.split('/').collect();
+                let mut prefix = String::new();
+                let mut hidden = false;
+                for (depth, segment) in parts.iter().take(parts.len().saturating_sub(1)).enumerate() {
+                    if !prefix.is_empty() { prefix.push('/'); }
+                    prefix.push_str(segment);
+                    let key = format!("{}:{prefix}", if row.branch.remote { "remote" } else { "local" });
+                    let is_collapsed = collapsed.contains(&key);
+                    if seen.insert(key.clone()) {
+                        entries.push(BranchPickerEntry::Folder {
+                            key, segment: (*segment).to_owned(), depth, collapsed: is_collapsed,
+                        });
+                    }
+                    if is_collapsed { hidden = true; break; }
+                }
+                if !hidden {
+                    entries.push(BranchPickerEntry::NestedBranch(row.clone(), parts.len().saturating_sub(1)));
+                }
+            }
+        }
+    }
+    entries
+}
+
+/// The star is a sibling of the Kit ListItem, not a nested selection action:
+/// changing a favorite cannot select a branch or initiate checkout.
+pub(super) fn render_favorite_branch_picker_results(
+    id: &'static str,
+    entries: Rc<Vec<BranchPickerEntry>>,
+    viewport: &Rc<BranchPickerViewport>,
+    allow_favorites: bool,
+    favorite_enabled: bool,
+    select: impl Fn(&BranchPickerRow, &mut Window, &mut App) + 'static,
+    toggle: impl Fn(&FavoriteBranchRow, &mut Window, &mut App) + 'static,
+    tree_changed: impl Fn(&mut App) + 'static,
+) -> gpui::AnyElement {
+    let select = Rc::new(select);
+    let toggle = Rc::new(toggle);
+    let tree_changed = Rc::new(tree_changed);
+    let tree_viewport = viewport.clone();
+    #[cfg(feature = "kit-interaction-smoke")]
+    let rendered = viewport.rendered.clone();
+    gpui::uniform_list(id, entries.len(), move |range, _, _| {
+        range.map(|index| {
+            #[cfg(feature = "kit-interaction-smoke")]
+            rendered.borrow_mut().push(index);
+            match &entries[index] {
+                BranchPickerEntry::Heading(label, count) => {
+                    div().id(("branch-picker-heading", index)).h(px(30.)).w_full()
+                        .flex().items_center().px_2().text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(alera_gpui_desktop::visual_tokens::MUTED))
+                        .child(format!("{label} · {count}")).into_any_element()
+                }
+                BranchPickerEntry::Folder { key, segment, depth, collapsed } => {
+                    let key = key.clone();
+                    let collapsed = *collapsed;
+                    let tree_viewport = tree_viewport.clone();
+                    let tree_changed = tree_changed.clone();
+                    ListItem::new(format!("branch-folder:{key}")).w_full().min_w_0().h(px(30.)).py_0()
+                        .pl(px(8. + (*depth).min(8) as f32 * 14.)).text_sm()
+                        .accessibility_label(format!("{} folder {key}", if collapsed { "Expand" } else { "Collapse" }))
+                        .child(div().flex().items_center().gap_1().min_w_0()
+                            .child(crate::native_components::icon(
+                                if collapsed { crate::native_components::UiIcon::ChevronRight } else { crate::native_components::UiIcon::ChevronDown },
+                                12., alera_gpui_desktop::visual_tokens::MUTED))
+                            .child(div().min_w_0().truncate().child(segment.clone())))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.prevent_default())
+                        .on_click(move |_, _, cx| {
+                            if tree_viewport.toggle_folder(&key, collapsed) { tree_changed(cx); }
+                        }).into_any_element()
+                }
+                BranchPickerEntry::Branch(row) | BranchPickerEntry::NestedBranch(row, _) => {
+                    let depth = match &entries[index] { BranchPickerEntry::NestedBranch(_, depth) => *depth, _ => 0 };
+                    let row = row.clone();
+                    let branch = row.branch.clone();
+                    let select = select.clone();
+                    let toggle = toggle.clone();
+                    let identity = branch.identity();
+                    let label = branch.label.clone();
+                    let display = if depth > 0 { branch.name.rsplit('/').next().unwrap_or(&branch.name).to_owned() } else { label.clone() };
+                    let tooltip = if row.favorite { "Remove From Favorites" } else { "Add To Favorites" };
+                    div().id(identity.clone()).w_full().min_w_0().h(px(30.))
+                        .flex().items_center().gap_1()
+                        .child(ListItem::new("select-branch").flex_1().min_w_0()
+                            .h_full().px_2().pl(px(8. + depth.min(8) as f32 * 14.)).py_0().text_sm().selected(row.current)
+                            .accessibility_label(label.clone())
+                            .child(div().min_w_0().truncate().child(display))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.prevent_default())
+                            .on_click(move |_, window, cx| select(&branch, window, cx)))
+                        .when(allow_favorites, |item| item.child(
+                            Button::new(format!("{identity}:favorite")).small().ghost()
+                                .label(if row.favorite { "★" } else { "☆" })
+                                .selected(row.favorite).disabled(!favorite_enabled)
+                                .tooltip(tooltip)
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    if favorite_enabled { toggle(&row, window, cx); }
+                                })
+                        )).into_any_element()
+                }
+            }
+        }).collect::<Vec<_>>()
+    }).track_scroll(viewport.scroll_handle()).flex_1().min_h_0().w_full().into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +276,52 @@ mod tests {
         let mut remote = local.clone();
         remote.remote = true;
         assert_ne!(local.identity(), remote.identity());
+    }
+
+    #[test]
+    fn current_favorite_local_and_remote_groups_are_distinct_and_complete() {
+        let row = |name: &str, remote, current, favorite| FavoriteBranchRow {
+            branch: BranchPickerRow { name: name.into(), remote, label: name.into() },
+            current, favorite,
+        };
+        let rows = grouped_branch_entries(vec![
+            row("origin/topic", true, false, false), row("topic", false, false, true),
+            row("main", false, true, true), row("aaa", false, false, false),
+        ]);
+        let names = rows.iter().filter_map(|entry| match entry {
+            BranchPickerEntry::Branch(row) => Some(row.branch.reference()),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(names, ["main", "topic", "aaa", "refs/remotes/origin/topic"]);
+        assert_eq!(rows.iter().filter(|entry| matches!(entry, BranchPickerEntry::Heading(_, _))).count(), 4);
+    }
+
+    #[test]
+    fn nested_folders_collapse_only_their_namespace_and_search_reveals_matches() {
+        let row = |name: &str, remote, current, favorite| FavoriteBranchRow {
+            branch: BranchPickerRow { name: name.into(), remote, label: name.into() }, current, favorite,
+        };
+        let rows = vec![
+            row("main", false, true, false), row("feat/pinned", false, false, true),
+            row("feat/deep/a", false, false, false), row("feat/deep/b", false, false, false),
+            row("feat/a", true, false, false), row("other", false, false, false),
+        ];
+        let viewport = BranchPickerViewport::new();
+        viewport.sync_query("");
+        let initial = viewport.entries(rows.clone());
+        assert!(initial.iter().any(|entry| matches!(entry, BranchPickerEntry::Folder { key, depth: 1, .. } if key == "local:feat/deep")));
+        assert!(viewport.toggle_folder("local:feat", false));
+        assert!(!viewport.toggle_folder("local:feat", false));
+        let collapsed = viewport.entries(rows.clone());
+        assert!(!collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if !row.branch.remote && row.branch.name.starts_with("feat/"))));
+        assert!(collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::Branch(row) if row.branch.name == "feat/pinned")));
+        assert!(collapsed.iter().any(|entry| matches!(entry, BranchPickerEntry::NestedBranch(row, _) if row.branch.remote && row.branch.name == "feat/a")));
+        viewport.sync_query("deep");
+        assert_eq!(viewport.entries(rows.clone()).iter().filter(|entry| matches!(entry, BranchPickerEntry::Branch(_))).count(), 6);
+        assert!(!viewport.toggle_folder("local:feat", true));
+        viewport.sync_query("");
+        assert!(viewport.toggle_folder("local:feat", true));
+        assert_eq!(viewport.entries(rows), initial);
     }
 
     #[test]

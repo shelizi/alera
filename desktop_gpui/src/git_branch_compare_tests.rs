@@ -298,3 +298,78 @@ fn invalid_names_paths_and_stale_indices_are_refused() {
     .unwrap();
     assert!(diff_compared_file(dir.path(), &snapshot, 0).is_err());
 }
+
+#[test]
+fn arbitrary_range_uses_merge_base_and_remains_immutable_after_refs_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    repo.config().unwrap().set_bool("core.autocrlf", false).unwrap();
+    commit_file(&repo, dir.path(), "shared.txt", "common\n", "common");
+    let common = repo.head().unwrap().peel_to_commit().unwrap();
+    let common_oid = common.id();
+    let current_ref = repo.head().unwrap().name().unwrap().to_owned();
+    repo.branch("base-side", &common, false).unwrap();
+    repo.branch("head-side", &common, false).unwrap();
+    drop(common);
+    repo.set_head("refs/heads/base-side").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
+    commit_file(&repo, dir.path(), "base-only.txt", "base side\n", "base change");
+    let base_oid = repo.head().unwrap().target().unwrap();
+    repo.set_head("refs/heads/head-side").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
+    commit_file(&repo, dir.path(), "shared.txt", "target\n", "target change");
+    let head_oid = repo.head().unwrap().target().unwrap();
+    repo.reference("refs/remotes/origin/head-side", head_oid, false, "remote fixture").unwrap();
+    repo.reference_symbolic("refs/remotes/origin/HEAD", "refs/remotes/origin/head-side", true, "alias fixture").unwrap();
+    repo.set_head(&current_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force())).unwrap();
+    commit_file(&repo, dir.path(), "shared.txt", "unrelated HEAD\n", "unrelated head");
+    let current_oid = repo.head().unwrap().target().unwrap();
+    std::fs::write(dir.path().join("shared.txt"), "dirty working copy\n").unwrap();
+    let index_before = std::fs::read(repo.path().join("index")).unwrap();
+
+    let base = "refs/heads/base-side";
+    let head = "refs/remotes/origin/head-side";
+    let range = compare_branch_range(dir.path(), base, head).unwrap();
+    assert_eq!(range.basis, ComparisonBasis::MergeBase);
+    assert_eq!(range.merge_base_oid, common_oid.to_string());
+    assert_eq!(range.source_oid, common_oid.to_string());
+    assert_eq!(range.target_oid, head_oid.to_string());
+    assert_eq!((range.ahead, range.behind), (1, 1));
+    assert_eq!(range.files.len(), 1);
+    assert_eq!(range.files[0].display_path(), "shared.txt");
+    let before = diff_compared_file(dir.path(), &range, 0).unwrap();
+    assert!(before.contains("-common\n") && before.contains("+target\n"), "{before}");
+    assert!(!before.contains("dirty working copy"));
+    assert!(!before.contains("unrelated HEAD"));
+    let reverse = compare_branch_range(dir.path(), head, base).unwrap();
+    assert_eq!(reverse.target_oid, base_oid.to_string());
+    assert_eq!(reverse.files.len(), 1);
+    assert_eq!(reverse.files[0].display_path(), "base-only.txt");
+    assert!(compare_branch_range(dir.path(), base, base).is_err());
+    assert!(compare_branch_range(dir.path(), "base-side", head).is_err());
+    assert!(compare_branch_range(dir.path(), "refs/heads/base-side~1", head).is_err());
+    assert!(compare_branch_range(dir.path(), base, "refs/remotes/origin/HEAD").is_err());
+
+    repo.reference(head, base_oid, true, "move remote after snapshot").unwrap();
+    let after = diff_compared_file(dir.path(), &range, 0).unwrap();
+    assert_eq!(before, after);
+    assert_eq!(open_compared_original_snapshot(dir.path(), &range, 0).unwrap().content, "common\n");
+    assert!(compare_branch_range(dir.path(), base, head).unwrap().files.is_empty());
+    assert_eq!(repo.head().unwrap().target().unwrap(), current_oid);
+    assert_eq!(std::fs::read(repo.path().join("index")).unwrap(), index_before);
+    assert_eq!(std::fs::read_to_string(dir.path().join("shared.txt")).unwrap(), "dirty working copy\n");
+}
+
+#[test]
+fn range_scope_selects_nested_repo_and_refuses_ancestor_or_escape() {
+    let dir = tempfile::tempdir().unwrap();
+    let _repo = Repository::init(dir.path()).unwrap();
+    let nested = dir.path().join("nested");
+    std::fs::create_dir_all(nested.join("src")).unwrap();
+    let _nested_repo = Repository::init(&nested).unwrap();
+    assert_eq!(range_comparison_root(dir.path(), None).unwrap(), dunce::canonicalize(dir.path()).unwrap());
+    assert_eq!(range_comparison_root(dir.path(), Some("nested/src")).unwrap(), dunce::canonicalize(&nested).unwrap());
+    assert!(range_comparison_root(&nested.join("src"), None).is_err());
+    assert!(range_comparison_root(dir.path(), Some("../")).is_err());
+}

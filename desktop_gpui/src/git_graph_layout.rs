@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-pub const MAX_GRAPH_COMMITS: usize = 512;
+pub const MAX_GRAPH_COMMITS: usize = crate::git_history::MAX_HISTORY_PAGE;
 pub const MAX_GRAPH_LANES: usize = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +65,7 @@ pub enum GraphLayoutError {
 impl GraphLayoutError {
     pub fn message(self) -> &'static str {
         match self {
-            Self::TooManyCommits => "Graph capped at 512 commits",
+            Self::TooManyCommits => "Graph reached the explicit history memory budget",
             Self::TooManyLanes => "More than 12 simultaneous branches",
             Self::InvalidCommit => "Commit or parent ID is empty",
             Self::DuplicateCommit => "Duplicate commit in history",

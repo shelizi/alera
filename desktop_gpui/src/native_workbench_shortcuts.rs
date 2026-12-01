@@ -445,6 +445,7 @@ impl Workbench {
                 Some(
                     WorkbenchTabIdentity::GitHistory
                         | WorkbenchTabIdentity::GitFileCompare(_)
+                        | WorkbenchTabIdentity::GitBranchCompare(_)
                         | WorkbenchTabIdentity::GitConflictCompare(_)
                 )
             );

@@ -246,6 +246,72 @@ fn compare_branch_files_with_basis(
     })
 }
 
+/// Resolve the Graph's source-control scope without escaping the active workspace.
+pub fn range_comparison_root(workspace: &Path, scope: Option<&str>) -> Result<PathBuf, String> {
+    let workspace = dunce::canonicalize(workspace).map_err(|e| e.to_string())?;
+    let requested = match scope {
+        Some(scope) => {
+            let path = Path::new(scope);
+            if !safe_git_path(path) { return Err("Invalid comparison scope".into()); }
+            let root = dunce::canonicalize(workspace.join(path)).map_err(|e| e.to_string())?;
+            if !root.starts_with(&workspace) { return Err("Comparison scope outside workspace".into()); }
+            root
+        }
+        None => workspace.clone(),
+    };
+    let repo = Repository::discover(&requested).map_err(|e| e.to_string())?;
+    let root = dunce::canonicalize(repo.workdir().ok_or("Not a Git worktree")?).map_err(|e| e.to_string())?;
+    if !root.starts_with(&workspace) || !requested.starts_with(&root) {
+        return Err("Comparison repository outside the active workspace".into());
+    }
+    Ok(root)
+}
+
+/// Classic A...B comparison: exact branch refs, merge-base to target tree.
+/// Each selected-file read is anchored to captured immutable commit IDs.
+pub fn compare_branch_range(root: &Path, base_ref: &str, head_ref: &str) -> Result<BranchFileComparison, String> {
+    if base_ref == head_ref { return Err("Select two different branches".into()); }
+    let repo = repo_at(root)?;
+    let resolve = |reference: &str| -> Result<git2::Commit<'_>, String> {
+        let (name, kind) = if let Some(name) = reference.strip_prefix("refs/remotes/") {
+            (name, BranchType::Remote)
+        } else if let Some(name) = reference.strip_prefix("refs/heads/") {
+            (name, BranchType::Local)
+        } else { return Err("Expected an exact local or remote branch ref".into()); };
+        if !valid_branch(name) { return Err("Invalid comparison branch".into()); }
+        let branch = repo.find_branch(name, kind).map_err(|_| format!("Branch unavailable: {reference}"))?;
+        if branch.get().kind() == Some(git2::ReferenceType::Symbolic) {
+            return Err("Symbolic ref aliases cannot be comparison targets".into());
+        }
+        branch.get().peel_to_commit().map_err(|e| e.to_string())
+    };
+    let base = resolve(base_ref)?;
+    let head = resolve(head_ref)?;
+    let common = repo.merge_base(base.id(), head.id()).map_err(|_| "Branches have no common Git ancestor".to_owned())?;
+    let source = repo.find_commit(common).and_then(|commit| commit.tree()).map_err(|e| e.to_string())?;
+    let target = head.tree().map_err(|e| e.to_string())?;
+    let (ahead, behind) = repo.graph_ahead_behind(head.id(), base.id()).map_err(|e| e.to_string())?;
+    let mut diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None).map_err(|e| e.to_string())?;
+    if diff.deltas().len() <= 512 {
+        let mut options = DiffFindOptions::new();
+        options.renames(true).rename_limit(200);
+        diff.find_similar(Some(&mut options)).map_err(|e| e.to_string())?;
+    }
+    if diff.deltas().len() > 8192 { return Err("Comparison exceeds 8192 changed files; narrow the comparison".into()); }
+    let files = diff.deltas().map(|item| ComparedFile {
+        old_path: item.old_file().path().map(Path::to_path_buf),
+        new_path: item.new_file().path().map(Path::to_path_buf),
+        status: status(item.status()),
+    }).collect();
+    Ok(BranchFileComparison {
+        current_branch: base_ref.to_owned(), selected_branch: head_ref.to_owned(),
+        direction: CompareDirection::CurrentToSelected, basis: ComparisonBasis::MergeBase,
+        merge_base_oid: common.to_string(), source_oid: common.to_string(),
+        source_branch: "merge-base".to_owned(), target_oid: head.id().to_string(),
+        target_branch: head_ref.to_owned(), ahead, behind, files,
+    })
+}
+
 fn safe_git_path(path: &Path) -> bool {
     !path.as_os_str().is_empty()
         && path

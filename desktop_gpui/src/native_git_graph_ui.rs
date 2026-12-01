@@ -74,6 +74,11 @@ fn graph_lane_width(columns: usize, pitch: f32) -> f32 {
     (columns.min(MAX_GRAPH_LANES) as f32 + 1.0) * pitch
 }
 
+/// Shared by the central Graph header and every row, even sparse rows.
+pub(super) fn center_graph_lane_width(columns: usize, compact: bool) -> f32 {
+    graph_lane_width(columns.max(1), if compact { COMPACT_PITCH } else { PITCH })
+}
+
 // The sidebar has variable-height rows when commit text and labels wrap.
 // Rails must cover the measured canvas rather than a hard-coded 28px.
 #[derive(Debug, Clone, Copy)]
@@ -151,7 +156,7 @@ fn graph_lane_impl(
     stretch_height: bool,
 ) -> impl IntoElement {
     let pitch = if compact { COMPACT_PITCH } else { PITCH };
-    let columns = if layout.is_some() {
+    let columns = if layout.is_some() || !stretch_height {
         max_lanes.clamp(1, MAX_GRAPH_LANES)
     } else {
         1
@@ -242,7 +247,7 @@ fn graph_lane_impl(
             }
         },
     )
-    .w(px(graph_lane_width(columns, pitch)));
+    .w(px(graph_lane_width(columns, pitch))).flex_shrink_0();
     if stretch_height {
         rail.min_h(px(HEIGHT)).into_any_element()
     } else {

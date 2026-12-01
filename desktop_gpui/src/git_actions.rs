@@ -1,6 +1,6 @@
 //! Explicit, worktree-scoped Git writers. The GPUI render path never calls
 //! this module; a native click starts a bounded background operation.
-//! No command invokes reset --hard, shell or force push. Guarded history
+//! No command invokes reset --hard or a shell. Guarded history
 //! operations preserve a preflighted backup and refuse published rewrites.
 //! A soft reset uses atomic compare-and-swap to preserve the index/worktree.
 //! Merges use explicit local git2 operations and refuse unresolved conflicts.
@@ -9,6 +9,110 @@ use git2::{build::CheckoutBuilder, BranchType, Delta, Index, Oid, Repository, St
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+
+/// Explicit reviewed Graph ref mutations. Tag pushes use the captured
+/// object ID (not a mutable source ref), never force or follow other tags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitGraphRefMutation {
+    DeleteTag,
+    PushTag { remote: String },
+    DeleteMergedBranch,
+    PullBranch,
+    PushBranch,
+    CheckoutRemoteBranch { current_branch: String, current_oid: String },
+    PullRemoteBranch { current_branch: String, current_oid: String },
+    DeleteRemoteBranch { current_branch: String, current_oid: String },
+}
+
+impl GitGraphRefMutation {
+    pub fn is_worktree_independent(&self) -> bool {
+        !matches!(self, Self::CheckoutRemoteBranch { .. } | Self::PullRemoteBranch { .. })
+    }
+}
+
+pub fn valid_graph_remote_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 255
+        && name.bytes().next().is_some_and(|ch| ch.is_ascii_alphanumeric())
+        && name.bytes().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.'))
+}
+
+/// Exact reviewed operations from the Graph Commit menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitGraphCommitOperation {
+    Checkout,
+    HardReset,
+    Drop,
+    Merge,
+    SoftReset,
+    MixedReset,
+    Rebase,
+    Apply { kind: GitCommitApplyKind, mainline: u32 },
+}
+
+impl GitGraphCommitOperation {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Checkout => "Checkout Commit",
+            Self::HardReset => "Hard Reset",
+            Self::Drop => "Drop Commit",
+            Self::Merge => "Merge into Current Branch",
+            Self::SoftReset => "Soft Reset",
+            Self::MixedReset => "Mixed Reset",
+            Self::Rebase => "Rebase Current Branch",
+            Self::Apply { kind, .. } => kind.label(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitGraphCommitPlan {
+    pub operation: GitGraphCommitOperation,
+    pub head_ref: Option<String>,
+    pub head_oid: String,
+    pub target_oid: String,
+    pub target_subject: String,
+    pub reset_guard: Option<GitSoftResetPreview>,
+    /// Later linear commits, in replay order (oldest first).
+    pub replay: Vec<String>,
+    pub replay_subjects: Vec<String>,
+    pub commit_apply: Option<GitCommitApplyPreview>,
+    pub merge_tree: Option<String>,
+    pub fast_forward: bool,
+}
+
+/// Exact source for a committed archive, including annotated-tag identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitGraphArchiveSource {
+    pub commit_oid: String,
+    pub reference: Option<(String, String)>,
+}
+
+/// Named Graph operations share one exact reviewed source and no-overwrite policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitGraphNamedOperation {
+    Rename { owned: bool },
+    Branch,
+    LightweightTag,
+    AnnotatedTag { message: String },
+    Worktree,
+}
+
+impl GitGraphNamedOperation {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Rename { .. } => "Rename Branch",
+            Self::Branch => "Create Branch",
+            Self::LightweightTag => "Create Lightweight Tag",
+            Self::AnnotatedTag { .. } => "Create Annotated Tag",
+            Self::Worktree => "Create Worktree",
+        }
+    }
+    pub fn valid_name(&self, name: &str) -> bool {
+        let tag = matches!(self, Self::LightweightTag | Self::AnnotatedTag { .. });
+        valid_branch(name) && !name.starts_with('-') && (tag || name != "HEAD")
+            && git2::Reference::is_valid_name(&format!("refs/{}/{name}", if tag {"tags"} else {"heads"}))
+    }
+}
 
 /// Whole-file choices for explicitly confirmed, text-only merge conflicts.
 /// This intentionally does not pretend to perform per-hunk/AI resolution.
@@ -225,6 +329,588 @@ pub struct GitActions {
 }
 
 impl GitActions {
+    fn exact_graph_ref(&self, reference: &str, expected: &str) -> Result<Oid, String> {
+        if !(reference.starts_with("refs/heads/") || reference.starts_with("refs/tags/") || reference.starts_with("refs/remotes/"))
+            || !git2::Reference::is_valid_name(reference) || expected.len() != 40
+        {
+            return Err("Invalid exact Git reference or object ID".into());
+        }
+        let expected = Oid::from_str(expected).map_err(|_| "Invalid reviewed Git object ID")?;
+        let actual = self.repo.find_reference(reference).map_err(|_| "Reviewed Git reference no longer exists")?;
+        if actual.target() != Some(expected) {
+            return Err("Git reference changed since review; refresh Graph and confirm again".into());
+        }
+        Ok(expected)
+    }
+
+    pub fn apply_graph_ref_mutation(&self, reference: &str, expected: &str, mutation: &GitGraphRefMutation) -> Result<String, String> {
+        let object = self.exact_graph_ref(reference, expected)?;
+        match mutation {
+            GitGraphRefMutation::DeleteTag => {
+                let name = reference.strip_prefix("refs/tags/").ok_or("Expected exact tag ref")?;
+                // Lock first, then revalidate under the ref lock. Never
+                // delete a retagged annotated object even if its commit is unchanged.
+                let mut tx = self.repo.transaction().map_err(|e| e.to_string())?;
+                tx.lock_ref(reference).map_err(|e| e.to_string())?;
+                self.exact_graph_ref(reference, expected)?;
+                tx.remove(reference).map_err(|e| e.to_string())?;
+                tx.commit().map_err(|e| e.to_string())?;
+                Ok(format!("Deleted local tag {name}; remote tags and working files unchanged"))
+            }
+            GitGraphRefMutation::PushTag { remote } => {
+                let name = reference.strip_prefix("refs/tags/").ok_or("Expected exact tag ref")?;
+                if !valid_graph_remote_name(remote) { return Err("Invalid remote name".into()); }
+                self.repo.find_remote(remote).map_err(|_| "Selected Git remote is unavailable")?;
+                let refspec = format!("{object}:{reference}");
+                git_in_dir(&self.root, &["push", "--porcelain", "--no-follow-tags", "--no-force", "--no-mirror", "--", remote, &refspec])
+                    .map_err(|_| "Tag Push refused; no force attempted. Check remote access or conflicting tag".to_string())?;
+                Ok(format!("Pushed exact tag {name} to {remote}; no force or other tags pushed"))
+            }
+            GitGraphRefMutation::CheckoutRemoteBranch { current_branch, current_oid } => {
+                self.checkout_reviewed_remote(reference, object, current_branch, current_oid)
+            }
+            GitGraphRefMutation::PullRemoteBranch { current_branch, current_oid } => {
+                self.pull_reviewed_remote(reference, object, current_branch, current_oid)
+            }
+            GitGraphRefMutation::DeleteRemoteBranch { current_branch, current_oid } => {
+                self.delete_reviewed_remote(reference, object, current_branch, current_oid)
+            }
+            GitGraphRefMutation::DeleteMergedBranch => {
+                let name = reference.strip_prefix("refs/heads/").ok_or("Expected exact local branch ref")?;
+                self.delete_merged_inactive_branch_checked(name, Some(expected))
+            }
+            GitGraphRefMutation::PullBranch | GitGraphRefMutation::PushBranch => {
+                let name = reference.strip_prefix("refs/heads/").ok_or("Expected exact local branch ref")?;
+                if matches!(mutation, GitGraphRefMutation::PullBranch) {
+                    self.pull_branch_without_switch_checked(name, Some(object))
+                } else {
+                    self.push_branch_without_switch_checked(name, Some(object))
+                }
+            }
+        }
+    }
+
+    /// Resolve only a conventional, exact configured tracking ref. A custom
+    /// refspec must never turn "Delete origin/topic" into a different remote ref.
+    fn reviewed_remote_branch(&self, reference: &str) -> Result<(String, String), String> {
+        let name = reference.strip_prefix("refs/remotes/").ok_or("Expected exact remote-tracking branch")?;
+        let (remote, branch) = name.split_once('/').ok_or("Remote branch name has no remote")?;
+        if !valid_graph_remote_name(remote) || !valid_branch(branch) || branch.starts_with('-')
+            || branch == "HEAD" || !git2::Reference::is_valid_name(&format!("refs/heads/{branch}")) {
+            return Err("Unsafe remote-tracking ref".into());
+        }
+        self.repo.find_remote(remote).map_err(|_| "Configured remote unavailable")?;
+        let key = format!("remote.{remote}.fetch");
+        let mappings = git_in_dir(&self.root, &["config", "--get-all", &key])
+            .map_err(|_| "Cannot verify remote fetch mapping")?;
+        let wildcard = format!("refs/heads/*:refs/remotes/{remote}/*");
+        let exact = format!("refs/heads/{branch}:{reference}");
+        // Fail closed on negative, overlapping, or custom fetch mappings.
+        let mut mappings = mappings.lines();
+        let mapping = mappings.next().ok_or("Remote has no fetch mapping")?;
+        let mapping = mapping.trim().strip_prefix('+').unwrap_or(mapping.trim());
+        if mappings.next().is_some() || (mapping != wildcard && mapping != exact) {
+            return Err("Remote uses custom or multiple fetch mappings; use an external Git client".into());
+        }
+        Ok((remote.to_owned(), branch.to_owned()))
+    }
+
+    fn reviewed_graph_head(&self, current_branch: &str, current_oid: &str, clean: bool) -> Result<Oid, String> {
+        if !valid_branch(current_branch) || current_oid.len() != 40 || self.repo.state() != git2::RepositoryState::Clean {
+            return Err("Resolve the active Git operation and review the current branch again".into());
+        }
+        let head = self.repo.head().map_err(|_| "An active local HEAD is required")?;
+        let expected_ref = format!("refs/heads/{current_branch}");
+        let expected_oid = Oid::from_str(current_oid).map_err(|_| "Invalid reviewed HEAD")?;
+        if !head.is_branch() || head.name().ok() != Some(expected_ref.as_str()) || head.target() != Some(expected_oid) {
+            return Err("Current HEAD changed since review; refresh Graph".into());
+        }
+        if clean { self.require_clean_worktree()?; }
+        Ok(expected_oid)
+    }
+
+    fn checkout_reviewed_remote(&self, reference: &str, object: Oid, current_branch: &str, current_oid: &str) -> Result<String, String> {
+        let (remote, branch) = self.reviewed_remote_branch(reference)?;
+        self.reviewed_graph_head(current_branch, current_oid, true)?;
+        self.repo.find_commit(object).map_err(|_| "Reviewed remote tip is not a commit")?;
+        if self.repo.find_branch(&branch, BranchType::Local).is_ok() {
+            return Err("Local branch already exists; switch to it explicitly instead of overwriting it".into());
+        }
+        // Git checks all linked worktrees and refuses creation if the name
+        // appears concurrently. Use the exact reviewed commit, not a moving ref.
+        self.exact_graph_ref(reference, &object.to_string())?;
+        git_in_dir(&self.root, &["checkout", "--no-overwrite-ignore", "--no-track", "-b", &branch, &object.to_string()])
+            .map_err(|_| "Remote checkout refused; inspect Git status before retrying".to_owned())?;
+        let upstream = format!("--set-upstream-to={reference}");
+        if git_in_dir(&self.root, &["branch", &upstream, "--", &branch]).is_err() {
+            return Err(format!("Checked out new local branch {branch} at the reviewed commit, but setting upstream failed; configure tracking manually"));
+        }
+        Ok(format!("Checked out {branch} at reviewed {remote}/{branch}; upstream configured"))
+    }
+
+    fn pull_reviewed_remote(&self, reference: &str, object: Oid, current_branch: &str, current_oid: &str) -> Result<String, String> {
+        let (remote, branch) = self.reviewed_remote_branch(reference)?;
+        let head = self.reviewed_graph_head(current_branch, current_oid, true)?;
+        self.repo.find_commit(object).map_err(|_| "Reviewed remote tip is not a commit")?;
+        if head != object && !self.repo.graph_descendant_of(object, head).map_err(|e| e.to_string())? {
+            return Err("Selected remote branch cannot fast-forward the reviewed HEAD; merge or rebase explicitly".into());
+        }
+        let refspec = format!("refs/heads/{branch}:{reference}");
+        // Fetch without a force refspec. A moving remote is never merged
+        // automatically, even if its new tip is also a fast-forward.
+        git_in_dir(&self.root, &["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", &remote, &refspec])
+            .map_err(|_| "Fetch refused; current local branch has not been changed".to_owned())?;
+        self.exact_graph_ref(reference, &object.to_string())?;
+        self.reviewed_graph_head(current_branch, current_oid, true)?;
+        if head != object {
+            git_in_dir(&self.root, &["merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", "--", &object.to_string()])
+                .map_err(|_| "Fast-forward refused; inspect Git status before retrying".to_owned())?;
+        }
+        Ok(format!("Pulled reviewed {remote}/{branch} into {current_branch} (fast-forward only)"))
+    }
+
+    fn delete_reviewed_remote(&self, reference: &str, object: Oid, current_branch: &str, current_oid: &str) -> Result<String, String> {
+        let (remote, branch) = self.reviewed_remote_branch(reference)?;
+        if matches!(branch.as_str(), "main" | "master" | "develop" | "development" | "trunk") {
+            return Err("Protected remote branch cannot be deleted".into());
+        }
+        let head = self.reviewed_graph_head(current_branch, current_oid, false)?;
+        if head != object && !self.repo.graph_descendant_of(head, object).map_err(|e| e.to_string())? {
+            return Err("Remote branch has commits not merged into current HEAD; refusing deletion".into());
+        }
+        // Default-branch check must address the same unique endpoint as push.
+        // URLs are not returned to the UI (they may contain credentials).
+        let fetch_urls = git_in_dir(&self.root, &["remote", "get-url", "--all", &remote]).map_err(|_| "Cannot verify fetch destination")?;
+        let push_urls = git_in_dir(&self.root, &["remote", "get-url", "--push", "--all", &remote]).map_err(|_| "Cannot verify push destination")?;
+        if fetch_urls.lines().count() != 1 || fetch_urls.trim() != push_urls.trim() {
+            return Err("Remote deletion requires one identical fetch/push endpoint".into());
+        }
+        let default = git_in_dir(&self.root, &["ls-remote", "--symref", "--", &remote, "HEAD"])
+            .map_err(|_| "Cannot verify remote default branch; refusing deletion")?;
+        let default_ref = default.lines().find_map(|line| line.strip_prefix("ref: ").and_then(|line| line.strip_suffix("\tHEAD")))
+            .filter(|name| name.starts_with("refs/heads/"))
+            .ok_or("Cannot verify remote default branch; refusing deletion")?;
+        let target = format!("refs/heads/{branch}");
+        if default_ref == target {
+            return Err("Cannot delete the remote default branch".into());
+        }
+        let worktrees = crate::worktree_manager::WorktreeManager::discover(&self.root).map_err(|e| e.to_string())?.list().map_err(|e| e.to_string())?;
+        for entry in worktrees {
+            if let Some(local) = entry.branch {
+                if self.repo.find_branch(&local, BranchType::Local).ok()
+                    .and_then(|branch| branch.upstream().ok())
+                    .is_some_and(|upstream| upstream.get().name().ok() == Some(reference)) {
+                    return Err("A live worktree tracks this remote branch; refusing deletion".into());
+                }
+            }
+        }
+        self.reviewed_graph_head(current_branch, current_oid, false)?;
+        self.exact_graph_ref(reference, &object.to_string())?;
+        // This is an exact compare-and-delete lease, not a force update.
+        // The server must still hold the full reviewed OID or reject deletion.
+        let lease = format!("--force-with-lease={target}:{object}");
+        let refspec = format!(":{target}");
+        git_in_dir(&self.root, &["push", "--porcelain", "--no-follow-tags", "--no-mirror", &lease, "--", &remote, &refspec])
+            .map_err(|_| "Remote deletion refused (remote tip changed or server denied deletion); refresh and review again".to_owned())?;
+        // Git normally removes the corresponding tracking ref on successful
+        // push. Do not remove a newer tracking ref installed by another fetch.
+        if self.repo.find_reference(reference).ok().and_then(|r| r.target()) == Some(object) {
+            let _ = git_in_dir(&self.root, &["update-ref", "-d", reference, &object.to_string()]);
+        }
+        Ok(format!("Deleted merged remote branch {remote}/{branch} at the reviewed tip; local branches unchanged"))
+    }
+
+    fn graph_commit_oid(&self, oid: &str) -> Result<Oid, String> {
+        if oid.len() != 40 || !oid.bytes().all(|ch| ch.is_ascii_hexdigit()) {
+            return Err("An exact full commit hash is required".into());
+        }
+        let oid = Oid::from_str(oid).map_err(|e| e.to_string())?;
+        self.repo.find_commit(oid).map_err(|_| "Reviewed commit is no longer available")?;
+        Ok(oid)
+    }
+
+    /// Additional guard for destructive Graph history rewrites: no known
+    /// remote-tracking ref may contain a commit removed by this operation.
+    fn guard_graph_rewrite_remotes(&self, reset: &GitSoftResetPreview) -> Result<(), String> {
+        if reset.current_branch == "trunk" {
+            return Err("History rewrite is disabled on protected branches".into());
+        }
+        let current = self.graph_commit_oid(&reset.current_oid)?;
+        let base = self.graph_commit_oid(&reset.target_oid)?;
+        let mut walk = self.repo.revwalk().map_err(|e| e.to_string())?;
+        walk.push(current).map_err(|e| e.to_string())?;
+        walk.hide(base).map_err(|e| e.to_string())?;
+        let removed = walk.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        if removed.len() != reset.removed_commits || removed.len() > 512 {
+            return Err("Reviewed rewrite range changed or exceeds its limit".into());
+        }
+        for reference in self.repo.references_glob("refs/remotes/*").map_err(|e| e.to_string())? {
+            let reference = reference.map_err(|e| e.to_string())?;
+            let Some(tip) = reference.target() else { continue; };
+            let tip = self.repo.find_commit(tip).map_err(|_| "Cannot verify remote-tracking history")?.id();
+            for removed in &removed {
+                if tip == *removed || self.repo.graph_descendant_of(tip, *removed).map_err(|e| e.to_string())? {
+                    return Err("A known remote-tracking branch contains rewritten commits; refusing history rewrite".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn preview_graph_commit_operation(&self, target: &str, operation: GitGraphCommitOperation) -> Result<GitGraphCommitPlan, String> {
+        if self.repo.state() != git2::RepositoryState::Clean {
+            return Err("Finish the active Git operation first".into());
+        }
+        self.require_clean_worktree().map_err(|_| "Commit operation requires a clean index and worktree, including untracked files".to_owned())?;
+        let target_oid = self.graph_commit_oid(target)?;
+        let commit = self.repo.find_commit(target_oid).map_err(|e| e.to_string())?;
+        let head = self.repo.head().map_err(|_| "HEAD must name an existing commit")?;
+        let current = head.peel_to_commit().map_err(|e| e.to_string())?.id();
+        let head_ref = if head.is_branch() { Some(head.name().map_err(|e| e.to_string())?.to_owned()) } else { None };
+        let subject = commit.summary().ok().flatten().unwrap_or("(no subject)").chars().take(150).collect();
+        let mut plan = GitGraphCommitPlan {
+            operation, head_ref, head_oid: current.to_string(), target_oid: target_oid.to_string(),
+            target_subject: subject, reset_guard: None, replay: Vec::new(), replay_subjects: Vec::new(), commit_apply: None, merge_tree: None, fast_forward: false,
+        };
+        match operation {
+            GitGraphCommitOperation::Checkout => {
+                if current == target_oid && plan.head_ref.is_none() { return Err("Already detached at this commit".into()); }
+                self.guard_graph_checkout_paths(current, target_oid)?;
+            }
+            GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset => {
+                let reset = self.preview_soft_reset(&target_oid.to_string())?;
+                self.guard_graph_rewrite_remotes(&reset)?;
+                if operation == GitGraphCommitOperation::HardReset { self.guard_graph_checkout_paths(current,target_oid)?; }
+                plan.reset_guard = Some(reset);
+            }
+            GitGraphCommitOperation::Apply { kind, mainline } => {
+                let apply = self.preview_commit_apply_with_mainline(&target_oid.to_string(),kind,mainline)?;
+                let ours = self.repo.find_commit(current).and_then(|c|c.tree()).map_err(|e|e.to_string())?;
+                let proposed = self.repo.find_tree(Oid::from_str(&apply.resulting_tree).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                self.guard_graph_checkout_trees(&ours,&proposed)?;
+                self.repo.signature().map_err(|_| "Configure Git user.name and user.email before applying commits")?;
+                plan.commit_apply = Some(apply);
+            }
+            GitGraphCommitOperation::Merge => {
+                if plan.head_ref.is_none() { return Err("Merge requires a checked-out local branch".into()); }
+                if current == target_oid || self.repo.graph_descendant_of(current,target_oid).map_err(|e|e.to_string())? {
+                    return Err("Current branch already contains the selected commit".into());
+                }
+                let ours = self.repo.find_commit(current).map_err(|e|e.to_string())?.tree().map_err(|e|e.to_string())?;
+                let theirs = commit.tree().map_err(|e|e.to_string())?;
+                plan.fast_forward = self.repo.graph_descendant_of(target_oid,current).map_err(|e|e.to_string())?;
+                let tree = if plan.fast_forward {
+                    theirs
+                } else {
+                    // Compute a virtual merge base including criss-cross
+                    // ancestry using libgit2's merge_commits implementation.
+                    self.repo.merge_base(current,target_oid).map_err(|_| "No common ancestor for merge")?;
+                    let ours_commit = self.repo.find_commit(current).map_err(|e|e.to_string())?;
+                    let mut index = self.repo.merge_commits(&ours_commit,&commit,None).map_err(|e|e.to_string())?;
+                    if index.has_conflicts() { return Err("Merge conflicts; no refs, index or worktree files changed. Use explicit conflict resolution in Source Control.".into()); }
+                    self.repo.signature().map_err(|_| "Configure Git user.name and user.email before merge")?;
+                    self.repo.find_tree(index.write_tree_to(&self.repo).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?
+                };
+                self.guard_graph_checkout_trees(&ours,&tree)?;
+                plan.merge_tree = Some(tree.id().to_string());
+            }
+            GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase => {
+                let rebase = operation == GitGraphCommitOperation::Rebase;
+                let (base, stop) = if rebase {
+                    let base = self.repo.merge_base(current,target_oid).map_err(|_| "Rebase requires a common ancestor")?;
+                    if base == target_oid { return Err("Current branch already contains the target; Rebase is unnecessary".into()); }
+                    if base == current { return Err("Target already contains HEAD; use fast-forward Merge instead".into()); }
+                    (base,base)
+                } else {
+                    if commit.parent_count() != 1 {
+                        return Err("Drop requires a non-root, non-merge commit on a linear branch".into());
+                    }
+                    (commit.parent_id(0).map_err(|e|e.to_string())?,target_oid)
+                };
+                let reset = self.preview_soft_reset(&base.to_string())?;
+                self.guard_graph_rewrite_remotes(&reset)?;
+                // Follow exact first-parent chain; a merge or unreachable
+                // selected commit must never be silently linearized.
+                let mut cursor = current;
+                while cursor != stop {
+                    let next = self.repo.find_commit(cursor).map_err(|e| e.to_string())?;
+                    if next.parent_count() != 1 || plan.replay.len() >= 64 {
+                        return Err("History replay only supports at most 64 linear commits".into());
+                    }
+                    // Do not silently strip commit signatures or encoding.
+                    let header = next.raw_header_bytes();
+                    if header.split(|byte| *byte == b'\n').any(|line| line.starts_with(b"gpgsig ") || line.starts_with(b"gpgsig-sha256 ") || line.starts_with(b"encoding ")) {
+                        return Err("Signed or explicitly encoded commits require an external Git client".into());
+                    }
+                    next.message().map_err(|_| "Cannot safely replay a non-Unicode commit message")?;
+                    plan.replay.push(cursor.to_string());
+                    plan.replay_subjects.push(next.summary().ok().flatten().unwrap_or("(no subject)").chars().take(110).collect());
+                    cursor = next.parent_id(0).map_err(|e| e.to_string())?;
+                }
+                plan.replay.reverse();
+                plan.replay_subjects.reverse();
+                if !plan.replay.is_empty() { self.repo.signature().map_err(|_| "Configure Git user.name and user.email before history replay")?; }
+                plan.reset_guard = Some(reset);
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Guard ignored filesystem objects that ordinary Git status omits.
+    /// Refuse changed submodules and path-type collisions rather than
+    /// allowing checkout/reset to overwrite an ignored directory or file.
+    fn guard_graph_checkout_paths(&self, current: Oid, target: Oid) -> Result<(), String> {
+        let old = self.repo.find_commit(current).and_then(|c| c.tree()).map_err(|e| e.to_string())?;
+        let new = self.repo.find_commit(target).and_then(|c| c.tree()).map_err(|e| e.to_string())?;
+        self.guard_graph_checkout_trees(&old,&new)
+    }
+
+    fn guard_graph_checkout_trees(&self, old: &git2::Tree<'_>, new: &git2::Tree<'_>) -> Result<(), String> {
+        let diff = self.repo.diff_tree_to_tree(Some(old), Some(new), None).map_err(|e| e.to_string())?;
+        for delta in diff.deltas() {
+            if delta.old_file().mode() == git2::FileMode::Commit || delta.new_file().mode() == git2::FileMode::Commit {
+                return Err("Changed submodules require an external Git client".into());
+            }
+            if delta.status() == Delta::Deleted { continue; }
+            let Some(path) = delta.new_file().path() else { return Err("Cannot validate checkout path".into()); };
+            if !path.components().all(|part| matches!(part, Component::Normal(_))) {
+                return Err("Unsafe checkout path".into());
+            }
+            let disk = self.root.join(path);
+            match fs::symlink_metadata(&disk) {
+                Ok(meta) if old.get_path(path).is_err() || meta.is_dir() => return Err(format!("Checkout would replace an existing untracked/ignored path: {}", path.display())),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("Cannot verify checkout path: {error}")),
+            }
+            for parent in path.ancestors().skip(1).filter(|path| !path.as_os_str().is_empty()) {
+                match fs::symlink_metadata(self.root.join(parent)) {
+                    Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => return Err("Checkout path has a file or symlink parent".into()),
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(format!("Cannot verify checkout parent: {error}")),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn graph_recovery_ref(&self, operation: &str, previous: Oid) -> Result<String, String> {
+        let backup = format!("refs/alera/native-{operation}-backup/{previous}");
+        match self.repo.find_reference(&backup) {
+            Ok(reference) if reference.target() == Some(previous) => {}
+            Ok(_) => return Err("Recovery ref already points to a different object".into()),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => {
+                self.repo.reference(&backup, previous, false, "Alera reviewed Graph operation").map_err(|e| format!("Cannot create recovery ref: {e}"))?;
+            }
+            Err(error) => return Err(format!("Cannot verify recovery ref: {error}")),
+        }
+        Ok(backup)
+    }
+
+    pub fn apply_graph_commit_operation(&self, plan: &GitGraphCommitPlan) -> Result<String, String> {
+        self.apply_graph_commit_review(plan, &GitGraphArchiveSource { commit_oid: plan.target_oid.clone(), reference: None })
+    }
+
+    pub fn apply_graph_commit_review(&self, plan: &GitGraphCommitPlan, source: &GitGraphArchiveSource) -> Result<String,String> {
+        if plan.target_oid != source.commit_oid { return Err("Reviewed commit does not match its source".into()); }
+        self.validate_graph_source(source)?;
+        let fresh = self.preview_graph_commit_operation(&plan.target_oid, plan.operation)?;
+        if &fresh != plan { return Err("Commit operation preview is stale; review again".into()); }
+        let previous = self.graph_commit_oid(&plan.head_oid)?;
+        let selected = self.graph_commit_oid(&plan.target_oid)?;
+        if plan.operation == GitGraphCommitOperation::Checkout {
+            let backup = self.graph_recovery_ref("checkout", previous)?;
+            git_in_dir(&self.root, &["checkout", "--detach", "--no-overwrite-ignore", &plan.target_oid])
+                .map_err(|e| format!("Checkout refused: {e}; original HEAD retained at {backup}"))?;
+            let index_tree = self.repo.index().and_then(|mut index| { index.read(true)?; index.write_tree() }).map_err(|e| e.to_string())?;
+            let expected_tree = self.repo.find_commit(selected).map_err(|e| e.to_string())?.tree_id();
+            if !self.repo.head_detached().map_err(|e| e.to_string())? || self.repo.head().map_err(|e| e.to_string())?.target() != Some(selected) || index_tree != expected_tree {
+                return Err(format!("Unexpected checkout state; inspect Git status. Backup: {backup}"));
+            }
+            return Ok(format!("Checked out {} (detached HEAD); original tip retained at {backup}", &plan.target_oid[..8]));
+        }
+        if plan.operation == GitGraphCommitOperation::Merge {
+            return self.apply_graph_merge(plan,source,previous,selected);
+        }
+        if let Some(apply) = &plan.commit_apply {
+            self.validate_graph_source(source)?;
+            self.graph_recovery_ref("commit-apply",previous)?;
+            return self.apply_commit_preview(apply);
+        }
+        let reset = plan.reset_guard.as_ref().ok_or("Missing reviewed reset guard")?;
+        if matches!(plan.operation,GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset) {
+            self.validate_graph_source(source)?;
+            let backup = self.graph_recovery_ref(if plan.operation == GitGraphCommitOperation::SoftReset {"soft-reset"} else {"mixed-reset"},previous)?;
+            let result = if plan.operation == GitGraphCommitOperation::SoftReset { self.apply_soft_reset(reset) } else { self.apply_mixed_reset(reset) };
+            return result.map(|message|format!("{message}; recovery: {backup}"));
+        }
+        let final_oid = if plan.operation == GitGraphCommitOperation::HardReset {
+            selected
+        } else {
+            // Replay into an in-memory index and unreferenced Git objects.
+            // A conflict never touches HEAD, the real index or working files.
+            let base = if plan.operation == GitGraphCommitOperation::Rebase { selected } else { self.graph_commit_oid(&reset.target_oid)? };
+            let mut onto = self.repo.find_commit(base).map_err(|e| e.to_string())?;
+            if !plan.replay.is_empty() {
+                let committer = self.repo.signature().map_err(|e| e.to_string())?;
+                for oid in &plan.replay {
+                    let original = self.repo.find_commit(self.graph_commit_oid(oid)?).map_err(|e| e.to_string())?;
+                    let mut index = self.repo.cherrypick_commit(&original, &onto, 0, None).map_err(|e| format!("{} replay refused: {e}",plan.operation.label()))?;
+                    if index.has_conflicts() { return Err(format!("{} conflicts while replaying {}; no refs or files changed", plan.operation.label(), &oid[..8])); }
+                    let tree = self.repo.find_tree(index.write_tree_to(&self.repo).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+                    let author = original.author();
+                    let message = original.message().map_err(|e| e.to_string())?;
+                    let id = self.repo.commit(None, &author, &committer, message, &tree, &[&onto]).map_err(|e| e.to_string())?;
+                    onto = self.repo.find_commit(id).map_err(|e| e.to_string())?;
+                }
+            }
+            onto.id()
+        };
+        self.guard_graph_checkout_paths(previous, final_oid)?;
+        if self.preview_graph_commit_operation(&plan.target_oid, plan.operation)? != *plan {
+            return Err("HEAD or rewrite range changed while preparing; no branch moved".into());
+        }
+        self.validate_graph_source(source)?;
+        let backup = self.graph_recovery_ref(match plan.operation { GitGraphCommitOperation::HardReset => "hard-reset", GitGraphCommitOperation::Rebase => "rebase", _ => "drop" }, previous)?;
+        // --keep yields the same tracked tree/index/HEAD as hard reset on
+        // the required clean worktree, but refuses concurrent dirty paths.
+        // Never run reset --hard or recursively reset submodules.
+        git_in_dir(&self.root, &["reset", "--keep", "--no-recurse-submodules", &final_oid.to_string()])
+            .map_err(|e| format!("{} refused: {e}. Inspect Git status; original tip {backup}", plan.operation.label()))?;
+        let head = self.repo.head().map_err(|e| format!("Cannot verify rewritten HEAD: {e}; backup {backup}"))?;
+        // The system Git process updates the on-disk index. Refresh libgit2's cached handle before verification.
+        let index_tree = self.repo.index().and_then(|mut index| { index.read(true)?; index.write_tree() }).map_err(|e| e.to_string())?;
+        let expected_tree = self.repo.find_commit(final_oid).map_err(|e| e.to_string())?.tree_id();
+        if head.name().ok() != plan.head_ref.as_deref() || head.target() != Some(final_oid) || index_tree != expected_tree {
+            return Err(format!("Unexpected rewrite state; inspect Git status. Backup: {backup}"));
+        }
+        Ok(format!("{} completed on {} at {}; {} later commits replayed. Recovery: {backup}", plan.operation.label(), reset.current_branch, &final_oid.to_string()[..8], plan.replay.len()))
+    }
+
+    fn apply_graph_merge(&self, plan: &GitGraphCommitPlan, source: &GitGraphArchiveSource, previous: Oid, selected: Oid) -> Result<String,String> {
+        let branch = plan.head_ref.as_deref().and_then(|name|name.strip_prefix("refs/heads/")).ok_or("Expected local branch")?;
+        let tree = self.repo.find_tree(Oid::from_str(plan.merge_tree.as_deref().ok_or("Missing reviewed merge tree")?).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        let final_oid = if plan.fast_forward { selected } else {
+            let ours = self.repo.find_commit(previous).map_err(|e|e.to_string())?;
+            let theirs = self.repo.find_commit(selected).map_err(|e|e.to_string())?;
+            let signature = self.repo.signature().map_err(|e|e.to_string())?;
+            self.repo.commit(None,&signature,&signature,&format!("Merge commit {} into {branch}", &plan.target_oid[..8]),&tree,&[&ours,&theirs]).map_err(|e|e.to_string())?
+        };
+        if self.preview_graph_commit_operation(&plan.target_oid,plan.operation)? != *plan {
+            return Err("Merge review changed; no refs or files modified".into());
+        }
+        self.guard_graph_checkout_paths(previous,final_oid)?;
+        self.validate_graph_source(source)?;
+        let backup = self.graph_recovery_ref("merge",previous)?;
+        // The exact result is a descendant of HEAD. A reviewed two-parent
+        // merge is calculated without touching the real index beforehand.
+        git_in_dir(&self.root,&["merge","--ff-only","--no-edit","--no-overwrite-ignore","--",&final_oid.to_string()])
+            .map_err(|e|format!("Merge refused: {e}; original tip retained at {backup}"))?;
+        let head = self.repo.head().map_err(|e|e.to_string())?;
+        let index_tree = self.repo.index().and_then(|mut index| {index.read(true)?;index.write_tree()}).map_err(|e|e.to_string())?;
+        if head.name().ok() != plan.head_ref.as_deref() || head.target() != Some(final_oid) || index_tree != tree.id() {
+            return Err(format!("Unexpected merge result; original tip retained at {backup}"));
+        }
+        Ok(format!("Merged {} into {branch} ({}) at {}; recovery: {backup}",&plan.target_oid[..8],if plan.fast_forward {"fast-forward"} else {"two-parent merge"},&final_oid.to_string()[..8]))
+    }
+
+    /// Resolve a captured exact ref (including the raw annotated tag object)
+    /// and its immutable commit, never a user-typed revision expression.
+    /// Resolve only a literal local ref, never a user-typed revspec.
+    pub fn graph_local_branch_source(&self, name: &str) -> Result<GitGraphArchiveSource,String> {
+        let reference = format!("refs/heads/{name}");
+        if !valid_branch(name) || name.starts_with('-') || name == "HEAD" || !git2::Reference::is_valid_name(&reference) {
+            return Err("Select an exact local branch".into());
+        }
+        let found = self.repo.find_reference(&reference).map_err(|_|"Selected local branch is missing")?;
+        let oid = found.target().ok_or("Symbolic branch aliases are not supported")?;
+        let source = GitGraphArchiveSource {commit_oid:oid.to_string(),reference:Some((reference,oid.to_string()))};
+        self.validate_graph_source(&source)?;
+        Ok(source)
+    }
+
+    pub fn validate_graph_source(&self, source: &GitGraphArchiveSource) -> Result<Oid,String> {
+        let oid = self.graph_commit_oid(&source.commit_oid)?;
+        if let Some((reference, expected)) = &source.reference {
+            self.exact_graph_ref(reference, expected)?;
+            let actual = self.repo.find_reference(reference).and_then(|r| r.peel_to_commit()).map_err(|e| e.to_string())?;
+            if actual.id() != oid { return Err("Git reference changed since review".into()); }
+        }
+        Ok(oid)
+    }
+
+    pub fn apply_graph_named_operation(&self, source: &GitGraphArchiveSource, operation: &GitGraphNamedOperation, name: &str) -> Result<String,String> {
+        let oid = self.validate_graph_source(source)?;
+        if !operation.valid_name(name) { return Err("Invalid Git reference name".into()); }
+        match operation {
+            GitGraphNamedOperation::Rename { owned } => {
+                let (reference,expected) = source.reference.as_ref().ok_or("Rename requires a reviewed local branch")?;
+                let old = reference.strip_prefix("refs/heads/").ok_or("Rename requires an exact local branch")?;
+                self.exact_graph_ref(reference,expected)?;
+                if *owned { self.rename_owned_branch(old,name) } else { self.rename_inactive_branch(old,name) }
+            }
+            GitGraphNamedOperation::Branch => self.create_ref_at_commit(GitCommitRefKind::LocalBranch,&oid.to_string(),name),
+            GitGraphNamedOperation::LightweightTag => self.create_ref_at_commit(GitCommitRefKind::LightweightTag,&oid.to_string(),name),
+            GitGraphNamedOperation::AnnotatedTag { message } => {
+                if message.trim().is_empty() || message.len() > 4096 || message.contains('\0') { return Err("Enter a nonempty annotation (at most 4096 bytes)".into()); }
+                let commit = self.repo.find_commit(oid).map_err(|e|e.to_string())?;
+                let signature = self.repo.signature().map_err(|_| "Configure Git user.name and user.email before creating an annotated tag")?;
+                self.repo.tag(name,commit.as_object(),&signature,message,false).map_err(|e|format!("Cannot create annotated tag: {e}"))?;
+                Ok(format!("Created annotated tag {name} at {} without checkout",&oid.to_string()[..8]))
+            }
+            GitGraphNamedOperation::Worktree => {
+                let manager = crate::worktree_manager::WorktreeManager::discover(&self.root).map_err(|e|e.to_string())?;
+                let created = manager.create_at_commit(name,&oid.to_string()).map_err(|e|e.to_string())?;
+                Ok(format!("Created Worktree {} at {}; select it in Projects",created.display(),&oid.to_string()[..8]))
+            }
+        }
+    }
+
+    pub fn create_graph_archive(&self, source: &GitGraphArchiveSource, output: &Path) -> Result<String, String> {
+        let oid = self.validate_graph_source(source)?;
+        let format = match output.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).as_deref() {
+            Some("zip") => alera_core::git::GitArchiveFormat::Zip,
+            Some("tar") => alera_core::git::GitArchiveFormat::Tar,
+            _ => return Err("Choose a .zip or .tar archive filename".into()),
+        };
+        let directory = dunce::canonicalize(output.parent().ok_or("Choose an archive destination")?).map_err(|e| e.to_string())?;
+        let filename = output.file_name().ok_or("Choose an archive filename")?;
+        let destination = directory.join(filename);
+        // Do not let a Save dialog write into any Git administrative
+        // directory, even when using a separate worktree's common gitdir.
+        if directory.ancestors().any(|p| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(".git")))
+            || Repository::open_bare(&directory).is_ok()
+            || directory.starts_with(self.repo.path())
+            || directory.starts_with(self.repo.commondir()) {
+            return Err("Archive cannot be saved inside Git metadata".into());
+        }
+        match fs::symlink_metadata(&destination) {
+            Ok(_) => return Err("Destination already exists; choose another filename".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Cannot validate archive destination: {error}")),
+        }
+        // Build in a unique sibling directory. Publish using a same-volume
+        // hard link, which fails atomically if another file appeared.
+        let staging = directory.join(format!(".alera-archive-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&staging).map_err(|e| format!("Cannot create archive staging directory: {e}"))?;
+        let temporary = staging.join("archive.tmp");
+        let result = (|| {
+            let root = self.root.to_str().ok_or("Archive requires a Unicode repository path")?;
+            let temp = temporary.to_str().ok_or("Archive requires a Unicode destination")?;
+            alera_core::git::create_archive(root, &oid.to_string(), temp, format).map_err(|e| format!("Archive failed: {e}"))?;
+            let file = fs::OpenOptions::new().read(true).write(true).open(&temporary).map_err(|e| e.to_string())?;
+            if file.metadata().map_err(|e| e.to_string())?.len() == 0 { return Err("Git produced an empty archive".into()); }
+            file.sync_all().map_err(|e| e.to_string())?;
+            drop(file);
+            fs::hard_link(&temporary, &destination).map_err(|e| format!("Cannot publish archive without overwriting: {e}"))?;
+            Ok(format!("Created archive {} from commit {}", destination.display(), &source.commit_oid[..8]))
+        })();
+        let _ = fs::remove_file(&temporary);
+        let _ = fs::remove_dir(&staging);
+        result
+    }
+
     pub fn draft_commit_message(&self) -> Result<GitCommitMessageDraft, String> {
         if self.repo.state() != git2::RepositoryState::Clean {
             return Err("Resolve the in-progress Git operation before drafting a commit".into());
@@ -1055,6 +1741,10 @@ impl GitActions {
     /// compare-and-swap ref update. This does not change HEAD or any worktree.
     /// Fail closed if any linked worktree checks out the requested branch.
     pub fn pull_branch_without_switch(&self, selected: &str) -> Result<String, String> {
+        self.pull_branch_without_switch_checked(selected, None)
+    }
+
+    fn pull_branch_without_switch_checked(&self, selected: &str, expected: Option<Oid>) -> Result<String, String> {
         let (branch, remote, upstream) = self.tracking_for_branch(selected)?;
         let manager = crate::worktree_manager::WorktreeManager::discover(&self.root)
             .map_err(|error| format!("Cannot inspect worktree owners: {error}"))?;
@@ -1074,6 +1764,7 @@ impl GitActions {
             .and_then(|branch| branch.get().peel_to_commit())
             .map_err(|error| error.to_string())?
             .id();
+        if expected.is_some_and(|expected| old != expected) { return Err("Selected branch changed since review".into()); }
         let remote_ref = format!("refs/heads/{upstream}");
         git_in_dir(
             &self.root,
@@ -1102,6 +1793,12 @@ impl GitActions {
         }
         // git update-ref <name> <new> <old> is an atomic CAS. It fails if the
         // local branch moved concurrently; it never checks out worktree files.
+        if manager.list().map_err(|e| e.to_string())?.iter().any(|entry| entry.branch.as_deref() == Some(branch.as_str())) {
+            return Err("Branch acquired a worktree owner during fetch; no local branch moved".into());
+        }
+        if self.tracking_for_branch(&branch)? != (branch.clone(), remote.clone(), upstream.clone()) {
+            return Err("Branch upstream changed during fetch; no local branch moved".into());
+        }
         let local_ref = format!("refs/heads/{branch}");
         let new_id = updated.to_string();
         let expected_old = old.to_string();
@@ -1118,6 +1815,10 @@ impl GitActions {
     /// Push a specifically chosen local branch to its exact configured
     /// upstream without switching HEAD, force flags, or remote inference.
     pub fn push_branch_without_switch(&self, selected: &str) -> Result<String, String> {
+        self.push_branch_without_switch_checked(selected, None)
+    }
+
+    fn push_branch_without_switch_checked(&self, selected: &str, expected: Option<Oid>) -> Result<String, String> {
         let (branch, remote, upstream) = self.tracking_for_branch(selected)?;
         let local = self
             .repo
@@ -1139,10 +1840,11 @@ impl GitActions {
         {
             return Err("Push refused: selected branch diverged from fetched upstream".into());
         }
-        let refspec = format!("refs/heads/{branch}:refs/heads/{upstream}");
+        if expected.is_some_and(|expected| local != expected) { return Err("Selected branch changed since review".into()); }
+        let refspec = format!("{local}:refs/heads/{upstream}");
         git_in_dir(
             &self.root,
-            &["push", "--porcelain", "--", &remote, &refspec],
+            &["push", "--porcelain", "--no-follow-tags", "--no-force", "--no-mirror", "--", &remote, &refspec],
         )
         .map_err(|_| "Selected-branch Push failed; no force attempted".to_string())?;
         Ok(format!(
@@ -1780,6 +2482,7 @@ impl GitActions {
         kind: GitCommitApplyKind,
         mainline: u32,
     ) -> Result<GitCommitApplyPreview, String> {
+        if self.repo.state() != git2::RepositoryState::Clean { return Err("Finish the current Git operation before applying a commit".into()); }
         self.require_clean_worktree()?;
         if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Select an exact 40-character commit SHA".into());
@@ -1831,6 +2534,7 @@ impl GitActions {
             ));
         }
         let proposed = self.repo.find_tree(tree_oid).map_err(|e| e.to_string())?;
+        self.guard_graph_checkout_trees(&head_tree,&proposed)?;
         let diff = self
             .repo
             .diff_tree_to_tree(Some(&head_tree), Some(&proposed), None)
@@ -1935,11 +2639,12 @@ impl GitActions {
                 source.id()
             ),
         };
+        let author = if preview.kind == GitCommitApplyKind::CherryPick { source.author() } else { identity.clone() };
         let id = self
             .repo
             .commit(
                 Some("HEAD"),
-                &identity,
+                &author,
                 &identity,
                 &message,
                 &new_tree,
@@ -2101,6 +2806,10 @@ impl GitActions {
     /// the active HEAD, not checked out in any worktree, and not protected.
     /// Never delete remote refs, unreachable commits, or the current branch.
     pub fn delete_merged_inactive_branch(&self, name: &str) -> Result<String, String> {
+        self.delete_merged_inactive_branch_checked(name, None)
+    }
+
+    fn delete_merged_inactive_branch_checked(&self, name: &str, expected: Option<&str>) -> Result<String, String> {
         if !valid_branch(name) || matches!(name, "main" | "master" | "develop" | "development") {
             return Err("Refusing unsafe or protected branch deletion".into());
         }
@@ -2135,9 +2844,25 @@ impl GitActions {
         {
             return Err("Branch has unmerged commits; refusing history loss".into());
         }
-        branch
-            .delete()
-            .map_err(|e| format!("Git branch delete refused: {e}"))?;
+        if let Some(expected) = expected {
+            let reference = format!("refs/heads/{name}");
+            let mut tx = self.repo.transaction().map_err(|e| e.to_string())?;
+            tx.lock_ref(&reference).map_err(|e| e.to_string())?;
+            self.exact_graph_ref(&reference, expected)?;
+            if tip.to_string() != expected {
+                return Err("Branch tip changed after review".into());
+            }
+            if manager.list().map_err(|e| e.to_string())?.iter()
+                .any(|entry| entry.branch.as_deref() == Some(name)) {
+                return Err("Branch has a worktree owner; refusing deletion".into());
+            }
+            let current_head = self.repo.head().and_then(|head| head.peel_to_commit()).map_err(|e| e.to_string())?.id();
+            if current_head != current { return Err("HEAD changed after review".into()); }
+            tx.remove(&reference).map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+        } else {
+            branch.delete().map_err(|e| format!("Git branch delete refused: {e}"))?;
+        }
         Ok(format!(
             "Deleted merged inactive local branch {name}; worktrees and remote branches unchanged"
         ))
@@ -2459,6 +3184,283 @@ mod tests {
         (dir, GitActions::open(&root).unwrap(), first_oid, second)
     }
 
+
+    #[test]
+    fn graph_named_ref_dialog_operations_validate_source_and_preserve_dirty_checkout() {
+        let (_dir,actions,first,second)=soft_reset_fixture();
+        let repo=&actions.repo;
+        repo.config().unwrap().set_str("user.name","Fixture").unwrap();
+        repo.config().unwrap().set_str("user.email","fixture@example.invalid").unwrap();
+        let source=GitGraphArchiveSource{commit_oid:first.to_string(),reference:None};
+        fs::write(actions.root.join("a.txt"),"dirty editor content").unwrap();
+        let original_index=fs::read(repo.path().join("index")).unwrap();
+        let branch=GitGraphNamedOperation::Branch;
+        assert!(!branch.valid_name("bad branch"));
+        assert!(!branch.valid_name("HEAD"));
+        actions.apply_graph_named_operation(&source,&branch,"graph/source").unwrap();
+        assert!(actions.apply_graph_named_operation(&source,&branch,"graph/source").is_err());
+        let annotation="Release notes\nSecond line".to_owned();
+        let tag=GitGraphNamedOperation::AnnotatedTag{message:annotation.clone()};
+        assert!(actions.apply_graph_named_operation(&source,&GitGraphNamedOperation::AnnotatedTag{message:" ".into()},"empty-tag").is_err());
+        actions.apply_graph_named_operation(&source,&tag,"graph-release").unwrap();
+        let raw=repo.find_reference("refs/tags/graph-release").unwrap().target().unwrap();
+        assert_ne!(raw,first);
+        let annotated=repo.find_tag(raw).unwrap();
+        assert_eq!(annotated.target_id(),first);
+        assert_eq!(annotated.message().unwrap().unwrap().trim_end(),annotation);
+        assert!(actions.apply_graph_named_operation(&source,&tag,"graph-release").is_err());
+        let reference="refs/heads/graph/source";
+        let reviewed=GitGraphArchiveSource{commit_oid:first.to_string(),reference:Some((reference.into(),first.to_string()))};
+        repo.reference(reference,second,true,"moved after review").unwrap();
+        assert!(actions.apply_graph_named_operation(&reviewed,&GitGraphNamedOperation::Rename{owned:false},"graph/renamed").is_err());
+        repo.reference(reference,first,true,"restore fixture").unwrap();
+        actions.apply_graph_named_operation(&reviewed,&GitGraphNamedOperation::Rename{owned:false},"graph/renamed").unwrap();
+        assert!(repo.find_reference(reference).is_err());
+        assert_eq!(repo.find_reference("refs/heads/graph/renamed").unwrap().target(),Some(first));
+        assert_eq!(repo.head().unwrap().target(),Some(second));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),original_index);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"dirty editor content");
+    }
+
+    #[test]
+    fn graph_named_worktree_uses_reviewed_tag_and_keeps_dirty_primary() {
+        let (_dir,actions,first,second)=soft_reset_fixture();
+        let repo=&actions.repo;
+        let tag=repo.tag("worktree-source",repo.find_commit(first).unwrap().as_object(),&Signature::now("Fixture","fixture@example.invalid").unwrap(),"reviewed",false).unwrap();
+        let source=GitGraphArchiveSource{commit_oid:first.to_string(),reference:Some(("refs/tags/worktree-source".into(),tag.to_string()))};
+        fs::write(actions.root.join("a.txt"),"dirty primary").unwrap();
+        let index=fs::read(repo.path().join("index")).unwrap();
+        actions.apply_graph_named_operation(&source,&GitGraphNamedOperation::Worktree,"graph/worktree").unwrap();
+        let manager=crate::worktree_manager::WorktreeManager::discover(actions.root()).unwrap();
+        let entry=manager.list().unwrap().into_iter().find(|entry|entry.branch.as_deref()==Some("graph/worktree")).unwrap();
+        let created=Repository::open(&entry.path).unwrap();
+        assert_eq!(created.head().unwrap().target(),Some(first));
+        assert_eq!(fs::read_to_string(entry.path.join("a.txt")).unwrap(),"before");
+        assert_eq!(repo.head().unwrap().target(),Some(second));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"dirty primary");
+        assert!(actions.apply_graph_named_operation(&source,&GitGraphNamedOperation::Worktree,"graph/worktree").is_err());
+    }
+
+    #[test]
+    fn source_control_merge_reviews_literal_local_ref_without_graph_snapshot() {
+        let (_dir,actions,_first,head)=soft_reset_fixture();
+        let repo=&actions.repo;
+        let incoming=graph_remote_commit(&actions,head,"reviewed source");
+        repo.reference("refs/heads/topic",incoming,false,"fixture").unwrap();
+        repo.reference("refs/tags/topic",head,false,"tag with same name").unwrap();
+        repo.reference("refs/remotes/origin/topic",head,false,"remote with same short name").unwrap();
+        repo.reference_symbolic("refs/heads/alias","refs/heads/topic",false,"symbolic branch").unwrap();
+        let source=actions.graph_local_branch_source("topic").unwrap();
+        assert_eq!(source.commit_oid,incoming.to_string());
+        assert_eq!(source.reference,Some(("refs/heads/topic".into(),incoming.to_string())));
+        for invalid in ["HEAD","topic~1","topic^","refs/tags/topic","origin/topic","alias","--force","missing"] {
+            assert!(actions.graph_local_branch_source(invalid).is_err(),"{invalid}");
+        }
+        let plan=actions.preview_graph_commit_operation(&source.commit_oid,GitGraphCommitOperation::Merge).unwrap();
+        repo.reference("refs/heads/topic",head,true,"branch moved after preview").unwrap();
+        assert!(actions.apply_graph_commit_review(&plan,&source).is_err());
+        assert_eq!(repo.head().unwrap().target(),Some(head));
+        repo.reference("refs/heads/topic",incoming,true,"restore reviewed source").unwrap();
+        actions.apply_graph_commit_review(&plan,&source).unwrap();
+        assert_eq!(repo.head().unwrap().target(),Some(incoming));
+        assert_eq!(repo.find_reference("refs/tags/topic").unwrap().target(),Some(head));
+    }
+    #[test]
+    fn graph_merge_fast_forward_rejects_moved_source_and_dirty_worktree() {
+        let (_dir,actions,_first,head)=soft_reset_fixture();
+        let repo=&actions.repo;
+        let next=graph_remote_commit(&actions,head,"incoming reviewed change");
+        let reference="refs/heads/graph/merge-source";
+        repo.reference(reference,next,false,"fixture").unwrap();
+        let source=GitGraphArchiveSource{commit_oid:next.to_string(),reference:Some((reference.into(),next.to_string()))};
+        let index=fs::read(repo.path().join("index")).unwrap();
+        let plan=actions.preview_graph_commit_operation(&next.to_string(),GitGraphCommitOperation::Merge).unwrap();
+        assert!(plan.fast_forward);
+        assert_eq!(repo.head().unwrap().target(),Some(head));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        repo.reference(reference,head,true,"source moved").unwrap();
+        assert!(actions.apply_graph_commit_review(&plan,&source).is_err());
+        repo.reference(reference,next,true,"restore source").unwrap();
+        fs::write(actions.root.join("a.txt"),"dirty worktree").unwrap();
+        assert!(actions.apply_graph_commit_review(&plan,&source).is_err());
+        fs::write(actions.root.join("a.txt"),"after").unwrap();
+        actions.apply_graph_commit_review(&plan,&source).unwrap();
+        assert_eq!(repo.head().unwrap().target(),Some(next));
+        assert_eq!(repo.head().unwrap().name().ok(),Some("refs/heads/feature/reset"));
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"incoming reviewed change");
+        assert_eq!(repo.find_reference(&format!("refs/alera/native-merge-backup/{head}")).unwrap().target(),Some(head));
+    }
+
+    #[test]
+    fn graph_merge_divergent_commit_has_exact_two_parents_and_refuses_conflicts() {
+        let (_dir,actions,first,head)=soft_reset_fixture();
+        let repo=&actions.repo;
+        repo.config().unwrap().set_str("user.name","Fixture").unwrap();
+        repo.config().unwrap().set_str("user.email","fixture@example.invalid").unwrap();
+        let conflicting=graph_remote_commit(&actions,first,"conflicting edit");
+        let index=fs::read(repo.path().join("index")).unwrap();
+        assert!(actions.preview_graph_commit_operation(&conflicting.to_string(),GitGraphCommitOperation::Merge).unwrap_err().contains("conflicts"));
+        assert_eq!(repo.head().unwrap().target(),Some(head));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"after");
+        let base=repo.find_commit(first).unwrap();
+        let tree=base.tree().unwrap();
+        let mut builder=repo.treebuilder(Some(&tree)).unwrap();
+        builder.insert("other.txt",repo.blob(b"independent contribution").unwrap(),0o100644).unwrap();
+        let tree=repo.find_tree(builder.write().unwrap()).unwrap();
+        let identity=repo.signature().unwrap();
+        let source=repo.commit(None,&identity,&identity,"other branch",&tree,&[&base]).unwrap();
+        let plan=actions.preview_graph_commit_operation(&source.to_string(),GitGraphCommitOperation::Merge).unwrap();
+        assert!(!plan.fast_forward);
+        assert_eq!(repo.head().unwrap().target(),Some(head));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        actions.apply_graph_commit_operation(&plan).unwrap();
+        let merged=repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(merged.parent_count(),2);
+        assert_eq!(merged.parent_id(0).unwrap(),head);
+        assert_eq!(merged.parent_id(1).unwrap(),source);
+        assert_eq!(merged.tree_id().to_string(),plan.merge_tree.unwrap());
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"after");
+        assert_eq!(fs::read_to_string(actions.root.join("other.txt")).unwrap(),"independent contribution");
+    }
+
+    #[test]
+    fn graph_commit_checkout_detaches_exact_reviewed_commit_and_keeps_branch() {
+        let (_dir, actions, first, second) = soft_reset_fixture();
+        let plan = actions.preview_graph_commit_operation(&first.to_string(), GitGraphCommitOperation::Checkout).unwrap();
+        assert_eq!(plan.head_ref.as_deref(), Some("refs/heads/feature/reset"));
+        assert_eq!(plan.head_oid, second.to_string());
+        fs::write(actions.root.join("a.txt"), "unsaved disk changes").unwrap();
+        let index = fs::read(actions.repo.path().join("index")).unwrap();
+        assert!(actions.apply_graph_commit_operation(&plan).is_err());
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(), "unsaved disk changes");
+        fs::write(actions.root.join("a.txt"), "after").unwrap();
+        actions.apply_graph_commit_operation(&plan).unwrap();
+        assert!(actions.repo.head_detached().unwrap());
+        assert_eq!(actions.repo.head().unwrap().target(), Some(first));
+        assert_eq!(actions.repo.find_reference("refs/heads/feature/reset").unwrap().target(), Some(second));
+        assert_eq!(actions.repo.find_reference(&format!("refs/alera/native-checkout-backup/{second}")).unwrap().target(), Some(second));
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(), "before");
+        assert_eq!(actions.repo.index().unwrap().write_tree().unwrap(), actions.repo.find_commit(first).unwrap().tree_id());
+        assert!(actions.apply_graph_commit_operation(&plan).is_err());
+    }
+
+    #[test]
+    fn graph_hard_reset_rechecks_remote_refs_ignored_files_and_recovery() {
+        let (_dir, actions, first, second) = soft_reset_fixture();
+        let plan = actions.preview_graph_commit_operation(&first.to_string(), GitGraphCommitOperation::HardReset).unwrap();
+        let remote = "refs/remotes/origin/another-published-branch";
+        actions.repo.reference(remote, second, false, "published fixture").unwrap();
+        assert!(actions.apply_graph_commit_operation(&plan).is_err());
+        assert_eq!(actions.repo.head().unwrap().target(), Some(second));
+        assert!(actions.repo.find_reference(&format!("refs/alera/native-hard-reset-backup/{second}")).is_err());
+        actions.repo.find_reference(remote).unwrap().delete().unwrap();
+        fs::write(actions.root.join("extra-untracked.txt"), "keep").unwrap();
+        assert!(actions.apply_graph_commit_operation(&plan).is_err());
+        fs::remove_file(actions.root.join("extra-untracked.txt")).unwrap();
+        actions.apply_graph_commit_operation(&plan).unwrap();
+        assert_eq!(actions.repo.head().unwrap().name().ok(), Some("refs/heads/feature/reset"));
+        assert_eq!(actions.repo.head().unwrap().target(), Some(first));
+        assert_eq!(actions.repo.index().unwrap().write_tree().unwrap(), actions.repo.find_commit(first).unwrap().tree_id());
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(), "before");
+        assert_eq!(actions.repo.find_reference(&format!("refs/alera/native-hard-reset-backup/{second}")).unwrap().target(), Some(second));
+
+        // A committed file removed later and recreated as an ignored file
+        // must not be overwritten by checkout/reset back to its old commit.
+        let (_dir, actions, _first, _second) = soft_reset_fixture();
+        let with_file = fixture_commit(&actions, "ignored.txt", "tracked original", "add");
+        fs::remove_file(actions.root.join("ignored.txt")).unwrap();
+        git_in_dir(actions.root(), &["add", "-u", "--", "ignored.txt"]).unwrap();
+        fs::write(actions.root.join(".gitignore"), "ignored.txt\n").unwrap();
+        fixture_commit(&actions, ".gitignore", "ignored.txt\n", "remove and ignore");
+        fs::write(actions.root.join("ignored.txt"), "user ignored data").unwrap();
+        for kind in [GitGraphCommitOperation::Checkout, GitGraphCommitOperation::HardReset] {
+            assert!(actions.preview_graph_commit_operation(&with_file.to_string(),kind).is_err());
+        }
+        assert_eq!(fs::read_to_string(actions.root.join("ignored.txt")).unwrap(), "user ignored data");
+    }
+
+    #[test]
+    fn graph_drop_replays_later_linear_commits_and_keeps_original_tip() {
+        let (_dir, actions, first, second) = soft_reset_fixture();
+        actions.repo.config().unwrap().set_str("user.name","Fixture").unwrap();
+        actions.repo.config().unwrap().set_str("user.email","fixture@example.invalid").unwrap();
+        let third = fixture_commit(&actions, "later.txt", "later independent change", "third");
+        let fourth = fixture_commit(&actions, "fourth.txt", "keep fourth", "fourth");
+        let before = fs::read(actions.repo.path().join("index")).unwrap();
+        let plan = actions.preview_graph_commit_operation(&second.to_string(),GitGraphCommitOperation::Drop).unwrap();
+        assert_eq!(plan.replay,vec![third.to_string(),fourth.to_string()]);
+        assert_eq!(actions.repo.head().unwrap().target(),Some(fourth));
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(),before);
+        assert!(actions.repo.find_reference(&format!("refs/alera/native-drop-backup/{fourth}")).is_err());
+        actions.apply_graph_commit_operation(&plan).unwrap();
+        let head = actions.repo.head().unwrap().peel_to_commit().unwrap();
+        assert_ne!(head.id(), fourth);
+        assert_eq!(head.message().unwrap(),"fourth");
+        let parent = head.parent(0).unwrap();
+        assert_eq!(parent.message().unwrap(),"third");
+        assert_eq!(parent.parent_id(0).unwrap(), first);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"before");
+        assert_eq!(fs::read_to_string(actions.root.join("later.txt")).unwrap(),"later independent change");
+        assert_eq!(fs::read_to_string(actions.root.join("fourth.txt")).unwrap(),"keep fourth");
+        assert_eq!(actions.repo.find_reference(&format!("refs/alera/native-drop-backup/{fourth}")).unwrap().target(),Some(fourth));
+        assert_eq!(actions.repo.index().unwrap().write_tree().unwrap(),head.tree_id());
+    }
+
+    #[test]
+    fn graph_drop_conflict_never_moves_refs_index_or_files() {
+        let (_dir, actions, _first, second) = soft_reset_fixture();
+        actions.repo.config().unwrap().set_str("user.name","Fixture").unwrap();
+        actions.repo.config().unwrap().set_str("user.email","fixture@example.invalid").unwrap();
+        let third = fixture_commit(&actions,"a.txt","depends on second","dependent");
+        let before = fs::read(actions.repo.path().join("index")).unwrap();
+        let plan = actions.preview_graph_commit_operation(&second.to_string(),GitGraphCommitOperation::Drop).unwrap();
+        let error = actions.apply_graph_commit_operation(&plan).unwrap_err();
+        assert!(error.contains("conflict"),"{error}");
+        assert_eq!(actions.repo.head().unwrap().target(),Some(third));
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(),before);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"depends on second");
+        assert_eq!(actions.repo.state(),git2::RepositoryState::Clean);
+        assert!(actions.repo.find_reference(&format!("refs/alera/native-drop-backup/{third}")).is_err());
+    }
+
+    #[test]
+    fn graph_archive_exports_exact_committed_bytes_without_overwriting() {
+        let (_dir,actions,first,second) = soft_reset_fixture();
+        let output = tempfile::tempdir().unwrap();
+        let repo = &actions.repo;
+        let index = fs::read(repo.path().join("index")).unwrap();
+        fs::write(actions.root.join("a.txt"),"live worktree edit, not archive content").unwrap();
+        fs::write(actions.root.join("untracked.txt"),"not committed").unwrap();
+        let tag = repo.tag("archive/v1",repo.find_commit(first).unwrap().as_object(),&Signature::now("Fixture","fixture@example.invalid").unwrap(),"annotated",false).unwrap();
+        let source = GitGraphArchiveSource {
+            commit_oid:first.to_string(),
+            reference:Some(("refs/tags/archive/v1".into(),tag.to_string())),
+        };
+        let tar = output.path().join("snapshot.tar");
+        actions.create_graph_archive(&source,&tar).unwrap();
+        let bytes = fs::read(&tar).unwrap();
+        assert!(bytes.windows(b"before".len()).any(|window| window==b"before"));
+        assert!(!bytes.windows(b"live worktree edit".len()).any(|window| window==b"live worktree edit"));
+        assert!(!bytes.windows(b"untracked.txt".len()).any(|window| window==b"untracked.txt"));
+        assert!(actions.create_graph_archive(&source,&tar).is_err());
+        assert_eq!(fs::read(&tar).unwrap(),bytes);
+        let zip = output.path().join("snapshot.zip");
+        actions.create_graph_archive(&GitGraphArchiveSource{commit_oid:second.to_string(),reference:None},&zip).unwrap();
+        assert!(fs::read(&zip).unwrap().starts_with(b"PK"));
+        repo.tag("archive/v1",repo.find_commit(first).unwrap().as_object(),&Signature::now("Fixture","fixture@example.invalid").unwrap(),"retagged",true).unwrap();
+        assert!(actions.create_graph_archive(&source,&output.path().join("stale.zip")).is_err());
+        assert!(actions.create_graph_archive(&source,&repo.path().join("forbidden.zip")).is_err());
+        let mut names = fs::read_dir(output.path()).unwrap().map(|entry|entry.unwrap().file_name()).collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(names.len(),2,"staging files must be removed");
+        assert_eq!(repo.head().unwrap().target(),Some(second));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"live worktree edit, not archive content");
+    }
+
     #[test]
     fn soft_reset_preserves_index_and_worktree_and_records_reflog() {
         let (_dir, actions, first, second) = soft_reset_fixture();
@@ -2668,6 +3670,119 @@ mod tests {
         drop(base);
         drop(repo);
         (dir, GitActions::open(&root).unwrap(), previous, target_oid)
+    }
+
+
+    #[test]
+    fn graph_exact_rebase_replays_reviewed_linear_commits_and_rejects_moved_ref() {
+        let (_dir,actions,old_head,target)=rebase_fixture(false);
+        let repo=&actions.repo;
+        let old=repo.find_commit(old_head).unwrap();
+        let parent=old.parent(0).unwrap();
+        let source=GitGraphArchiveSource{commit_oid:target.to_string(),reference:Some(("refs/heads/target".into(),target.to_string()))};
+        let plan=actions.preview_graph_commit_operation(&target.to_string(),GitGraphCommitOperation::Rebase).unwrap();
+        assert_eq!(plan.replay,vec![parent.id().to_string(),old_head.to_string()]);
+        assert_eq!(plan.replay_subjects,vec!["feature change 0","feature change 1"]);
+        let index=fs::read(repo.path().join("index")).unwrap();
+        repo.reference("refs/heads/target",old_head,true,"moved after review").unwrap();
+        assert!(actions.apply_graph_commit_review(&plan,&source).is_err());
+        repo.reference("refs/heads/target",target,true,"restore reviewed tip").unwrap();
+        repo.reference("refs/remotes/other/published",old_head,true,"published fixture").unwrap();
+        assert!(actions.apply_graph_commit_review(&plan,&source).is_err());
+        repo.find_reference("refs/remotes/other/published").unwrap().delete().unwrap();
+        assert_eq!(repo.head().unwrap().target(),Some(old_head));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        actions.apply_graph_commit_review(&plan,&source).unwrap();
+        let head=repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent(0).unwrap().parent_id(0).unwrap(),target);
+        assert_eq!(head.message().unwrap(),"feature change 1");
+        assert_eq!(head.parent(0).unwrap().message().unwrap(),"feature change 0");
+        assert_eq!(head.author().name().unwrap(),old.author().name().unwrap());
+        assert_eq!(repo.find_reference("refs/heads/target").unwrap().target(),Some(target));
+        assert_eq!(repo.find_reference(&format!("refs/alera/native-rebase-backup/{old_head}")).unwrap().target(),Some(old_head));
+        assert_eq!(fs::read_to_string(actions.root.join("target.txt")).unwrap(),"target content");
+        for n in 0..2 {assert_eq!(fs::read_to_string(actions.root.join(format!("feature{n}.txt"))).unwrap(),format!("feature content {n}"));}
+        assert!(actions.require_clean_worktree().is_ok());
+    }
+
+    #[test]
+    fn graph_exact_rebase_conflict_never_changes_head_index_or_worktree() {
+        let (_dir,actions,old_head,target)=rebase_fixture(true);
+        let repo=&actions.repo;
+        let original=fs::read(actions.root.join("a.txt")).unwrap();
+        let index=fs::read(repo.path().join("index")).unwrap();
+        let plan=actions.preview_graph_commit_operation(&target.to_string(),GitGraphCommitOperation::Rebase).unwrap();
+        let error=actions.apply_graph_commit_operation(&plan).unwrap_err();
+        assert!(error.contains("conflict"),"{error}");
+        assert_eq!(repo.head().unwrap().target(),Some(old_head));
+        assert_eq!(repo.find_reference("refs/heads/target").unwrap().target(),Some(target));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        assert_eq!(fs::read(actions.root.join("a.txt")).unwrap(),original);
+        assert_eq!(repo.state(),git2::RepositoryState::Clean);
+        assert!(repo.find_reference(&format!("refs/alera/native-rebase-backup/{old_head}")).is_err());
+    }
+
+    #[test]
+    fn graph_reset_review_keeps_soft_and_mixed_index_semantics_and_guards_other_remotes() {
+        for (operation,backup_name) in [(GitGraphCommitOperation::SoftReset,"soft-reset"),(GitGraphCommitOperation::MixedReset,"mixed-reset")] {
+            let (_dir,actions,first,second)=soft_reset_fixture();
+            let repo=&actions.repo;
+            let index=fs::read(repo.path().join("index")).unwrap();
+            let plan=actions.preview_graph_commit_operation(&first.to_string(),operation).unwrap();
+            assert_eq!(plan.reset_guard.as_ref().unwrap().removed_commits,1);
+            repo.reference("refs/remotes/another/published",second,false,"fixture").unwrap();
+            assert!(actions.apply_graph_commit_operation(&plan).is_err());
+            repo.find_reference("refs/remotes/another/published").unwrap().delete().unwrap();
+            assert_eq!(repo.head().unwrap().target(),Some(second));
+            assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+            actions.apply_graph_commit_operation(&plan).unwrap();
+            assert_eq!(repo.head().unwrap().target(),Some(first));
+            assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"after");
+            let mut updated=repo.index().unwrap();updated.read(true).unwrap();
+            if operation==GitGraphCommitOperation::SoftReset {
+                assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+                assert_eq!(updated.write_tree().unwrap(),repo.find_commit(second).unwrap().tree_id());
+            } else {
+                assert_eq!(updated.write_tree().unwrap(),repo.find_commit(first).unwrap().tree_id());
+            }
+            assert_eq!(repo.find_reference(&format!("refs/alera/native-{backup_name}-backup/{second}")).unwrap().target(),Some(second));
+        }
+    }
+
+    #[test]
+    fn graph_commit_apply_review_preserves_cherry_pick_author_and_revert_history() {
+        let (_dir,actions,first,head)=soft_reset_fixture();
+        let repo=&actions.repo;
+        repo.config().unwrap().set_str("user.name","Current Committer").unwrap();
+        repo.config().unwrap().set_str("user.email","committer@example.invalid").unwrap();
+        let base=repo.find_commit(first).unwrap();
+        let tree=base.tree().unwrap();
+        let mut builder=repo.treebuilder(Some(&tree)).unwrap();
+        builder.insert("incoming.txt",repo.blob(b"reviewed file").unwrap(),0o100644).unwrap();
+        let tree=repo.find_tree(builder.write().unwrap()).unwrap();
+        let original_author=Signature::now("Original Author","original@example.invalid").unwrap();
+        let source=repo.commit(None,&original_author,&original_author,"incoming contribution",&tree,&[&base]).unwrap();
+        let plan=actions.preview_graph_commit_operation(&source.to_string(),GitGraphCommitOperation::Apply{kind:GitCommitApplyKind::CherryPick,mainline:0}).unwrap();
+        assert_eq!(plan.commit_apply.as_ref().unwrap().changed_paths,vec!["incoming.txt"]);
+        let index=fs::read(repo.path().join("index")).unwrap();
+        fs::write(actions.root.join("a.txt"),"unsaved disk change").unwrap();
+        assert!(actions.apply_graph_commit_operation(&plan).is_err());
+        assert_eq!(repo.head().unwrap().target(),Some(head));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
+        fs::write(actions.root.join("a.txt"),"after").unwrap();
+        actions.apply_graph_commit_operation(&plan).unwrap();
+        let picked=repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(picked.parent_id(0).unwrap(),head);
+        assert_eq!(picked.author().name().unwrap(),"Original Author");
+        assert_eq!(picked.committer().name().unwrap(),"Current Committer");
+        assert_eq!(fs::read_to_string(actions.root.join("incoming.txt")).unwrap(),"reviewed file");
+        let revert=actions.preview_graph_commit_operation(&picked.id().to_string(),GitGraphCommitOperation::Apply{kind:GitCommitApplyKind::Revert,mainline:0}).unwrap();
+        actions.apply_graph_commit_operation(&revert).unwrap();
+        let reverted=repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(reverted.parent_id(0).unwrap(),picked.id());
+        assert_eq!(reverted.tree_id(),repo.find_commit(head).unwrap().tree_id());
+        assert!(!actions.root.join("incoming.txt").exists());
+        assert_eq!(repo.find_reference(&format!("refs/alera/native-commit-apply-backup/{head}")).unwrap().target(),Some(head));
     }
 
     #[test]
@@ -3708,6 +4823,186 @@ mod tests {
         assert!(linked.exists());
         assert!(actions.repo.find_branch("owned", BranchType::Local).is_ok());
         manager.remove(&linked, true).unwrap();
+    }
+
+
+    /// Create a real remote branch without touching local HEAD/index/worktree.
+    fn graph_remote_commit(actions: &GitActions, parent: Oid, content: &str) -> Oid {
+        let parent = actions.repo.find_commit(parent).unwrap();
+        let parent_tree = parent.tree().unwrap();
+        let blob = actions.repo.blob(content.as_bytes()).unwrap();
+        let mut builder = actions.repo.treebuilder(Some(&parent_tree)).unwrap();
+        builder.insert("a.txt", blob, 0o100644).unwrap();
+        let tree = actions.repo.find_tree(builder.write().unwrap()).unwrap();
+        let sig = Signature::now("Graph remote test", "fixture@example.invalid").unwrap();
+        actions.repo.commit(None, &sig, &sig, content, &tree, &[&parent]).unwrap()
+    }
+
+    fn graph_push_remote_tip(actions: &GitActions, branch: &str, oid: Oid) {
+        let refspec = format!("{oid}:refs/heads/{branch}");
+        git_in_dir(actions.root(), &["push", "--no-follow-tags", "--", "origin", &refspec]).unwrap();
+        let fetch = format!("refs/heads/{branch}:refs/remotes/origin/{branch}");
+        git_in_dir(actions.root(), &["fetch", "--no-tags", "--", "origin", &fetch]).unwrap();
+    }
+
+    #[test]
+    fn graph_remote_checkout_uses_reviewed_commit_and_configures_upstream() {
+        let (_work, _remote, actions, current) = bare_remote_fixture();
+        let original = actions.repo.head().unwrap().target().unwrap();
+        let target = graph_remote_commit(&actions, original, "remote checkout contents");
+        let name = "feature/remote-checkout";
+        graph_push_remote_tip(&actions, name, target);
+        let reference = format!("refs/remotes/origin/{name}");
+        let action = GitGraphRefMutation::CheckoutRemoteBranch { current_branch: current.clone(), current_oid: original.to_string() };
+        assert!(!action.is_worktree_independent());
+        let index = fs::read(actions.repo.path().join("index")).unwrap();
+        let original_file = fs::read(actions.root().join("a.txt")).unwrap();
+        fs::write(actions.root().join("a.txt"), "dirty working file").unwrap();
+        assert!(actions.apply_graph_ref_mutation(&reference, &target.to_string(), &action).is_err());
+        assert_eq!(actions.repo.head().unwrap().target(), Some(original));
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "dirty working file");
+        fs::write(actions.root().join("a.txt"), original_file).unwrap();
+        assert!(actions.apply_graph_ref_mutation(&reference, &original.to_string(), &action).is_err());
+        actions.apply_graph_ref_mutation(&reference, &target.to_string(), &action).unwrap();
+        assert_eq!(actions.repo.head().unwrap().shorthand().ok(), Some(name));
+        assert_eq!(actions.repo.head().unwrap().target(), Some(target));
+        assert_eq!(actions.repo.find_branch(name, BranchType::Local).unwrap().upstream().unwrap().get().name().ok(), Some(reference.as_str()));
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "remote checkout contents");
+        git_in_dir(actions.root(), &["checkout", &current]).unwrap();
+        assert!(actions.apply_graph_ref_mutation(&reference, &target.to_string(), &action).is_err(), "must never overwrite existing local branch");
+        assert_eq!(actions.repo.head().unwrap().target(), Some(original));
+    }
+
+    #[test]
+    fn graph_remote_pull_rejects_stale_remote_and_head_before_fast_forward() {
+        let (_work, _remote, actions, current) = bare_remote_fixture();
+        let original = actions.repo.head().unwrap().target().unwrap();
+        let old = graph_remote_commit(&actions, original, "reviewed incoming");
+        graph_push_remote_tip(&actions, "topic-pull", old);
+        let new = graph_remote_commit(&actions, old, "new remote tip");
+        graph_push_remote_tip(&actions, "topic-pull", new);
+        let reference = "refs/remotes/origin/topic-pull";
+        actions.repo.reference(reference, old, true, "stale tracking fixture").unwrap();
+        let action = GitGraphRefMutation::PullRemoteBranch { current_branch: current.clone(), current_oid: original.to_string() };
+        assert!(!action.is_worktree_independent());
+        let index = fs::read(actions.repo.path().join("index")).unwrap();
+        let original_file = fs::read(actions.root().join("a.txt")).unwrap();
+        assert!(actions.apply_graph_ref_mutation(reference, &old.to_string(), &action).is_err());
+        assert_eq!(actions.repo.head().unwrap().target(), Some(original));
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read(actions.root().join("a.txt")).unwrap(), original_file);
+        assert_eq!(actions.repo.find_reference(reference).unwrap().target(), Some(new));
+        fs::write(actions.root().join("untracked.txt"), "must keep").unwrap();
+        assert!(actions.apply_graph_ref_mutation(reference, &new.to_string(), &action).is_err());
+        fs::remove_file(actions.root().join("untracked.txt")).unwrap();
+        actions.apply_graph_ref_mutation(reference, &new.to_string(), &action).unwrap();
+        assert_eq!(actions.repo.head().unwrap().shorthand().ok(), Some(current.as_str()));
+        assert_eq!(actions.repo.head().unwrap().target(), Some(new));
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "new remote tip");
+        assert!(actions.apply_graph_ref_mutation(reference, &new.to_string(), &action).is_err(), "reviewed HEAD changed");
+        assert_eq!(actions.repo.find_branch(&current, BranchType::Local).unwrap().upstream().unwrap().get().name().ok(), Some(format!("refs/remotes/origin/{current}").as_str()), "pull selected branch must not replace current upstream");
+    }
+
+    #[test]
+    fn graph_remote_delete_leases_exact_tip_and_protects_default_unmerged_and_live_upstream() {
+        let (_work, remote, actions, current) = bare_remote_fixture();
+        let head = actions.repo.head().unwrap().target().unwrap();
+        let bare = Repository::open_bare(remote.path()).unwrap();
+        let action = GitGraphRefMutation::DeleteRemoteBranch { current_branch: current.clone(), current_oid: head.to_string() };
+        assert!(action.is_worktree_independent());
+        let index = fs::read(actions.repo.path().join("index")).unwrap();
+        fs::write(actions.root().join("a.txt"), "dirty but keep").unwrap();
+        for branch in ["merged-topic", "moved-topic", "special-default", "trunk", "checked-upstream", "unmerged-topic"] {
+            graph_push_remote_tip(&actions, branch, head);
+        }
+        // The remote default may have an arbitrary branch name.
+        bare.set_head("refs/heads/special-default").unwrap();
+        assert!(actions.apply_graph_ref_mutation("refs/remotes/origin/special-default", &head.to_string(), &action).is_err());
+        bare.set_head(&format!("refs/heads/{current}")).unwrap();
+        assert!(actions.apply_graph_ref_mutation("refs/remotes/origin/trunk", &head.to_string(), &action).is_err());
+        git_in_dir(actions.root(), &["branch", "--set-upstream-to=refs/remotes/origin/checked-upstream", "--", &current]).unwrap();
+        assert!(actions.apply_graph_ref_mutation("refs/remotes/origin/checked-upstream", &head.to_string(), &action).is_err());
+        git_in_dir(actions.root(), &["branch", &format!("--set-upstream-to=refs/remotes/origin/{current}"), "--", &current]).unwrap();
+
+        let next = graph_remote_commit(&actions, head, "unmerged remote work");
+        graph_push_remote_tip(&actions, "unmerged-topic", next);
+        assert!(actions.apply_graph_ref_mutation("refs/remotes/origin/unmerged-topic", &next.to_string(), &action).is_err());
+        graph_push_remote_tip(&actions, "moved-topic", next);
+        actions.repo.reference("refs/remotes/origin/moved-topic", head, true, "stale tracking fixture").unwrap();
+        assert!(actions.apply_graph_ref_mutation("refs/remotes/origin/moved-topic", &head.to_string(), &action).is_err(), "server-side lease must reject concurrent move");
+        assert_eq!(bare.find_reference("refs/heads/moved-topic").unwrap().target(), Some(next));
+
+        actions.repo.branch("merged-topic", &actions.repo.find_commit(head).unwrap(), false).unwrap();
+        actions.apply_graph_ref_mutation("refs/remotes/origin/merged-topic", &head.to_string(), &action).unwrap();
+        assert!(bare.find_reference("refs/heads/merged-topic").is_err());
+        assert!(actions.repo.find_reference("refs/remotes/origin/merged-topic").is_err());
+        assert_eq!(actions.repo.find_reference("refs/heads/merged-topic").unwrap().target(), Some(head));
+        for branch in ["special-default", "trunk", "checked-upstream", "unmerged-topic"] {
+            assert!(bare.find_reference(&format!("refs/heads/{branch}")).is_ok());
+        }
+        assert_eq!(actions.repo.head().unwrap().target(), Some(head));
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "dirty but keep");
+    }
+
+    #[test]
+    fn graph_tag_mutations_review_exact_annotated_object_and_never_force_or_follow_tags() {
+        let (_work, remote, actions, _) = bare_remote_fixture();
+        let repo = &actions.repo;
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = Signature::now("Test", "test@example.invalid").unwrap();
+        let tag = repo.tag("release/v1", head.as_object(), &sig, "reviewed release", false).unwrap();
+        let unrelated = repo.tag("unrelated", head.as_object(), &sig, "do not publish", false).unwrap();
+        repo.config().unwrap().set_bool("push.followTags", true).unwrap();
+        let graph = crate::git_history::GitHistorySnapshot::load(actions.root()).unwrap();
+        let loaded = graph.tags.iter().find(|tag| tag.name == "release/v1").unwrap();
+        assert_eq!(loaded.oid, head.id().to_string());
+        assert_eq!(loaded.object_oid, tag.to_string());
+        assert_eq!(graph.remotes, vec!["origin".to_owned()]);
+        let reference = "refs/tags/release/v1";
+        let index = fs::read(repo.path().join("index")).unwrap();
+        fs::write(actions.root().join("a.txt"), "dirty editor disk").unwrap();
+        let push = GitGraphRefMutation::PushTag { remote: "origin".into() };
+        assert!(actions.apply_graph_ref_mutation(reference, &head.id().to_string(), &push).is_err());
+        assert!(actions.apply_graph_ref_mutation(reference, &tag.to_string(), &GitGraphRefMutation::PushTag { remote: "-bad".into() }).is_err());
+        actions.apply_graph_ref_mutation(reference, &tag.to_string(), &push).unwrap();
+        let bare = Repository::open_bare(remote.path()).unwrap();
+        assert_eq!(bare.find_reference(reference).unwrap().target(), Some(tag));
+        assert!(bare.find_reference("refs/tags/unrelated").is_err());
+        // Retag the same commit: the peeled commit hash stays identical but
+        // the annotation changed. Old review must refuse, and the new tag
+        // cannot force-overwrite the already published tag.
+        let retag = repo.tag("release/v1", head.as_object(), &sig, "new annotation", true).unwrap();
+        assert_ne!(tag, retag);
+        assert!(actions.apply_graph_ref_mutation(reference, &tag.to_string(), &GitGraphRefMutation::DeleteTag).is_err());
+        assert!(actions.apply_graph_ref_mutation(reference, &retag.to_string(), &push).is_err());
+        assert_eq!(repo.find_reference(reference).unwrap().target(), Some(retag));
+        assert_eq!(bare.find_reference(reference).unwrap().target(), Some(tag));
+        actions.apply_graph_ref_mutation(reference, &retag.to_string(), &GitGraphRefMutation::DeleteTag).unwrap();
+        assert!(repo.find_reference(reference).is_err());
+        assert_eq!(bare.find_reference(reference).unwrap().target(), Some(tag));
+        assert_eq!(repo.find_reference("refs/tags/unrelated").unwrap().target(), Some(unrelated));
+        assert_eq!(repo.head().unwrap().target(), Some(head.id()));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "dirty editor disk");
+    }
+
+    #[test]
+    fn graph_reviewed_merged_branch_deletion_rejects_stale_and_protected_refs() {
+        let (_dir, actions) = repo_fixture();
+        let repo = &actions.repo;
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("merged-exact", &head, false).unwrap();
+        repo.branch("develop", &head, false).unwrap();
+        let mutation = GitGraphRefMutation::DeleteMergedBranch;
+        let expected = head.id().to_string();
+        assert!(actions.apply_graph_ref_mutation("refs/heads/merged-exact", &"a".repeat(40), &mutation).is_err());
+        assert!(actions.apply_graph_ref_mutation("refs/heads/develop", &expected, &mutation).is_err());
+        assert!(repo.find_branch("merged-exact", BranchType::Local).is_ok());
+        actions.apply_graph_ref_mutation("refs/heads/merged-exact", &expected, &mutation).unwrap();
+        assert!(repo.find_branch("merged-exact", BranchType::Local).is_err());
+        assert_eq!(repo.head().unwrap().target(), Some(head.id()));
     }
 
     #[test]

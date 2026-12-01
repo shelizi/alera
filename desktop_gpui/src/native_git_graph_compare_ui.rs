@@ -48,8 +48,8 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 /// this once; drawing the toolbar and moving to adjacent hunks are O(1).
 #[derive(Debug, Default)]
 pub(super) struct CenterBranchPatch {
-    rows: Vec<CenterBranchPatchRow>,
-    hunks: Vec<usize>,
+    pub(super) rows: Vec<CenterBranchPatchRow>,
+    pub(super) hunks: Vec<usize>,
 }
 
 impl CenterBranchPatch {
@@ -64,7 +64,7 @@ impl CenterBranchPatch {
         Self { rows, hunks }
     }
 
-    fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
+    pub(super) fn hunk_target(&self, selected: Option<usize>, next: bool) -> Option<(usize, usize)> {
         if selected.is_some_and(|index| index >= self.hunks.len()) {
             return None;
         }
