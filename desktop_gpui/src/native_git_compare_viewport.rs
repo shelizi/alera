@@ -1,9 +1,19 @@
 //! Shared GPUI comparison viewport. No Workbench or Git mutations here.
-use alera_gpui_desktop::git_file_split_diff::{adjacent_change, GitDiffCell, GitDiffCellKind};
+use alera_gpui_desktop::git_file_split_diff::{
+    adjacent_change, CompareContextProjection, CompareDisplayRow, GitDiffCell, GitDiffCellKind,
+};
 use alera_gpui_desktop::visual_tokens::{BG, MUTED, PANEL, TEXT};
 use gpui::{div, prelude::*, px, rgb, UniformListScrollHandle, Window};
 use gpui_kit::base::{ScrollableMask, Scrollbar, ScrollbarHandle, ScrollbarMode};
-use std::{cell::Cell, rc::Rc};
+use gpui_kit::component::{
+    button::{Button, ButtonVariants as _},
+    Sizable as _,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
 fn render_git_compare_text(cell: &GitDiffCell) -> gpui::StyledText {
     let accent = match cell.kind {
@@ -110,6 +120,7 @@ pub(super) struct CompareViewport {
     pub(super) horizontal: CompareHorizontalScroll,
     pub(super) changes: Rc<Vec<usize>>,
     pub(super) selected: Rc<Cell<Option<usize>>>,
+    projection: Rc<RefCell<CompareContextProjection>>,
 }
 
 impl CompareViewport {
@@ -117,10 +128,15 @@ impl CompareViewport {
         key: CompareViewportKey,
         changes: Vec<usize>,
         content_width: gpui::Pixels,
+        source_len: usize,
+        folds: Vec<std::ops::Range<usize>>,
     ) -> Self {
+        let projection = CompareContextProjection::new(source_len, folds);
         let vertical = UniformListScrollHandle::new();
         let selected = changes.first().map(|&row| {
-            vertical.scroll_to_item_strict(row, gpui::ScrollStrategy::Center);
+            if let Some(display) = projection.display_for_source(row) {
+                vertical.scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+            }
             0
         });
         Self {
@@ -133,6 +149,7 @@ impl CompareViewport {
             vertical,
             changes: Rc::new(changes),
             selected: Rc::new(Cell::new(selected)),
+            projection: Rc::new(RefCell::new(projection)),
         }
     }
 
@@ -143,10 +160,96 @@ impl CompareViewport {
     pub(super) fn navigate(&self, forward: bool) {
         if let Some(index) = self.target(forward) {
             self.selected.set(Some(index));
-            self.vertical
-                .scroll_to_item_strict(self.changes[index], gpui::ScrollStrategy::Center);
+            if let Some(display) = self.display_for_source(self.changes[index]) {
+                self.vertical
+                    .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+            }
         }
     }
+
+    pub(super) fn rows(&self) -> Arc<Vec<CompareDisplayRow>> {
+        self.projection.borrow().rows()
+    }
+
+    pub(super) fn has_folds(&self) -> bool {
+        self.projection.borrow().has_folds()
+    }
+
+    pub(super) fn all_expanded(&self) -> bool {
+        self.projection.borrow().all_expanded()
+    }
+
+    pub(super) fn display_for_source(&self, source: usize) -> Option<usize> {
+        self.projection.borrow().display_for_source(source)
+    }
+
+    pub(super) fn toggle_fold(&self, source: usize) {
+        self.update_projection(|projection| projection.toggle(source));
+    }
+
+    pub(super) fn toggle_all_folds(&self) {
+        self.update_projection(CompareContextProjection::toggle_all);
+    }
+
+    fn update_projection(&self, update: impl FnOnce(&mut CompareContextProjection) -> bool) {
+        let mut projection = self.projection.borrow_mut();
+        let old_rows = projection.rows();
+        // Keep the first visible source row anchored on screen, not the old
+        // display index, which changes whenever an earlier fold opens/closes.
+        let offset = self.vertical.0.borrow().base_handle.offset().y;
+        let top = ((-f32::from(offset)) / COMPARE_ROW_HEIGHT).max(0.) as usize;
+        let anchor = old_rows
+            .get(top.min(old_rows.len().saturating_sub(1)))
+            .copied();
+        if !update(&mut projection) {
+            return;
+        }
+        if let Some(anchor) = anchor {
+            if let Some(mut target) = projection.display_for_source(anchor.source_anchor()) {
+                // The marker remains present even while its contents are open.
+                // A topmost marker should stay topmost in either state.
+                if let CompareDisplayRow::Fold { start, .. } = anchor {
+                    let rows = projection.rows();
+                    if target > 0
+                        && matches!(rows[target - 1], CompareDisplayRow::Fold { start: other, .. } if start == other)
+                    {
+                        target -= 1;
+                    }
+                }
+                self.vertical
+                    .scroll_to_item_strict(target, gpui::ScrollStrategy::Top);
+            }
+        }
+    }
+}
+
+/// Shared native fold control. Its height matches ordinary comparison rows.
+pub(super) fn render_compare_fold_row(
+    id: String,
+    label: String,
+    len: usize,
+    expanded: bool,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::AnyElement {
+    div()
+        .h(px(COMPARE_ROW_HEIGHT))
+        .w_full()
+        .flex()
+        .items_center()
+        .bg(rgb(PANEL))
+        .child(
+            Button::new(id)
+                .small()
+                .ghost()
+                .w_full()
+                .label(format!(
+                    "{} {} ({len})",
+                    if expanded { "\u{25b4}" } else { "\u{25be}" },
+                    label
+                ))
+                .on_click(on_click),
+        )
+        .into_any_element()
 }
 
 /// As in Kit's Diff renderer, shape a bounded set of the widest candidates

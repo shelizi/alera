@@ -3,12 +3,12 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, render_branch_picker_results};
 use std::rc::Rc;
-use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_git_compare_cell, render_compare_body};
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_git_compare_cell, render_compare_body, render_compare_fold_row};
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
 use alera_gpui_desktop::git_file_split_diff::{
-    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, GitDiffCell, GitSplitDiffRow,
+    align_git_file_patch, flatten_full_file_rows, split_change_starts, unified_change_starts, split_context_folds, unified_context_folds, CompareDisplayRow, GitDiffCell, GitSplitDiffRow,
 };
 use alera_gpui_desktop::native_i18n::tr;
 
@@ -17,11 +17,13 @@ impl Workbench {
         &mut self,
         key: CompareViewportKey,
         changes: impl FnOnce() -> Vec<usize>,
+        source_len: usize,
+        folds: impl FnOnce() -> Vec<std::ops::Range<usize>>,
         cells: impl Iterator<Item = &'a GitDiffCell>,
         window: &mut Window,
     ) -> CompareViewport {
         self.git_compare_viewports.entry(key).or_insert_with(|| {
-            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window))
+            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds())
         }).clone()
     }
 
@@ -36,6 +38,7 @@ impl Workbench {
         let selected = viewport.selected.get().map_or(0, |index| index + 1);
         let previous = viewport.clone();
         let next = viewport.clone();
+        let all_folds = viewport.clone();
         div().h(px(28.)).flex_shrink_0().flex().items_center().gap_2().px_2()
             .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
             .child(div().text_xs().text_color(rgb(MUTED))
@@ -52,6 +55,14 @@ impl Workbench {
                 next.navigate(true);
                 cx.notify();
             })))
+            .when(viewport.has_folds(), |bar| bar.child(native_components::compact_action(
+                format!("compare-fold-all-{scope}"),
+                tr(locale, if all_folds.all_expanded() { "Collapse all unchanged" } else { "Expand all unchanged" }),
+                true,
+            ).on_click(cx.listener(move |_, _, _, cx| {
+                all_folds.toggle_all_folds();
+                cx.notify();
+            }))))
             .into_any_element()
     }
 
@@ -85,16 +96,37 @@ impl Workbench {
         let viewport = self.compare_viewport(
             key,
             || split_change_starts(&rows),
+            rows.len(),
+            || if full { split_context_folds(&rows) } else { Vec::new() },
             rows.iter().flat_map(|row| [&row.old, &row.new].into_iter().flatten()),
             window,
         );
         let navigation = self.render_compare_navigation(&viewport, &scope, cx);
         let horizontal = viewport.horizontal.clone();
+        let display_rows = viewport.rows();
+        let fold_view = viewport.clone();
+        let fold_scope = scope.clone();
+        let locale = self.settings_menu_locale;
         let list = gpui::uniform_list(
             format!("git-compare-{scope}-split"),
-            rows.len(),
-            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                range.filter_map(|index| rows.get(index)).map(|row| {
+            display_rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|index| display_rows.get(index)).map(|display| {
+                    let row = match *display {
+                        CompareDisplayRow::Source(index) => &rows[index],
+                        CompareDisplayRow::Fold { start, len, expanded } => {
+                            let fold_view = fold_view.clone();
+                            return render_compare_fold_row(
+                                format!("compare-fold-{fold_scope}-{start}"),
+                                tr(locale, if expanded { "Hide unchanged lines" } else { "Show unchanged lines" }),
+                                len, expanded,
+                                cx.listener(move |_, _, _, cx| {
+                                    fold_view.toggle_fold(start);
+                                    cx.notify();
+                                }),
+                            );
+                        }
+                    };
                     if let Some(label) = row.label.as_ref() {
                         div().h(px(COMPARE_ROW_HEIGHT)).bg(rgb(0x28364a))
                             .flex().items_center().px_3().text_xs().text_color(rgb(TEXT))
@@ -150,15 +182,31 @@ impl Workbench {
                 .when(!embedded, |node| node.h(px(418.)))
                 .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
-        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.iter(), window);
+        let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), rows.iter(), window);
         let navigation = self.render_compare_navigation(&viewport, &scope, cx);
         let horizontal = viewport.horizontal.clone();
+        let display_rows = viewport.rows();
+        let fold_view = viewport.clone();
+        let fold_scope = scope.clone();
+        let locale = self.settings_menu_locale;
         let list = gpui::uniform_list(
             format!("git-compare-{scope}-unified"),
-            rows.len(),
-            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
-                range.filter_map(|index| rows.get(index)).map(|cell| {
-                    render_git_compare_cell(Some(cell), &horizontal, true)
+            display_rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|index| display_rows.get(index)).map(|display| match *display {
+                    CompareDisplayRow::Source(index) => render_git_compare_cell(Some(&rows[index]), &horizontal, true),
+                    CompareDisplayRow::Fold { start, len, expanded } => {
+                        let fold_view = fold_view.clone();
+                        render_compare_fold_row(
+                            format!("compare-fold-{fold_scope}-{start}"),
+                            tr(locale, if expanded { "Hide unchanged lines" } else { "Show unchanged lines" }),
+                            len, expanded,
+                            cx.listener(move |_, _, _, cx| {
+                                fold_view.toggle_fold(start);
+                                cx.notify();
+                            }),
+                        )
+                    }
                 }).collect::<Vec<_>>()
             }),
         );

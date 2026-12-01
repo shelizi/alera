@@ -8,7 +8,8 @@ mod native_git_compare_viewport;
 mod native_ui_theme;
 
 use alera_gpui_desktop::git_file_split_diff::{
-    expand_git_patch_to_full_file, split_change_starts, GitSplitDiffRow,
+    expand_git_patch_to_full_file, split_change_starts, split_context_folds, CompareDisplayRow,
+    GitSplitDiffRow,
 };
 use alera_gpui_desktop::visual_tokens::{BG, BORDER};
 use gpui::{
@@ -18,8 +19,9 @@ use gpui::{
 };
 use gpui_kit::{base::ScrollbarHandle, component::button::Button};
 use native_git_compare_viewport::{
-    measure_compare_code_width, render_compare_body, render_git_compare_cell, CompareViewport,
-    CompareViewportKey, CompareViewportOwner, COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
+    measure_compare_code_width, render_compare_body, render_compare_fold_row,
+    render_git_compare_cell, CompareViewport, CompareViewportKey, CompareViewportOwner,
+    COMPARE_DIVIDER, COMPARE_ROW_HEIGHT,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -62,6 +64,7 @@ struct Harness {
     viewport: CompareViewport,
     other: CompareViewport,
     rendered: Rc<RefCell<Vec<usize>>>,
+    fold_bounds: Rc<RefCell<std::collections::HashMap<usize, Bounds<gpui::Pixels>>>>,
 }
 
 impl Render for Harness {
@@ -69,11 +72,59 @@ impl Render for Harness {
         let rows = self.rows.clone();
         let horizontal = self.viewport.horizontal.clone();
         let rendered = self.rendered.clone();
-        let list = gpui::uniform_list("smoke-diff-rows", rows.len(), move |range, _, _| {
-            rendered.borrow_mut().extend(range.clone());
+        let display_rows = self.viewport.rows();
+        let viewport = self.viewport.clone();
+        let fold_bounds = self.fold_bounds.clone();
+        let owner = cx.entity_id();
+        let list = gpui::uniform_list("smoke-diff-rows", display_rows.len(), move |range, _, _| {
             range
-                .filter_map(|index| rows.get(index))
-                .map(|row| {
+                .filter_map(|index| display_rows.get(index))
+                .map(|display| {
+                    let row = match *display {
+                        CompareDisplayRow::Source(index) => {
+                            rendered.borrow_mut().push(index);
+                            &rows[index]
+                        }
+                        CompareDisplayRow::Fold {
+                            start,
+                            len,
+                            expanded,
+                        } => {
+                            let viewport = viewport.clone();
+                            let geometry = fold_bounds.clone();
+                            let control = render_compare_fold_row(
+                                format!("smoke-fold-{start}"),
+                                if expanded {
+                                    "Hide unchanged lines".into()
+                                } else {
+                                    "Show unchanged lines".into()
+                                },
+                                len,
+                                expanded,
+                                move |_, _, cx| {
+                                    viewport.toggle_fold(start);
+                                    cx.notify(owner);
+                                },
+                            );
+                            return div()
+                                .relative()
+                                .w_full()
+                                .h(px(COMPARE_ROW_HEIGHT))
+                                .child(control)
+                                .child(
+                                    gpui::canvas(
+                                        move |bounds, _, _| {
+                                            geometry.borrow_mut().insert(start, bounds);
+                                        },
+                                        |_, _, _, _| {},
+                                    )
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full(),
+                                )
+                                .into_any_element();
+                        }
+                    };
                     div()
                         .h(px(COMPARE_ROW_HEIGHT))
                         .flex()
@@ -303,6 +354,87 @@ fn step(
                 "horizontal state included Y",
             )?;
             println!("PASS previous navigation and resize clamping");
+            this.viewport.toggle_all_folds();
+            cx.notify();
+        }
+        5 => {
+            require(
+                this.viewport.rows().len() == 21,
+                "collapsed list must have 21 display rows",
+            )?;
+            require(
+                this.viewport.display_for_source(150) == Some(13),
+                "folded change index incorrect",
+            )?;
+            require(
+                !this.viewport.all_expanded(),
+                "collapse all did not close folds",
+            )?;
+            // The actual click is dispatched by the outer window update,
+            // outside the mutable Harness entity borrow.
+            let bounds = this.viewport.horizontal.viewport_bounds();
+            let marker = this
+                .fold_bounds
+                .borrow()
+                .get(&9)
+                .copied()
+                .ok_or_else(|| "fold marker was not laid out".to_owned())?;
+            require(
+                marker.size.width > px(200.)
+                    && marker.origin.y >= bounds.origin.y
+                    && marker.origin.y + marker.size.height <= bounds.origin.y + bounds.size.height,
+                "fold marker not fully visible",
+            )?;
+        }
+        6 => {
+            require(
+                this.viewport.rows().len() == 159,
+                "actual fold button did not expand its 138 rows",
+            )?;
+            require(
+                this.viewport.display_for_source(150) == Some(151),
+                "expanded change mapping incorrect",
+            )?;
+            require(
+                this.other.rows().len() == 21,
+                "fold state leaked to other tab",
+            )?;
+            this.rendered.borrow_mut().clear();
+            this.viewport.navigate(true);
+            cx.notify();
+            println!("PASS actual context-fold control and tab isolation");
+        }
+        7 => {
+            require(
+                this.viewport.selected.get() == Some(1),
+                "folded navigation selected wrong change",
+            )?;
+            require(
+                this.rendered.borrow().contains(&150),
+                "expanded navigation missed source change",
+            )?;
+            this.viewport.toggle_all_folds();
+            require(this.viewport.all_expanded(), "expand all failed")?;
+            require(
+                this.viewport.rows().len() == 202,
+                "expanded all lost source lines",
+            )?;
+            this.viewport.toggle_all_folds();
+            require(this.viewport.rows().len() == 21, "collapse all failed")?;
+            this.rendered.borrow_mut().clear();
+            this.viewport.navigate(false);
+            cx.notify();
+        }
+        8 => {
+            require(
+                this.viewport.selected.get() == Some(0),
+                "collapsed navigation selected wrong change",
+            )?;
+            require(
+                this.rendered.borrow().contains(&5),
+                "collapsed navigation missed source change",
+            )?;
+            println!("PASS context-fold navigation after expand/collapse all");
         }
         _ => {}
     }
@@ -334,11 +466,25 @@ fn main() {
                         window,
                     );
                     let changes = split_change_starts(&rows);
+                    let folds = split_context_folds(&rows);
+                    let viewport = CompareViewport::new(
+                        key(1, true),
+                        changes.clone(),
+                        width,
+                        rows.len(),
+                        folds.clone(),
+                    );
+                    let other =
+                        CompareViewport::new(key(2, false), changes, width, rows.len(), folds);
+                    // Start the scrolling regression with all context visible,
+                    // then exercise the folded projection and native controls.
+                    viewport.toggle_all_folds();
                     cx.new(|_| Harness {
                         rows,
-                        viewport: CompareViewport::new(key(1, true), changes.clone(), width),
-                        other: CompareViewport::new(key(2, false), changes, width),
+                        viewport,
+                        other,
                         rendered: Rc::new(RefCell::new(Vec::new())),
+                        fold_bounds: Rc::new(RefCell::new(Default::default())),
                     })
                 },
             )
@@ -347,13 +493,30 @@ fn main() {
                 .update(cx, |_, window, _| window.resize(size(px(700.), px(400.))))
                 .expect("resize initial window");
             cx.spawn(async move |cx| {
-                for index in 0..5 {
+                for index in 0..9 {
                     cx.background_executor()
                         .timer(Duration::from_millis(200))
                         .await;
                     match handle.update(cx, |_, window, cx| {
                         window.draw(cx).clear(cx);
-                        model.update(cx, |this, cx| step(index, this, window, cx))
+                        model.update(cx, |this, cx| step(index, this, window, cx))?;
+                        if index == 5 {
+                            let bounds = model
+                                .read(cx)
+                                .fold_bounds
+                                .borrow()
+                                .get(&9)
+                                .copied()
+                                .ok_or_else(|| "missing fold geometry".to_owned())?;
+                            println!("fold click bounds={bounds:?}");
+                            click(
+                                window,
+                                cx,
+                                bounds.origin.x + bounds.size.width / 2.,
+                                bounds.origin.y + bounds.size.height / 2.,
+                            );
+                        }
+                        Ok::<(), String>(())
                     }) {
                         Ok(Ok(())) => {}
                         Ok(Err(error)) => {

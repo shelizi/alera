@@ -497,11 +497,279 @@ pub fn adjacent_change(selected: Option<usize>, count: usize, forward: bool) -> 
     }
 }
 
+/// A virtual row either displays an original immutable row or a reversible
+/// marker for a contiguous run of identical source lines. Fold ids are the
+/// source start indexes and stay stable across all expand/collapse operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareDisplayRow {
+    Source(usize),
+    Fold {
+        start: usize,
+        len: usize,
+        expanded: bool,
+    },
+}
+
+impl CompareDisplayRow {
+    pub fn source_anchor(self) -> usize {
+        match self {
+            Self::Source(index) => index,
+            Self::Fold { start, .. } => start,
+        }
+    }
+}
+
+const FOLD_CONTEXT_LINES: usize = 3;
+const MIN_HIDDEN_LINES: usize = 4;
+
+fn unchanged_fold_ranges(
+    context: impl IntoIterator<Item = bool>,
+    has_changes: bool,
+) -> Vec<std::ops::Range<usize>> {
+    if !has_changes {
+        return Vec::new();
+    }
+    let mut ranges = Vec::new();
+    let mut start = None;
+    for (index, unchanged) in context
+        .into_iter()
+        .chain(std::iter::once(false))
+        .enumerate()
+    {
+        if unchanged {
+            start.get_or_insert(index);
+        } else if let Some(begin) = start.take() {
+            if index - begin >= FOLD_CONTEXT_LINES * 2 + MIN_HIDDEN_LINES {
+                ranges.push(begin + FOLD_CONTEXT_LINES..index - FOLD_CONTEXT_LINES);
+            }
+        }
+    }
+    ranges
+}
+
+pub fn split_context_folds(rows: &[GitSplitDiffRow]) -> Vec<std::ops::Range<usize>> {
+    unchanged_fold_ranges(
+        rows.iter().map(|row| {
+            row.label.is_none()
+                && row
+                    .old
+                    .as_ref()
+                    .is_some_and(|cell| cell.kind == GitDiffCellKind::Context)
+                && row
+                    .new
+                    .as_ref()
+                    .is_some_and(|cell| cell.kind == GitDiffCellKind::Context)
+        }),
+        !split_change_starts(rows).is_empty(),
+    )
+}
+
+pub fn unified_context_folds(rows: &[GitDiffCell]) -> Vec<std::ops::Range<usize>> {
+    unchanged_fold_ranges(
+        rows.iter()
+            .map(|cell| cell.kind == GitDiffCellKind::Context),
+        rows.iter()
+            .any(|cell| cell.kind != GitDiffCellKind::Context),
+    )
+}
+
+/// Source text and line identities are not copied or rewritten. Rebuild the
+/// compact projection only when a fold changes, never during a scroll frame.
+#[derive(Debug)]
+pub struct CompareContextProjection {
+    source_len: usize,
+    folds: Vec<std::ops::Range<usize>>,
+    expanded: std::collections::BTreeSet<usize>,
+    rows: std::sync::Arc<Vec<CompareDisplayRow>>,
+    source_to_display: Vec<usize>,
+}
+
+impl CompareContextProjection {
+    pub fn new(source_len: usize, folds: Vec<std::ops::Range<usize>>) -> Self {
+        debug_assert!(folds.iter().all(|r| r.start < r.end && r.end <= source_len));
+        debug_assert!(folds.windows(2).all(|w| w[0].end <= w[1].start));
+        let mut projection = Self {
+            source_len,
+            folds,
+            expanded: Default::default(),
+            rows: Default::default(),
+            source_to_display: Vec::new(),
+        };
+        projection.rebuild();
+        projection
+    }
+
+    pub fn rows(&self) -> std::sync::Arc<Vec<CompareDisplayRow>> {
+        self.rows.clone()
+    }
+
+    pub fn display_for_source(&self, source: usize) -> Option<usize> {
+        self.source_to_display.get(source).copied()
+    }
+
+    pub fn has_folds(&self) -> bool {
+        !self.folds.is_empty()
+    }
+
+    pub fn all_expanded(&self) -> bool {
+        self.expanded.len() == self.folds.len()
+    }
+
+    pub fn toggle(&mut self, start: usize) -> bool {
+        if self
+            .folds
+            .binary_search_by_key(&start, |r| r.start)
+            .is_err()
+        {
+            return false;
+        }
+        if !self.expanded.remove(&start) {
+            self.expanded.insert(start);
+        }
+        self.rebuild();
+        true
+    }
+
+    pub fn toggle_all(&mut self) -> bool {
+        if !self.has_folds() {
+            return false;
+        }
+        if self.all_expanded() {
+            self.expanded.clear();
+        } else {
+            self.expanded = self.folds.iter().map(|range| range.start).collect();
+        }
+        self.rebuild();
+        true
+    }
+
+    fn rebuild(&mut self) {
+        let mut rows = Vec::with_capacity(self.source_len);
+        let mut map = vec![0; self.source_len];
+        let mut source = 0;
+        for range in &self.folds {
+            while source < range.start {
+                map[source] = rows.len();
+                rows.push(CompareDisplayRow::Source(source));
+                source += 1;
+            }
+            let expanded = self.expanded.contains(&range.start);
+            let marker = rows.len();
+            rows.push(CompareDisplayRow::Fold {
+                start: range.start,
+                len: range.len(),
+                expanded,
+            });
+            while source < range.end {
+                if expanded {
+                    map[source] = rows.len();
+                    rows.push(CompareDisplayRow::Source(source));
+                } else {
+                    map[source] = marker;
+                }
+                source += 1;
+            }
+        }
+        while source < self.source_len {
+            map[source] = rows.len();
+            rows.push(CompareDisplayRow::Source(source));
+            source += 1;
+        }
+        self.rows = std::sync::Arc::new(rows);
+        self.source_to_display = map;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git_inspect::{read_file_diff_page_for_area, GitChangeArea, GitSnapshot};
     use std::{fs, path::Path};
+
+    #[test]
+    fn context_folds_keep_three_lines_and_never_hide_changed_rows() {
+        let context = [true; 15]
+            .into_iter()
+            .chain([false, false])
+            .chain([true; 9])
+            .chain([false])
+            .chain([true; 10]);
+        let ranges = unchanged_fold_ranges(context, true);
+        assert_eq!(ranges, [3..12, 30..34]);
+        assert!(unchanged_fold_ranges([true; 100], false).is_empty());
+        let mut projection = CompareContextProjection::new(37, ranges);
+        assert_eq!(projection.rows().len(), 26);
+        for index in [15, 16, 26] {
+            assert_eq!(
+                projection.rows()[projection.display_for_source(index).unwrap()],
+                CompareDisplayRow::Source(index)
+            );
+        }
+        let marker = projection.display_for_source(8).unwrap();
+        assert_eq!(
+            projection.rows()[marker],
+            CompareDisplayRow::Fold {
+                start: 3,
+                len: 9,
+                expanded: false
+            }
+        );
+        assert!(projection.toggle(3));
+        assert_eq!(projection.rows().len(), 35);
+        assert_eq!(
+            projection.rows()[projection.display_for_source(8).unwrap()],
+            CompareDisplayRow::Source(8)
+        );
+        assert!(projection.toggle(3));
+        assert_eq!(projection.rows().len(), 26);
+        assert!(!projection.toggle(4));
+        assert!(projection.toggle_all());
+        assert!(projection.all_expanded());
+        assert_eq!(projection.rows().len(), 39);
+        assert_eq!(
+            projection
+                .rows()
+                .iter()
+                .filter_map(|row| match row {
+                    CompareDisplayRow::Source(index) => Some(*index),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            (0..37).collect::<Vec<_>>()
+        );
+        assert!(projection.toggle_all());
+        assert_eq!(projection.rows().len(), 26);
+        assert_eq!(projection.display_for_source(37), None);
+    }
+
+    #[test]
+    fn context_folds_follow_aligned_split_and_unified_source_rows() {
+        let old: Vec<_> = (0..90).map(|i| format!("line {i}")).collect();
+        let mut new = old.clone();
+        new[40] = "changed 40".into();
+        let full = expand_git_patch_to_full_file(
+            "@@ -41 +41 @@\n-line 40\n+changed 40\n",
+            &(old.join("\n") + "\n"),
+            &(new.join("\n") + "\n"),
+        )
+        .unwrap();
+        assert_eq!(split_context_folds(&full.rows), [3..37, 44..87]);
+        let unified = flatten_full_file_rows(&full);
+        assert_eq!(unified_context_folds(&unified), [3..37, 45..88]);
+        let projection =
+            CompareContextProjection::new(unified.len(), unified_context_folds(&unified));
+        for index in [40, 41] {
+            assert_eq!(
+                projection.rows()[projection.display_for_source(index).unwrap()],
+                CompareDisplayRow::Source(index)
+            );
+        }
+        let same =
+            expand_git_patch_to_full_file("", &(old.join("\n") + "\n"), &(old.join("\n") + "\n"))
+                .unwrap();
+        assert!(split_context_folds(&same.rows).is_empty());
+        assert!(unified_context_folds(&flatten_full_file_rows(&same)).is_empty());
+    }
 
     #[test]
     fn navigation_targets_real_changes_in_both_layouts() {

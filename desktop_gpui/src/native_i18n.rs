@@ -979,6 +979,10 @@ mod tests {
             "Difference",
             "Previous difference",
             "Next difference",
+            "Show unchanged lines",
+            "Hide unchanged lines",
+            "Expand all unchanged",
+            "Collapse all unchanged",
         ] {
             assert_eq!(tr(UiLocale::English, label), label);
             for locale in [
