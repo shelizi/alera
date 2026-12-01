@@ -98,6 +98,147 @@ void main() {
     expect(ignore.newHighlights, isEmpty);
   });
 
+  test(
+    'inserted replacement row does not shift later character highlights',
+    () {
+      const before = 'alpha = 1;\nbeta = 2;\ngamma = 3;';
+      const after = 'alpha = 10;\n!!!!!!!!\nbeta = 20;\ngamma = 30;';
+      final snapshot = workspaceEditableDiffSnapshotForTesting(
+        baseline: before,
+        current: after,
+      );
+      expect(snapshot.oldSpacers, [(afterLine: 0, count: 1)]);
+      expect(snapshot.newSpacers, isEmpty);
+      expect(snapshot.visualLineCount, 4);
+      expect(snapshot.added, 4);
+      expect(snapshot.removed, 3);
+      expect(snapshot.oldHighlights, isEmpty);
+      expect(
+        snapshot.newHighlights.map((r) => after.substring(r.start, r.end)),
+        ['0', '!!!!!!!!', '0', '0'],
+      );
+
+      final reverse = workspaceEditableDiffSnapshotForTesting(
+        baseline: after,
+        current: before,
+      );
+      expect(reverse.oldSpacers, snapshot.newSpacers);
+      expect(reverse.newSpacers, snapshot.oldSpacers);
+      expect(reverse.oldHighlights, snapshot.newHighlights);
+      expect(reverse.newHighlights, snapshot.oldHighlights);
+    },
+  );
+
+  test(
+    'unrelated replacement rows do not receive partial character matches',
+    () {
+      const before = 'abc def';
+      const after = 'xyz def';
+      // Common punctuation/short suffix alone should not manufacture a match
+      // between entirely different source lines.
+      const unrelatedBefore = 'abc';
+      const unrelatedAfter = 'XYZ';
+      final snapshot = workspaceEditableDiffSnapshotForTesting(
+        baseline: unrelatedBefore,
+        current: unrelatedAfter,
+      );
+      expect(snapshot.oldSpacers, isEmpty);
+      expect(snapshot.newSpacers, isEmpty);
+      expect(snapshot.oldHighlights, [(start: 0, end: 3)]);
+      expect(snapshot.newHighlights, [(start: 0, end: 3)]);
+      final similar = workspaceEditableDiffSnapshotForTesting(
+        baseline: before,
+        current: after,
+      );
+      expect(similar.visualLineCount, 1);
+    },
+  );
+
+  test('large replacement run retains internal insertion alignment', () {
+    final oldLines = [
+      for (var i = 0; i < 120; i++)
+        'field_${i.toString().padLeft(3, '0')} = old_value;',
+    ];
+    final newLines = [
+      for (var i = 0; i < 120; i++)
+        'field_${i.toString().padLeft(3, '0')} = new_value;',
+    ]..insertAll(49, ['!!!!!!!!', '????????']);
+    final before = oldLines.join('\n');
+    final after = newLines.join('\n');
+    final snapshot = workspaceEditableDiffSnapshotForTesting(
+      baseline: before,
+      current: after,
+    );
+    expect(snapshot.oldSpacers, [(afterLine: 48, count: 2)]);
+    expect(snapshot.newSpacers, isEmpty);
+    expect(snapshot.visualLineCount, 122);
+    expect(snapshot.removed, 120);
+    expect(snapshot.added, 122);
+    expect(
+      snapshot.oldHighlights.map((r) => before.substring(r.start, r.end)),
+      everyElement('old'),
+    );
+    expect(
+      snapshot.newHighlights.map((r) => after.substring(r.start, r.end)),
+      containsAll(['!!!!!!!!', '????????']),
+    );
+    expect(
+      snapshot.newHighlights.map((r) => after.substring(r.start, r.end)),
+      everyElement(isIn(['new', '!!!!!!!!', '????????'])),
+    );
+  });
+
+  test(
+    'CRLF and mixed line endings retain exact displayed highlight offsets',
+    () {
+      const before = 'head\r\nunchanged\rsecond\n\tconst value = 1;\r\n';
+      const after = 'head\r\nunchanged\rsecond\n\tconst value = 2;\r\n';
+      final snapshot = workspaceEditableDiffSnapshotForTesting(
+        baseline: before,
+        current: after,
+      );
+      expect(snapshot.oldHighlights, [
+        (start: before.indexOf('1'), end: before.indexOf('1') + 1),
+      ]);
+      expect(snapshot.newHighlights, [
+        (start: after.indexOf('2'), end: after.indexOf('2') + 1),
+      ]);
+    },
+  );
+
+  test('native highlight indices count Unicode scalars including CRLF', () {
+    const before = 'head\u{1F600}\r\n\tconst s = "\u{1F601}"; const x = 1;\r\n';
+    const after = 'head\u{1F600}\r\n\tconst s = "\u{1F601}"; const x = 2;\r\n';
+    final snapshot = workspaceEditableDiffSnapshotForTesting(
+      baseline: before,
+      current: after,
+    );
+    final native = workspaceEditableDiffNativeHighlightsForTesting(
+      baseline: before,
+      current: after,
+    );
+    expect(snapshot.oldHighlights.single.start, before.indexOf('1'));
+    expect(native.oldHighlights.single.start, before.indexOf('1') - 2);
+    expect(native.newHighlights.single.start, after.indexOf('2') - 2);
+    expect(
+      String.fromCharCodes(
+        before.runes
+            .skip(native.oldHighlights.single.start)
+            .take(
+              native.oldHighlights.single.end -
+                  native.oldHighlights.single.start,
+            ),
+      ),
+      '1',
+    );
+    final emoji = workspaceEditableDiffNativeHighlightsForTesting(
+      baseline: 'a\u{1F600}b',
+      current: 'a\u{1F601}b',
+    );
+    expect(emoji.oldHighlights, [(start: 1, end: 2)]);
+    expect(emoji.newHighlights, [(start: 1, end: 2)]);
+  });
+
   test('editable diff reports supplementary Unicode character offsets', () {
     const before = 'a😀b\n';
     const after = 'a😃b\n';
