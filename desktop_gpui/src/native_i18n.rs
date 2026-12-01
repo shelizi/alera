@@ -747,7 +747,14 @@ mod tests {
         assert!(main.contains("tab_close_button((close_id, index), tr(locale, \"Close tab\"))"));
         assert!(main.contains(".child(tr(self.settings_menu_locale, if index_loading"));
         assert!(main.contains("\"No matching files or folders\""));
-        assert!(main.contains("tr(self.settings_menu_locale, \"Move {count} Explorer items\")"));
+        // Virtual rows capture the Workbench locale before entering the lazy
+        // renderer. All three Explorer presentations must keep translating
+        // the drag label with that captured locale, including the item count.
+        assert!(main.contains("let explorer_locale = self.settings_menu_locale;"));
+        assert_eq!(
+            main.matches("tr(explorer_locale, \"Move {count} Explorer items\").replace(\"{count}\"").count(),
+            3,
+        );
     }
 
     #[test]

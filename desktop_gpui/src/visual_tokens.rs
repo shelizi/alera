@@ -262,6 +262,16 @@ mod tests {
         assert!(chip.contains(".h(px(TAB_ATTENTION_DOT_SIZE))"));
     }
 
+    // Inspect the actual virtual Agent-row renderer rather than the removed
+    // eager Workspace header; keep the checks scoped to that same row.
+    fn sidebar_agent_row_source(source: &str) -> &str {
+        source
+            .split_once("SidebarVirtualKind::Agent { group: group_pos, workspace, agent } => {")
+            .expect("virtual sidebar Agent renderer").1
+            .split_once("SidebarVirtualKind::Error { group } => {")
+            .expect("next virtual row renderer").0
+    }
+
     #[test]
     fn agent_brand_icons_reach_all_split_tabs_and_sidebar_rows() {
         let source = include_str!("main.rs");
@@ -286,13 +296,10 @@ mod tests {
                 "All pinned/unpinned Primary/Secondary/stacked Tab paths must use current Host branding",
             );
         }
-        let sidebar = source
-            .split_once(r#".id("project-worktree-header")"#)
-            .unwrap()
-            .1;
+        let sidebar = sidebar_agent_row_source(source);
         assert!(sidebar.contains("quota_provider_icon(&agent_type, 14.0)"));
         assert!(sidebar.contains("UiIcon::Terminal, 14.0, MUTED"));
-        assert!(sidebar.contains("project-tree-session:{workspace_id}:{tab_id}:{handle}"));
+        assert!(sidebar.contains("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"));
     }
 
     #[test]
@@ -318,10 +325,7 @@ mod tests {
         // title and its live Agent tooltip, plus optional job feedback.
         assert!(tab.contains("tab_tooltip_title = agent_tooltip.as_ref().map("));
         assert!(tab.contains("tab_tooltip_title.clone()"));
-        let sidebar = main
-            .split_once(r#".id("project-worktree-header")"#)
-            .unwrap()
-            .1;
+        let sidebar = sidebar_agent_row_source(main);
         assert!(sidebar.contains("agent_run_indicator("));
         assert!(sidebar.contains("state.tooltip(&agent_type, agent_ui_locale)"));
     }
@@ -340,7 +344,7 @@ mod tests {
         let compact = source.split_whitespace().collect::<String>();
         assert!(!source.contains(r#".id("runtime-tools-toggle")"#));
         assert!(!source.contains(r#".id("terminal-sessions-scroll")"#));
-        assert!(source.contains("project-tree-session:{workspace_id}:{tab_id}:{handle}"));
+        assert!(source.contains("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"));
         assert!(source.contains("reconcile_current_workspace_sessions"));
         assert!(source.contains("close_verified_host_tab(target.clone(), cx)"));
         assert!(
@@ -354,10 +358,13 @@ mod tests {
         assert!(source.contains(".w(px(TAB_ATTENTION_DOT_SIZE))"));
         // Kit owns row backgrounds. Check the actual session row binding and
         // both theme branches instead of requiring the old hand-painted div.
-        let row = source.split("project-tree-session:{workspace_id}:{tab_id}:{handle}")
+        let row = sidebar_agent_row_source(source).split("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}")
             .nth(1).expect("session row");
         let row = row.split(".on_click(").next().expect("session row chrome");
         assert!(row.contains(".selected(selected)"));
+        let sidebar = sidebar_agent_row_source(source);
+        assert!(sidebar.contains("h == &handle && w == &workspace_id && t == &tab_id"));
+        assert!(sidebar.contains("view.open_sidebar_agent_tab("));
         let theme = include_str!("native_ui_theme.rs");
         assert!(theme.contains("colors.list_active = rgb(ACTIVE).into();"));
         assert!(theme.contains("colors.accent = rgb(ACTIVE).into();"));
