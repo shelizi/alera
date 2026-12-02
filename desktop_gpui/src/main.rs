@@ -1225,6 +1225,7 @@ struct Workbench {
         native_git_compare_viewport::CompareViewportKey,
         native_git_compare_viewport::CompareViewport,
     >,
+    git_compare_page_restore: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_file_compare_ui::ComparePageRestore>,
     /// Explicitly selected view-only compare, independent of Editor/Host.
     active_git_compare_tab: Option<u64>,
     git_branch_range_tabs: Vec<native_branch_range_ui::NativeBranchRangeTab>,
@@ -4065,7 +4066,7 @@ impl Workbench {
         &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
         generation: u64, ticket: u64, cx: &mut Context<Self>,
     ) {
-        self.request_graph_page(page, expected, generation, ticket, false, cx);
+        self.request_graph_page(page, expected, generation, ticket, false, None, cx);
     }
 
     fn request_graph_search_page(
@@ -4076,13 +4077,13 @@ impl Workbench {
             cx.notify();
         }
         if let Some(page) = page {
-            self.request_graph_page(page, expected, generation, ticket, true, cx);
+            self.request_graph_page(page, expected, generation, ticket, true, None, cx);
         }
     }
 
     fn request_graph_page(
         &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
-        generation: u64, ticket: u64, search: bool, cx: &mut Context<Self>,
+        generation: u64, ticket: u64, search: bool, change: Option<usize>, cx: &mut Context<Self>,
     ) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
         if self.workspace_generation != generation || self.git_diff_request != ticket
@@ -4102,7 +4103,9 @@ impl Workbench {
         let request = CommittedPreviewRequest::new(
             generation, ticket, root, snapshot, index, true, false,
         ).with_page(page);
-        let request = if search { request.for_search_page() } else { request };
+        let request = if search { request.for_search_page() } else if let Some(change) = change {
+            request.for_change_page(change)
+        } else { request };
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -4162,7 +4165,7 @@ impl Workbench {
                                     // The key identifies a layout, not a page. Never
                                     // reuse a viewport's old rows or search index.
                                     let owner = native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket);
-                                    view.git_compare_viewports.retain(|key, _| !(key.owner == owner && key.full));
+                                    view.restore_compare_page(owner, request.change_ordinal, &preview.patch, view.git_graph_compare_split);
                                 }
                                 view.git_graph_compare_patch = preview.patch.clone();
                                 if !upgrading {
@@ -7091,6 +7094,7 @@ impl Workbench {
         self.git_graph_center_open = false;
         self.git_compare_tabs.reset();
         self.git_compare_viewports.clear();
+        self.git_compare_page_restore.clear();
         for find in self.git_compare_find.values() { find.retire(); }
         self.git_compare_find.clear();
         self.git_branch_range_tabs.clear();
@@ -19008,6 +19012,7 @@ fn main() {
                             git_file_compare_clipped: false,
                             git_compare_tabs: GitFileCompareTabs::default(),
                             git_compare_viewports: HashMap::new(),
+                            git_compare_page_restore: HashMap::new(),
                             git_compare_find: HashMap::new(),
                             active_git_compare_tab: None,
                             git_branch_range_tabs: Vec::new(),

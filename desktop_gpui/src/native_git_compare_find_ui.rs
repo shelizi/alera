@@ -33,6 +33,7 @@ struct PagedFindState {
     counts: Option<alera_gpui_desktop::git_file_split_diff::PagedSearchCounts>,
     current: Option<usize>,
     jump: bool,
+    reveal: bool,
     failed: bool,
 }
 
@@ -59,6 +60,7 @@ impl PagedFindState {
         self.counts = None;
         self.current = None;
         self.jump = false;
+        self.reveal = true;
         self.failed = false;
     }
 
@@ -66,9 +68,15 @@ impl PagedFindState {
         self.counts.as_ref()?.target(self.current?)
     }
 
+    fn suspend(&mut self) {
+        self.jump = false;
+        self.reveal = false;
+    }
+
     fn step(&mut self, previous: bool) {
         if let Some(counts) = &self.counts {
             self.current = counts.step(self.current, previous);
+            self.reveal = true;
             self.jump = self.current.is_some();
         }
     }
@@ -85,7 +93,7 @@ impl PagedFindState {
         match result {
             Ok(counts) => {
                 self.current = counts.step(None, false);
-                self.jump = self.current.is_some();
+                self.jump = self.reveal && self.current.is_some();
                 self.counts = Some(counts);
             }
             Err(_) => self.failed = true,
@@ -224,9 +232,16 @@ impl CompareFindUi {
                 _ => { state.jump = false; None }
             }
         } else { None };
+        let reveal = state.reveal;
         drop(state);
-        viewport.refresh_paged_search(&query, case_sensitive, selected, window);
+        viewport.refresh_paged_search(&query, case_sensitive, selected, reveal, window);
         jump
+    }
+
+    /// Explicit difference navigation takes precedence over an earlier find jump.
+    /// Preserve query/results; only suppress automatic reveal until a new search intent.
+    pub(super) fn suspend_page_jump(&self) {
+        self.paged.borrow_mut().suspend();
     }
 
     pub(super) fn wants_page(&self, page: Option<usize>, cx: &App) -> bool {
@@ -447,6 +462,29 @@ mod paged_tests {
         state.bind(None, "", false);
         assert!(state.target().is_none());
         assert!(!state.jump);
+    }
+
+    #[test]
+    fn explicit_difference_navigation_suppresses_pending_find_reveal_but_retains_results() {
+        let text = format!("{}needle\n", "context\n".repeat(1000));
+        let index = Arc::new(build_paged_full_file_index("", &text, text.clone(), || Ok(())).unwrap());
+        let mut state = PagedFindState::default();
+        state.bind(Some(index.clone()), "needle", false);
+        let token = Arc::new(AtomicBool::new(false));
+        state.running = Some(token.clone());
+        state.suspend();
+        state.finish(&token, index.search_counts("needle", false, || Ok(())));
+        assert_eq!(state.target(), Some((1, 0)));
+        assert!(!state.jump && !state.reveal);
+        state.bind(Some(index.clone()), "needle", false);
+        assert!(!state.jump && !state.reveal);
+        state.step(false);
+        assert!(state.jump && state.reveal);
+        state.suspend();
+        assert_eq!(state.target(), Some((1, 0)));
+        assert!(!state.jump && !state.reveal);
+        state.bind(Some(index), "new query", false);
+        assert!(state.reveal && !state.jump);
     }
 
     #[test]

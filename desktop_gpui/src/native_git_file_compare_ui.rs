@@ -5,7 +5,7 @@ use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, rend
 use std::rc::Rc;
 use crate::native_git_compare_find_ui::{CompareFindUi, render_compare_find_toolbar, bind_compare_find_actions};
 use alera_gpui_desktop::git_compare_search::{CompareFindLane, CompareSearchDocument};
-use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_compare_body, render_compare_fold_row, render_active_compare_row, render_searchable_compare_cell};
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareViewportOwner, COMPARE_ROW_HEIGHT, COMPARE_DIVIDER, measure_compare_code_width, render_compare_body_with_navigation, render_compare_fold_row, render_active_compare_row, render_searchable_compare_cell};
 use alera_gpui_desktop::git_file_revision_compare::{
     compare_file_with_git_reference, list_local_git_branches,
 };
@@ -14,7 +14,99 @@ use alera_gpui_desktop::git_file_split_diff::{
 };
 use alera_gpui_desktop::native_i18n::tr;
 
+pub(super) struct ComparePageRestore {
+    focus: gpui::FocusHandle,
+    selected: Option<usize>,
+}
+
 impl Workbench {
+    fn paged_compare_navigation(&self, key: CompareViewportKey) -> Option<(Arc<native_git_graph_compare_ui::CenterBranchPatch>, bool)> {
+        if !key.full { return None; }
+        match key.owner {
+            CompareViewportOwner::Graph(ticket) if self.git_history_tab_open && self.git_graph_compare_center
+                && ticket == self.git_diff_request && !self.git_diff_loading
+                && self.git_graph_compare_full && self.git_graph_compare_split == key.split => {
+                let patch = self.git_graph_compare_patch.clone();
+                patch.full_page?;
+                patch.full_index.as_ref()?;
+                Some((patch, self.git_graph_preview_queue.manual_page_pending(ticket)))
+            }
+            CompareViewportOwner::BranchRange(instance, ticket) => self.branch_range_navigation(instance, ticket, key.split),
+            _ => None,
+        }
+    }
+
+    /// A page owns new rows and search indices, but can retain the focus handle.
+    /// Reuse it without calling focus on completion: another tab may be active.
+    pub(super) fn restore_compare_page(&mut self, owner: CompareViewportOwner, ordinal: Option<usize>,
+        patch: &native_git_graph_compare_ui::CenterBranchPatch, split: bool) {
+        let selected = ordinal.and_then(|ordinal| {
+            let page = patch.full_page?;
+            let (target, local) = patch.full_index.as_ref()?.change_target(ordinal)?;
+            (target == page.page).then_some(local)
+        });
+        let focus = self.git_compare_viewports.get(&CompareViewportKey { owner, full: true, split })
+            .or_else(|| self.git_compare_viewports.get(&CompareViewportKey { owner, full: true, split: !split }))
+            .map(|viewport| viewport.focus.clone());
+        if let Some(focus) = focus {
+            self.git_compare_page_restore.insert(owner, ComparePageRestore { focus, selected });
+        }
+        self.git_compare_viewports.retain(|key, _| !(key.owner == owner && key.full));
+    }
+
+    fn navigate_compare(&mut self, key: CompareViewportKey, viewport: &CompareViewport, forward: bool,
+        window: &mut Window, cx: &mut Context<Self>) {
+        // Old-frame listeners cannot select or navigate a retired page.
+        if !self.git_compare_viewports.get(&key).is_some_and(|current| Rc::ptr_eq(&current.selected, &viewport.selected)) {
+            return;
+        }
+        if let Some((patch, busy)) = self.paged_compare_navigation(key) {
+            if busy { return; }
+            let (Some(page), Some(index)) = (patch.full_page, patch.full_index.as_ref()) else { return; };
+            let Some(ordinal) = index.adjacent_page_change(page.page, viewport.selected.get(), forward) else { return; };
+            let Some((target_page, local)) = index.change_target(ordinal) else { return; };
+            // Explicit navigation wins over a pending automatic search jump.
+            if let Some(find) = self.git_compare_find.get(&key.owner) { find.suspend_page_jump(); }
+            match key.owner {
+                CompareViewportOwner::Graph(ticket) => {
+                    self.git_graph_preview_queue.cancel_search_page_except(ticket, None);
+                }
+                CompareViewportOwner::BranchRange(instance, ticket) => {
+                    self.cancel_branch_range_search_page(instance, ticket);
+                }
+                _ => return,
+            }
+            window.focus(&viewport.focus, cx);
+            if target_page == page.page {
+                // Keep already-created alternate full layout in sync.
+                for (candidate, view) in &self.git_compare_viewports {
+                    if candidate.owner == key.owner && candidate.full { view.select_change(local); }
+                }
+            } else {
+                match key.owner {
+                    CompareViewportOwner::Graph(ticket) => self.request_graph_page(
+                        target_page, &patch, self.workspace_generation, ticket, false, Some(ordinal), cx),
+                    CompareViewportOwner::BranchRange(instance, ticket) => self.request_branch_range_page_with_change(
+                        instance, ticket, &patch, target_page, false, Some(ordinal), cx),
+                    _ => {}
+                }
+            }
+        } else {
+            window.focus(&viewport.focus, cx);
+            viewport.navigate(forward);
+        }
+        cx.notify();
+    }
+
+    fn render_workbench_compare_body(&self, list: gpui::UniformList, key: CompareViewportKey, viewport: &CompareViewport,
+        scope: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let owner = cx.entity().downgrade();
+        let navigator = viewport.clone();
+        render_compare_body_with_navigation(list, viewport, scope, cx.entity_id(), move |forward, window, cx| {
+            let _ = owner.update(cx, |view, cx| view.navigate_compare(key, &navigator, forward, window, cx));
+        })
+    }
+
     fn compare_viewport<'a>(
         &mut self,
         key: CompareViewportKey,
@@ -27,9 +119,21 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> CompareViewport {
-        self.git_compare_viewports.entry(key).or_insert_with(|| {
-            CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len, folds(), kinds(), cx.focus_handle()).with_search_document(document)
-        }).clone()
+        if let Some(viewport) = self.git_compare_viewports.get(&key) {
+            return viewport.clone();
+        }
+        let restore = if self.paged_compare_navigation(key).is_some() {
+            self.git_compare_page_restore.remove(&key.owner).or_else(|| {
+                self.git_compare_viewports.get(&CompareViewportKey { split: !key.split, ..key })
+                    .map(|viewport| ComparePageRestore { focus: viewport.focus.clone(), selected: viewport.selected.get() })
+            })
+        } else { None };
+        let focus = restore.as_ref().map_or_else(|| cx.focus_handle(), |restore| restore.focus.clone());
+        let viewport = CompareViewport::new(key, changes(), measure_compare_code_width(cells, window), source_len,
+            folds(), kinds(), focus).with_search_document(document);
+        if let Some(selected) = restore.and_then(|restore| restore.selected) { viewport.select_change(selected); }
+        self.git_compare_viewports.insert(key, viewport.clone());
+        viewport
     }
 
     fn compare_find(&mut self, key: CompareViewportKey, viewport: &CompareViewport, window: &mut Window, cx: &mut Context<Self>) -> CompareFindUi {
@@ -55,14 +159,26 @@ impl Workbench {
 
     fn render_compare_navigation(
         &self,
+        key: CompareViewportKey,
         viewport: &CompareViewport,
         find: &CompareFindUi,
         scope: &str,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
-        let count = viewport.changes.len();
-        let selected = viewport.selected.get().map_or(0, |index| index + 1);
+        let mut count = viewport.changes.len();
+        let mut selected = viewport.selected.get().map_or(0, |index| index + 1);
+        let mut can_previous = viewport.target(false).is_some();
+        let mut can_next = viewport.target(true).is_some();
+        if let Some((patch, busy)) = self.paged_compare_navigation(key) {
+            if let (Some(page), Some(index)) = (patch.full_page, patch.full_index.as_ref()) {
+                count = index.change_count();
+                let visible = index.page_changes(page.page);
+                selected = viewport.selected.get().filter(|&local| local < visible.len()).map_or(0, |local| visible.start + local + 1);
+                can_previous = !busy && index.adjacent_page_change(page.page, viewport.selected.get(), false).is_some();
+                can_next = !busy && index.adjacent_page_change(page.page, viewport.selected.get(), true).is_some();
+            }
+        }
         let previous = viewport.clone();
         let next = viewport.clone();
         let all_folds = viewport.clone();
@@ -72,18 +188,14 @@ impl Workbench {
             .child(div().text_xs().text_color(rgb(MUTED))
                 .child(format!("{} {selected}/{count}", tr(locale, "Difference"))))
             .child(native_components::compact_action(
-                format!("compare-prev-{scope}"), tr(locale, "Previous difference"), previous.target(false).is_some(),
-            ).on_click(cx.listener(move |_, _, window, cx| {
-                window.focus(&previous.focus, cx);
-                previous.navigate(false);
-                cx.notify();
+                format!("compare-prev-{scope}"), tr(locale, "Previous difference"), can_previous,
+            ).on_click(cx.listener(move |view, _, window, cx| {
+                view.navigate_compare(key, &previous, false, window, cx);
             })))
             .child(native_components::compact_action(
-                format!("compare-next-{scope}"), tr(locale, "Next difference"), next.target(true).is_some(),
-            ).on_click(cx.listener(move |_, _, window, cx| {
-                window.focus(&next.focus, cx);
-                next.navigate(true);
-                cx.notify();
+                format!("compare-next-{scope}"), tr(locale, "Next difference"), can_next,
+            ).on_click(cx.listener(move |view, _, window, cx| {
+                view.navigate_compare(key, &next, true, window, cx);
             })))
             .child(native_components::compact_action(format!("compare-find-show-{scope}"), tr(locale, "Find in comparison"), true).on_click(cx.listener(move |_, _, window, cx| {
                 show_find.show(window, cx);
@@ -139,7 +251,7 @@ impl Workbench {
             cx,
         );
         let find = self.compare_find(key, &viewport, window, cx);
-        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
@@ -201,7 +313,7 @@ impl Workbench {
                             "Committed target \u{00b7} new"
                         } else { "Current working file \u{00b7} new" })),
             )
-            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+            .child(self.render_workbench_compare_body(list, key, &viewport, &scope, cx));
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
@@ -230,7 +342,7 @@ impl Workbench {
         }
         let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), CompareSearchDocument::Unified(rows.clone()), rows.iter(), window, cx);
         let find = self.compare_find(key, &viewport, window, cx);
-        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
         let display_rows = viewport.rows();
@@ -269,7 +381,7 @@ impl Workbench {
                 .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
                 .text_xs().text_color(rgb(MUTED))
                 .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
-            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+            .child(self.render_workbench_compare_body(list, key, &viewport, &scope, cx));
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 
@@ -288,7 +400,7 @@ impl Workbench {
             || patch_overview_kinds(&rows), CompareSearchDocument::Patch(rows.clone()), rows.iter().map(|row| &row.cell), window, cx,
         );
         let find = self.compare_find(key, &viewport, window, cx);
-        let navigation = self.render_compare_navigation(&viewport, &find, &scope, cx);
+        let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
         let horizontal = viewport.horizontal.clone();
         let active_viewport = viewport.clone();
@@ -308,7 +420,7 @@ impl Workbench {
             .flex().flex_col().min_w_0().bg(rgb(BG))
             .child(navigation)
             .child(find_bar)
-            .child(render_compare_body(list, &viewport, &scope, cx.entity_id()));
+            .child(self.render_workbench_compare_body(list, key, &viewport, &scope, cx));
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
 

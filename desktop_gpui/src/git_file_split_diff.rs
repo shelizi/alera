@@ -323,6 +323,7 @@ pub struct PagedFullFileIndex {
     lines: Vec<std::ops::Range<u32>>,
     spans: Vec<FullIndexSpan>,
     change_pages: Vec<usize>,
+    change_blocks: Vec<std::ops::Range<usize>>,
     total_rows: usize,
     retained_bytes: usize,
 }
@@ -434,6 +435,40 @@ impl PagedFullFileIndex {
         self.retained_bytes
     }
 
+    /// Global contiguous changed blocks, including runs that cross page boundaries.
+    pub fn change_count(&self) -> usize {
+        self.change_blocks.len()
+    }
+
+    /// Ordinals of all blocks visible on a page. A continued block retains
+    /// its original ordinal instead of creating a synthetic page-local one.
+    pub fn page_changes(&self, page: usize) -> std::ops::Range<usize> {
+        let start = page.saturating_mul(FULL_FILE_PAGE_ROWS).min(self.total_rows);
+        let end = start.saturating_add(FULL_FILE_PAGE_ROWS).min(self.total_rows);
+        let first = self.change_blocks.partition_point(|block| block.end <= start);
+        let last = self.change_blocks.partition_point(|block| block.start < end);
+        first..last.max(first)
+    }
+
+    /// Resolve a global block to its true start page and local block ordinal.
+    pub fn change_target(&self, ordinal: usize) -> Option<(usize, usize)> {
+        let page = self.change_blocks.get(ordinal)?.start / FULL_FILE_PAGE_ROWS;
+        Some((page, ordinal - self.page_changes(page).start))
+    }
+
+    pub fn adjacent_page_change(&self, page: usize, selected: Option<usize>, forward: bool) -> Option<usize> {
+        if page >= self.total_rows.div_ceil(FULL_FILE_PAGE_ROWS).max(1) { return None; }
+        let visible = self.page_changes(page);
+        if let Some(local) = selected.filter(|&local| local < visible.len()) {
+            return adjacent_change(Some(visible.start + local), self.change_count(), forward);
+        }
+        if forward {
+            (visible.start < self.change_count()).then_some(visible.start)
+        } else {
+            visible.end.checked_sub(1)
+        }
+    }
+
     pub fn adjacent_change_page(&self, page: usize, forward: bool) -> Option<usize> {
         if forward {
             self.change_pages.get(self.change_pages.partition_point(|&p| p <= page)).copied()
@@ -514,10 +549,12 @@ pub fn build_paged_full_file_index(
         lines.push(start as u32..(start + line.len()) as u32);
     }
     let mut change_pages = Vec::new();
+    let mut change_blocks: Vec<std::ops::Range<usize>> = Vec::new();
     let mut retained_bytes = std::mem::size_of::<PagedFullFileIndex>() + new_text.capacity()
         + lines.capacity() * std::mem::size_of::<std::ops::Range<u32>>()
         + spans.capacity() * std::mem::size_of::<FullIndexSpan>();
     for span in &spans {
+        check()?;
         if let FullIndexSpanKind::Row(row) = &span.kind {
             retained_bytes += std::mem::size_of::<GitSplitDiffRow>() + row.label.as_ref().map_or(0, String::capacity);
             let mut changed = false;
@@ -526,14 +563,22 @@ pub fn build_paged_full_file_index(
                 changed |= cell.kind != GitDiffCellKind::Context;
             }
             let page = span.start / FULL_FILE_PAGE_ROWS;
-            if changed && change_pages.last().copied() != Some(page) {
-                change_pages.push(page);
+            if changed && row.label.is_none() {
+                if change_pages.last().copied() != Some(page) {
+                    change_pages.push(page);
+                }
+                if let Some(last) = change_blocks.last_mut().filter(|block| block.end == span.start) {
+                    last.end += 1;
+                } else {
+                    change_blocks.push(span.start..span.start + 1);
+                }
             }
         }
     }
-    retained_bytes += change_pages.capacity() * std::mem::size_of::<usize>() + 64;
+    retained_bytes += change_pages.capacity() * std::mem::size_of::<usize>()
+        + change_blocks.capacity() * std::mem::size_of::<std::ops::Range<usize>>() + 64;
     check()?;
-    Ok(PagedFullFileIndex { text: new_text, lines, spans, change_pages, total_rows: window.seen, retained_bytes })
+    Ok(PagedFullFileIndex { text: new_text, lines, spans, change_pages, change_blocks, total_rows: window.seen, retained_bytes })
 }
 
 struct FullFileWindow {
@@ -2101,6 +2146,63 @@ mod tests {
         assert!(index.page(0, || Err("cancelled".into())).is_err());
         let invalid = new.replace("line 2000 測試🙂", "stale off-page");
         assert!(build_paged_full_file_index(patch, &old, invalid, || Ok(())).is_err());
+    }
+
+    #[test]
+    fn indexed_change_navigation_matches_eager_blocks_across_page_boundaries() {
+        let before: Vec<_> = (1..=2300).map(|n| format!("line {n:04} original content")).collect();
+        let mut after = before.clone();
+        for line in [510, 511, 512, 513, 1200, 1250, 2100] {
+            after[line - 1] = format!("line {line:04} revised content");
+        }
+        let old = before.join("\n") + "\n";
+        let new = after.join("\n") + "\n";
+        let mut patch = String::new();
+        for (start, len) in [(510, 4), (1200, 1), (1250, 1), (2100, 1)] {
+            patch.push_str(&format!("@@ -{start},{len} +{start},{len} @@\n"));
+            for row in &before[start - 1..start - 1 + len] {
+                patch.push_str(&format!("-{row}\n"));
+            }
+            for row in &after[start - 1..start - 1 + len] {
+                patch.push_str(&format!("+{row}\n"));
+            }
+        }
+        let reference = expand_git_patch_to_full_file(&patch, &old, &new).unwrap();
+        let index = build_paged_full_file_index(&patch, &old, new, || Ok(())).unwrap();
+        let starts = split_change_starts(&reference.rows);
+        assert_eq!(starts.len(), 4);
+        assert_eq!(index.change_count(), starts.len());
+        assert_eq!(index.page_changes(0), 0..1);
+        assert_eq!(index.page_changes(1), 0..1); // same block, not a second change
+        assert_eq!(index.page_changes(2), 1..3);
+        assert_eq!(index.page_changes(3), 3..3);
+        assert_eq!(index.page_changes(4), 3..4);
+        assert_eq!(index.change_target(0), Some((0, 0)));
+        assert_eq!(index.change_target(1), Some((2, 0)));
+        assert_eq!(index.change_target(2), Some((2, 1)));
+        assert_eq!(index.change_target(3), Some((4, 0)));
+        assert_eq!(index.change_target(4), None);
+        assert_eq!(index.adjacent_page_change(1, Some(0), true), Some(1));
+        assert_eq!(index.adjacent_page_change(1, Some(0), false), None);
+        assert_eq!(index.adjacent_page_change(3, None, true), Some(3));
+        assert_eq!(index.adjacent_page_change(3, None, false), Some(2));
+        assert_eq!(index.adjacent_page_change(4, Some(0), true), None);
+        assert_eq!(index.adjacent_page_change(4, Some(0), false), Some(2));
+        assert_eq!(index.adjacent_page_change(999, None, false), None);
+        for page in 0..5 {
+            let view = index.page(page, || Ok(())).unwrap().view;
+            let local = split_change_starts(&view.rows);
+            assert_eq!(local.len(), index.page_changes(page).len());
+            assert_eq!(unified_change_starts(&flatten_full_file_rows(&view)).len(), local.len());
+            for (offset, ordinal) in index.page_changes(page).enumerate() {
+                assert_eq!(index.adjacent_page_change(page, Some(offset), true), adjacent_change(Some(ordinal), starts.len(), true));
+                assert_eq!(index.adjacent_page_change(page, Some(offset), false), adjacent_change(Some(ordinal), starts.len(), false));
+            }
+        }
+        let unchanged = build_paged_full_file_index("", &old, old.clone(), || Ok(())).unwrap();
+        assert_eq!(unchanged.change_count(), 0);
+        assert_eq!(unchanged.adjacent_page_change(0, None, true), None);
+        assert_eq!(unchanged.adjacent_page_change(4, None, false), None);
     }
 
     #[test]

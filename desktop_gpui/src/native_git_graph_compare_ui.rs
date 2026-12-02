@@ -283,6 +283,7 @@ impl Workbench {
     }
 
     pub(super) fn reset_center_branch_viewport(&mut self) {
+        self.git_compare_page_restore.retain(|owner, _| !matches!(owner, CompareViewportOwner::Graph(_)));
         self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Graph(_)));
         self.git_compare_find.retain(|owner, find| {
             let keep = !matches!(owner, CompareViewportOwner::Graph(_));

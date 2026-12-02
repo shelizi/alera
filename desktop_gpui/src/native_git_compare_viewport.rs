@@ -181,6 +181,7 @@ pub(super) struct CompareViewport {
     search_document: Option<CompareSearchDocument>,
     search: Rc<RefCell<CompareSearch>>,
     pending_search_x: Rc<Cell<Option<(gpui::Pixels, gpui::Pixels)>>>,
+    search_reveal_suspended: Rc<Cell<bool>>,
 }
 
 struct OverviewCache {
@@ -225,6 +226,7 @@ impl CompareViewport {
             search_document: None,
             search: Rc::new(RefCell::new(CompareSearch::default())),
             pending_search_x: Rc::new(Cell::new(None)),
+            search_reveal_suspended: Rc::new(Cell::new(false)),
         }
     }
 
@@ -245,16 +247,17 @@ impl CompareViewport {
     }
 
     pub(super) fn refresh_paged_search(
-        &self, query: &str, case_sensitive: bool, selected: Option<usize>, window: &mut Window,
+        &self, query: &str, case_sensitive: bool, selected: Option<usize>, reveal: bool, window: &mut Window,
     ) {
         let Some(doc) = &self.search_document else { return; };
         let mut search = self.search.borrow_mut();
         let updated = search.update(doc, query, case_sensitive);
         let changed = search.select(selected);
         drop(search);
-        if updated || changed {
+        let resumed = self.search_reveal_suspended.replace(!reveal) && reveal;
+        if updated || changed || resumed {
             self.pending_search_x.set(None);
-            if selected.is_some() {
+            if reveal && selected.is_some() {
                 self.reveal_search_hit(window);
             }
         }
@@ -356,11 +359,16 @@ impl CompareViewport {
 
     pub(super) fn navigate(&self, forward: bool) {
         if let Some(index) = self.target(forward) {
+            self.select_change(index);
+        }
+    }
+
+    pub(super) fn select_change(&self, index: usize) {
+        if let Some(&source) = self.changes.get(index) {
             self.selected.set(Some(index));
-            if let Some(display) = self.display_for_source(self.changes[index]) {
+            if let Some(display) = self.display_for_source(source) {
                 self.programmatic_scroll.set(true);
-                self.vertical
-                    .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+                self.vertical.scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
             }
         }
     }
@@ -808,21 +816,33 @@ pub(super) fn render_compare_body(
     scope: &str,
     owner: gpui::EntityId,
 ) -> gpui::AnyElement {
+    let navigator = viewport.clone();
+    render_compare_body_with_navigation(list, viewport, scope, owner, move |forward, _, cx| {
+        navigator.navigate(forward);
+        cx.notify(owner);
+    })
+}
+
+pub(super) fn render_compare_body_with_navigation(
+    list: gpui::UniformList,
+    viewport: &CompareViewport,
+    scope: &str,
+    owner: gpui::EntityId,
+    navigate: impl Fn(bool, &mut Window, &mut gpui::App) + Clone + 'static,
+) -> gpui::AnyElement {
     let focus = viewport.focus.clone();
-    let next = viewport.clone();
-    let previous = viewport.clone();
+    let next = navigate.clone();
+    let previous = navigate;
     let scroll_sync = viewport.clone();
     div()
         .id(format!("compare-body-{scope}"))
         .track_focus(&viewport.focus)
         .key_context("AleraGpuiFileCompare")
-        .on_action(move |_: &CompareNextDifference, _, cx| {
-            next.navigate(true);
-            cx.notify(owner);
+        .on_action(move |_: &CompareNextDifference, window, cx| {
+            next(true, window, cx);
         })
-        .on_action(move |_: &ComparePreviousDifference, _, cx| {
-            previous.navigate(false);
-            cx.notify(owner);
+        .on_action(move |_: &ComparePreviousDifference, window, cx| {
+            previous(false, window, cx);
         })
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             window.focus(&focus, cx);

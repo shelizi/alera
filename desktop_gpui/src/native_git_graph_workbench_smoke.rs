@@ -35,7 +35,20 @@ impl Fixture {
                 _ => format!("record {line:05} unchanged source line\n"),
             })
             .collect();
-        let after = before.replace("let needle = 1;", "let NEEDLE = 2;");
+        let after = before
+            .replace("let needle = 1;", "let NEEDLE = 2;")
+            .replace(
+                "record 02000 unchanged source line",
+                "record 02000 revised source line",
+            )
+            .replace(
+                "record 04600 unchanged source line",
+                "record 04600 revised source line",
+            )
+            .replace(
+                "record 10000 unchanged source line",
+                "record 10000 revised source line",
+            );
         let commit = |large: &str,
                       small: &str,
                       message: &str,
@@ -256,7 +269,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 33)
+        Ok(self.step >= 50)
     }
 
     fn advance(
@@ -969,6 +982,116 @@ impl Scenario {
                 )?;
                 println!("PASS independent pinned tabs, native file clicks, retained mode and cached page");
                 self.range_cached_patch = None;
+                require(
+                    state
+                        .patch
+                        .full_index
+                        .as_ref()
+                        .is_some_and(|index| index.change_count() == 4),
+                    "expected four global blocks",
+                )?;
+                let bounds = vp.horizontal.viewport_bounds();
+                click(
+                    gpui::point(bounds.left() + px(65.), bounds.top() + px(32.)),
+                    window,
+                    cx,
+                );
+                key("f7", window, cx);
+            }
+            32 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(vp) = range_viewport(view, state.owner, true, false) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(8) || vp.selected.get() != Some(1)
+                {
+                    return Ok(false);
+                }
+                key("f7", window, cx);
+            }
+            33 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(vp) = range_viewport(view, state.owner, true, false) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(19) {
+                    return Ok(false);
+                }
+                require(
+                    vp.selected.get() == Some(0) && vp.focus.is_focused(window),
+                    "range cross-page selection/focus lost",
+                )?;
+                key("shift-f7", window, cx);
+            }
+            34 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(vp) = range_viewport(view, state.owner, true, false) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(8) {
+                    return Ok(false);
+                }
+                require(
+                    vp.selected.get() == Some(1) && vp.focus.is_focused(window),
+                    "previous page did not select last block",
+                )?;
+                entity.update(cx, |view, cx| {
+                    view.set_branch_range_mode(
+                        self.range_first,
+                        state.ticket,
+                        &state.patch,
+                        None,
+                        Some(true),
+                        cx,
+                    )
+                });
+            }
+            35 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(vp) = range_viewport(view, state.owner, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.selected.get() == Some(1) && vp.focus.is_focused(window),
+                    "range layout switch lost selected block or focus",
+                )?;
+                key("shift-f7", window, cx);
+            }
+            36 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(vp) = range_viewport(view, state.owner, true, true) else {
+                    return Ok(false);
+                };
+                if vp.selected.get() != Some(0) {
+                    return Ok(false);
+                }
+                key("shift-f7", window, cx);
+            }
+            37 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(3) {
+                    return Ok(false);
+                }
+                let Some(vp) = range_viewport(view, state.owner, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.focus.is_focused(window) && vp.selected.get() == Some(0),
+                    "range reverse cross-page focus lost",
+                )?;
+                println!("PASS pinned Branch Range native F7/Shift+F7 across empty pages, last block and layout switch");
                 entity.update(cx, |view, cx| {
                     view.request_branch_range_page(
                         self.range_first,
@@ -988,7 +1111,7 @@ impl Scenario {
                     );
                 });
             }
-            32 => {
+            38 => {
                 if self.waited < 8 {
                     return Ok(false);
                 }
@@ -1005,6 +1128,145 @@ impl Scenario {
                 )?;
                 fixture.verify_untouched()?;
                 println!("PASS closed pinned range tabs retired preview/find/viewport state; Git unchanged");
+            }
+            39 => {
+                window.resize(size(px(1200.), px(800.)));
+                entity.update(cx, |view, cx| {
+                    view.open_center_git_graph(cx);
+                    view.git_graph_compare_full = true;
+                    view.git_graph_compare_split = true;
+                    view.preview_git_graph_commit(fixture.target.clone(), cx);
+                });
+            }
+            40 => {
+                if !ready(view, 0) || page(view) != Some(0) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                let bounds = vp.horizontal.viewport_bounds();
+                if bounds.size.width < px(80.) || bounds.size.height < px(50.) {
+                    return Ok(false);
+                }
+                require(
+                    vp.changes.is_empty(),
+                    "initial page unexpectedly has changes",
+                )?;
+                click(
+                    gpui::point(bounds.left() + px(65.), bounds.top() + px(32.)),
+                    window,
+                    cx,
+                );
+                key("f7", window, cx);
+            }
+            41 => {
+                if page(view) != Some(3) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.focus.is_focused(window) && vp.selected.get() == Some(0),
+                    "Graph first cross-page focus lost",
+                )?;
+                key("f7", window, cx);
+            }
+            42 => {
+                if page(view) != Some(8) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.focus.is_focused(window) && vp.selected.get() == Some(0),
+                    "Graph second page selection incorrect",
+                )?;
+                key("f7", window, cx);
+            }
+            43 => {
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                if page(view) != Some(8) || vp.selected.get() != Some(1) {
+                    return Ok(false);
+                }
+                key("f7", window, cx);
+            }
+            44 => {
+                if page(view) != Some(19) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.focus.is_focused(window) && vp.selected.get() == Some(0),
+                    "Graph final block focus lost",
+                )?;
+                key("f7", window, cx);
+                key("shift-f7", window, cx);
+            }
+            45 => {
+                if page(view) != Some(8) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.selected.get() == Some(1) && vp.focus.is_focused(window),
+                    "Graph reverse page did not select last block",
+                )?;
+                entity.update(cx, |view, cx| {
+                    view.git_graph_compare_split = false;
+                    cx.notify();
+                });
+            }
+            46 => {
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.selected.get() == Some(1) && vp.focus.is_focused(window),
+                    "Graph layout switch lost navigation",
+                )?;
+                key("shift-f7", window, cx);
+            }
+            47 => {
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                if vp.selected.get() != Some(0) {
+                    return Ok(false);
+                }
+                key("shift-f7", window, cx);
+            }
+            48 => {
+                if page(view) != Some(3) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.focus.is_focused(window) && vp.selected.get() == Some(0),
+                    "Graph first block reverse navigation lost focus",
+                )?;
+                key("shift-f7", window, cx);
+            }
+            49 => {
+                require(
+                    page(view) == Some(3),
+                    "previous difference wrapped past beginning",
+                )?;
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                println!("PASS Graph native F7/Shift+F7 whole-file navigation, exact reverse selection, layout/focus and bounded ends");
+                fixture.verify_untouched()?;
             }
             _ => return Err("invalid smoke step".into()),
         }

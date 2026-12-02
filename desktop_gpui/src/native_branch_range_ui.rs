@@ -353,6 +353,7 @@ impl Workbench {
 
     pub(super) fn retire_branch_range_viewports(&mut self, instance: u64) {
         let belongs = |owner: CompareViewportOwner| matches!(owner, CompareViewportOwner::BranchRange(id, _) if id == instance);
+        self.git_compare_page_restore.retain(|owner, _| !belongs(*owner));
         self.git_compare_viewports.retain(|key, _| !belongs(key.owner));
         self.git_compare_find.retain(|owner, find| {
             if belongs(*owner) { find.retire(); false } else { true }
@@ -425,6 +426,11 @@ impl Workbench {
 
     pub(super) fn request_branch_range_page(&mut self, instance: u64, ticket: u64, expected: &Arc<CenterBranchPatch>,
         page: usize, search: bool, cx: &mut Context<Self>) {
+        self.request_branch_range_page_with_change(instance, ticket, expected, page, search, None, cx);
+    }
+
+    pub(super) fn request_branch_range_page_with_change(&mut self, instance: u64, ticket: u64, expected: &Arc<CenterBranchPatch>,
+        page: usize, search: bool, change: Option<usize>, cx: &mut Context<Self>) {
         let generation = self.workspace_generation;
         let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == ticket
             && !tab.file_loading && tab.full && Arc::ptr_eq(&tab.patch, expected)) else { return; };
@@ -432,11 +438,27 @@ impl Workbench {
         let (Some(root), Some(snapshot), Some(index)) = (tab.root.clone(), tab.snapshot.clone(), tab.selected) else { return; };
         if tab.preview_queue.contains(generation, ticket, &snapshot, index, true, false) { return; }
         let request = CommittedPreviewRequest::new(generation, ticket, root, snapshot, index, true, false).with_page(page);
-        let request = if search { request.for_search_page() } else { request };
+        let request = if search { request.for_search_page() } else if let Some(change) = change {
+            request.for_change_page(change)
+        } else { request };
         if let Some(worker) = tab.preview_queue.enqueue(request) {
             self.start_branch_range_preview(instance, worker, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn branch_range_navigation(&self, instance: u64, ticket: u64, split: bool) -> Option<(Arc<CenterBranchPatch>, bool)> {
+        let tab = self.git_branch_range_tabs.iter().find(|tab| tab.instance == instance && tab.file_request == ticket
+            && !tab.file_loading && tab.full && tab.split == split)?;
+        tab.patch.full_page?;
+        tab.patch.full_index.as_ref()?;
+        Some((tab.patch.clone(), tab.preview_queue.manual_page_pending(ticket)))
+    }
+
+    pub(super) fn cancel_branch_range_search_page(&mut self, instance: u64, ticket: u64) {
+        if let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == ticket) {
+            tab.preview_queue.cancel_search_page_except(ticket, None);
+        }
     }
 
     pub(super) fn refresh_branch_range_paged_find(&mut self, instance: u64, ticket: u64, find: &CompareFindUi,
@@ -466,6 +488,7 @@ impl Workbench {
                 let owner = CompareViewportOwner::BranchRange(instance, request.ticket);
                 let Some(tab) = view.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) else { return; };
                 if !tab.preview_queue.finish(&request) { return; }
+                let mut restore = None;
                 let search_current = !request.is_search_page() || (tab.full && view.git_compare_find.get(&owner)
                     .is_some_and(|find| find.wants_page(request.page, cx)));
                 if view.workspace_generation == request.generation && !request.cancelled() && search_current
@@ -478,7 +501,7 @@ impl Workbench {
                             tab.preview_cache.insert(request.generation, &request.snapshot, request.index, preview.clone(), preview.retained_bytes);
                             tab.text = Some(preview.text.clone());
                             if request.page.is_some() {
-                                view.git_compare_viewports.retain(|key, _| !(key.owner == owner && key.full));
+                                restore = Some((preview.patch.clone(), tab.split));
                             }
                             tab.patch = preview.patch.clone();
                         }
@@ -492,6 +515,9 @@ impl Workbench {
                     }
                 }
                 let next = tab.preview_queue.start_next();
+                if let Some((patch, split)) = restore {
+                    view.restore_compare_page(owner, request.change_ordinal, &patch, split);
+                }
                 if let Some(next) = next { view.start_branch_range_preview(instance, next, cx); }
                 cx.notify();
             }).ok();
