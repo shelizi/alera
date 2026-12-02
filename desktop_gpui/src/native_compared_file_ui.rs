@@ -141,10 +141,35 @@ pub(super) fn matches_comparison_snapshot(
     current.is_some_and(|current| Arc::ptr_eq(current, expected))
 }
 
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+thread_local! {
+    static PICKER_ORIGINAL_BOUNDS: std::cell::RefCell<std::collections::HashMap<String, gpui::Bounds<gpui::Pixels>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) fn smoke_picker_original_bounds(index: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+    PICKER_ORIGINAL_BOUNDS.with(|recorded| recorded.borrow().get(&format!("committed-picker-row-{index}")).copied())
+}
+
 /// Shared Kit row; the enclosing viewport revalidates the snapshot on every
 /// action. Nested controls must not also invoke the parent row preview.
 pub(super) fn compared_file_row(
     index: usize, file: &ComparedFile, selected: bool, center: bool,
+    action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
+) -> ListItem {
+    compared_file_row_impl(index, file, selected, center, false, action)
+}
+
+pub(super) fn compared_file_picker_row(
+    index: usize, file: &ComparedFile, selected: bool,
+    action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
+) -> ListItem {
+    compared_file_row_impl(index, file, selected, true, true, action)
+}
+
+fn compared_file_row_impl(
+    index: usize, file: &ComparedFile, selected: bool, center: bool, picker: bool,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
     let status = file.status;
@@ -152,11 +177,26 @@ pub(super) fn compared_file_row(
     let action = Rc::new(action);
     let preview = action.clone();
     let original = action.clone();
+    let row = div();
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    let row = if picker && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
+        let scope = format!("committed-picker-row-{index}");
+        // Keep this module usable by the standalone Kit smoke examples.
+        // Observe the native child layout without replacing a row or button.
+        row.on_children_prepainted(move |bounds, _, _| {
+            if status != "A" {
+                if let Some(bound) = bounds.get(2) {
+                    PICKER_ORIGINAL_BOUNDS.with(|recorded| recorded.borrow_mut().insert(scope.clone(), *bound));
+                }
+            }
+        })
+    } else { row };
+    let _ = picker;
     ListItem::new(("git-compare-file", index))
         .w_full().min_w_0().flex_shrink_0().h(px(COMPARED_FILE_ROW_HEIGHT)).px_2().py_0()
         .selected(selected)
         .accessibility_label(format!("{status} · {path}"))
-        .child(div().w_full().min_w_0().flex().items_center().gap_2()
+        .child(row.w_full().min_w_0().flex().items_center().gap_2()
             .child(div().w(px(18.)).flex_shrink_0().text_xs().text_color(rgb(TEXT)).child(status))
             .child(div().flex_1().min_w_0().truncate().text_xs()
                 .text_color(rgb(if selected { TEXT } else { MUTED })).child(path))

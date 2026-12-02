@@ -539,10 +539,8 @@ impl Workbench {
                     || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|snapshot| Arc::ptr_eq(snapshot, &expected))) { return; }
                 match result.and_then(|original| view.git_original_tabs.open(original)) {
                     Ok(_) => {
-                        view.active_branch_range_tab = None;
-                        view.active_git_compare_tab = None;
-                        view.active_pinned_conflict = None;
-                        view.git_graph_center_open = false;
+                        // Preserve both underlying mixed selections. The
+                        // original is a temporary primary read-only surface.
                         view.git_original_active = true;
                         view.explorer_preview_active = false;
                         view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);

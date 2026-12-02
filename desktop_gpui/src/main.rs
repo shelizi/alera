@@ -3980,6 +3980,7 @@ impl Workbench {
                         view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);
                         view.center_git_conflict = None;
                         view.git_original_active = true;
+                        view.mixed_panes.focus_pane(PaneSlot::Primary);
                         view.explorer_preview_active = false;
                         view.center_view = CenterView::Editor;
                         view.model.set_status(
@@ -7101,7 +7102,9 @@ impl Workbench {
         self.git_compare_find.clear();
         self.git_branch_range_tabs.clear();
         self.git_branch_range_draft = None;
-        self.git_committed_file_picker = None;
+        // Keep a currently mounted picker dismissible during generation
+        // changes. Its captured workspace/snapshot predicate rejects all
+        // actions, and its close handler retires the exact instance.
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.pinned_conflict_tabs.reset();
@@ -12795,10 +12798,13 @@ impl Render for Workbench {
         let git_original_is_active = active_git_original.is_some();
         let mixed_secondary_active = self.mixed_panes.active_in(PaneSlot::Secondary).cloned();
         let mixed_primary_active = self.mixed_panes.active_in(PaneSlot::Primary).cloned();
-        let graph_in_primary = mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
+        // Legacy read-only original tabs occupy the primary content surface.
+        // A selected mixed tab remains intact underneath and is revealed
+        // again when the original closes.
+        let graph_in_primary = !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
         let graph_in_secondary = mixed_secondary_active == Some(WorkbenchTabIdentity::GitHistory);
         let compare_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitFileCompare(instance)) => Some(*instance),
+            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active => Some(*instance),
             _ => None,
         };
         let compare_in_secondary = match &mixed_secondary_active {
@@ -12808,7 +12814,7 @@ impl Render for Workbench {
         let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active => Some(*instance), _ => None };
         let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
         let conflict_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) => Some(*instance),
+            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active => Some(*instance),
             _ => None,
         };
         let conflict_in_secondary = match &mixed_secondary_active {
@@ -13389,7 +13395,7 @@ impl Render for Workbench {
             git_original_is_active,
             self.center_git_diff_is_current(),
         );
-        let show_center_git_conflict = self.center_git_conflict_visible();
+        let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
             && compare_in_primary.is_none() && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_diff && !show_center_git_conflict;
@@ -16681,7 +16687,8 @@ impl Render for Workbench {
                                 } else if let Some(instance) = compare_in_primary {
                                     self.render_git_file_compare_center_tab(instance, window, cx)
                                 } else if let Some(original) = active_git_original.clone() {
-                                    div().id("git-original-readonly-view")
+                                    native_git_compare_viewport::compare_toolbar_row("git-original-readonly-view", &["header", "content"])
+                                        .id("git-original-readonly-view")
                                         .flex_1().min_h_0().flex().flex_col()
                                         .bg(rgb(BG))
                                         .child(div().px_4().py_2().bg(rgb(PANEL))

@@ -257,7 +257,7 @@ impl Workbench {
         }
     }
 
-    fn choose_committed_picker_file(
+    pub(super) fn choose_committed_picker_file(
         &mut self, picker: &Rc<CommittedFilePicker>, raw: &str, index: usize, choice: ComparedFileAction,
         window: &mut Window, cx: &mut Context<Self>,
     ) {
@@ -266,7 +266,9 @@ impl Workbench {
             || picker.input.read(cx).query() != raw
             || !picker.input.update(cx, |input, cx| input.form_action_ready(window, cx))
             || !picker.results.borrow().is_displayed(raw)
-            || picker.results.borrow().indices.binary_search(&index).is_err() { return; }
+            || picker.results.borrow().indices.binary_search(&index).is_err()
+            || !picker.snapshot.files.get(index).is_some_and(|file|
+                choice != ComparedFileAction::Original || file.status != "A") { return; }
         self.dismiss_committed_file_picker(picker, cx);
         window.close_dialog(cx);
         (picker.action)(self, index, choice, cx);
@@ -373,7 +375,7 @@ impl Workbench {
                                 let owner = cx.entity().downgrade();
                                 let picker = list_picker.clone();
                                 let expected_query = raw.clone();
-                                compared_file_row(index, file, selected == Some(index), true, move |choice, window, cx| {
+                                native_compared_file_ui::compared_file_picker_row(index, file, selected == Some(index), move |choice, window, cx| {
                                     let _ = owner.update(cx, |view, cx| {
                                         view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx);
                                     });
@@ -966,7 +968,6 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
-use std::rc::Rc;
 
     #[test]
     fn cached_graph_preview_reuses_real_git_projection_allocations() {

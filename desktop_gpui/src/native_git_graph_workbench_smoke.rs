@@ -270,6 +270,7 @@ pub(super) struct Scenario {
     range_second: u64,
     range_cached_patch: Option<Arc<native_git_graph_compare_ui::CenterBranchPatch>>,
     fold_was_expanded: bool,
+    stale_picker: Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
 }
 
 impl Scenario {
@@ -282,6 +283,7 @@ impl Scenario {
             range_second: 0,
             range_cached_patch: None,
             fold_was_expanded: false,
+            stale_picker: None,
         }
     }
 
@@ -311,7 +313,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 106)
+        Ok(self.step >= 118)
     }
 
     fn advance(
@@ -2156,6 +2158,9 @@ impl Scenario {
                 key("escape", window, cx);
             }
             104 => {
+                if self.waited < 5 {
+                    return Ok(false);
+                }
                 if view.git_committed_file_picker.is_some() {
                     return Ok(false);
                 }
@@ -2175,12 +2180,318 @@ impl Scenario {
                     "picker cancellation changed independent find queries",
                 )?;
                 println!("PASS native committed picker autofocus, bounded Up/Down, Enter, filtered click, IME preedit and empty-result Escape");
+                click_toolbar("graph-mode", "picker", window, cx)?;
+            }
+            105 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(0), 2)
+                {
+                    return Ok(false);
+                }
+                self.stale_picker = Some(picker.clone());
+                for letter in ["s", "m", "a", "l", "l"] {
+                    key(letter, window, cx);
+                }
+            }
+            106 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("picker closed before resize".into());
+                };
+                if picker.input.read(cx).query() != "small"
+                    || picker.smoke_selection() != (Some(1), 1)
+                {
+                    return Ok(false);
+                }
+                window.resize(size(px(1400.), px(900.)));
+            }
+            107 => {
+                if window.viewport_size().width < px(1300.) || self.waited < 3 {
+                    return Ok(false);
+                }
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("resize closed picker".into());
+                };
+                require(
+                    picker.input.read(cx).focus_handle(cx).is_focused(window)
+                        && picker.smoke_selection() == (Some(1), 1)
+                        && picker.input.read(cx).query() == "small",
+                    "resize lost picker focus or filter",
+                )?;
+                require(
+                    ready(view, 0) && page(view) == Some(1),
+                    "resize changed Graph page",
+                )?;
+                let bounds = native_compared_file_ui::smoke_picker_original_bounds(1)
+                    .ok_or("missing original button bounds")?;
+                require(
+                    bounds.size.width >= px(16.)
+                        && bounds.size.height >= px(16.)
+                        && bounds.right() <= window.viewport_size().width
+                        && bounds.bottom() <= window.viewport_size().height,
+                    "original button out of window",
+                )?;
+                click(
+                    gpui::point(
+                        bounds.left() + bounds.size.width / 2.,
+                        bounds.top() + bounds.size.height / 2.,
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            108 => {
+                if !view.git_original_active || view.git_committed_file_picker.is_some() {
+                    return Ok(false);
+                }
+                let Some(original) = view.git_original_tabs.active() else {
+                    return Ok(false);
+                };
+                let Some(bounds) = native_git_compare_viewport::smoke_toolbar_bounds(
+                    "git-original-readonly-view",
+                    "content",
+                ) else {
+                    return Ok(false);
+                };
+                require(
+                    bounds.size.width >= px(150.) && bounds.size.height >= px(96.),
+                    "original tab not rendered",
+                )?;
+                let repo = git2::Repository::open(&fixture.root).map_err(|e| e.to_string())?;
+                let tree = repo
+                    .find_commit(git2::Oid::from_str(&fixture.base).map_err(|e| e.to_string())?)
+                    .and_then(|c| c.tree())
+                    .map_err(|e| e.to_string())?;
+                let expected = tree
+                    .get_path(Path::new("b-small.txt"))
+                    .map_err(|e| e.to_string())?
+                    .id()
+                    .to_string();
+                require(
+                    original.snapshot.relative == Path::new("b-small.txt")
+                        && original.snapshot.content == "old small\n"
+                        && original.snapshot.blob_oid == expected,
+                    "Graph original differs from immutable source blob",
+                )?;
+                require(
+                    ready(view, 0) && page(view) == Some(1),
+                    "original action also selected diff row",
+                )?;
+                let instance = original.instance;
+                println!("PASS actual Graph original button and visible read-only source blob, resize retained picker focus");
+                entity.update(cx, |view, cx| view.close_git_original_tab(instance, cx));
+                window.resize(size(px(900.), px(680.)));
+            }
+            109 => {
+                if view.git_original_active
+                    || window.viewport_size().width > px(910.)
+                    || self.waited < 5
+                {
+                    return Ok(false);
+                }
+                require(
+                    ready(view, 0)
+                        && page(view) == Some(1)
+                        && find(view).is_some_and(|f| {
+                            f.is_visible() && f.input.read(cx).query() == "needle"
+                        }),
+                    "closing original lost Graph state",
+                )?;
+                click_toolbar(
+                    &format!("range-{}-mode", self.range_first),
+                    "picker",
+                    window,
+                    cx,
+                )?;
+            }
+            110 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(1), 2)
+                {
+                    return Ok(false);
+                }
+                let old = self.stale_picker.clone().ok_or("missing retired picker")?;
+                let request = view.git_original_request;
+                entity.update(cx, |view, cx| {
+                    view.choose_committed_picker_file(
+                        &old,
+                        "small",
+                        1,
+                        native_compared_file_ui::ComparedFileAction::Preview,
+                        window,
+                        cx,
+                    );
+                    view.choose_committed_picker_file(
+                        &old,
+                        "small",
+                        1,
+                        native_compared_file_ui::ComparedFileAction::Original,
+                        window,
+                        cx,
+                    );
+                });
+                let view = entity.read(cx);
+                require(
+                    view.git_committed_file_picker
+                        .as_ref()
+                        .is_some_and(|active| std::rc::Rc::ptr_eq(active, &picker))
+                        && view.git_original_request == request
+                        && ready(view, 0)
+                        && page(view) == Some(1),
+                    "retired picker action affected a new modal",
+                )?;
+                for letter in ["s", "m", "a", "l", "l"] {
+                    key(letter, window, cx);
+                }
+            }
+            111 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if picker.input.read(cx).query() != "small"
+                    || picker.smoke_selection() != (Some(1), 1)
+                    || self.waited < 4
+                {
+                    return Ok(false);
+                }
+                let bounds = native_compared_file_ui::smoke_picker_original_bounds(1)
+                    .ok_or("missing Range original button")?;
+                click(
+                    gpui::point(
+                        bounds.left() + bounds.size.width / 2.,
+                        bounds.top() + bounds.size.height / 2.,
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            112 => {
+                if !view.git_original_active || view.git_committed_file_picker.is_some() {
+                    return Ok(false);
+                }
+                let Some(original) = view.git_original_tabs.active() else {
+                    return Ok(false);
+                };
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                require(
+                    original.snapshot.relative == Path::new("b-small.txt")
+                        && original.snapshot.content == "old small\n"
+                        && original
+                            .snapshot
+                            .revision_label
+                            .as_deref()
+                            .is_some_and(|s| s.starts_with("MERGE BASE")),
+                    "Range original is not merge-base blob",
+                )?;
+                require(
+                    state.selected == 1 && ready(view, 0) && page(view) == Some(1),
+                    "Range original changed diff selection",
+                )?;
+                require(view.mixed_panes.has_secondary(), "original closed split")?;
+                let instance = original.instance;
+                println!(
+                    "PASS Range original source blob and retired Graph picker callback rejection"
+                );
+                entity.update(cx, |view, cx| view.close_git_original_tab(instance, cx));
+            }
+            113 => {
+                if view.git_original_active || self.waited < 4 {
+                    return Ok(false);
+                }
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                require(
+                    ready(view, 0)
+                        && page(view) == Some(1)
+                        && range_find(view, state.owner).is_some_and(|f| {
+                            f.is_visible() && f.input.read(cx).query() == "unique"
+                        }),
+                    "closing original lost comparison state",
+                )?;
+                click_toolbar(
+                    &format!("range-{}-mode", self.range_first),
+                    "picker",
+                    window,
+                    cx,
+                )?;
+            }
+            114 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(1), 2)
+                {
+                    return Ok(false);
+                }
+                let request = view.git_original_request;
+                entity.update(cx, |view, cx| {
+                    view.close_mixed_tab(
+                        &WorkbenchTabIdentity::GitBranchCompare(self.range_first),
+                        cx,
+                    );
+                    view.choose_committed_picker_file(
+                        &picker,
+                        "",
+                        1,
+                        native_compared_file_ui::ComparedFileAction::Original,
+                        window,
+                        cx,
+                    );
+                    view.choose_committed_picker_file(
+                        &picker,
+                        "",
+                        1,
+                        native_compared_file_ui::ComparedFileAction::Preview,
+                        window,
+                        cx,
+                    );
+                });
+                let view = entity.read(cx);
+                require(
+                    view.git_original_request == request
+                        && range_state(view, self.range_first).is_none()
+                        && ready(view, 0)
+                        && page(view) == Some(1),
+                    "stale snapshot action escaped validation",
+                )?;
+            }
+            115 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("invalid picker was lost before dismissal".into());
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                key("enter", window, cx);
+                key("escape", window, cx);
+            }
+            116 => {
+                if view.git_committed_file_picker.is_some() {
+                    return Ok(false);
+                }
+                require(
+                    ready(view, 0) && page(view) == Some(1) && !view.git_original_active,
+                    "invalidated picker affected surviving Graph",
+                )?;
+                println!(
+                    "PASS source invalidation, stale actions and Escape; monitor scale factor {}",
+                    window.scale_factor()
+                );
                 entity.update(cx, |view, cx| {
                     view.unsplit_mixed_panes(cx);
                     cx.notify();
                 });
             }
-            105 => {
+            117 => {
                 if view.mixed_panes.has_secondary() {
                     return Ok(false);
                 }
