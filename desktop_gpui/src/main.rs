@@ -11475,6 +11475,7 @@ impl Workbench {
                 }
             }
             WorkbenchTabIdentity::GitBranchCompare(instance) => {
+                self.retire_branch_range_viewports(*instance);
                 self.git_branch_range_tabs.retain(|tab| tab.instance != *instance);
                 if self.active_branch_range_tab == Some(*instance) { self.active_branch_range_tab = None; }
             }
@@ -16669,7 +16670,7 @@ impl Render for Workbench {
                                 } else if graph_in_primary {
                                     self.render_center_git_graph(window, cx)
                                 } else if let Some(instance) = branch_range_in_primary {
-                                    self.render_branch_range_tab(instance, cx)
+                                    self.render_branch_range_tab(instance, window, cx)
                                 } else if let Some(instance) = compare_in_primary {
                                     self.render_git_file_compare_center_tab(instance, window, cx)
                                 } else if let Some(original) = active_git_original.clone() {
@@ -17174,7 +17175,7 @@ impl Render for Workbench {
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
-                                                self.render_branch_range_tab(instance, cx)
+                                                self.render_branch_range_tab(instance, window, cx)
                                             } else if let Some(instance) = compare_in_secondary {
                                                 self.render_git_file_compare_center_tab(instance, window, cx)
                                             } else if let Some(editor) = secondary_native_editor {

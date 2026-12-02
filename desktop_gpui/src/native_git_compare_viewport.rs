@@ -97,6 +97,7 @@ pub(super) enum CompareViewportOwner {
     Dialog(u64),
     Pinned(u64),
     Graph(u64),
+    BranchRange(u64, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

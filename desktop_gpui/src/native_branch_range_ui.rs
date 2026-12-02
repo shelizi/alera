@@ -3,8 +3,13 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use crate::native_compared_file_ui::{compared_file_row, ComparedFileAction};
-use crate::native_git_graph_compare_ui::CenterBranchPatch;
-use alera_gpui_desktop::git_branch_compare::{compare_branch_range, diff_compared_file, range_comparison_root};
+use crate::native_git_graph_compare_ui::{CachedGraphPreview, CenterBranchPatch};
+use crate::native_git_compare_viewport::{CompareViewport, CompareViewportOwner};
+use crate::native_git_compare_find_ui::CompareFindUi;
+use alera_gpui_desktop::git_branch_compare::{compare_branch_range, range_comparison_root};
+use alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache;
+use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, CommittedPreviewRequest};
+use alera_gpui_desktop::native_i18n::tr;
 use std::rc::Rc;
 
 pub(super) struct NativeBranchRangeTab {
@@ -20,9 +25,45 @@ pub(super) struct NativeBranchRangeTab {
     file_loading: bool,
     file_error: Option<String>,
     patch: Arc<CenterBranchPatch>,
+    text: Option<String>,
+    full: bool,
+    split: bool,
+    preview_queue: CommittedPreviewQueue,
+    preview_cache: CommittedPreviewCache<CachedGraphPreview>,
     files_scroll: UniformListScrollHandle,
     patch_scroll: UniformListScrollHandle,
     hunk: Option<usize>,
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) struct BranchRangeSmokeState {
+    pub(super) owner: CompareViewportOwner,
+    pub(super) ticket: u64,
+    pub(super) snapshot: Arc<BranchFileComparison>,
+    pub(super) patch: Arc<CenterBranchPatch>,
+    pub(super) text: String,
+    pub(super) selected: usize,
+    pub(super) full: bool,
+    pub(super) split: bool,
+    pub(super) files_scroll: UniformListScrollHandle,
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+impl NativeBranchRangeTab {
+    pub(super) fn smoke_state(&self) -> Option<BranchRangeSmokeState> {
+        if self.loading || self.file_loading { return None; }
+        Some(BranchRangeSmokeState {
+            owner: CompareViewportOwner::BranchRange(self.instance, self.file_request),
+            ticket: self.file_request,
+            snapshot: self.snapshot.clone()?,
+            patch: self.patch.clone(),
+            text: self.text.clone()?,
+            selected: self.selected?,
+            full: self.full,
+            split: self.split,
+            files_scroll: self.files_scroll.clone(),
+        })
+    }
 }
 
 fn branch_key(name: &str, remote: bool) -> String {
@@ -243,7 +284,7 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn open_branch_range_tab(&mut self, base: String, head: String, scope: Option<String>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn open_branch_range_tab(&mut self, base: String, head: String, scope: Option<String>, cx: &mut Context<Self>) -> bool {
         if base == head || self.git_history_loading || !self.git_history_open || self.git_history_options.git_diff_root != scope
             || !self.git_history.as_ref().is_some_and(|history| {
                 let contains = |key: &str| history.branches.iter().any(|row| branch_key(&row.name, row.remote) == key);
@@ -260,6 +301,7 @@ impl Workbench {
             instance, base: base.clone(), head: head.clone(), root: None, snapshot: None,
             loading: true, error: None, selected: None, file_request: 0, file_loading: false,
             file_error: None, patch: Arc::new(CenterBranchPatch::default()),
+            text: None, full: false, split: false, preview_queue: Default::default(), preview_cache: Default::default(),
             files_scroll: UniformListScrollHandle::new(), patch_scroll: UniformListScrollHandle::new(), hunk: None,
         });
         self.clear_dashboard_popup_state();
@@ -309,36 +351,153 @@ impl Workbench {
         true
     }
 
-    fn load_branch_range_file(&mut self, instance: u64, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn retire_branch_range_viewports(&mut self, instance: u64) {
+        let belongs = |owner: CompareViewportOwner| matches!(owner, CompareViewportOwner::BranchRange(id, _) if id == instance);
+        self.git_compare_viewports.retain(|key, _| !belongs(key.owner));
+        self.git_compare_find.retain(|owner, find| {
+            if belongs(*owner) { find.retire(); false } else { true }
+        });
+    }
+
+    pub(super) fn load_branch_range_file(&mut self, instance: u64, index: usize, cx: &mut Context<Self>) {
+        let generation = self.workspace_generation;
         let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) else { return; };
         let (Some(root), Some(snapshot)) = (tab.root.clone(), tab.snapshot.clone()) else { return; };
-        if index >= snapshot.files.len() { return; }
+        if index >= snapshot.files.len()
+            || (tab.selected == Some(index) && (tab.file_loading || tab.text.is_some())) { return; }
+        tab.preview_queue.cancel();
         tab.file_request = tab.file_request.wrapping_add(1);
-        let request = tab.file_request;
+        let ticket = tab.file_request;
         tab.selected = Some(index);
         tab.file_loading = true;
         tab.file_error = None;
         tab.patch = Arc::new(CenterBranchPatch::default());
+        tab.text = None;
         tab.hunk = None;
         tab.patch_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        tab.preview_cache.bind(generation, &snapshot);
+        let cached = tab.preview_cache.get(generation, &snapshot, index);
+        let full = tab.full;
+        let worker = if let Some(preview) = cached {
+            tab.text = Some(preview.text.clone());
+            tab.patch = preview.patch.clone();
+            tab.file_loading = false;
+            None
+        } else {
+            tab.preview_queue.enqueue(CommittedPreviewRequest::new(
+                generation, ticket, root, snapshot, index, true, false,
+            ).with_full(full))
+        };
+        self.retire_branch_range_viewports(instance);
+        if let Some(worker) = worker {
+            self.start_branch_range_preview(instance, worker, cx);
+        } else {
+            self.ensure_branch_range_full(instance, cx);
+        }
+        cx.notify();
+    }
+
+    fn ensure_branch_range_full(&mut self, instance: u64, cx: &mut Context<Self>) {
         let generation = self.workspace_generation;
+        let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) else { return; };
+        let (Some(root), Some(snapshot), Some(index)) = (tab.root.clone(), tab.snapshot.clone(), tab.selected) else { return; };
+        if !tab.full || tab.file_loading || !tab.patch.full_deferred()
+            || tab.preview_queue.contains(generation, tab.file_request, &snapshot, index, true, false) { return; }
+        let request = CommittedPreviewRequest::new(generation, tab.file_request, root, snapshot, index, true, false).with_full(true);
+        if let Some(worker) = tab.preview_queue.enqueue(request) {
+            self.start_branch_range_preview(instance, worker, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn set_branch_range_mode(&mut self, instance: u64, ticket: u64, expected: &Arc<CenterBranchPatch>,
+        full: Option<bool>, split: Option<bool>, cx: &mut Context<Self>) {
+        let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == ticket
+            && !tab.file_loading && Arc::ptr_eq(&tab.patch, expected)) else { return; };
+        if let Some(full) = full {
+            tab.full = full;
+            if !full { tab.preview_queue.cancel(); }
+        }
+        if let Some(split) = split { tab.split = split; }
+        self.ensure_branch_range_full(instance, cx);
+        cx.notify();
+    }
+
+    pub(super) fn request_branch_range_page(&mut self, instance: u64, ticket: u64, expected: &Arc<CenterBranchPatch>,
+        page: usize, search: bool, cx: &mut Context<Self>) {
+        let generation = self.workspace_generation;
+        let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == ticket
+            && !tab.file_loading && tab.full && Arc::ptr_eq(&tab.patch, expected)) else { return; };
+        if expected.full_page.is_none_or(|info| page == info.page || page >= info.page_count()) { return; }
+        let (Some(root), Some(snapshot), Some(index)) = (tab.root.clone(), tab.snapshot.clone(), tab.selected) else { return; };
+        if tab.preview_queue.contains(generation, ticket, &snapshot, index, true, false) { return; }
+        let request = CommittedPreviewRequest::new(generation, ticket, root, snapshot, index, true, false).with_page(page);
+        let request = if search { request.for_search_page() } else { request };
+        if let Some(worker) = tab.preview_queue.enqueue(request) {
+            self.start_branch_range_preview(instance, worker, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn refresh_branch_range_paged_find(&mut self, instance: u64, ticket: u64, find: &CompareFindUi,
+        viewport: &CompareViewport, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == ticket && tab.full) else { return false; };
+        let patch = tab.patch.clone();
+        let (Some(page), Some(index)) = (patch.full_page, patch.full_index.as_ref()) else { return false; };
+        let target = find.refresh_paged(index.clone(), page.page, viewport, window, cx);
+        if tab.preview_queue.cancel_search_page_except(ticket, target) { cx.notify(); }
+        if let Some(target) = target {
+            self.request_branch_range_page(instance, ticket, &patch, target, true, cx);
+        }
+        true
+    }
+
+    fn start_branch_range_preview(&mut self, instance: u64, request: CommittedPreviewRequest, cx: &mut Context<Self>) {
+        let Some(tab) = self.git_branch_range_tabs.iter().find(|tab| tab.instance == instance) else { return; };
+        let base = if request.full && !tab.file_loading && tab.file_request == request.ticket
+            && tab.selected == Some(request.index) && (tab.patch.full_deferred() || request.page.is_some()) {
+            tab.text.clone().map(|text| (text, tab.patch.clone()))
+        } else { None };
+        let upgrading = base.is_some();
+        let worker = request.clone();
         cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                diff_compared_file(&root, &snapshot, index).map(|patch| CenterBranchPatch::parse(&patch))
-            }).await;
+            let result = cx.background_spawn(async move { CachedGraphPreview::load(&worker, base) }).await;
             view.update(cx, |view, cx| {
-                if view.workspace_generation != generation { return; }
-                let Some(tab) = view.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == request) else { return; };
-                tab.file_loading = false;
-                match result {
-                    Ok(patch) => tab.patch = Arc::new(patch),
-                    Err(error) => tab.file_error = Some(error),
+                let owner = CompareViewportOwner::BranchRange(instance, request.ticket);
+                let Some(tab) = view.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance) else { return; };
+                if !tab.preview_queue.finish(&request) { return; }
+                let search_current = !request.is_search_page() || (tab.full && view.git_compare_find.get(&owner)
+                    .is_some_and(|find| find.wants_page(request.page, cx)));
+                if view.workspace_generation == request.generation && !request.cancelled() && search_current
+                    && tab.file_request == request.ticket && tab.selected == Some(request.index)
+                    && tab.snapshot.as_ref().is_some_and(|snapshot| Arc::ptr_eq(snapshot, &request.snapshot)) {
+                    tab.file_loading = false;
+                    match result {
+                        Ok(preview) => {
+                            tab.file_error = None;
+                            tab.preview_cache.insert(request.generation, &request.snapshot, request.index, preview.clone(), preview.retained_bytes);
+                            tab.text = Some(preview.text.clone());
+                            if request.page.is_some() {
+                                view.git_compare_viewports.retain(|key, _| !(key.owner == owner && key.full));
+                            }
+                            tab.patch = preview.patch.clone();
+                        }
+                        Err(error) => {
+                            tab.file_error = Some(error);
+                            if upgrading && request.page.is_none() { tab.full = false; }
+                            if request.is_search_page() {
+                                if let Some(find) = view.git_compare_find.get(&owner) { find.reject_page(request.page, cx); }
+                            }
+                        }
+                    }
                 }
+                let next = tab.preview_queue.start_next();
+                if let Some(next) = next { view.start_branch_range_preview(instance, next, cx); }
                 cx.notify();
             }).ok();
         }).detach();
-        cx.notify();
     }
+
 
     fn open_branch_range_original(&mut self, instance: u64, index: usize, cx: &mut Context<Self>) {
         let Some(tab) = self.git_branch_range_tabs.iter().find(|tab| tab.instance == instance) else { return; };
@@ -374,8 +533,8 @@ impl Workbench {
         }).detach();
     }
 
-    fn jump_branch_range_hunk(&mut self, instance: u64, expected: &Arc<CenterBranchPatch>, next: bool, cx: &mut Context<Self>) {
-        let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && Arc::ptr_eq(&tab.patch, expected) && !tab.file_loading) else { return; };
+    fn jump_branch_range_hunk(&mut self, instance: u64, ticket: u64, expected: &Arc<CenterBranchPatch>, next: bool, cx: &mut Context<Self>) {
+        let Some(tab) = self.git_branch_range_tabs.iter_mut().find(|tab| tab.instance == instance && tab.file_request == ticket && Arc::ptr_eq(&tab.patch, expected) && !tab.file_loading) else { return; };
         if let Some((hunk, row)) = tab.patch.hunk_target(tab.hunk, next) {
             tab.hunk = Some(hunk);
             tab.patch_scroll.scroll_to_item(row, gpui::ScrollStrategy::Center);
@@ -383,7 +542,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn render_branch_range_tab(&self, instance: u64, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_branch_range_tab(&mut self, instance: u64, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(tab) = self.git_branch_range_tabs.iter().find(|tab| tab.instance == instance) else {
             return div().child("Comparison closed").into_any_element();
         };
@@ -392,18 +551,42 @@ impl Workbench {
         let count = snapshot.as_ref().map_or(0, |snapshot| snapshot.files.len());
         let selected = tab.selected;
         let patch = tab.patch.clone();
-        let patch_count = patch.rows.len();
-        let previous = patch.hunk_target(tab.hunk, false).is_some();
-        let next = patch.hunk_target(tab.hunk, true).is_some();
-        let prev_patch = patch.clone();
-        let next_patch = patch.clone();
-        let hunk_label = format!("Hunk {}/{}", tab.hunk.map_or(0, |hunk| hunk + 1), patch.hunks.len());
+        let title = tab.title();
+        let ticket = tab.file_request;
+        let owner = CompareViewportOwner::BranchRange(instance, ticket);
         let compact = self.mixed_panes.has_secondary();
         let loading = tab.loading;
         let file_loading = tab.file_loading;
         let error = tab.error.clone();
         let file_error = tab.file_error.clone();
-        let summary = snapshot.as_ref().map(|s| format!("{} files · {} ahead / {} behind · {} → {}", s.files.len(), s.ahead, s.behind, &s.merge_base_oid[..8], &s.target_oid[..8])).unwrap_or_default();
+        let ready = !loading && !file_loading && tab.text.is_some() && selected.is_some();
+        let (full, split) = patch.displayed_modes(tab.full, tab.split);
+        let busy = snapshot.as_ref().zip(selected).is_some_and(|(snapshot, index)| {
+            tab.preview_queue.contains(generation, ticket, snapshot, index, true, false)
+        });
+        let full_available = ready && (patch.projection.full_rows.is_some() || patch.full_deferred());
+        let full_selected = full || (tab.full && patch.full_deferred() && busy);
+        let split_available = ready && (full || patch.projection.split_rows.is_some());
+        let file_label = selected.and_then(|index| snapshot.as_ref()?.files.get(index)).map(|file| file.display_path()).unwrap_or_default();
+        let mode_notice = ready.then(|| patch.projection.full_error.clone()).flatten();
+        let page_info = (ready && full).then_some(patch.full_page).flatten();
+        let fallback_empty = tab.text.as_ref().is_some_and(|text| text.is_empty());
+        let patch_scroll = tab.patch_scroll.clone();
+        let files_scroll = tab.files_scroll.clone();
+        let hunk = tab.hunk;
+        let locale = self.settings_menu_locale;
+        let shared_patch = if ready { self.render_committed_projection(&patch, full, split, owner, window, cx) } else { None };
+        let patch_count = if ready && shared_patch.is_none() { patch.rows.len() } else { 0 };
+        let previous = patch.hunk_target(hunk, false).is_some();
+        let next = patch.hunk_target(hunk, true).is_some();
+        let prev_patch = patch.clone();
+        let next_patch = patch.clone();
+        let hunk_label = format!("Hunk {}/{}", hunk.map_or(0, |hunk| hunk + 1), patch.hunks.len());
+        let full_patch = patch.clone();
+        let split_patch = patch.clone();
+        let page_patch = patch.clone();
+        let summary = snapshot.as_ref().map(|s| format!("{} files | {} ahead / {} behind | {} -> {}", s.files.len(), s.ahead, s.behind, &s.merge_base_oid[..8], &s.target_oid[..8])).unwrap_or_default();
+
         let files = if let Some(snapshot) = snapshot {
             gpui::uniform_list(("branch-range-files", instance as usize), count,
                 cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
@@ -424,39 +607,70 @@ impl Workbench {
                                 });
                             })
                         }).collect::<Vec<_>>()
-                })).track_scroll(&tab.files_scroll).flex_1().min_h_0().w_full().into_any_element()
+                })).track_scroll(&files_scroll).flex_1().min_h_0().w_full().into_any_element()
         } else { div().into_any_element() };
-        let patch_scroll = tab.patch_scroll.clone();
         div().id(("branch-range-tab", instance as usize)).flex_1().min_w_0().min_h_0().flex().flex_col().bg(rgb(BG))
             .child(div().h(px(36.)).px_3().flex_shrink_0().flex().items_center().gap_2().border_b_1().border_color(rgb(BORDER))
                 .child(icon(UiIcon::GitCompare, 15., TEXT))
-                .child(div().flex_1().min_w_0().truncate().text_sm().child(tab.title()))
+                .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
                 .child(icon_button(("branch-range-tab-close", instance as usize), UiIcon::Close, "Close comparison", false)
                     .on_click(cx.listener(move |view, _, _, cx| view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx)))))
             .child(div().h(px(28.)).px_3().flex_shrink_0().flex().items_center().text_xs().text_color(rgb(MUTED)).truncate().child(summary))
             .when(loading, |panel| panel.child(div().p_3().text_sm().child("Loading immutable comparison…")))
             .when_some(error.clone(), |panel, error| panel.child(div().p_3().text_sm().child(error)))
             .when(!loading && count == 0 && error.is_none(), |panel| panel.child(div().p_3().text_sm().child("No changed files")))
-            .when(count > 0, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex().when(compact, |panel| panel.flex_col())
+            .when(count > 0, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex()
                 .child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
-                    .when(compact, |list| list.h(px(132.)).flex_shrink_0().border_b_1())
-                    .when(!compact, |list| list.w(px(260.)).flex_shrink_0().border_r_1())
+                    .w(px(if compact { 164. } else { 248. })).max_w(gpui::relative(0.4))
+                    .flex_shrink_0().border_r_1()
                     .child(div().h(px(26.)).flex_shrink_0().px_2().flex().items_center().text_xs().text_color(rgb(MUTED)).child(format!("Changed files · {count}")))
                     .child(files))
                 .child(div().flex_1().min_h_0().min_w_0().flex().flex_col()
-                    .child(div().h(px(30.)).px_2().flex_shrink_0().flex().items_center().gap_2()
-                        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child("Committed differences · read-only"))
+                    .when(ready, |pane| pane.child(
+                        div().h(px(34.)).px_2().flex_shrink_0().flex().items_center().gap_1()
+                            .border_b_1().border_color(rgb(BORDER))
+                            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT)).child(file_label))
+                            .child(native_components::compact_action(format!("range-content-{instance}"),
+                                tr(locale, if full_selected { "Differences only" } else { "Full file" }), full_available)
+                                .when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    if view.workspace_generation == generation {
+                                        view.set_branch_range_mode(instance, ticket, &full_patch, Some(!full_selected), None, cx);
+                                    }
+                                }))))
+                            .child(native_components::compact_action(format!("range-layout-{instance}"),
+                                tr(locale, if split { "Unified view" } else { "Side-by-side view" }), split_available)
+                                .when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    if view.workspace_generation == generation {
+                                        view.set_branch_range_mode(instance, ticket, &split_patch, None, Some(!split), cx);
+                                    }
+                                }))))))
+                    .when_some(page_info, |pane, page| {
+                        let expected = page_patch.clone();
+                        pane.child(self.render_committed_page_controls(&format!("range-{instance}"), &page_patch, page, busy,
+                            move |view, target, cx| {
+                                if view.workspace_generation == generation {
+                                    view.request_branch_range_page(instance, ticket, &expected, target, false, cx);
+                                }
+                            }, cx))
+                    })
+                    .when(ready && busy, |pane| pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Loading full file..."))))
+                    .when_some(mode_notice, |pane, notice| pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(format!("Full file unavailable: {notice}"))))
+                    .when_some(shared_patch, |pane, content| pane.child(content))
+                    .when(patch_count > 0, |pane| pane.child(div().h(px(30.)).px_2().flex_shrink_0().flex().items_center().gap_2()
+                        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child("Committed differences - read-only"))
                         .child(div().text_xs().text_color(rgb(MUTED)).child(hunk_label))
-                        .child(icon_button("branch-range-prev", UiIcon::ChevronUp, "Previous hunk", false).disabled(!previous)
-                            .on_click(cx.listener(move |view, _, _, cx| view.jump_branch_range_hunk(instance,&prev_patch,false,cx))))
-                        .child(icon_button("branch-range-next", UiIcon::ChevronDown, "Next hunk", false).disabled(!next)
-                            .on_click(cx.listener(move |view, _, _, cx| view.jump_branch_range_hunk(instance,&next_patch,true,cx)))))
+                        .child(icon_button(("branch-range-prev", instance as usize), UiIcon::ChevronUp, "Previous hunk", false).disabled(!previous)
+                            .on_click(cx.listener(move |view, _, _, cx| view.jump_branch_range_hunk(instance,ticket,&prev_patch,false,cx))))
+                        .child(icon_button(("branch-range-next", instance as usize), UiIcon::ChevronDown, "Next hunk", false).disabled(!next)
+                            .on_click(cx.listener(move |view, _, _, cx| view.jump_branch_range_hunk(instance,ticket,&next_patch,true,cx))))))
+
                     .when(file_loading, |panel| panel.child(div().p_2().text_xs().child("Loading file differences…")))
                     .when_some(file_error, |panel,error| panel.child(div().p_2().text_xs().child(error)))
+                    .when(ready && patch_count == 0 && fallback_empty, |panel| panel.child(div().p_2().text_xs().child("No textual differences")))
                     .when(patch_count > 0 && !file_loading, |panel| panel.child(
                         gpui::uniform_list(("branch-range-patch",instance as usize), patch_count,
                             cx.processor(move |view, range: std::ops::Range<usize>, _, _| {
-                                if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && Arc::ptr_eq(&tab.patch,&patch)) { return Vec::new(); }
+                                if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.file_request == ticket && Arc::ptr_eq(&tab.patch,&patch)) { return Vec::new(); }
                                 range.filter_map(|index| patch.rows.get(index)).map(|line| {
                                     div().h(px(21.)).px_2().flex().items_center().gap_1().font_family("JetBrains Mono").text_xs().whitespace_nowrap()
                                         .when(line.hunk.is_some(), |row| row.bg(rgb(0x28364a)))

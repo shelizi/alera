@@ -56,7 +56,7 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 pub(super) struct CenterBranchPatch {
     pub(super) rows: Arc<Vec<CenterBranchPatchRow>>,
     pub(super) hunks: Arc<Vec<usize>>,
-    projection: CommittedFileProjection,
+    pub(super) projection: CommittedFileProjection,
     pub(super) full_page: Option<FullFilePageInfo>,
     pub(super) full_index: Option<Arc<alera_gpui_desktop::git_file_split_diff::PagedFullFileIndex>>,
 }
@@ -90,7 +90,7 @@ impl CenterBranchPatch {
         self.projection.full_deferred
     }
 
-    fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
+    pub(super) fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
         self.projection.displayed_modes(want_full, want_split)
     }
 
@@ -214,6 +214,60 @@ impl CachedGraphPreview {
 }
 
 impl Workbench {
+    /// Both Graph and pinned immutable branch ranges use the same projection,
+    /// viewport, find controller, folds, and navigation widgets.
+    pub(super) fn render_committed_projection(
+        &mut self, patch: &CenterBranchPatch, full: bool, split: bool,
+        owner: CompareViewportOwner, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if full && split {
+            patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
+        } else if full {
+            patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
+        } else if split {
+            patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
+        } else {
+            patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
+        }
+    }
+
+    pub(super) fn render_committed_page_controls(
+        &self, scope: &str, patch: &CenterBranchPatch, page: FullFilePageInfo,
+        busy: bool, on_page: impl Fn(&mut Self, usize, &mut Context<Self>) + Clone + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let visible = page.visible_rows();
+        let previous_change = patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false));
+        let next_change = patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true));
+        let controls = [
+            ("first-page", "First page", (page.page > 0).then_some(0)),
+            ("prev-page", "Previous page", page.page.checked_sub(1)),
+            ("next-page", "Next page", (page.page + 1 < page.page_count()).then_some(page.page + 1)),
+            ("last-page", "Last page", (page.page + 1 < page.page_count()).then_some(page.page_count() - 1)),
+            ("first-change-page", "First change page", page.first_change_page.filter(|target| *target != page.page)),
+            ("prev-change-page", "Previous change page", previous_change),
+            ("next-change-page", "Next change page", next_change),
+        ];
+        div().flex().flex_wrap().items_center().flex_shrink_0().gap_1().px_2().py_1()
+            .border_b_1().border_color(rgb(BORDER))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                "{} {}/{} | {} {}-{} / {}",
+                tr(locale, "Page"), page.page + 1, page.page_count(),
+                tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows)))
+            .children(controls.into_iter().map(|(id, label, target)| {
+                let on_page = on_page.clone();
+                native_components::compact_action(format!("{scope}-{id}"), tr(locale, label), !busy && target.is_some())
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if !busy {
+                            if let Some(target) = target { on_page(view, target, cx); }
+                        }
+                    }))
+            }))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search entire file")))
+            .into_any_element()
+    }
+
     pub(super) fn advance_git_diff_request(&mut self) {
         self.git_comparison_discovery.cancel();
         self.git_graph_preview_queue.cancel();
@@ -395,15 +449,7 @@ impl Workbench {
         let full_selected = full || full_loading;
         let split_available = ready && (full || patch.projection.split_rows.is_some());
         let shared_patch = if ready {
-            if full && split {
-                patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
-            } else if full {
-                patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
-            } else if split {
-                patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
-            } else {
-                patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
-            }
+            self.render_committed_projection(&patch, full, split, owner, window, cx)
         } else { None };
         let locale = self.settings_menu_locale;
         let full_patch = patch.clone();
@@ -551,62 +597,9 @@ impl Workbench {
                         )
                     })
                     .when_some(page_info, |pane, page| {
-                        let previous = page_patch.clone();
-                        let next = page_patch.clone();
-                        let first = page_patch.clone();
-                        let last = page_patch.clone();
-                        let changed = page_patch.clone();
-                        let previous_change = page_patch.clone();
-                        let next_change = page_patch.clone();
-                        let previous_change_page = page_patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false));
-                        let next_change_page = page_patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true));
-                        let visible = page.visible_rows();
-                        pane.child(
-                            div().flex().flex_wrap().items_center().flex_shrink_0().gap_1().px_2().py_1()
-                                .border_b_1().border_color(rgb(BORDER))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                                    "{} {}/{} | {} {}-{} / {}",
-                                    tr(locale, "Page"), page.page + 1, page.page_count(),
-                                    tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows,
-                                )))
-                                .child(native_components::compact_action("graph-first-page", tr(locale, "First page"), !page_loading && page.page > 0)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.request_graph_full_page(0, &first, generation, ticket, cx);
-                                    })))
-                                .child(native_components::compact_action("graph-prev-page", tr(locale, "Previous page"), !page_loading && page.page > 0)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(target) = page.page.checked_sub(1) {
-                                            view.request_graph_full_page(target, &previous, generation, ticket, cx);
-                                        }
-                                    })))
-                                .child(native_components::compact_action("graph-next-page", tr(locale, "Next page"), !page_loading && page.page + 1 < page.page_count())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.request_graph_full_page(page.page + 1, &next, generation, ticket, cx);
-                                    })))
-                                .child(native_components::compact_action("graph-last-page", tr(locale, "Last page"), !page_loading && page.page + 1 < page.page_count())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.request_graph_full_page(page.page_count() - 1, &last, generation, ticket, cx);
-                                    })))
-                                .when_some(page.first_change_page, |bar, target| {
-                                    bar.child(native_components::compact_action("graph-first-change-page", tr(locale, "First change page"), !page_loading && page.page != target)
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.request_graph_full_page(target, &changed, generation, ticket, cx);
-                                        })))
-                                })
-                                .child(native_components::compact_action("graph-prev-change-page", tr(locale, "Previous change page"), !page_loading && previous_change_page.is_some())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(target) = previous_change_page {
-                                            view.request_graph_full_page(target, &previous_change, generation, ticket, cx);
-                                        }
-                                    })))
-                                .child(native_components::compact_action("graph-next-change-page", tr(locale, "Next change page"), !page_loading && next_change_page.is_some())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(target) = next_change_page {
-                                            view.request_graph_full_page(target, &next_change, generation, ticket, cx);
-                                        }
-                                    })))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search entire file")))
-                        )
+                        let expected = page_patch.clone();
+                        pane.child(self.render_committed_page_controls("graph", &page_patch, page, page_loading,
+                            move |view, target, cx| view.request_graph_full_page(target, &expected, generation, ticket, cx), cx))
                     })
                     .when(full_loading || page_loading, |pane| {
                         pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))

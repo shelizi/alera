@@ -171,10 +171,51 @@ fn page(view: &Workbench) -> Option<usize> {
     view.git_graph_compare_patch.full_page.map(|info| info.page)
 }
 
+fn range_state(
+    view: &Workbench,
+    instance: u64,
+) -> Option<native_branch_range_ui::BranchRangeSmokeState> {
+    view.git_branch_range_tabs
+        .iter()
+        .find(|tab| tab.instance == instance)?
+        .smoke_state()
+}
+
+fn range_viewport(
+    view: &Workbench,
+    owner: CompareViewportOwner,
+    full: bool,
+    split: bool,
+) -> Option<CompareViewport> {
+    view.git_compare_viewports
+        .get(&CompareViewportKey { owner, full, split })
+        .cloned()
+}
+
+fn range_find(
+    view: &Workbench,
+    owner: CompareViewportOwner,
+) -> Option<native_git_compare_find_ui::CompareFindUi> {
+    view.git_compare_find.get(&owner).cloned()
+}
+
+fn current_range_head(view: &Workbench) -> Option<String> {
+    let current = view
+        .git_history
+        .as_ref()?
+        .branches
+        .iter()
+        .find(|branch| branch.current && !branch.remote)?;
+    Some(format!("refs/heads/{}", current.name))
+}
+
 pub(super) struct Scenario {
     step: usize,
     waited: usize,
     burst_dispatched: usize,
+    range_first: u64,
+    range_second: u64,
+    range_cached_patch: Option<Arc<native_git_graph_compare_ui::CenterBranchPatch>>,
 }
 
 impl Scenario {
@@ -183,6 +224,9 @@ impl Scenario {
             step: 0,
             waited: 0,
             burst_dispatched: 0,
+            range_first: 0,
+            range_second: 0,
+            range_cached_patch: None,
         }
     }
 
@@ -212,7 +256,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 19)
+        Ok(self.step >= 33)
     }
 
     fn advance(
@@ -625,6 +669,342 @@ impl Scenario {
                 )?;
                 fixture.verify_untouched()?;
                 println!("PASS real Workbench close during request burst; HEAD, Git index and dirty files unchanged");
+            }
+            19 => {
+                entity.update(cx, |view, cx| view.open_center_git_graph(cx));
+            }
+            20 => {
+                if view.git_history_loading {
+                    return Ok(false);
+                }
+                let Some(head) = current_range_head(view) else {
+                    return Ok(false);
+                };
+                entity.update(cx, |view, cx| {
+                    assert!(view.open_branch_range_tab(
+                        "refs/heads/fixture-base".into(),
+                        head,
+                        None,
+                        cx
+                    ));
+                    self.range_first = view.active_branch_range_tab.unwrap();
+                });
+            }
+            21 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(_) = range_viewport(view, state.owner, false, false) else {
+                    return Ok(false);
+                };
+                require(
+                    state.selected == 0
+                        && state.snapshot.source_oid == fixture.base
+                        && state.snapshot.target_oid == fixture.target
+                        && state.snapshot.files.len() == 2,
+                    "range snapshot incorrect",
+                )?;
+                require(
+                    !state.full
+                        && !state.split
+                        && state.patch.full_deferred()
+                        && state.text.contains("NEEDLE")
+                        && !state.text.contains("dirty worktree"),
+                    "initial range projection incorrect",
+                )?;
+                entity.update(cx, |view, cx| {
+                    view.set_branch_range_mode(
+                        self.range_first,
+                        state.ticket,
+                        &state.patch,
+                        None,
+                        Some(true),
+                        cx,
+                    )
+                });
+            }
+            22 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if range_viewport(view, state.owner, false, true).is_none() {
+                    return Ok(false);
+                }
+                entity.update(cx, |view, cx| {
+                    view.set_branch_range_mode(
+                        self.range_first,
+                        state.ticket,
+                        &state.patch,
+                        Some(true),
+                        None,
+                        cx,
+                    )
+                });
+            }
+            23 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(0) {
+                    return Ok(false);
+                }
+                let Some(vp) = range_viewport(view, state.owner, true, true) else {
+                    return Ok(false);
+                };
+                let bounds = vp.horizontal.viewport_bounds();
+                if bounds.size.height < px(50.) || bounds.size.width < px(80.) {
+                    return Ok(false);
+                }
+                click(
+                    gpui::point(bounds.left() + px(65.), bounds.top() + px(32.)),
+                    window,
+                    cx,
+                );
+                key("ctrl-f", window, cx);
+            }
+            24 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(find) = range_find(view, state.owner) else {
+                    return Ok(false);
+                };
+                if !find.is_visible() || !find.input.focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                for letter in ["n", "e", "e", "d", "l", "e"] {
+                    key(letter, window, cx);
+                }
+            }
+            25 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(1) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (
+                    range_viewport(view, state.owner, true, true),
+                    range_find(view, state.owner),
+                ) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true) {
+                    return Ok(false);
+                }
+                require(
+                    vp.search_ranges(7, CompareFindLane::Left) == vec![(7..13, true)]
+                        && vp.search_ranges(7, CompareFindLane::Right) == vec![(7..13, true)],
+                    "range context highlight incorrect",
+                )?;
+                entity.update(cx, |view, cx| {
+                    view.set_branch_range_mode(
+                        self.range_first,
+                        state.ticket,
+                        &state.patch,
+                        None,
+                        Some(false),
+                        cx,
+                    )
+                });
+            }
+            26 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let (Some(vp), Some(find)) = (
+                    range_viewport(view, state.owner, true, false),
+                    range_find(view, state.owner),
+                ) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true) {
+                    return Ok(false);
+                }
+                require(
+                    find.input.focus_handle(cx).is_focused(window),
+                    "range mode switch lost search focus",
+                )?;
+                key("enter", window, cx);
+            }
+            27 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(8) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (
+                    range_viewport(view, state.owner, true, false),
+                    range_find(view, state.owner),
+                ) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("2/3".into(), true) {
+                    return Ok(false);
+                }
+                println!(
+                    "PASS pinned Branch Range all four layouts and native cross-page Ctrl+F/Enter"
+                );
+                self.range_cached_patch = Some(state.patch.clone());
+                let head = current_range_head(view).ok_or("missing current branch")?;
+                entity.update(cx, |view, cx| {
+                    assert!(view.open_branch_range_tab(
+                        "refs/heads/fixture-base".into(),
+                        head,
+                        None,
+                        cx
+                    ));
+                    self.range_second = view.active_branch_range_tab.unwrap();
+                });
+            }
+            28 => {
+                let Some(first) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(second) = range_state(view, self.range_second) else {
+                    return Ok(false);
+                };
+                let Some(vp) = range_viewport(view, second.owner, false, false) else {
+                    return Ok(false);
+                };
+                let Some(find) = range_find(view, second.owner) else {
+                    return Ok(false);
+                };
+                require(
+                    first.owner != second.owner
+                        && first.full
+                        && !first.split
+                        && !second.full
+                        && !second.split
+                        && !find.is_visible()
+                        && vp.search_count() == (0, 0),
+                    "range tabs shared mode or search state",
+                )?;
+                require(
+                    Arc::ptr_eq(&first.patch, self.range_cached_patch.as_ref().unwrap()),
+                    "first tab projection changed",
+                )?;
+                entity.update(cx, |view, cx| {
+                    view.focus_mixed_tab(
+                        &WorkbenchTabIdentity::GitBranchCompare(self.range_first),
+                        window,
+                        cx,
+                    )
+                });
+            }
+            29 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let (Some(vp), Some(find)) = (
+                    range_viewport(view, state.owner, true, false),
+                    range_find(view, state.owner),
+                ) else {
+                    return Ok(false);
+                };
+                if !find.is_visible()
+                    || find.search_summary(&vp, UiLocale::English) != ("2/3".into(), true)
+                {
+                    return Ok(false);
+                }
+                let bounds = state.files_scroll.0.borrow().base_handle.bounds();
+                let y = native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT * 1.5;
+                if bounds.size.height < px(y) || bounds.size.width < px(80.) {
+                    return Ok(false);
+                }
+                click(
+                    gpui::point(bounds.left() + px(50.), bounds.top() + px(y)),
+                    window,
+                    cx,
+                );
+            }
+            30 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.selected != 1 {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (
+                    range_viewport(view, state.owner, true, false),
+                    range_find(view, state.owner),
+                ) else {
+                    return Ok(false);
+                };
+                require(
+                    state.full
+                        && !state.split
+                        && state.text.contains("small unique")
+                        && !state.text.contains("NEEDLE")
+                        && !find.is_visible()
+                        && vp.search_count() == (0, 0),
+                    "range file selection leaked old search or mode",
+                )?;
+                let bounds = state.files_scroll.0.borrow().base_handle.bounds();
+                click(
+                    gpui::point(
+                        bounds.left() + px(50.),
+                        bounds.top() + px(native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT * 0.5),
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            31 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.selected != 0 {
+                    return Ok(false);
+                }
+                let Some(vp) = range_viewport(view, state.owner, true, false) else {
+                    return Ok(false);
+                };
+                require(
+                    Arc::ptr_eq(&state.patch, self.range_cached_patch.as_ref().unwrap())
+                        && state.patch.full_page.map(|p| p.page) == Some(8)
+                        && vp.search_count() == (0, 0),
+                    "range cache did not preserve page or retire old search",
+                )?;
+                println!("PASS independent pinned tabs, native file clicks, retained mode and cached page");
+                self.range_cached_patch = None;
+                entity.update(cx, |view, cx| {
+                    view.request_branch_range_page(
+                        self.range_first,
+                        state.ticket,
+                        &state.patch,
+                        0,
+                        false,
+                        cx,
+                    );
+                    view.close_mixed_tab(
+                        &WorkbenchTabIdentity::GitBranchCompare(self.range_first),
+                        cx,
+                    );
+                    view.close_mixed_tab(
+                        &WorkbenchTabIdentity::GitBranchCompare(self.range_second),
+                        cx,
+                    );
+                });
+            }
+            32 => {
+                if self.waited < 8 {
+                    return Ok(false);
+                }
+                require(
+                    view.git_branch_range_tabs.is_empty()
+                        && view
+                            .git_compare_find
+                            .keys()
+                            .all(|key| !matches!(key, CompareViewportOwner::BranchRange(_, _)))
+                        && view.git_compare_viewports.keys().all(|key| {
+                            !matches!(key.owner, CompareViewportOwner::BranchRange(_, _))
+                        }),
+                    "closed range retained state or late preview",
+                )?;
+                fixture.verify_untouched()?;
+                println!("PASS closed pinned range tabs retired preview/find/viewport state; Git unchanged");
             }
             _ => return Err("invalid smoke step".into()),
         }

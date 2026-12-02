@@ -44,6 +44,11 @@ impl Workbench {
                 }
             }
         }
+        if let CompareViewportOwner::BranchRange(instance, ticket) = key.owner {
+            if key.full && self.refresh_branch_range_paged_find(instance, ticket, &find, viewport, window, cx) {
+                return find;
+            }
+        }
         find.refresh(viewport, window, cx);
         find
     }
@@ -187,12 +192,12 @@ impl Workbench {
                 div().h(px(28.)).flex_shrink_0().flex().items_center()
                     .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
                     .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
-                        .child(if matches!(owner, CompareViewportOwner::Graph(_)) {
+                        .child(if matches!(owner, CompareViewportOwner::Graph(_) | CompareViewportOwner::BranchRange(_, _)) {
                             "Committed source \u{00b7} old"
                         } else { "Committed reference \u{00b7} old" }))
                     .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
                         .border_l_1().border_color(rgb(BORDER))
-                        .child(if matches!(owner, CompareViewportOwner::Graph(_)) {
+                        .child(if matches!(owner, CompareViewportOwner::Graph(_) | CompareViewportOwner::BranchRange(_, _)) {
                             "Committed target \u{00b7} new"
                         } else { "Current working file \u{00b7} new" })),
             )
