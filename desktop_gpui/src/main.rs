@@ -21,6 +21,7 @@ mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
+mod native_git_working_boundary_ui;
 use native_git_commit_ops_ui::GraphCommitTarget;
 use native_git_ref_menu_ui::GraphRefTarget;
 mod native_git_graph_ui;
@@ -94,7 +95,7 @@ use alera_gpui_desktop::file_search::WorkspaceFileIndex;
 use alera_gpui_desktop::git_actions::{
     GitActions, GitAmendPreview, GitCommitApplyKind,
     GitConflictChoice, GitConflictPlan,
-    GitUntrackedTrashCandidate, GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation,
+    GitUntrackedTrashCandidate, GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation, GitGraphWorkingOperation, GitGraphWorkingPlan,
 };
 use alera_gpui_desktop::git_branch_compare::{
     open_compared_original_snapshot, BranchFileComparison,
@@ -375,6 +376,7 @@ enum GitUiAction {
     Fetch,
     GraphRefMutation { scope: Option<String>, reference: String, expected: String, mutation: GitGraphRefMutation },
     ApplyGraphCommit(GitGraphCommitPlan, GitGraphArchiveSource),
+    GraphWorking(GitGraphWorkingPlan,String),
     GraphNamed { source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
     PullSelected(String),
     PushSelected(String),
@@ -4638,6 +4640,7 @@ impl Workbench {
             | GitUiAction::CommitPush(message)
             | GitUiAction::CommitSync(message) => Some(message.clone()),
             GitUiAction::Amend(preview) => Some(preview.replacement_message.clone()),
+            GitUiAction::GraphWorking(plan,message) if plan.operation==GitGraphWorkingOperation::Commit => Some(message.clone()),
             _ => None,
         };
         if unsaved_editors && !worktree_independent {
@@ -4737,6 +4740,7 @@ impl Workbench {
                         }
                         GitUiAction::GraphRefMutation { reference, expected, mutation, .. } => git.apply_graph_ref_mutation(&reference, &expected, &mutation),
                         GitUiAction::ApplyGraphCommit(plan, source) => git.apply_graph_commit_review(&plan,&source),
+                        GitUiAction::GraphWorking(plan,message) => git.apply_graph_working(&plan,&message),
                         GitUiAction::GraphNamed { source, operation, name } => git.apply_graph_named_operation(&source,&operation,&name),
                         GitUiAction::PullSelected(branch) => {
                             git.pull_branch_without_switch(&branch)

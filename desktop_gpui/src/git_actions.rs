@@ -80,6 +80,40 @@ pub struct GitGraphCommitPlan {
     pub fast_forward: bool,
 }
 
+/// Reviewed working-tree boundary actions; never a synthetic commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitGraphWorkingOperation {
+    Stash,
+    DiscardUnstaged,
+    Commit,
+}
+
+impl GitGraphWorkingOperation {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Stash => "Stash Tracked Changes",
+            Self::DiscardUnstaged => "Discard Unstaged Changes",
+            Self::Commit => "Commit Staged Changes",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitGraphWorkingFile {
+    pub path: PathBuf,
+    status: u32,
+    disk_blob: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitGraphWorkingPlan {
+    pub operation: GitGraphWorkingOperation,
+    pub head_ref: String,
+    pub head_oid: String,
+    pub index_tree: String,
+    pub files: Vec<GitGraphWorkingFile>,
+}
+
 /// Exact source for a committed archive, including annotated-tag identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitGraphArchiveSource {
@@ -863,6 +897,96 @@ impl GitActions {
                 let manager = crate::worktree_manager::WorktreeManager::discover(&self.root).map_err(|e|e.to_string())?;
                 let created = manager.create_at_commit(name,&oid.to_string()).map_err(|e|e.to_string())?;
                 Ok(format!("Created Worktree {} at {}; select it in Projects",created.display(),&oid.to_string()[..8]))
+            }
+        }
+    }
+
+    /// Snapshot the exact HEAD/index and selected tracked file bytes, with
+    /// no worktree or ref writes. Git objects created by write_tree are safe.
+    pub fn preview_graph_working(&self, operation: GitGraphWorkingOperation) -> Result<GitGraphWorkingPlan,String> {
+        use git2::Status;
+        use std::io::Read;
+        if self.repo.state()!=git2::RepositoryState::Clean {return Err("Finish the current Git operation first".into());}
+        let head=self.repo.head().map_err(|_|"Working-tree actions require an existing local HEAD")?;
+        if !head.is_branch() {return Err("Check out a local branch before using Graph working-tree actions".into());}
+        let current=head.peel_to_commit().map_err(|e|e.to_string())?;
+        let head_ref=head.name().map_err(|e|e.to_string())?.to_owned();
+        let mut index=self.repo.index().map_err(|e|e.to_string())?;
+        index.read(true).map_err(|e|e.to_string())?;
+        if index.has_conflicts() {return Err("Resolve index conflicts first".into());}
+        let index_oid=index.write_tree().map_err(|e|e.to_string())?;
+        let base=current.tree().map_err(|e|e.to_string())?;
+        let mut files=Vec::new();
+        if operation==GitGraphWorkingOperation::Commit {
+            let staged=self.repo.find_tree(index_oid).map_err(|e|e.to_string())?;
+            let diff=self.repo.diff_tree_to_tree(Some(&base),Some(&staged),None).map_err(|e|e.to_string())?;
+            for delta in diff.deltas() {
+                let path=delta.new_file().path().or_else(||delta.old_file().path()).ok_or("Cannot review staged path")?;
+                if path.to_str().is_none() || !path.components().all(|part|matches!(part,Component::Normal(_))) {return Err("Unsupported staged path".into());}
+                files.push(GitGraphWorkingFile{path:path.to_owned(),status:0,disk_blob:None});
+                if files.len()>120 {return Err("Graph review limited to 120 staged files; use Source Control".into());}
+            }
+        } else {
+            let mut options=StatusOptions::new();
+            options.include_untracked(false).include_ignored(false);
+            let statuses=self.repo.statuses(Some(&mut options)).map_err(|e|e.to_string())?;
+            let mut total=0u64;
+            for entry in statuses.iter() {
+                let status=entry.status();
+                if status.is_empty() || status==Status::WT_NEW || status==Status::IGNORED {continue;}
+                if operation==GitGraphWorkingOperation::DiscardUnstaged && !status.intersects(Status::WT_MODIFIED|Status::WT_DELETED|Status::WT_RENAMED|Status::WT_TYPECHANGE) {continue;}
+                if status.intersects(Status::CONFLICTED|Status::WT_NEW|Status::WT_RENAMED|Status::WT_TYPECHANGE|Status::INDEX_RENAMED|Status::INDEX_TYPECHANGE) {
+                    return Err("Unsupported tracked change; inspect the individual file in Source Control".into());
+                }
+                let path=PathBuf::from(entry.path().map_err(|_|"Non-Unicode Git path")?);
+                let path=self.relative(&path,true)?;
+                let mode=index.get_path(&path,0).map(|item|item.mode).or_else(||base.get_path(&path).ok().map(|item|item.filemode() as u32));
+                if !matches!(mode,Some(0o100644|0o100755)) {return Err("Only regular tracked files can be stashed or discarded here".into());}
+                if operation==GitGraphWorkingOperation::DiscardUnstaged && index.get_path(&path,0).is_none() {return Err("Discard requires a regular file in the index".into());}
+                let full=self.root.join(&path);
+                let disk_blob=match fs::symlink_metadata(&full) {
+                    Ok(meta) if meta.file_type().is_file()=>{
+                        let remaining=MAX_TRASH_BYTES.saturating_sub(total);
+                        if meta.len()>remaining {return Err("Graph working-tree review limited to 32 MiB; use Source Control".into());}
+                        let mut bytes=Vec::new();
+                        fs::File::open(&full).map_err(|e|e.to_string())?.take(remaining+1).read_to_end(&mut bytes).map_err(|e|e.to_string())?;
+                        if bytes.len() as u64!=meta.len() || bytes.len() as u64>remaining {return Err("File changed while preparing review".into());}
+                        total+=bytes.len() as u64;
+                        Some(Oid::hash_object(git2::ObjectType::Blob,&bytes).map_err(|e|e.to_string())?.to_string())
+                    }
+                    Ok(_)=>return Err("Non-regular tracked file cannot be reviewed".into()),
+                    Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,
+                    Err(e)=>return Err(e.to_string()),
+                };
+                files.push(GitGraphWorkingFile{path,status:status.bits() as u32,disk_blob});
+                if files.len()>120 {return Err("Graph working-tree review limited to 120 files; use Source Control".into());}
+            }
+        }
+        files.sort_by(|a,b|a.path.cmp(&b.path));
+        if files.is_empty(){return Err(match operation{GitGraphWorkingOperation::Commit=>"No staged changes; stage files in Source Control first",GitGraphWorkingOperation::Stash=>"No tracked changes to stash",GitGraphWorkingOperation::DiscardUnstaged=>"No tracked unstaged changes to discard"}.into());}
+        if operation!=GitGraphWorkingOperation::DiscardUnstaged {self.repo.signature().map_err(|_|"Configure Git user.name and user.email first")?;}
+        Ok(GitGraphWorkingPlan{operation,head_ref,head_oid:current.id().to_string(),index_tree:index_oid.to_string(),files})
+    }
+
+    pub fn apply_graph_working(&mut self, plan: &GitGraphWorkingPlan, message: &str) -> Result<String,String> {
+        if self.preview_graph_working(plan.operation)?!=*plan {return Err("Working-tree review is stale; inspect and confirm again".into());}
+        match plan.operation {
+            GitGraphWorkingOperation::Stash=>self.stash_tracked_changes(),
+            GitGraphWorkingOperation::DiscardUnstaged=>{
+                let paths=plan.files.iter().map(|file|file.path.clone()).collect::<Vec<_>>();
+                self.discard_unstaged_tracked(&paths).map(|count|format!("Restored {count} reviewed unstaged tracked file(s); index and untracked files kept"))
+            }
+            GitGraphWorkingOperation::Commit=>{
+                let message=message.trim();
+                if message.is_empty() || message.len()>4096 || message.contains('\0'){return Err("Enter a nonempty commit message (up to 4096 bytes)".into());}
+                let previous=self.graph_commit_oid(&plan.head_oid)?;
+                let parent=self.repo.find_commit(previous).map_err(|e|e.to_string())?;
+                let tree=self.repo.find_tree(Oid::from_str(&plan.index_tree).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                let signature=self.repo.signature().map_err(|e|e.to_string())?;
+                let oid=self.repo.commit(None,&signature,&signature,message,&tree,&[&parent]).map_err(|e|e.to_string())?;
+                if self.preview_graph_working(plan.operation)?!=*plan {return Err("Staged review changed; no ref moved".into());}
+                git_in_dir(&self.root,&["update-ref","-m","Alera reviewed Graph commit",&plan.head_ref,&oid.to_string(),&plan.head_oid]).map_err(|_|"Reviewed branch changed or ref is locked; no commit ref moved".to_owned())?;
+                Ok(format!("Committed {} reviewed staged files as {}",plan.files.len(),&oid.to_string()[..8]))
             }
         }
     }
@@ -2155,6 +2279,7 @@ impl GitActions {
             return Err("Resolve merge conflicts before discarding tracked edits".into());
         }
         let mut arguments = vec![
+            "--literal-pathspecs".to_owned(),
             "restore".to_owned(),
             "--worktree".to_owned(),
             "--".to_owned(),
@@ -3240,6 +3365,81 @@ mod tests {
         assert_eq!(fs::read(repo.path().join("index")).unwrap(),index);
         assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"dirty primary");
         assert!(actions.apply_graph_named_operation(&source,&GitGraphNamedOperation::Worktree,"graph/worktree").is_err());
+    }
+
+
+    #[test]
+    fn graph_working_discard_rechecks_exact_bytes_and_preserves_staging() {
+        let (_dir,mut actions,_first,head)=soft_reset_fixture();
+        fs::write(actions.root.join("a.txt"),"staged content").unwrap();
+        actions.stage_file(Path::new("a.txt")).unwrap();
+        fs::write(actions.root.join("a.txt"),"reviewed work edit").unwrap();
+        fs::write(actions.root.join("untracked.txt"),"keep").unwrap();
+        let plan=actions.preview_graph_working(GitGraphWorkingOperation::DiscardUnstaged).unwrap();
+        assert_eq!(plan.files.len(),1);
+        let index=fs::read(actions.repo.path().join("index")).unwrap();
+        fs::write(actions.root.join("a.txt"),"changed after review").unwrap();
+        assert!(actions.apply_graph_working(&plan,"").is_err());
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"changed after review");
+        fs::write(actions.root.join("a.txt"),"reviewed work edit").unwrap();
+        actions.apply_graph_working(&plan,"").unwrap();
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"staged content");
+        assert_eq!(fs::read_to_string(actions.root.join("untracked.txt")).unwrap(),"keep");
+        assert_eq!(actions.repo.head().unwrap().target(),Some(head));
+        let mut idx=actions.repo.index().unwrap();idx.read(true).unwrap();
+        assert_eq!(idx.write_tree().unwrap().to_string(),plan.index_tree);
+        assert!(!index.is_empty());
+    }
+
+    #[test]
+    fn graph_working_commit_is_exact_staged_tree_and_preserves_unstaged_bytes() {
+        let (_dir,mut actions,_first,head)=soft_reset_fixture();
+        actions.repo.config().unwrap().set_str("user.name","Fixture").unwrap();
+        actions.repo.config().unwrap().set_str("user.email","fixture@example.invalid").unwrap();
+        fs::write(actions.root.join("a.txt"),"staged original").unwrap();
+        actions.stage_file(Path::new("a.txt")).unwrap();
+        let plan=actions.preview_graph_working(GitGraphWorkingOperation::Commit).unwrap();
+        fs::write(actions.root.join("a.txt"),"other staged bytes").unwrap();
+        actions.stage_file(Path::new("a.txt")).unwrap();
+        assert!(actions.apply_graph_working(&plan,"reviewed commit").is_err());
+        assert_eq!(actions.repo.head().unwrap().target(),Some(head));
+        fs::write(actions.root.join("a.txt"),"staged original").unwrap();
+        actions.stage_file(Path::new("a.txt")).unwrap();
+        fs::write(actions.root.join("a.txt"),"unstaged after review").unwrap();
+        fs::write(actions.root.join("untracked.txt"),"keep").unwrap();
+        actions.apply_graph_working(&plan,"reviewed commit").unwrap();
+        let commit=actions.repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(commit.parent_id(0).unwrap(),head);
+        assert_eq!(commit.tree_id().to_string(),plan.index_tree);
+        let blob=commit.tree().unwrap().get_path(Path::new("a.txt")).unwrap().id();
+        assert_eq!(actions.repo.find_blob(blob).unwrap().content(),b"staged original");
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"unstaged after review");
+        assert_eq!(fs::read_to_string(actions.root.join("untracked.txt")).unwrap(),"keep");
+    }
+
+    #[test]
+    fn graph_working_stash_refuses_stale_plan_and_saves_tracked_only() {
+        let (_dir,mut actions,_first,head)=soft_reset_fixture();
+        actions.repo.config().unwrap().set_str("user.name","Fixture").unwrap();
+        actions.repo.config().unwrap().set_str("user.email","fixture@example.invalid").unwrap();
+        fs::write(actions.root.join("a.txt"),"staged content").unwrap();
+        actions.stage_file(Path::new("a.txt")).unwrap();
+        fs::write(actions.root.join("a.txt"),"unstaged content").unwrap();
+        fs::write(actions.root.join("untracked.txt"),"keep").unwrap();
+        let plan=actions.preview_graph_working(GitGraphWorkingOperation::Stash).unwrap();
+        fs::write(actions.root.join("a.txt"),"new edit").unwrap();
+        assert!(actions.apply_graph_working(&plan,"").is_err());
+        assert!(actions.repo.find_reference("refs/stash").is_err());
+        fs::write(actions.root.join("a.txt"),"unstaged content").unwrap();
+        actions.apply_graph_working(&plan,"").unwrap();
+        assert_eq!(actions.repo.head().unwrap().target(),Some(head));
+        assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"after");
+        assert_eq!(fs::read_to_string(actions.root.join("untracked.txt")).unwrap(),"keep");
+        let stash=actions.repo.find_reference("refs/stash").unwrap().peel_to_commit().unwrap();
+        let blob=stash.tree().unwrap().get_path(Path::new("a.txt")).unwrap().id();
+        assert_eq!(actions.repo.find_blob(blob).unwrap().content(),b"unstaged content");
+        let staged=stash.parent(1).unwrap().tree().unwrap().get_path(Path::new("a.txt")).unwrap().id();
+        assert_eq!(actions.repo.find_blob(staged).unwrap().content(),b"staged content");
     }
 
     #[test]
