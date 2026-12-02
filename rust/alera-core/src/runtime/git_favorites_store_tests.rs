@@ -298,3 +298,52 @@ async fn project_identity_validation_prevents_cross_project_or_nested_scope_leak
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn scoped_favorites_resolve_actual_repo_and_bind_cas_to_exact_classic_scope(){
+    let temp=tempfile::tempdir().unwrap();
+    let root=temp.path().join("root");
+    let nested=root.join("nested").join("repo");
+    let directory=nested.join("src");
+    let ordinary=root.join("ordinary");
+    let rogue=temp.path().join("rogue");
+    for path in [&directory,&ordinary,&rogue]{fs::create_dir_all(path).unwrap();}
+    let _main=git2::Repository::init(&root).unwrap();
+    let _sub=git2::Repository::init(&nested).unwrap();
+    let _rogue=git2::Repository::init(&rogue).unwrap();
+    let store=RuntimeStore::open(&temp.path().join("store")).await.unwrap();
+    store.upsert_project(project("p",&root)).await.unwrap();
+    let main_key=json!(["p",null]).to_string();
+    let nested_key=json!(["p","nested/repo"]).to_string();
+    let root=root.to_str().unwrap();
+    store.git_favorites_seed_classic(&json!({main_key.clone():["main"],nested_key.clone():["sub"]})).await.unwrap();
+    let ordinary=store.git_favorites_for_directory(root,Some("ordinary")).await.unwrap();
+    assert_eq!(ordinary["scopeKey"],main_key);
+    let nested=store.git_favorites_for_directory(root,Some("nested/repo/src")).await.unwrap();
+    assert_eq!(nested["scopeKey"],nested_key);
+    assert_eq!(nested["branches"],json!(["sub"]));
+    assert!(store.git_favorites_cas_for_directory(root,"nested/repo/src",&main_key,&list(&["sub"]),&list(&["wrong"])).await.is_err());
+    assert!(store.git_favorites_cas_for_directory(root,"nested/repo/src",&nested_key,&[],&list(&["stale"])).await.is_err());
+    let changed=store.git_favorites_cas_for_directory(root,"nested/repo/src",&nested_key,&list(&["sub"]),&list(&["sub","refs/remotes/origin/topic"])).await.unwrap();
+    assert_eq!(changed["scopeKey"],nested_key);
+    assert_eq!(store.git_favorites_for_workspace(root).await.unwrap()["branches"],json!(["main"]));
+    for path in ["../rogue","nested/../ordinary","nested//repo","nested\\repo","nested/repo/","missing","/absolute"]{
+        assert!(store.git_favorites_for_directory(root,Some(path)).await.is_err(),"accepted {path}");
+    }
+    #[cfg(unix)]{
+        std::os::unix::fs::symlink(&rogue,Path::new(root).join("escape")).unwrap();
+        std::os::unix::fs::symlink(Path::new(root).join("nested/repo"),Path::new(root).join("alias")).unwrap();
+        for path in ["escape","alias"]{
+            assert!(store.git_favorites_for_directory(root,Some(path)).await.is_err(),"accepted alias {path}");
+        }
+    }
+    let folder=temp.path().join("folder");
+    fs::create_dir_all(folder.join("repo")).unwrap();
+    let _folder_repo=git2::Repository::init(folder.join("repo")).unwrap();
+    let mut folder_project=project("folder",&folder);
+    folder_project.kind=ProjectKind::Folder;
+    store.upsert_project(folder_project).await.unwrap();
+    let folder=folder.to_str().unwrap();
+    assert!(store.git_favorites_for_workspace(folder).await.is_err());
+    assert_eq!(store.git_favorites_for_directory(folder,Some("repo")).await.unwrap()["scopeKey"],json!(["folder","repo"]).to_string());
+}

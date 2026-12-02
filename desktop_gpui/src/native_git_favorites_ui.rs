@@ -1,150 +1,250 @@
 //! Rust Host-owned Git favorites for GPUI Git Graph.
-//! Never replace Host data with preview JSON, never block GPUI on CLI I/O.
 use super::*;
+use alera_gpui_desktop::runtime_bridge::{parse_workspace_git_favorites,WorkspaceGitFavorites};
+use alera_gpui_desktop::git_history::ScopedGitFavorites;
+
+/// Never rebase a stale UI toggle on top of a different client's edit.
+fn review_favorite_write(observed:&WorkspaceGitFavorites,scope:&str,expected:&[String])->std::io::Result<()>{
+    if observed.scope_key!=scope || observed.branches!=expected{
+        return Err(std::io::Error::other("Git favorites changed in another frontend; refresh and retry"));
+    }
+    Ok(())
+}
 
 impl Workbench {
-    pub(super) fn refresh_shared_git_favorites(&mut self, cx: &mut Context<Self>) {
-        if self.git_favorites_busy {
-            return;
-        }
-        if self.runtime_bridge.is_none() {
-            self.runtime_bridge = RuntimeCliBridge::discover().ok();
-        }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            self.git_history_error = Some("Git favorites need the existing Rust Host/CLI".into());
-            cx.notify();
-            return;
-        };
-        let store = self.session_store.clone();
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.git_favorites_busy = true;
-        self.git_favorites_last_refresh = Instant::now();
-        self.git_favorites_request = self.git_favorites_request.wrapping_add(1);
-        let request = self.git_favorites_request;
-        cx.spawn(async move |view, cx| {
-            let query_root = root.clone();
-            let result = cx
-                .background_spawn(async move {
-                    // Unlike an explicit saved [], an absent Native snapshot
-                    // must not establish an empty Host tombstone and suppress
-                    // a delayed Classic first-time Drift import.
-                    match store {
-                        Some(store) if store.has_legacy_git_favorites(&query_root)? => {
-                            let legacy = store.load_git_favorites(&query_root)?;
-                            bridge.git_favorites_seed_native(&query_root, &legacy)
-                        }
-                        _ => bridge.git_favorites_for_workspace(&query_root),
-                    }
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation
-                    || view.git_favorites_request != request
-                    || view.model.root() != root.as_path()
-                {
-                    return;
-                }
-                view.git_favorites_busy = false;
-                match result {
-                    Ok(snapshot) => {
-                        match serde_json::from_value::<Vec<String>>(snapshot["branches"].clone()) {
-                            Ok(branches) => {
-                                if view.git_history_options.favorites != branches {
-                                    view.git_history_options.favorites = branches;
-                                    if view.git_history_open {
-                                        view.refresh_git_history(cx);
-                                    }
-                                }
-                            }
-                            Err(_) => view
-                                .model
-                                .set_status("Host returned malformed Git favorites; unchanged"),
-                        }
-                    }
-                    Err(error) => view.model.set_status(format!(
-                        "Git favorites not synchronized; Rust Host unavailable: {error}"
-                    )),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+    pub(super) fn can_edit_root_git_favorites(&self)->bool{
+        !self.git_favorites_busy && self.git_favorites_scope.is_some() && self.runtime_bridge.is_some()
     }
 
-    pub(super) fn persist_shared_git_favorite(&mut self, branch: String, cx: &mut Context<Self>) {
-        if self.git_favorites_busy {
-            self.model
-                .set_status("Git favorites are syncing; retry the star click");
-            cx.notify();
-            return;
-        }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model
-                .set_status("Cannot save Git favorites without Rust Host");
-            cx.notify();
-            return;
-        };
-        let expected = self.git_history_options.favorites.clone();
-        let mut next = expected.clone();
-        if let Some(index) = next.iter().position(|name| name == &branch) {
-            next.remove(index);
-        } else {
-            next.push(branch);
-        }
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.git_favorites_busy = true;
-        self.git_favorites_last_refresh = Instant::now();
-        self.git_favorites_request = self.git_favorites_request.wrapping_add(1);
-        let request = self.git_favorites_request;
-        cx.spawn(async move |view, cx| {
-            let query_root = root.clone();
-            let result = cx
-                .background_spawn(async move {
-                    bridge.git_favorites_compare_and_set(&query_root, &expected, &next)
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation
-                    || view.git_favorites_request != request
-                    || view.model.root() != root.as_path()
-                {
-                    return;
+    pub(super) fn can_edit_graph_git_favorites(&self)->bool{
+        if self.git_history_options.git_diff_root.is_none(){return self.can_edit_root_git_favorites();}
+        !self.git_favorites_busy && self.runtime_bridge.is_some()
+            && !self.git_history_loading
+            && self.git_history_options.active_scoped_favorites().is_some_and(|scope|scope.confirmed
+                && self.git_history.as_ref().is_some_and(|history|history.repository_relative_root.as_ref()==Some(&scope.relative_root)))
+    }
+
+    fn update_graph_favorite_flags(&mut self,previous:&[String],cx:&mut Context<Self>){
+        let favorites=self.git_history_options.graph_favorites().to_vec();
+        if favorites!=previous{
+            // Only a favorites-rooted walk must be reloaded. Cosmetic
+            // updates retain both viewport and the pending comparison base.
+            if self.git_history_options.favorites_only || self.git_history_loading{
+                if self.git_history_open{self.refresh_git_history(cx);}
+            }else if let Some(history)=self.git_history.as_mut(){
+                for row in &mut history.branches{
+                    let key=if row.remote{format!("refs/remotes/{}",row.name)}else{row.name.clone()};
+                    row.favorite=favorites.contains(&key);
                 }
-                view.git_favorites_busy = false;
-                match result {
-                    Ok(snapshot) => {
-                        match serde_json::from_value::<Vec<String>>(snapshot["branches"].clone()) {
-                            Ok(branches) => {
-                                view.git_history_options.favorites = branches;
-                                view.model
-                                    .set_status("Git favorites saved in Rust Runtime Host");
-                                if view.git_history_open {
-                                    view.refresh_git_history(cx);
-                                }
-                            }
-                            Err(_) => {
-                                view.model.set_status("Git favorites readback invalid");
-                                view.refresh_shared_git_favorites(cx);
-                            }
+                history.branches.sort_by(|a,b|b.current.cmp(&a.current).then(b.favorite.cmp(&a.favorite)).then_with(||a.name.cmp(&b.name)));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Install only a reply still addressed to the active workspace and
+    /// directory. The actual history snapshot independently confirms the
+    /// Git repository before any scoped star can be clicked.
+    fn install_favorite_reply(&mut self,directory:Option<&str>,snapshot:WorkspaceGitFavorites){
+        if directory.is_none(){
+            self.git_favorites_scope=Some(snapshot.scope_key.clone());
+            self.git_history_options.favorites=snapshot.branches.clone();
+            if let Some(scoped)=self.git_history_options.scoped_favorites.as_mut(){
+                if scoped.scope_key==snapshot.scope_key{
+                    scoped.branches=snapshot.branches;
+                }
+            }
+        }else if self.git_history_options.git_diff_root.as_deref()==directory{
+            if self.git_favorites_scope.as_ref()==Some(&snapshot.scope_key){
+                self.git_history_options.favorites=snapshot.branches.clone();
+            }
+            // If a directory was replaced while the Host read was in flight,
+            // do not decorate the previously loaded repository with new pins.
+            if !self.git_history_loading && self.git_history.as_ref().is_some_and(|history|
+                history.repository_relative_root.as_ref()!=Some(&snapshot.relative_root)){
+                self.git_history_options.scoped_favorites=None;
+                return;
+            }
+            self.git_history_options.scoped_favorites=Some(ScopedGitFavorites{
+                directory:directory.unwrap().to_owned(),relative_root:snapshot.relative_root,
+                scope_key:snapshot.scope_key,branches:snapshot.branches,confirmed:true,
+            });
+        }
+    }
+
+    fn invalidate_favorite_reply(&mut self,directory:Option<&str>){
+        if directory.is_none(){self.git_favorites_scope=None;}
+        else if let Some(scoped)=self.git_history_options.scoped_favorites.as_mut(){
+            if Some(scoped.directory.as_str())==directory{scoped.confirmed=false;}
+        }
+    }
+
+    pub(super) fn poll_shared_git_favorites_if_due(&mut self,cx:&mut Context<Self>){
+        let seconds=if self.git_history_open || self.git_branch_picker_mode.is_some(){2}else{15};
+        if self.git_favorites_last_refresh.elapsed()>=Duration::from_secs(seconds){
+            self.refresh_shared_git_favorites(cx);
+        }
+    }
+
+    pub(super) fn refresh_shared_git_favorites(&mut self,cx:&mut Context<Self>){
+        if self.git_favorites_busy{return;}
+        self.git_favorites_last_refresh=Instant::now();
+        let directory=if self.git_history_open{self.git_history_options.git_diff_root.clone()}else{None};
+        self.git_favorites_last_directory=directory.clone();
+        // The opt-in Workbench fixture must never discover a real user's
+        // Host when the isolated test bridge is absent.
+        if self.runtime_bridge.is_none(){
+            #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+            if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){return;}
+            self.runtime_bridge=RuntimeCliBridge::discover().ok();
+        }
+        let Some(bridge)=self.runtime_bridge.clone()else{
+            self.invalidate_favorite_reply(None);
+            self.invalidate_favorite_reply(directory.as_deref());
+            cx.notify();return;
+        };
+        let store=self.session_store.clone();
+        let root=self.model.root().to_path_buf();
+        let generation=self.workspace_generation;
+        self.git_favorites_busy=true;
+        self.git_favorites_request=self.git_favorites_request.wrapping_add(1);
+        let request=self.git_favorites_request;
+        cx.spawn(async move |view,cx|{
+            let query_root=root.clone();
+            let query_directory=directory.clone();
+            let (root_result,scoped_result)=cx.background_spawn(async move{
+                let root_result=(||{
+                    let snapshot=match store{
+                        Some(store) if store.has_legacy_git_favorites(&query_root)?=>{
+                            let legacy=store.load_git_favorites(&query_root)?;
+                            bridge.git_favorites_seed_native(&query_root,&legacy)
+                        }
+                        _=>bridge.git_favorites_for_workspace(&query_root),
+                    }?;
+                    parse_workspace_git_favorites(&snapshot)
+                })();
+                // A folder project may have no root Git repository. Its
+                // scoped request is independent of root discovery failure.
+                let scoped_result=query_directory.as_deref().map(|dir|bridge.git_favorites_for_directory(&query_root,dir));
+                (root_result,scoped_result)
+            }).await;
+            view.update(cx,|view,cx|{
+                if view.workspace_generation!=generation || view.git_favorites_request!=request || view.model.root()!=root.as_path(){return;}
+                view.git_favorites_busy=false;
+                let previous=view.git_history_options.graph_favorites().to_vec();
+                let root_error=match root_result{
+                    Ok(snapshot)=>{view.install_favorite_reply(None,snapshot);None}
+                    Err(error)=>{view.invalidate_favorite_reply(None);Some(error)}
+                };
+                let scoped_current=view.git_history_options.git_diff_root==directory;
+                if scoped_current{
+                    match scoped_result{
+                        Some(Ok(snapshot))=>view.install_favorite_reply(directory.as_deref(),snapshot),
+                        Some(Err(error))=>{
+                            view.invalidate_favorite_reply(directory.as_deref());
+                            view.model.set_status(format!("Scoped Git favorites unavailable: {error}"));
+                        }
+                        None=>if let Some(error)=root_error{
+                            view.model.set_status(format!("Git favorites not synchronized: {error}"));
                         }
                     }
-                    Err(error) => {
-                        view.model.set_status(format!(
-                            "Git favorites conflict or Host offline; refreshing: {error}"
-                        ));
+                }
+                view.update_graph_favorite_flags(&previous,cx);
+                if view.git_history_open && view.git_history_options.git_diff_root!=view.git_favorites_last_directory{
+                    view.refresh_shared_git_favorites(cx);
+                }
+            }).ok();
+        }).detach();
+    }
+
+    pub(super) fn persist_shared_git_favorite(&mut self,branch:String,cx:&mut Context<Self>){
+        if !self.can_edit_graph_git_favorites(){
+            self.model.set_status("Git favorites scope not synchronized; refresh and retry");
+            cx.notify();return;
+        }
+        let directory=self.git_history_options.git_diff_root.clone();
+        self.persist_git_favorite_in_scope(branch,directory,cx);
+    }
+
+    /// Source Control's local branch picker always refers to the root.
+    pub(super) fn persist_root_git_favorite(&mut self,branch:String,cx:&mut Context<Self>){
+        if !self.can_edit_root_git_favorites(){
+            self.model.set_status("Root Git favorites not synchronized; refresh and retry");
+            cx.notify();return;
+        }
+        self.persist_git_favorite_in_scope(branch,None,cx);
+    }
+
+    fn persist_git_favorite_in_scope(&mut self,branch:String,directory:Option<String>,cx:&mut Context<Self>){
+        let Some(bridge)=self.runtime_bridge.clone()else{return;};
+        let observed=if let Some(dir)=directory.as_deref(){
+            self.git_history_options.active_scoped_favorites().filter(|scope|scope.directory==dir)
+                .map(|scope|(scope.scope_key.clone(),scope.branches.clone()))
+        }else{
+            self.git_favorites_scope.clone().map(|scope|(scope,self.git_history_options.favorites.clone()))
+        };
+        let Some((scope,expected))=observed else{return;};
+        let ambiguous=branch.starts_with("refs/remotes/") && if directory.is_some(){
+            self.git_history.as_ref().is_some_and(|history|history.branches.iter().any(|row|!row.remote && row.name==branch))
+        }else{self.git_local_branches.contains(&branch)};
+        if ambiguous{
+            self.model.set_status("Ambiguous local/remote favorite name; cannot safely save");
+            cx.notify();return;
+        }
+        let mut next=expected.clone();
+        if let Some(index)=next.iter().position(|name|name==&branch){next.remove(index);}
+        else{next.push(branch);}
+        if next.len()>80{
+            self.model.set_status("Shared favorites support at most 80 branches");
+            cx.notify();return;
+        }
+        let root=self.model.root().to_path_buf();
+        let generation=self.workspace_generation;
+        self.git_favorites_busy=true;
+        self.git_favorites_last_refresh=Instant::now();
+        self.git_favorites_request=self.git_favorites_request.wrapping_add(1);
+        let request=self.git_favorites_request;
+        cx.spawn(async move |view,cx|{
+            let query_root=root.clone();
+            let query_directory=directory.clone();
+            let result=cx.background_spawn(async move{
+                let saved=if let Some(dir)=query_directory.as_deref(){
+                    let current=bridge.git_favorites_for_directory(&query_root,dir)?;
+                    review_favorite_write(&current,&scope,&expected)?;
+                    bridge.git_favorites_cas_for_directory(&query_root,dir,&scope,&expected,&next)?
+                }else{
+                    let current=parse_workspace_git_favorites(&bridge.git_favorites_for_workspace(&query_root)?)?;
+                    review_favorite_write(&current,&scope,&expected)?;
+                    parse_workspace_git_favorites(&bridge.git_favorites_compare_and_set(&query_root,&expected,&next)?)?
+                };
+                review_favorite_write(&saved,&scope,&next)?;
+                Ok::<_,std::io::Error>(saved)
+            }).await;
+            view.update(cx,|view,cx|{
+                if view.workspace_generation!=generation || view.git_favorites_request!=request || view.model.root()!=root.as_path(){return;}
+                view.git_favorites_busy=false;
+                let previous=view.git_history_options.graph_favorites().to_vec();
+                match result{
+                    Ok(snapshot)=>{
+                        view.install_favorite_reply(directory.as_deref(),snapshot);
+                        view.update_graph_favorite_flags(&previous,cx);
+                        view.model.set_status("Git favorites saved in Rust Runtime Host");
+                    }
+                    Err(error)=>{
+                        view.invalidate_favorite_reply(directory.as_deref());
+                        view.model.set_status(format!("Git favorites conflict or Host offline; refreshing: {error}"));
                         view.refresh_shared_git_favorites(cx);
                     }
                 }
+                if view.git_history_open && view.git_history_options.git_diff_root!=view.git_favorites_last_directory{
+                    view.refresh_shared_git_favorites(cx);
+                }
                 cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+            }).ok();
+        }).detach();
     }
 }
+
 
 fn renamed_favorite_keys(current: &[String], old: &str, new: &str) -> Vec<String> {
     if old == new || !current.iter().any(|name|name == old) {return current.to_vec();}
@@ -181,7 +281,7 @@ pub(super) fn migrate_renamed_git_favorite(
     store: Option<PreviewSessionStore>, old: &str, new: &str,
 ) -> Result<(Vec<String>,bool),String> {
     let bridge=bridge.or_else(||RuntimeCliBridge::discover().ok()).ok_or("Rust Host unavailable")?;
-    let decode=|snapshot:serde_json::Value|serde_json::from_value::<Vec<String>>(snapshot["branches"].clone()).map_err(|_|"Malformed Host favorites readback".to_owned());
+    let decode=|snapshot:serde_json::Value|parse_workspace_git_favorites(&snapshot).map(|value|value.branches).map_err(|error|error.to_string());
     rename_favorite_snapshot(old,new,||{
         let snapshot=match store {
             Some(store) if store.has_legacy_git_favorites(root).map_err(|e|e.to_string())?=>{
@@ -199,6 +299,13 @@ pub(super) fn migrate_renamed_git_favorite(
 #[cfg(test)]
 mod rename_tests {
     use super::*;
+    #[test]
+    fn review_write_rejects_other_scope_and_changed_classic_selection(){
+        let observed=WorkspaceGitFavorites{scope_key:"[\"p\",null]".into(),relative_root:None,branches:vec!["main".into()]};
+        assert!(review_favorite_write(&observed,"[\"p\",null]",&["main".into()]).is_ok());
+        assert!(review_favorite_write(&observed,"[\"other\",null]",&["main".into()]).is_err());
+        assert!(review_favorite_write(&observed,"[\"p\",null]",&[]).is_err());
+    }
     #[test]
     fn rename_keeps_unrelated_remote_pins_and_deduplicates_new_name() {
         let current=vec!["old".into(),"refs/remotes/origin/old".into(),"other".into()];

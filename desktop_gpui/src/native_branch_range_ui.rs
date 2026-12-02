@@ -157,7 +157,7 @@ impl Workbench {
             if !row.name.to_lowercase().contains(&needle) && !key.to_lowercase().contains(&needle) { return None; }
             Some(FavoriteBranchRow {
                 branch: BranchPickerRow { name: row.name.clone(), remote: row.remote, label: branch_label(&key) },
-                current: &key == active, favorite: self.git_history_options.favorites.contains(&if row.remote { key } else { row.name.clone() }),
+                current: &key == active, favorite: self.git_history_options.graph_favorites().contains(&if row.remote { key } else { row.name.clone() }),
             })
         }).collect::<Vec<_>>();
         let matched_count = matched.len();

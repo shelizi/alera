@@ -138,9 +138,59 @@ pub struct GitTagRow {
     pub object_oid: String,
 }
 
+/// Exact, locally fetched tracking comparison for display-only boundaries.
+/// No fetch, worktree reads or writes are needed to paint these nodes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitGraphTracking {
+    pub head_oid: String,
+    pub upstream_ref: String,
+    pub upstream_oid: String,
+    pub merge_base: String,
+    pub ahead: usize,
+    pub behind: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitGraphBoundaryKind { Incoming, Outgoing }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitGraphBoundary {
+    pub kind: GitGraphBoundaryKind,
+    pub anchor_oid: String,
+    pub count: usize,
+    pub reference: String,
+}
+
+impl GitGraphBoundary {
+    pub fn label(&self) -> &'static str {
+        match self.kind {
+            GitGraphBoundaryKind::Incoming => "Incoming Changes",
+            GitGraphBoundaryKind::Outgoing => "Outgoing Changes",
+        }
+    }
+}
+
+fn local_graph_tracking(repo:&Repository) -> Option<GitGraphTracking> {
+    let head=repo.head().ok()?;
+    if !head.is_branch(){return None;}
+    let head_oid=head.target()?;
+    let local=repo.find_branch(head.shorthand().ok()?,BranchType::Local).ok()?;
+    let upstream=local.upstream().ok()?;
+    let reference=upstream.get();
+    let upstream_ref=reference.name().ok()?.to_owned();
+    // Do not use symbolic aliases or an arbitrary same-named ref.
+    let upstream_oid=reference.target()?;
+    let (ahead,behind)=repo.graph_ahead_behind(head_oid,upstream_oid).ok()?;
+    if ahead==0 && behind==0 {return None;}
+    let merge_base=repo.merge_base(head_oid,upstream_oid).ok()?;
+    Some(GitGraphTracking{head_oid:head_oid.to_string(),upstream_ref,upstream_oid:upstream_oid.to_string(),merge_base:merge_base.to_string(),ahead,behind})
+}
+
 #[derive(Debug, Clone)]
 pub struct GitHistorySnapshot {
     pub current: String,
+    /// Some(None) is the workspace root; None means repo is outside it.
+    pub repository_relative_root: Option<Option<String>>,
     pub branches: Vec<GitBranchRow>,
     pub tags: Vec<GitTagRow>,
     pub remotes: Vec<String>,
@@ -154,10 +204,21 @@ pub struct GitHistorySnapshot {
     /// Target OID for *display-only* graph collapse. May be absent when the
     /// target was deleted or this history perspective is not all branches.
     pub merged_target_oid: Option<String>,
+    pub tracking: Option<GitGraphTracking>,
 }
 
-/// Native-owned Git Graph selection. Favorites belong to independent Native
-/// state, never to the Flutter edition or to the repository's Git config.
+/// A Host-confirmed snapshot bound to both the requested directory and the
+/// actual repository root. Root favorites are retained independently.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct ScopedGitFavorites{
+    pub directory:String,
+    pub relative_root:Option<String>,
+    pub scope_key:String,
+    pub branches:Vec<String>,
+    pub confirmed:bool,
+}
+
+/// Native-owned Git Graph selection, with separate Host-owned favorites.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GitHistoryOptions {
     pub all_branches: bool,
@@ -167,6 +228,7 @@ pub struct GitHistoryOptions {
     pub max_commits: usize,
     pub selected_ref: Option<String>,
     pub favorites: Vec<String>,
+    pub scoped_favorites:Option<ScopedGitFavorites>,
     /// Native read-only equivalent of Classic's three merged-branch modes.
     pub merged_visibility: GitMergedBranchVisibility,
     /// Exact local branch name or refs/remotes/* of the merge target;
@@ -179,6 +241,69 @@ pub struct GitHistoryOptions {
     /// Explicit background search across reachable history; ordinary typing
     /// in the Graph box continues to filter only loaded rows.
     pub search_query: Option<String>,
+}
+
+impl GitHistoryOptions {
+    pub fn active_scoped_favorites(&self)->Option<&ScopedGitFavorites>{
+        self.scoped_favorites.as_ref().filter(|scope|self.git_diff_root.as_deref()==Some(scope.directory.as_str()))
+    }
+    pub fn supports_shared_favorites(&self)->bool{
+        self.git_diff_root.is_none() || self.active_scoped_favorites().is_some()
+    }
+
+    pub fn graph_favorites(&self)->&[String]{
+        if self.git_diff_root.is_none(){&self.favorites}
+        else{self.active_scoped_favorites().map(|scope|scope.branches.as_slice()).unwrap_or_default()}
+    }
+
+    fn favorites_for_repository(&self,repository:&Option<Option<String>>)->&[String]{
+        if self.git_diff_root.is_none(){return &self.favorites;}
+        self.active_scoped_favorites().filter(|scope|repository.as_ref()==Some(&scope.relative_root))
+            .map(|scope|scope.branches.as_slice()).unwrap_or_default()
+    }
+
+    /// Expanding the bounded page changes only the read limit. All other
+    /// choices must remain identical before a pending commit anchor can
+    /// be carried into a replacement snapshot.
+    pub fn same_history_perspective(&self,other:&Self)->bool {
+        self.all_branches==other.all_branches
+            && self.favorites_only==other.favorites_only
+            && self.selected_ref==other.selected_ref
+            && (!self.favorites_only || self.graph_favorites()==other.graph_favorites())
+            && self.merged_visibility==other.merged_visibility
+            && self.merged_target_ref==other.merged_target_ref
+            && self.file_path==other.file_path
+            && self.git_diff_root==other.git_diff_root
+            && self.search_query==other.search_query
+    }
+
+    /// Working-tree and tracking decorations belong only to the current
+    /// branch's unfiltered history, never a tag, foreign or nested scope.
+    pub fn shows_current_worktree(&self, branch:&str, filter:&str) -> bool {
+        self.git_diff_root.is_none() && self.file_path.is_none() && self.search_query.is_none()
+            && filter.trim().is_empty()
+            && (!self.favorites_only || self.favorites.iter().any(|name|name==branch))
+            && self.selected_ref.as_deref().is_none_or(|name|name==branch || name.strip_prefix("refs/heads/")==Some(branch))
+    }
+}
+
+impl GitHistorySnapshot {
+    /// Incoming is anchored at the real merge base; outgoing at current
+    /// HEAD. The viewport will omit a boundary whose anchor isn't loaded.
+    /// Never add fake OIDs to the commit inventory or writer.
+    pub fn tracking_boundaries(&self,options:&GitHistoryOptions,filter:&str)->Vec<GitGraphBoundary> {
+        if !options.shows_current_worktree(&self.current,filter){return Vec::new();}
+        let Some(tracking)=self.tracking.as_ref() else {return Vec::new();};
+        if !self.branches.iter().any(|branch|branch.current && !branch.remote && branch.oid==tracking.head_oid) {return Vec::new();}
+        let mut rows=Vec::with_capacity(2);
+        if tracking.ahead>0 {
+            rows.push(GitGraphBoundary{kind:GitGraphBoundaryKind::Outgoing,anchor_oid:tracking.head_oid.clone(),count:tracking.ahead,reference:self.current.clone()});
+        }
+        if tracking.behind>0 {
+            rows.push(GitGraphBoundary{kind:GitGraphBoundaryKind::Incoming,anchor_oid:tracking.merge_base.clone(),count:tracking.behind,reference:tracking.upstream_ref.clone()});
+        }
+        rows
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -421,6 +546,12 @@ impl GitHistorySnapshot {
         }
         let search = search.filter(GitGraphSearch::can_search_commits);
         let (repo, filter) = history_repo_and_path_filter(workspace, options)?;
+        let repository_relative_root=dunce::canonicalize(workspace).ok().and_then(|root|{
+            let workdir=dunce::canonicalize(repo.workdir()?).ok()?;
+            let relative=workdir.strip_prefix(root).ok()?;
+            if relative.as_os_str().is_empty(){Some(None)}else{Some(Some(relative.to_str()?.replace('\\',"/")))}
+        });
+        let favorites=options.favorites_for_repository(&repository_relative_root);
         check_cancelled(&cancelled)?;
         let current = repo
             .head()
@@ -449,7 +580,7 @@ impl GitHistorySnapshot {
             } else {
                 name.clone()
             };
-            let favorite = options.favorites.contains(&favorite_key);
+            let favorite = favorites.contains(&favorite_key);
             let Ok(commit) = branch.get().peel_to_commit() else {
                 continue;
             };
@@ -752,8 +883,11 @@ impl GitHistorySnapshot {
         }
         let mut remotes = repo.remotes().map_err(|e| e.to_string())?.iter().flatten().flatten().map(str::to_owned).collect::<Vec<_>>();
         remotes.sort();
+        let tracking=if options.shows_current_worktree(&current,""){local_graph_tracking(&repo)}else{None};
+        check_cancelled(&cancelled)?;
         Ok(Self {
             current,
+            repository_relative_root,
             branches,
             tags,
             remotes,
@@ -763,6 +897,7 @@ impl GitHistorySnapshot {
             scan_limit_reached,
             merged_branch_refs,
             merged_target_oid,
+            tracking,
         })
     }
 }
@@ -1007,6 +1142,133 @@ mod tests {
     use std::cell::Cell;
     use std::fs;
 
+
+    #[test]
+    fn graph_tracking_reads_exact_local_upstream_and_anchors_real_divergence() {
+        let dir=tempfile::tempdir().unwrap();
+        let repo=Repository::init(dir.path()).unwrap();
+        let sig=git2::Signature::now("Tracking fixture","tracking@example.invalid").unwrap();
+        let tree=repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let base=repo.commit(Some("HEAD"),&sig,&sig,"base",&tree,&[]).unwrap();
+        let local=repo.commit(Some("HEAD"),&sig,&sig,"local",&tree,&[&repo.find_commit(base).unwrap()]).unwrap();
+        let remote1=repo.commit(None,&sig,&sig,"remote 1",&tree,&[&repo.find_commit(base).unwrap()]).unwrap();
+        let remote2=repo.commit(None,&sig,&sig,"remote 2",&tree,&[&repo.find_commit(remote1).unwrap()]).unwrap();
+        repo.remote("origin","https://example.invalid/never-fetch.git").unwrap();
+        repo.reference("refs/remotes/origin/tracked",remote2,false,"fixture").unwrap();
+        let name=repo.head().unwrap().shorthand().unwrap().to_owned();
+        repo.find_branch(&name,BranchType::Local).unwrap().set_upstream(Some("origin/tracked")).unwrap();
+        let before=repo.head().unwrap().target();
+        let options=GitHistoryOptions{all_branches:true,..Default::default()};
+        let snapshot=GitHistorySnapshot::load_filtered(dir.path(),&options).unwrap();
+        let tracking=snapshot.tracking.as_ref().unwrap();
+        assert_eq!(tracking.head_oid,local.to_string());
+        assert_eq!(tracking.upstream_ref,"refs/remotes/origin/tracked");
+        assert_eq!(tracking.upstream_oid,remote2.to_string());
+        assert_eq!(tracking.merge_base,base.to_string());
+        assert_eq!((tracking.ahead,tracking.behind),(1,2));
+        let boundaries=snapshot.tracking_boundaries(&options,"");
+        assert_eq!(boundaries.len(),2);
+        assert_eq!(boundaries[0].kind,GitGraphBoundaryKind::Outgoing);
+        assert_eq!(boundaries[0].anchor_oid,local.to_string());
+        assert_eq!(boundaries[1].kind,GitGraphBoundaryKind::Incoming);
+        assert_eq!(boundaries[1].anchor_oid,base.to_string());
+        let graph=crate::git_graph_render::PreparedGitGraph::new(&snapshot,GitMergedBranchVisibility::ShowAll,false);
+        let indices=std::sync::Arc::new((0..graph.rows.len()).collect());
+        let projection=crate::git_graph_render::GraphViewportProjection::new(indices,&graph,boundaries.clone());
+        let entries=projection.viewport(0..projection.len()).collect::<Vec<_>>();
+        assert_eq!(entries.len(),snapshot.commits.len()+2);
+        for pair in entries.windows(2) {
+            if let crate::git_graph_render::GraphViewportEntry::Boundary{anchor,boundary}=&pair[0] {
+                assert_eq!(pair[1],crate::git_graph_render::GraphViewportEntry::Commit(*anchor));
+                assert_eq!(snapshot.commits[*anchor].oid,boundary.anchor_oid);
+            }
+        }
+        assert!(snapshot.tracking_boundaries(&options,"local").is_empty());
+        let unrelated=GitHistoryOptions{selected_ref:Some("refs/remotes/origin/tracked".into()),..options.clone()};
+        assert!(snapshot.tracking_boundaries(&unrelated,"").is_empty());
+        assert!(GitHistorySnapshot::load_filtered(dir.path(),&unrelated).unwrap().tracking.is_none());
+        let favorite=GitHistoryOptions{favorites_only:true,..options.clone()};
+        assert!(snapshot.tracking_boundaries(&favorite,"").is_empty());
+        let local_index=graph.rows.iter().position(|row|row.commit.oid==local.to_string()).unwrap();
+        let partial=crate::git_graph_render::GraphViewportProjection::new(std::sync::Arc::new(vec![local_index]),&graph,boundaries);
+        assert_eq!(partial.len(),2,"off-page merge base must not fabricate an incoming row");
+        assert_eq!(partial.viewport(1..100).collect::<Vec<_>>(),vec![crate::git_graph_render::GraphViewportEntry::Commit(local_index)]);
+        assert!(partial.viewport(100..200).next().is_none());
+        assert_eq!(repo.head().unwrap().target(),before);
+        assert_eq!(repo.find_reference("refs/remotes/origin/tracked").unwrap().target(),Some(remote2));
+        repo.reference("refs/remotes/origin/tracked",local,true,"now equal").unwrap();
+        assert!(GitHistorySnapshot::load_filtered(dir.path(),&options).unwrap().tracking.is_none());
+        repo.find_reference("refs/remotes/origin/tracked").unwrap().delete().unwrap();
+        assert!(GitHistorySnapshot::load_filtered(dir.path(),&options).unwrap().tracking.is_none());
+    }
+
+    #[test]
+    fn page_expansion_preserves_only_identical_history_perspective() {
+        let original=GitHistoryOptions{
+            all_branches:true,favorites_only:true,favorites:vec!["main".into()],
+            selected_ref:Some("refs/heads/main".into()),max_commits:96,
+            merged_target_ref:Some("refs/heads/main".into()),
+            ..Default::default()
+        };
+        let mut expanded=original.clone();
+        expanded.max_commits=192;
+        assert!(original.same_history_perspective(&expanded));
+        for changed in [
+            GitHistoryOptions{all_branches:false,..expanded.clone()},
+            GitHistoryOptions{favorites_only:false,..expanded.clone()},
+            GitHistoryOptions{favorites:vec!["other".into()],..expanded.clone()},
+            GitHistoryOptions{selected_ref:None,..expanded.clone()},
+            GitHistoryOptions{merged_target_ref:None,..expanded.clone()},
+            GitHistoryOptions{merged_visibility:GitMergedBranchVisibility::HideMergedGraph,..expanded.clone()},
+            GitHistoryOptions{git_diff_root:Some("nested".into()),..expanded.clone()},
+            GitHistoryOptions{file_path:Some("src/lib.rs".into()),..expanded.clone()},
+            GitHistoryOptions{search_query:Some("query".into()),..expanded.clone()},
+        ] { assert!(!original.same_history_perspective(&changed)); }
+    }
+
+    #[test]
+    fn root_pins_do_not_decorate_nested_repo_or_invalidate_ordinary_history(){
+        let root=GitHistoryOptions{favorites:vec!["main".into()],..Default::default()};
+        let changed=GitHistoryOptions{favorites:vec!["other".into()],..root.clone()};
+        assert!(root.same_history_perspective(&changed));
+        let nested=GitHistoryOptions{git_diff_root:Some("nested".into()),..root.clone()};
+        assert!(nested.graph_favorites().is_empty());
+        assert!(!nested.supports_shared_favorites());
+        assert!(!root.same_history_perspective(&nested));
+    }
+    #[test]
+    fn scoped_graph_reads_only_pins_for_actual_repository(){
+        let dir=tempfile::tempdir().unwrap();
+        let root=dir.path();
+        let repo=Repository::init(root).unwrap();
+        let nested=root.join("nested");
+        let sub=Repository::init(&nested).unwrap();
+        let sig=git2::Signature::now("fixture","fixture@example.invalid").unwrap();
+        for repo in [&repo,&sub]{
+            let tree=repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+            let commit=repo.commit(Some("HEAD"),&sig,&sig,"fixture",&tree,&[]).unwrap();
+            let commit=repo.find_commit(commit).unwrap();
+            repo.branch("topic",&commit,false).unwrap();
+            repo.branch("other",&commit,false).unwrap();
+        }
+        let options=GitHistoryOptions{
+            all_branches:true,favorites_only:true,favorites:vec!["other".into()],
+            git_diff_root:Some("nested".into()),
+            scoped_favorites:Some(ScopedGitFavorites{directory:"nested".into(),relative_root:Some("nested".into()),scope_key:"[\"p\",\"nested\"]".into(),branches:vec!["topic".into()],confirmed:true}),
+            ..Default::default()
+        };
+        let history=GitHistorySnapshot::load_filtered(root,&options).unwrap();
+        assert_eq!(history.repository_relative_root,Some(Some("nested".into())));
+        assert_eq!(history.branches.iter().filter(|row|row.favorite).map(|row|row.name.as_str()).collect::<Vec<_>>(),vec!["topic"]);
+        let stale=GitHistoryOptions{scoped_favorites:Some(ScopedGitFavorites{relative_root:None,..options.scoped_favorites.clone().unwrap()}),..options.clone()};
+        let stale_history=GitHistorySnapshot::load_filtered(root,&stale).unwrap();
+        assert!(stale_history.branches.iter().all(|row|!row.favorite));
+        let root_options=GitHistoryOptions{git_diff_root:None,..options};
+        let history=GitHistorySnapshot::load_filtered(root,&root_options).unwrap();
+        assert_eq!(history.repository_relative_root,Some(None));
+        assert_eq!(history.branches.iter().filter(|row|row.favorite).map(|row|row.name.as_str()).collect::<Vec<_>>(),vec!["other"]);
+    }
+
     #[test]
     fn searchable_branch_inventory_reaches_past_old_eighty_ref_cap_without_writing_git() {
         let dir = tempfile::tempdir().unwrap();
@@ -1149,6 +1411,7 @@ mod tests {
         ];
         let snapshot = GitHistorySnapshot {
             current: "main".into(),
+            repository_relative_root:Some(None),
             branches: vec![],
             tags: vec![],
             remotes: vec![],
@@ -1158,6 +1421,7 @@ mod tests {
             scan_limit_reached: false,
             merged_branch_refs: vec!["merged-feature".into()],
             merged_target_oid: Some("m5".into()),
+            tracking: None,
         };
         assert_eq!(
             snapshot.display_commits(GitMergedBranchVisibility::ShowAll)[0].parent_ids,

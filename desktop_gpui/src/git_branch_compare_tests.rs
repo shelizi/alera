@@ -832,6 +832,38 @@ fn arbitrary_range_uses_merge_base_and_remains_immutable_after_refs_move() {
     assert!(before.contains("-common\n") && before.contains("+target\n"), "{before}");
     assert!(!before.contains("dirty working copy"));
     assert!(!before.contains("unrelated HEAD"));
+    // A two-commit selection uses the exact same Classic three-dot
+    // comparison as two refs, but captures the picked full OIDs.
+    let base_id=base_oid.to_string();
+    let head_id=head_oid.to_string();
+    let commit_range=compare_commit_range(dir.path(),&base_id,&head_id).unwrap();
+    assert_eq!(commit_range.basis,ComparisonBasis::CommitRange);
+    assert_eq!(commit_range.merge_base_oid,common_oid.to_string());
+    assert_eq!(commit_range.source_oid,range.source_oid);
+    assert_eq!(commit_range.target_oid,range.target_oid);
+    assert_eq!(commit_range.files,range.files);
+    assert_eq!((commit_range.ahead,commit_range.behind),(1,1));
+    let range_patch=diff_compared_file(dir.path(),&commit_range,0).unwrap();
+    assert_eq!(range_patch.split_once('\n').unwrap().1,before.split_once('\n').unwrap().1);
+    assert!(range_patch.starts_with(&commit_range.title()));
+    assert!(commit_range.title().contains("merge-base..target"));
+    let reversed_commit_range=compare_commit_range(dir.path(),&head_id,&base_id).unwrap();
+    assert_eq!(reversed_commit_range.files.len(),1);
+    assert_eq!(reversed_commit_range.files[0].display_path(),"base-only.txt");
+    assert!(compare_commit_range(dir.path(),&base_id,&base_id).is_err());
+    assert!(compare_commit_range(dir.path(),&base_id[..8],&head_id).is_err());
+    assert!(compare_commit_range(dir.path(),"HEAD",&head_id).is_err());
+    assert!(compare_commit_range(dir.path(),&base_id,&"f".repeat(40)).is_err());
+    let checks=std::cell::Cell::new(0);
+    compare_commit_range_discovery(dir.path(),&base_id,&head_id,||{checks.set(checks.get()+1);false}).unwrap();
+    let total=checks.get();
+    assert!(total>=6);
+    for stop in 1..=total {
+        checks.set(0);
+        assert!(compare_commit_range_discovery(dir.path(),&base_id,&head_id,||{
+            checks.set(checks.get()+1);checks.get()>=stop
+        }).unwrap_err().contains("cancelled"),"range stop {stop}");
+    }
     let reverse = compare_branch_range(dir.path(), head, base).unwrap();
     assert_eq!(reverse.target_oid, base_oid.to_string());
     assert_eq!(reverse.files.len(), 1);
@@ -844,6 +876,11 @@ fn arbitrary_range_uses_merge_base_and_remains_immutable_after_refs_move() {
     repo.reference(head, base_oid, true, "move remote after snapshot").unwrap();
     let after = diff_compared_file(dir.path(), &range, 0).unwrap();
     assert_eq!(before, after);
+    assert_eq!(diff_compared_file(dir.path(),&commit_range,0).unwrap(),range_patch);
+    assert_eq!(compare_commit_range(dir.path(),&base_id,&head_id).unwrap().files,commit_range.files);
+    let original=open_compared_original_snapshot(dir.path(),&commit_range,0).unwrap();
+    assert_eq!(original.content,"common\n");
+    assert!(original.revision_label.unwrap().starts_with("MERGE BASE "));
     assert_eq!(open_compared_original_snapshot(dir.path(), &range, 0).unwrap().content, "common\n");
     assert!(compare_branch_range(dir.path(), base, head).unwrap().files.is_empty());
     assert_eq!(repo.head().unwrap().target().unwrap(), current_oid);

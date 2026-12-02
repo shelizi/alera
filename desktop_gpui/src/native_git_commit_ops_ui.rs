@@ -113,7 +113,7 @@ impl Workbench {
         window.open_dialog(cx,move |dialog,window,cx| {
             let current = owner.upgrade().is_some_and(|entity| {
                 let view = entity.read(cx);
-                target.current_in(view) && view.git_action_request == action_request && !view.git_action_busy
+                armed.get() && target.current_in(view) && view.git_action_request == action_request && !view.git_action_busy
             });
             let reviewed = result.borrow().clone();
             let (detail, ready) = match &reviewed {
@@ -173,10 +173,9 @@ impl Workbench {
                         .children(reviewed_rows.into_iter().enumerate().map(|(index,row)|div().id(("graph-reviewed-item",index)).text_xs().text_color(rgb(MUTED)).child(row)))))
                     .child(div().text_sm().child(warning))
                     .child(div().flex().items_center().justify_end().gap_2()
-                        .child(native_components::action_button("graph-commit-review-cancel","Cancel",false,false)
-                            .on_click(move |_,window,cx|{footer_cancel.set(false);window.close_dialog(cx);}))
-                        .child(native_components::action_button("graph-commit-review-confirm",title,!matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase),matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase))
-                            .disabled(!ready)
+                        .child(native_components::graph_review_action("commit-cancel",true,native_components::action_button("graph-commit-review-cancel","Cancel",false,false)
+                            .on_click(move |_,window,cx|{footer_cancel.set(false);window.close_dialog(cx);})))
+                        .child(native_components::graph_review_action("commit-confirm",ready,native_components::action_button("graph-commit-review-confirm",title,!matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase),matches!(operation,GitGraphCommitOperation::HardReset | GitGraphCommitOperation::SoftReset | GitGraphCommitOperation::MixedReset | GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase))
                             .on_click(move |_,window,cx|{
                                 if !ready || !submit_armed.replace(false) {return;}
                                 let Some(Ok((plan,source))) = reviewed.clone() else {return;};
@@ -187,7 +186,7 @@ impl Workbench {
                                     view.run_git_action(GitUiAction::ApplyGraphCommit(plan,source),cx);
                                 });
                                 window.close_dialog(cx);
-                            }))))
+                            })))))
         });
         cx.notify();
     }
@@ -301,6 +300,8 @@ impl Workbench {
             let submit_operation = operation.clone();
             let cancel_name = name.clone();
             let cancel_message = message.clone();
+            let footer_name=name.clone();
+            let footer_message=message.clone();
             let width = (f32::from(window.viewport_size().width)-48.).clamp(280.,540.);
             dialog.title(title).w(px(width)).centered().close_button(true).overlay_closable(true)
                 .on_ok(|_,_,_|false)
@@ -322,12 +323,15 @@ impl Workbench {
                         .child(message)))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(validation))
                     .child(div().flex().justify_end().gap_2()
-                        .child(native_components::action_button("graph-named-cancel","Cancel",false,false)
-                            .on_click(move |_,window,cx|{footer_cancel.set(false);window.close_dialog(cx);}))
-                        .child(native_components::action_button("graph-named-confirm",title,true,false)
-                            .disabled(!current || !valid || exists)
+                        .child(native_components::graph_review_action("named-cancel",true,native_components::action_button("graph-named-cancel","Cancel",false,false)
                             .on_click(move |_,window,cx|{
-                                if !submit_armed.get() || !submit_name.update(cx,|input,cx|input.form_action_ready(window,cx))
+                                if !footer_name.update(cx,|input,cx|input.form_action_ready(window,cx)) ||
+                                    footer_message.as_ref().is_some_and(|input|!input.update(cx,|input,cx|input.form_action_ready(window,cx))){return;}
+                                footer_cancel.set(false);window.close_dialog(cx);
+                            })))
+                        .child(native_components::graph_review_action("named-confirm",current && valid && !exists,native_components::action_button("graph-named-confirm",title,true,false)
+                            .on_click(move |_,window,cx|{
+                                if !current || !valid || exists || !submit_armed.get() || !submit_name.update(cx,|input,cx|input.form_action_ready(window,cx))
                                     || submit_message.as_ref().is_some_and(|input|!input.update(cx,|input,cx|input.form_action_ready(window,cx))) {return;}
                                 // A queued click may not submit a different IME
                                 // value than the one displayed at review time.
@@ -345,7 +349,7 @@ impl Workbench {
                                     view.run_git_action(GitUiAction::GraphNamed {source:submit_target.source.clone(),operation:op,name:value.clone()},cx);
                                 });
                                 window.close_dialog(cx);
-                            }))))
+                            })))))
         });
         cx.notify();
     }

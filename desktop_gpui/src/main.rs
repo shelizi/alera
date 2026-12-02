@@ -104,11 +104,10 @@ use alera_gpui_desktop::git_branch_compare::{
 use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
 use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
-use alera_gpui_desktop::git_graph_layout::{layout_git_graph, GraphCommit};
-use alera_gpui_desktop::git_graph_render::{PreparedGitGraph, PreparedGitGraphRow};
+use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
 use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch};
 use alera_gpui_desktop::git_history::{
-    compare_git_refs, preview_commit, GitBranchRow, GitTagRow, GitHistoryOptions,
+    compare_git_refs, preview_commit, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
@@ -1102,6 +1101,7 @@ struct Workbench {
     git_snapshot: Option<GitSnapshot>,
     git_local_branches: Vec<String>,
     git_graph_selected_commit: Option<String>,
+    git_graph_range_anchor: Option<native_git_graph_rows_ui::GraphRangeAnchor>,
     git_original_tabs: GitOriginalTabs,
     git_original_active: bool,
     git_original_request: u64,
@@ -1124,6 +1124,9 @@ struct Workbench {
     /// Cached bounded topology and refs for the central Graph viewport.
     git_graph_render_cache: Option<native_git_graph_rows_ui::GitGraphViewCache>,
     git_center_graph_scroll: UniformListScrollHandle,
+    git_sidebar_graph_scroll: gpui::ScrollHandle,
+    git_sidebar_commit_scroll: UniformListScrollHandle,
+    git_sidebar_commit_filter: Option<(u64,u64,GitMergedBranchVisibility,bool,String)>,
     git_center_graph_filter: String,
     git_history_open: bool,
     /// Sidebar Graph visibility is independent of the mixed Git History tab.
@@ -1136,6 +1139,8 @@ struct Workbench {
     git_graph_ref_tab: GitGraphRefTab,
     git_history_options: GitHistoryOptions,
     git_favorites_busy: bool,
+    git_favorites_scope: Option<String>,
+    git_favorites_last_directory: Option<String>,
     git_favorites_request: u64,
     git_favorites_last_refresh: Instant,
     git_history_loading: bool,
@@ -3446,16 +3451,35 @@ impl Workbench {
         mcp_command: Option<NativeMcpUiCommand>,
         cx: &mut Context<Self>,
     ) {
+        self.load_git_history_with_page_anchor(mcp_command,None,cx);
+    }
+
+    /// Only explicit page expansion is allowed to migrate an existing
+    /// range anchor. Ordinary refresh and perspective changes invalidate it.
+    fn load_git_history_with_page_anchor(
+        &mut self,
+        mcp_command:Option<NativeMcpUiCommand>,
+        page_anchor:Option<native_git_graph_rows_ui::GraphRangeAnchor>,
+        cx:&mut Context<Self>,
+    ){
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        if self.git_history_options.active_scoped_favorites().is_none(){
+            self.git_history_options.scoped_favorites=None;
+        }
+        if !self.git_history_options.supports_shared_favorites(){self.git_history_options.favorites_only=false;}
         let options = self.git_history_options.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.git_history_cancel.store(true, Ordering::Release);
         self.git_history_cancel = Arc::clone(&cancelled);
         self.git_history_request = self.git_history_request.wrapping_add(1);
         let request = self.git_history_request;
+        self.git_graph_range_anchor=page_anchor.filter(|anchor|anchor.generation==generation && anchor.perspective.same_history_perspective(&options) && self.git_history_tab_open && anchor.filter==self.git_graph_search_input.read(cx).query()).map(|mut anchor|{anchor.request=request;anchor});
         self.git_history_loading = true;
         self.git_history_error = None;
+        if self.git_history_options.git_diff_root!=self.git_favorites_last_directory{
+            self.refresh_shared_git_favorites(cx);
+        }
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -3483,12 +3507,22 @@ impl Workbench {
                 let mut applied = false;
                 match result {
                     Ok(history) => {
+                        // A replaced page may lose the old commit if refs moved
+                        // or the scan limit was reached. Never compare a stale
+                        // anchor. Also honor cancel/filter changes during load.
+                        if view.git_graph_range_anchor.is_some() && (view.current_graph_range_anchor(cx).is_none() || !view.git_graph_range_anchor.as_ref().is_some_and(|anchor|history.commits.iter().any(|row|row.oid==anchor.oid))) {
+                            view.git_graph_range_anchor=None;
+                        }
+                        if view.git_history_options.active_scoped_favorites().is_some_and(|scope|history.repository_relative_root.as_ref()!=Some(&scope.relative_root)){
+                            view.git_history_options.scoped_favorites=None;
+                        }
                         view.git_history = Some(history);
                         view.git_graph_render_cache = None;
                         view.git_history_error = None;
                         applied = view.git_history_open;
                     }
                     Err(error) => {
+                        view.git_graph_range_anchor=None;
                         view.git_history = None;
                         view.git_graph_render_cache = None;
                         view.git_history_error = Some(error);
@@ -3530,7 +3564,7 @@ impl Workbench {
             || !self
                 .git_history
                 .as_ref()
-                .is_some_and(|history| history.truncated)
+                .is_some_and(|history| history.truncated && !history.scan_limit_reached)
         {
             return;
         }
@@ -3540,8 +3574,9 @@ impl Workbench {
             cx.notify();
             return;
         };
+        let anchor=self.current_graph_range_anchor(cx).cloned();
         self.git_history_options.max_commits = next;
-        self.refresh_git_history(cx);
+        self.load_git_history_with_page_anchor(None,anchor,cx);
     }
 
     fn search_all_git_history(&mut self, cx: &mut Context<Self>) {
@@ -3880,7 +3915,7 @@ impl Workbench {
                 "Source Control"
             }
         ));
-        if center { self.git_graph_selected_commit = None; }
+        if center { self.git_graph_selected_commit = None; self.git_graph_range_anchor = None; }
         let request = DiscoveryRequest::new(generation, ticket, root, scope, intent);
         if let Some(request) = self.git_comparison_discovery.enqueue(request) {
             self.start_git_comparison_discovery(request, cx);
@@ -3925,6 +3960,7 @@ impl Workbench {
                         Err(error) => {
                             let label = match &request.intent {
                                 ComparisonIntent::Commit(_) => "Git commit comparison",
+                                ComparisonIntent::CommitRange{..} => "Git commit range comparison",
                                 ComparisonIntent::Branch { .. } => "Branch comparison",
                             };
                             let message = format!("{label} refused: {error}");
@@ -4222,13 +4258,18 @@ impl Workbench {
     /// history keeps its existing compact preview path. Guard all async results
     /// by generation and request ticket, including rapid commit selection.
     fn preview_git_graph_commit(&mut self, oid: String, cx: &mut Context<Self>) {
+        self.git_graph_range_anchor = None;
         if !self.git_history_tab_open {
             self.preview_git_history(GitReadRequest::Commit(oid), cx);
             return;
         }
+        let intent = ComparisonIntent::Commit(oid.clone());
+        self.preview_git_graph_selection(oid,intent,cx);
+    }
+
+    fn preview_git_graph_selection(&mut self, oid:String,intent:ComparisonIntent,cx:&mut Context<Self>) {
         let root = self.model.root().to_path_buf();
         let scope = self.git_history_options.git_diff_root.clone();
-        let intent = ComparisonIntent::Commit(oid.clone());
         let generation = self.workspace_generation;
         if self.git_comparison_discovery.contains(generation, self.git_diff_request, &root, scope.as_deref(), &intent) {
             return;
@@ -4258,6 +4299,7 @@ impl Workbench {
 
     fn preview_git_history(&mut self, request: GitReadRequest, cx: &mut Context<Self>) {
         let GitReadRequest::Commit(ref oid) = request;
+        self.git_graph_range_anchor=None;
         self.git_graph_selected_commit = Some(oid.clone());
         self.git_graph_compare_center = false;
         self.git_graph_compare_selected = None;
@@ -4780,6 +4822,10 @@ impl Workbench {
                             Some(Ok((branches,changed))) => {
                                 if favorite_ticket==Some(view.git_favorites_request) {
                                     view.git_history_options.favorites=branches;
+                                    // Rename migration read a fresh Host scope; re-resolve
+                                    // before permitting another star write.
+                                    view.git_favorites_scope=None;
+                                    if let Some(scoped)=view.git_history_options.scoped_favorites.as_mut(){scoped.confirmed=false;}
                                 }
                                 if changed {message.push_str("; shared favorite renamed");}
                             }
@@ -7159,6 +7205,7 @@ impl Workbench {
         self.git_snapshot = None;
         self.git_local_branches.clear();
         self.git_graph_selected_commit = None;
+        self.git_graph_range_anchor = None;
         self.git_original_tabs.reset();
         self.git_original_active = false;
         self.git_original_request = self.git_original_request.wrapping_add(1);
@@ -7176,6 +7223,9 @@ impl Workbench {
         self.git_refresh_gate.reset();
         self.git_history = None;
         self.git_graph_render_cache = None;
+        self.git_sidebar_graph_scroll=gpui::ScrollHandle::new();
+        self.git_sidebar_commit_scroll=UniformListScrollHandle::new();
+        self.git_sidebar_commit_filter=None;
         self.git_history_loading = false;
         self.git_history_watch_pending = false;
         self.git_history_error = None;
@@ -7191,6 +7241,8 @@ impl Workbench {
             }
         }
         self.git_favorites_busy = false;
+        self.git_favorites_scope = None;
+        self.git_favorites_last_directory=None;
         self.git_favorites_request = self.git_favorites_request.wrapping_add(1);
         self.git_favorites_last_refresh = Instant::now()
             .checked_sub(Duration::from_secs(20))
@@ -11452,6 +11504,7 @@ impl Workbench {
                 return;
             }
             WorkbenchTabIdentity::GitHistory => {
+                self.git_graph_range_anchor = None;
                 if self.git_graph_compare_center {
                     self.close_center_branch_compare(cx);
                 } else {
@@ -12639,12 +12692,7 @@ impl Workbench {
                     {
                         view.refresh_agent_quotas(false, None, cx);
                     }
-                    let favorites_refresh_secs = if view.git_history_open { 5 } else { 15 };
-                    if view.git_favorites_last_refresh.elapsed()
-                        >= Duration::from_secs(favorites_refresh_secs)
-                    {
-                        view.refresh_shared_git_favorites(cx);
-                    }
+                    view.poll_shared_git_favorites_if_due(cx);
                     if view.native_settings.editor_autosave_enabled {
                         let debounce = view.settings_extra_values
                             .get("editor.autosaveDelaySeconds")
@@ -13718,6 +13766,7 @@ impl Render for Workbench {
         let git_graph_ref_tab = self.git_graph_ref_tab;
         let git_graph_all_branches = self.git_history_options.all_branches;
         let git_graph_favorites_only = self.git_history_options.favorites_only;
+        let git_graph_favorites_supported=self.git_history_options.supports_shared_favorites();
         let git_graph_selected_ref = self.git_history_options.selected_ref.clone();
         let git_graph_hide_merged_lanes = git_graph_all_branches
             && !git_graph_favorites_only
@@ -13821,64 +13870,7 @@ impl Render for Workbench {
             .unwrap_or_default();
         let git_ref_results_empty =
             self.git_history.is_some() && git_branch_rows.is_empty() && git_tag_rows.is_empty();
-        let git_commit_rows = if !self.git_history_sidebar_open || (self.git_history_loading && git_graph_full_search_active) {
-            Vec::new()
-        } else {
-            self.git_history
-                .as_ref()
-                .map(|history| history.display_commits(self.git_history_options.merged_visibility).into_iter().take(512).collect::<Vec<_>>())
-                .unwrap_or_default()
-        };
-        // A sparse historical search is not a contiguous Git Graph. Drawing
-        // rails through missing commits would imply nonexistent edges.
-        let git_graph_topology = (!git_graph_full_search_active).then(|| {
-            layout_git_graph(
-                &git_commit_rows
-                    .iter()
-                    .map(|commit| GraphCommit {
-                        oid: commit.oid.clone(),
-                        parents: commit.parent_ids.clone(),
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        });
-        let git_graph_topology_note = if git_graph_full_search_active {
-            Some("Search results omit graph rails between skipped commits".to_owned())
-        } else {
-            git_graph_topology
-                .as_ref()
-                .and_then(|graph| graph.as_ref().err())
-                .map(|error| {
-                    format!(
-                        "Topology unavailable: {} · showing commit list",
-                        error.message()
-                    )
-                })
-        };
-        let (git_graph_topology_rows, git_graph_lane_count) =
-            match git_graph_topology.and_then(Result::ok) {
-                Some(layout) => (Some(layout.rows), layout.max_lanes),
-                None => (None, 1),
-            };
-        let git_graph_current_branch = self
-            .git_history
-            .as_ref()
-            .map(|history| history.current.clone())
-            .unwrap_or_default();
-        let git_graph_head_tip = self
-            .git_history
-            .as_ref()
-            .and_then(|history| history.branches.iter().find(|branch| branch.current))
-            .map(|branch| branch.tip.clone());
-        // Build topology on the full bounded graph before filtering. Filtering
-        // first would invent edges/lanes between unrelated commits.
-        let git_commit_rows = git_commit_rows
-            .into_iter()
-            .enumerate()
-            // Background search already matched the entire message body and
-            // untruncated author. Do not refilter the shortened display row.
-            .filter(|(_, row)| git_graph_full_search_active || graph_query.commit(row))
-            .collect::<Vec<_>>();
+        let (sidebar_history_view,git_graph_topology_note)=self.render_sidebar_git_history(&git_graph_current_query,git_graph_full_search_active,(context_width-24.).max(0.),cx);
         let git_conflict_armed = self.git_conflict_confirm_armed;
         let git_conflict_count = self
             .git_conflict_preview
@@ -15809,9 +15801,10 @@ impl Render for Workbench {
                                     .id("git-graph-panel")
                                     .flex()
                                     .flex_col()
-                                    .max_h(px(330.0))
-                                    .overflow_y_scroll()
-                                    .gap_1()
+                                    .max_h(px(330.0)).min_h_0().flex_shrink_0().w_full()
+                                    .child(div().id("git-graph-controls").max_h(px(108.)).min_h_0().w_full()
+                                    .overflow_y_scroll().track_scroll(&self.git_sidebar_graph_scroll)
+                                    .child(div().flex().flex_col().flex_shrink_0().w_full().min_w_0().gap_1()
                                     .child(div().text_xs().text_color(rgb(MUTED)).child(git_history_status))
                                     .child(div().flex().items_center().gap_1()
                                         .child(if graph_surface_visible {
@@ -15870,11 +15863,10 @@ impl Render for Workbench {
                                     } else {
                                         div().h(px(0.0)).into_any_element()
                                     })
-                                    .child(div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_3()
-                                        .child(native_components::choice_button("git-graph-toggle-remotes", if git_graph_all_branches { "Remote branches: On" } else { "Remote branches: Off" }, git_graph_all_branches, true)
+                                    .child(div().flex().items_center().gap_1().min_w_0()
+                                        .child(div().id("git-sidebar-perspective-controls").flex_1().min_w_0().overflow_x_scroll()
+                                        .child(div().flex().items_center().flex_shrink_0().gap_1()
+                                        .child(native_components::choice_button("git-graph-toggle-remotes", if git_graph_all_branches { "All branches" } else { "HEAD" }, git_graph_all_branches, true).compact().flex_shrink_0().tooltip("Switch current branch / all local and remote branches")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.git_history_options.all_branches = !this.git_history_options.all_branches;
                                                 if !this.git_history_options.all_branches {
@@ -15886,8 +15878,10 @@ impl Render for Workbench {
                                                 if this.git_history_tab_open { this.save_mixed_pane_layout(cx); }
                                                 this.refresh_git_history(cx);
                                             })))
-                                        .child(native_components::choice_button("git-graph-toggle-favorites", if git_graph_favorites_only { "★ Favorites only" } else { "☆ All branches" }, git_graph_favorites_only, true)
+                                        .child(native_components::choice_button("git-graph-toggle-favorites", if git_graph_favorites_only { "★ Favorites" } else { "☆ Favorites" }, git_graph_favorites_only, git_graph_favorites_supported).compact().flex_shrink_0()
+                                            .tooltip(if git_graph_favorites_supported {"Filter by shared favorites"}else{"Waiting for the scoped Git favorites snapshot"})
                                             .on_click(cx.listener(|this, _, _, cx| {
+                                                if !this.git_history_options.supports_shared_favorites(){return;}
                                                 this.git_history_options.favorites_only = !this.git_history_options.favorites_only;
                                                 if this.git_history_options.favorites_only {
                                                     this.git_history_options.all_branches = true;
@@ -15895,7 +15889,8 @@ impl Render for Workbench {
                                                 if this.git_history_tab_open { this.save_mixed_pane_layout(cx); }
                                                 this.refresh_git_history(cx);
                                             })))
-                                        .child(native_components::compact_action("git-graph-clear-ref", if git_graph_selected_ref.is_some() { "Clear selected ref" } else { "All commits" }, git_graph_selected_ref.is_some())
+                                        ))
+                                        .child(icon_button("git-graph-clear-ref",UiIcon::Close,"Clear selected ref / show all commits",false).flex_shrink_0().disabled(git_graph_selected_ref.is_none())
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.set_git_history_ref(None, cx);
                                             }))))
@@ -15951,6 +15946,7 @@ impl Render for Workbench {
                                                 .h(px((comparison.files.len() as f32 * native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT).min(150.)))
                                                 .min_h_0().flex_shrink_0().w_full().child(list)))
                                     })
+                                    ))
                                     .child(div().flex().items_center().gap_2()
                                         .child(div().flex_1().text_xs().text_color(rgb(TEXT))
                                             .child(if git_graph_full_search_active {
@@ -15971,80 +15967,7 @@ impl Render for Workbench {
                                     .when_some(git_graph_topology_note, |panel, note| {
                                         panel.child(div().text_xs().text_color(rgb(MUTED)).child(note))
                                     })
-                                    .when(self.git_history.as_ref().is_some_and(|history| history.commits.len() > 512), |panel| panel.child(
-                                        div().text_xs().text_color(rgb(MUTED)).child("Sidebar preview: first 512 commits. Open Git Graph for all loaded history.")
-                                    ))
-                                    .child(div()
-                                        .id("git-graph-commits")
-                                        .max_h(px(220.0))
-                                        .overflow_y_scroll()
-                                        .children(git_commit_rows.into_iter().map(|(index, row)| {
-                                            let oid = row.oid;
-                                            let menu_oid = oid.clone();
-                                            let menu_subject = row.subject.clone();
-                                            let is_head = git_graph_head_tip.as_ref()
-                                                .is_some_and(|tip| tip == &row.short);
-                                            let is_merge = row.parent_ids.len() > 1;
-                                            let topology = git_graph_topology_rows.as_ref()
-                                                .and_then(|rows| rows.get(index)).cloned();
-                                            let subject = row.subject;
-                                            let short = row.short;
-                                            let author = row.author;
-                                            let mut refs = row.labels;
-                                            refs.sort_by_key(|label| {
-                                                if label == &git_graph_current_branch { 0u8 }
-                                                else if label.starts_with("refs/tags/") { 1 }
-                                                else if label.starts_with("refs/remotes/") { 3 }
-                                                else { 2 }
-                                            });
-                                            let hidden_refs = refs.len().saturating_sub(2);
-                                            let overflow_menu = (hidden_refs > 0).then(|| Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(), oid.clone(), refs[2..].to_vec(), self.workspace_generation, self.git_history_request));
-                                            div()
-                                                .id(("git-graph-commit", index))
-                                                .cursor_pointer()
-                                                .text_xs()
-                                                .text_color(rgb(MUTED))
-                                                .hover(|style| style.bg(rgb(ACTIVE)))
-                                                .child(div().flex().items_stretch().gap_2()
-                                                    .child(native_git_graph_ui::graph_lane_stretched(
-                                                        topology, git_graph_lane_count, is_merge, is_head,
-                                                    ))
-                                                    .child(div().min_w_0().flex_1().flex().flex_col().gap_1()
-                                                        .child(div().flex().items_center().gap_1()
-                                                            .child(div().min_w_0().flex_1()
-                                                                .text_color(rgb(TEXT)).child(subject))
-                                                            .children(refs.into_iter().take(2).map(|label| {
-                                                                let color = if label.starts_with("refs/remotes/") {
-                                                                    native_git_graph_ui::REF_REMOTE_COLOR
-                                                                } else if label.starts_with("refs/tags/") {
-                                                                    native_git_graph_ui::REF_TAG_COLOR
-                                                                } else {
-                                                                    native_git_graph_ui::REF_LOCAL_COLOR
-                                                                };
-                                                                let display = label.strip_prefix("refs/tags/")
-                                                                    .or_else(|| label.strip_prefix("refs/remotes/"))
-                                                                    .unwrap_or(&label);
-                                                                let shown = if display.chars().count() > 22 {
-                                                                    format!("{}…", display.chars().take(21).collect::<String>())
-                                                                } else { display.to_owned() };
-                                                                div().px(px(4.0)).py(px(1.0)).rounded_sm()
-                                                                    .bg(rgb(ELEVATED)).text_color(rgb(color))
-                                                                    .child(shown)
-                                                            }))
-                                                            .when_some(overflow_menu, |item, menu| item.child(
-                                                                Button::new(("git-sidebar-ref-overflow",index)).small().ghost().label(format!("+{hidden_refs}")).tooltip("Show remaining references").dropdown_menu(menu)
-                                                            )))
-                                                        .child(div().flex().items_center().gap_2()
-                                                            .text_color(rgb(MUTED))
-                                                            .child(short)
-                                                            .child(author))))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.preview_git_history(GitReadRequest::Commit(oid.clone()), cx);
-                                                }))
-                                                .context_menu(Self::kit_git_graph_commit_menu(
-                                                    cx.entity().downgrade(), GraphCommitTarget::commit(self, menu_oid, menu_subject), row.parents,
-                                                ))
-                                        })))
+                                    .when_some(sidebar_history_view,|panel,list|panel.child(list))
                                     .into_any_element()
                             } else {
                                 div().h(px(0.0)).into_any_element()
@@ -16671,7 +16594,7 @@ impl Render for Workbench {
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
-                                    self.render_center_git_graph(window, cx)
+                                    self.render_center_git_graph((primary_width-4.).max(0.),window,cx)
                                 } else if let Some(instance) = branch_range_in_primary {
                                     self.render_branch_range_tab(instance, cx)
                                 } else if let Some(instance) = compare_in_primary {
@@ -17174,7 +17097,7 @@ impl Render for Workbench {
                                                     .into_any_element()
                                             })
                                             .child(if graph_in_secondary {
-                                                self.render_center_git_graph(window, cx)
+                                                self.render_center_git_graph((primary_width-4.).max(0.),window,cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
@@ -18663,7 +18586,10 @@ fn main() {
                                 cx,
                             )
                         });
-                        cx.observe(&git_graph_search_input, |_: &mut Workbench, _, cx| {
+                        cx.observe(&git_graph_search_input, |view: &mut Workbench, input, cx| {
+                            if view.git_graph_range_anchor.as_ref().is_some_and(|anchor|anchor.filter != input.read(cx).query()) {
+                                view.git_graph_range_anchor = None;
+                            }
                             cx.notify();
                         })
                         .detach();
@@ -18902,6 +18828,7 @@ fn main() {
                             git_snapshot: None,
                             git_local_branches: Vec::new(),
                             git_graph_selected_commit: None,
+                            git_graph_range_anchor: None,
                             git_original_tabs: GitOriginalTabs::default(),
                             git_original_active: false,
                             git_original_request: 0,
@@ -18921,6 +18848,9 @@ fn main() {
                             git_history: None,
                             git_graph_render_cache: None,
                             git_center_graph_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_graph_scroll: gpui::ScrollHandle::new(),
+                            git_sidebar_commit_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_commit_filter: None,
                             git_center_graph_filter: String::new(),
                             git_history_open: false,
                             git_history_sidebar_open: false,
@@ -18931,6 +18861,8 @@ fn main() {
                                 ..Default::default()
                             },
                             git_favorites_busy: false,
+                            git_favorites_scope: None,
+                            git_favorites_last_directory: None,
                             git_favorites_request: 0,
                             git_favorites_last_refresh: Instant::now()
                                 .checked_sub(Duration::from_secs(20))
@@ -19440,6 +19372,8 @@ fn main() {
                     loop {
                         cx.background_executor().timer(Duration::from_millis(80)).await;
                         match _handle.update(cx, |_, window, cx| {
+                            native_components::clear_review_probes();
+                            native_git_graph_workbench_smoke::clear_sidebar_badges();
                             window.draw(cx).clear(cx);
                             scenario.tick(&fixture, &_view, window, cx)
                         }) {

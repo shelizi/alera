@@ -1,7 +1,7 @@
 //! Bound the expensive changed-file discovery shared by Graph and Source
 //! Control to a single running job plus the latest pending selection.
 use crate::git_branch_compare::{
-    compare_branch_discovery, compare_commit_discovery, range_comparison_root,
+    compare_branch_discovery, compare_commit_discovery, compare_commit_range_discovery, range_comparison_root,
     BranchFileComparison, CompareDirection,
 };
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use std::sync::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ComparisonIntent {
     Commit(String),
+    CommitRange {base:String,head:String},
     Branch {
         selected: String,
         direction: CompareDirection,
@@ -23,7 +24,7 @@ pub enum ComparisonIntent {
 impl ComparisonIntent {
     pub fn center(&self) -> bool {
         match self {
-            Self::Commit(_) => true,
+            Self::Commit(_) | Self::CommitRange{..} => true,
             Self::Branch { center, .. } => *center,
         }
     }
@@ -84,6 +85,7 @@ impl DiscoveryRequest {
             ComparisonIntent::Commit(oid) => {
                 compare_commit_discovery(&root, oid, || self.cancelled())
             }
+            ComparisonIntent::CommitRange{base,head}=>compare_commit_range_discovery(&root,base,head,||self.cancelled()),
             ComparisonIntent::Branch {
                 selected,
                 direction,
@@ -230,6 +232,28 @@ mod tests {
         assert_eq!(running.ticket, 128);
         assert_eq!(queue.dispatched(), 2);
         assert!(!queue.finish(&first));
+        assert!(queue.finish(&running));
+        assert!(queue.is_idle());
+    }
+
+    #[test]
+    fn ordered_commit_range_intent_coalesces_with_single_commit_and_keeps_scope() {
+        let mut queue=DiscoveryQueue::default();
+        let first=queue.enqueue(request(1)).unwrap();
+        let base="1".repeat(40);
+        let head="2".repeat(40);
+        let latest=DiscoveryRequest::new(4,2,"fixture".into(),Some("nested".into()),
+            ComparisonIntent::CommitRange{base:base.clone(),head:head.clone()});
+        assert!(queue.enqueue(latest.clone()).is_none());
+        assert!(first.cancelled());
+        assert!(latest.intent.center());
+        assert!(queue.contains(4,2,Path::new("fixture"),Some("nested"),&latest.intent));
+        assert!(!queue.contains(4,2,Path::new("fixture"),None,&latest.intent));
+        assert!(!queue.contains(4,2,Path::new("fixture"),Some("nested"),&ComparisonIntent::CommitRange{base:head,head:base}));
+        assert!(queue.finish(&first));
+        let running=queue.start_next().unwrap();
+        assert_eq!(running.intent,latest.intent);
+        assert_eq!(queue.dispatched(),2);
         assert!(queue.finish(&running));
         assert!(queue.is_idle());
     }

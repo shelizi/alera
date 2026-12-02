@@ -656,6 +656,26 @@ pub enum DesktopSettingsAction {
         #[arg(long)]
         value: String,
     },
+    /// Resolve the actual Git repository containing a Workspace-relative directory.
+    FavoritesScopedGet {
+        #[arg(long)]
+        root_path:String,
+        #[arg(long)]
+        directory:String,
+    },
+    /// CAS only the reviewed repository identity inside the registered Workspace.
+    FavoritesScopedSet {
+        #[arg(long)]
+        root_path:String,
+        #[arg(long)]
+        directory:String,
+        #[arg(long)]
+        expected_scope:String,
+        #[arg(long)]
+        expected:String,
+        #[arg(long)]
+        value:String,
+    },
     /// One-time upgrade of Native's former local Agent Profile preference.
     MigrateProfile {
         #[arg(long)]

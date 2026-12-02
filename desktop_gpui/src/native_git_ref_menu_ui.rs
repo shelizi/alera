@@ -36,7 +36,7 @@ impl GraphRefTarget {
             row.oid.clone(), row.oid.clone());
         target.current = row.current;
         target.has_worktree = !row.remote && view.worktrees.iter().any(|entry| entry.branch.as_deref() == Some(row.name.as_str()));
-        target.favorite = view.git_history_options.favorites.contains(&target.favorite_key());
+        target.favorite = view.git_history_options.graph_favorites().contains(&target.favorite_key());
         target
     }
 
@@ -67,7 +67,7 @@ impl GraphRefTarget {
     fn favorite_key(&self) -> String {
         if self.is_remote() { self.reference.clone() } else { self.name().to_owned() }
     }
-    fn current_in(&self, view: &Workbench) -> bool {
+    pub(super) fn current_in(&self, view: &Workbench) -> bool {
         if view.workspace_generation != self.generation || view.git_history_request != self.history_request
             || view.git_history_options.git_diff_root != self.scope || view.git_history_loading || !view.git_history_open {
             return false;
@@ -83,7 +83,7 @@ impl GraphRefTarget {
 }
 
 impl Workbench {
-    fn open_graph_ref_mutation_modal(&mut self, target: GraphRefTarget, mutation: GitGraphRefMutation, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_graph_ref_mutation_modal(&mut self, target: GraphRefTarget, mutation: GitGraphRefMutation, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
         let (title, detail, destructive) = match &mutation {
             GitGraphRefMutation::DeleteTag => ("Delete Local Tag", "Only the reviewed local tag is deleted. Remote tags and working files are unchanged.".to_owned(), true),
@@ -98,7 +98,11 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let action_request = self.git_action_request;
         let armed = std::rc::Rc::new(std::cell::Cell::new(true));
-        window.open_dialog(cx, move |dialog, window, _| {
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let current=armed.get() && owner.upgrade().is_some_and(|entity|{
+                let view=entity.read(cx);
+                !view.git_action_busy && view.git_action_request==action_request && target.current_in(view)
+            });
             let submit_owner = owner.clone();
             let submit_target = target.clone();
             let submit_mutation = mutation.clone();
@@ -115,12 +119,13 @@ impl Workbench {
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(target.reference.clone()))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Object: {}", target.object_oid)))
                     .child(div().text_sm().child(detail.clone()))
+                    .when(!current,|body|body.child(div().text_xs().text_color(rgb(MUTED)).child("Reference or workspace changed. Close and reopen this review.")))
                     .child(div().flex().justify_end().gap_2()
-                        .child(native_components::action_button("graph-ref-cancel", "Cancel", false, false)
-                            .on_click(move |_, window, cx| { footer_cancel.set(false); window.close_dialog(cx); }))
-                        .child(native_components::action_button("graph-ref-confirm", title, !destructive, destructive)
+                         .child(native_components::graph_review_action("ref-cancel",true,native_components::action_button("graph-ref-cancel", "Cancel", false, false)
+                            .on_click(move |_, window, cx| { footer_cancel.set(false); window.close_dialog(cx); })))
+                        .child(native_components::graph_review_action("ref-confirm",current,native_components::action_button("graph-ref-confirm", title, !destructive, destructive)
                             .on_click(move |_, window, cx| {
-                                if !submit_armed.replace(false) { return; }
+                                if !current || !submit_armed.replace(false) { return; }
                                 let _ = submit_owner.update(cx, |view, cx| {
                                     if view.git_action_request != action_request || view.git_action_busy || !submit_target.current_in(view) {
                                         view.git_action_status = "Git reference or workspace changed; refresh and review again".into();
@@ -132,7 +137,7 @@ impl Workbench {
                                     }, cx);
                                 });
                                 window.close_dialog(cx);
-                            }))))
+                            })))))
         });
         cx.notify();
     }
@@ -180,11 +185,13 @@ impl Workbench {
             } else {
                 let fav_owner = owner.clone();
                 let fav_target = target.clone();
-                menu = menu.item(PopupMenuItem::new(if target.favorite { "Remove From Favorites" } else { "Add To Favorites" })
+                let favorite_enabled=owner.upgrade().is_some_and(|entity|{let view=entity.read(cx);target.current_in(view)&&view.can_edit_graph_git_favorites()});
+                menu = menu.item(PopupMenuItem::new(if !favorite_enabled {"Favorites not synchronized"}else if target.favorite { "Remove From Favorites" } else { "Add To Favorites" })
+                    .disabled(!favorite_enabled)
                     .on_click(move |_, _, cx| {
                         let _ = fav_owner.update(cx, |view, cx| {
                             let key = fav_target.favorite_key();
-                            if fav_target.current_in(view) && view.git_history_options.favorites.contains(&key) == fav_target.favorite {
+                            if fav_target.current_in(view) && view.git_history_options.graph_favorites().contains(&key) == fav_target.favorite {
                                 view.persist_shared_git_favorite(key, cx);
                             }
                         });
@@ -334,18 +341,18 @@ impl Workbench {
                         selected == target.reference || (!row.remote && selected == row.name)
                     });
                     let favorite = target.favorite;
-                    let star_enabled = !view.git_history_loading && !view.git_favorites_busy && view.runtime_bridge.is_some();
+                    let star_enabled = !view.git_history_loading && view.can_edit_graph_git_favorites();
                     let label = format!("{} {}{} · {}", if row.current {"●"} else {"○"}, if row.remote {"☁ "} else {""}, row.name, row.tip);
                     div().id(("git-graph-branch", index)).h(px(26.)).flex().items_center().gap_1()
-                        .child(native_components::choice_button(("git-graph-favorite",index), if favorite {"★"} else {"☆"}, favorite, true)
+                        .when(view.git_history_options.supports_shared_favorites(),|line|line.child(native_components::choice_button(("git-graph-favorite",index), if favorite {"★"} else {"☆"}, favorite, true)
                             .disabled(!star_enabled).tooltip(if favorite {"Remove favorite"} else {"Add favorite"})
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 cx.stop_propagation();
                                 let key = star_target.favorite_key();
-                                if star_target.current_in(view) && view.git_history_options.favorites.contains(&key) == favorite {
+                                if star_target.current_in(view) && view.git_history_options.graph_favorites().contains(&key) == favorite {
                                     view.persist_shared_git_favorite(key,cx);
                                 }
-                            })))
+                            }))))
                         .child(gpui_kit::component::list::ListItem::new(("git-graph-branch-select",index)).flex_1().min_w_0().py_0().h(px(26.)).text_xs()
                             .selected(selected).accessibility_label(label.clone())
                             .child(div().min_w_0().truncate().child(label))

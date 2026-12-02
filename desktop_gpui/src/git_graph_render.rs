@@ -5,7 +5,7 @@
 use crate::git_graph_layout::{layout_git_graph, GraphCommit, GraphLaneRow};
 use crate::git_graph_search::GitGraphSearch;
 use crate::git_history::{
-    GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, MAX_HISTORY_PAGE,
+    GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, GitGraphBoundary, MAX_HISTORY_PAGE,
 };
 use std::ops::Range;
 
@@ -15,6 +15,56 @@ pub struct PreparedGitGraphRow {
     pub labels: Vec<String>,
     pub topology: Option<GraphLaneRow>,
     pub is_head: bool,
+}
+
+/// Boundary entries refer to an existing real row and never become Git
+/// commits. Borrowed markers avoid allocating another history-sized vector.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GraphViewportEntry<'a> {
+    Commit(usize),
+    Boundary{anchor:usize,boundary:&'a GitGraphBoundary},
+}
+
+#[derive(Debug)]
+pub struct GraphViewportProjection {
+    indices: std::sync::Arc<Vec<usize>>,
+    // At most one entry per direction; positions are in display coordinates.
+    insertions: Vec<(usize,usize,GitGraphBoundary)>,
+}
+
+impl GraphViewportProjection {
+    pub fn new(indices:std::sync::Arc<Vec<usize>>,graph:&PreparedGitGraph,boundaries:Vec<GitGraphBoundary>)->Self {
+        let mut insertions=Vec::with_capacity(boundaries.len().min(2));
+        for boundary in boundaries.into_iter().take(2) {
+            if let Some((position,anchor))=indices.iter().copied().enumerate().find(|(_,index)|
+                graph.rows.get(*index).is_some_and(|row|row.commit.oid==boundary.anchor_oid)) {
+                insertions.push((position,anchor,boundary));
+            }
+        }
+        insertions.sort_by_key(|(position,_,_)|*position);
+        for (offset,(position,_,_)) in insertions.iter_mut().enumerate(){*position+=offset;}
+        Self{indices,insertions}
+    }
+
+    pub fn len(&self)->usize {self.indices.len()+self.insertions.len()}
+
+    pub fn entry(&self,position:usize)->Option<GraphViewportEntry<'_>> {
+        let mut offset=0;
+        for (inserted,anchor,boundary) in &self.insertions {
+            if *inserted==position{return Some(GraphViewportEntry::Boundary{anchor:*anchor,boundary});}
+            if *inserted>position{break;}
+            offset+=1;
+        }
+        self.indices.get(position.checked_sub(offset)?).copied().map(GraphViewportEntry::Commit)
+    }
+
+    /// Map only GPUI's requested viewport. In the ordinary no-boundary
+    /// case the projection retains the original shared index allocation.
+    pub fn viewport(&self,range:Range<usize>)->impl Iterator<Item=GraphViewportEntry<'_>> {
+        let start=range.start.min(self.len());
+        let end=range.end.min(self.len()).max(start);
+        (start..end).filter_map(move |position|self.entry(position))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -146,6 +196,7 @@ mod tests {
             .collect();
         GitHistorySnapshot {
             current: "main".into(),
+            repository_relative_root:Some(None),
             branches: vec![GitBranchRow {
                 name: "main".into(),
                 current: true,
@@ -162,6 +213,7 @@ mod tests {
             scan_limit_reached: false,
             merged_branch_refs: vec![],
             merged_target_oid: None,
+            tracking: None,
         }
     }
 
@@ -213,13 +265,64 @@ mod tests {
     }
 
     #[test]
+    fn tracking_projection_keeps_shared_large_page_and_materializes_only_viewport() {
+        use crate::git_history::GitGraphBoundaryKind;
+        let graph=PreparedGitGraph::new(&fixture(MAX_HISTORY_PAGE),Visibility::ShowAll,false);
+        let indices=std::sync::Arc::new((0..graph.rows.len()).collect::<Vec<_>>());
+        let boundary=|index:usize,kind|GitGraphBoundary{
+            kind,anchor_oid:graph.rows[index].commit.oid.clone(),count:1,reference:"origin/main".into(),
+        };
+        let projection=GraphViewportProjection::new(indices.clone(),&graph,vec![
+            boundary(4096,GitGraphBoundaryKind::Incoming),
+            boundary(0,GitGraphBoundaryKind::Outgoing),
+        ]);
+        assert!(std::sync::Arc::ptr_eq(&indices,&projection.indices));
+        assert_eq!(projection.insertions.len(),2);
+        assert_eq!(projection.len(),indices.len()+2);
+        assert!(matches!(projection.entry(0),Some(GraphViewportEntry::Boundary{anchor:0,..})));
+        assert_eq!(projection.entry(1),Some(GraphViewportEntry::Commit(0)));
+        let window=projection.viewport(4096..4100).collect::<Vec<_>>();
+        assert_eq!(window[0],GraphViewportEntry::Commit(4095));
+        assert!(matches!(window[1],GraphViewportEntry::Boundary{anchor:4096,..}));
+        assert_eq!(window[2],GraphViewportEntry::Commit(4096));
+        assert_eq!(window[3],GraphViewportEntry::Commit(4097));
+        assert_eq!(projection.entry(projection.len()-1),Some(GraphViewportEntry::Commit(indices.len()-1)));
+        assert!(projection.entry(projection.len()).is_none());
+        let ordinary=GraphViewportProjection::new(indices.clone(),&graph,Vec::new());
+        assert!(std::sync::Arc::ptr_eq(&indices,&ordinary.indices));
+        assert!(ordinary.insertions.is_empty());
+        assert_eq!(ordinary.viewport(100..110).count(),10);
+    }
+
+    #[test]
     fn central_graph_uses_virtualized_rows_not_eager_commit_children() {
         let center = include_str!("native_git_graph_center_ui.rs");
         assert!(center.contains("gpui::uniform_list("));
-        assert!(center.contains("PreparedGitGraph::viewport_indices"));
+        assert!(center.contains("projection.viewport(range)"));
+        assert!(center.contains("GraphViewportProjection::new"));
         assert!(!center.contains(".children(rows)"));
         let rows = include_str!("native_git_graph_rows_ui.rs");
         assert!(rows.contains("graph_lane_with_density"));
+    }
+
+    #[test]
+    fn sidebar_uses_shared_virtual_projection_for_all_loaded_commits() {
+        let rows=include_str!("native_git_graph_rows_ui.rs");
+        let main=include_str!("main.rs");
+        let center=include_str!("native_git_graph_center_ui.rs");
+        assert!(rows.contains("git-sidebar-graph-virtual-commits"));
+        assert!(rows.contains("projection.viewport(range)"));
+        assert!(rows.contains("render_sidebar_git_commit(index,row"));
+        assert!(main.contains("render_sidebar_git_history("));
+        assert!(!main.contains("git_commit_rows.into_iter()"));
+        assert!(!main.contains("Sidebar preview: first 512 commits"));
+        assert!(center.contains("prepared_git_graph_for_filter"));
+        let graph=PreparedGitGraph::new(&fixture(MAX_HISTORY_PAGE),Visibility::ShowAll,false);
+        let indices=std::sync::Arc::new(graph.matching_indices(&GitGraphSearch::parse(""),false));
+        let projection=GraphViewportProjection::new(indices,&graph,Vec::new());
+        assert_eq!(projection.len(),MAX_HISTORY_PAGE);
+        assert_eq!(projection.viewport(MAX_HISTORY_PAGE-5..MAX_HISTORY_PAGE+9).count(),5);
+        assert_eq!(projection.entry(MAX_HISTORY_PAGE-1),Some(GraphViewportEntry::Commit(MAX_HISTORY_PAGE-1)));
     }
 
     #[test]

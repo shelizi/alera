@@ -143,6 +143,20 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                 json!({"rootPath":root_path,"expected":expected,"value":value}),
             )
         }
+        DesktopSettingsAction::FavoritesScopedGet{root_path,directory}=>(
+            "gitFavorites.forDirectory",json!({"rootPath":root_path,"directory":directory})
+        ),
+        DesktopSettingsAction::FavoritesScopedSet{root_path,directory,expected_scope,expected,value}=>{
+            let expected=match serde_json::from_str::<Vec<String>>(&expected){
+                Ok(v) if v.len()<=80=>v,
+                _=>return print_error("favorites expected must be a JSON array of at most 80 branches"),
+            };
+            let value=match serde_json::from_str::<Vec<String>>(&value){
+                Ok(v) if v.len()<=80=>v,
+                _=>return print_error("favorites value must be a JSON array of at most 80 branches"),
+            };
+            ("gitFavorites.casForDirectory",json!({"rootPath":root_path,"directory":directory,"expectedScopeKey":expected_scope,"expected":expected,"value":value}))
+        }
         DesktopSettingsAction::MigrateProfile { profile_id } => (
             "desktopSettings.seedNativeProfile",
             json!({"profileId":profile_id}),

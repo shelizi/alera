@@ -21,6 +21,7 @@ pub enum ComparisonBasis {
     MergeBase,
     BranchTips,
     CommitParent,
+    CommitRange,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +67,9 @@ impl BranchFileComparison {
                 self.target_branch, self.selected_branch, self.source_branch
             );
         }
+        if self.basis == ComparisonBasis::CommitRange {
+            return format!("{} … {} (merge-base..target)",self.current_branch,self.selected_branch);
+        }
         format!(
             "{} -> {} ({})",
             self.source_branch,
@@ -74,6 +78,7 @@ impl BranchFileComparison {
                 ComparisonBasis::MergeBase => "merge-base..target",
                 ComparisonBasis::BranchTips => "committed tips",
                 ComparisonBasis::CommitParent => "first parent",
+                ComparisonBasis::CommitRange => "merge-base..target commits",
             }
         )
     }
@@ -421,25 +426,58 @@ pub fn compare_branch_range(root: &Path, base_ref: &str, head_ref: &str) -> Resu
     };
     let base = resolve(base_ref)?;
     let head = resolve(head_ref)?;
-    let common = repo.merge_base(base.id(), head.id()).map_err(|_| "Branches have no common Git ancestor".to_owned())?;
+    compare_range_trees(&repo,&base,&head,base_ref,head_ref,ComparisonBasis::MergeBase,&||false)
+}
+
+/// Classic commit range: the first picked immutable commit is the base
+/// anchor, the second is the target. Compare merge-base to target, not A..B.
+/// Exact full IDs only; no ref resolution, checkout or worktree reads.
+pub fn compare_commit_range(root:&Path,base:&str,head:&str)->Result<BranchFileComparison,String>{
+    compare_commit_range_discovery(root,base,head,||false)
+}
+
+pub(crate) fn compare_commit_range_discovery(root:&Path,base:&str,head:&str,cancelled:impl Fn()->bool)->Result<BranchFileComparison,String>{
+    check_discovery_cancelled(&cancelled)?;
+    if base==head{return Err("Select two different commits".into());}
+    if [base,head].iter().any(|oid|oid.len()!=40 || !oid.bytes().all(|b|b.is_ascii_hexdigit())){return Err("Expected two full commit IDs".into());}
+    let repo=repo_at(root)?;
+    let base=repo.find_commit(Oid::from_str(base).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let head=repo.find_commit(Oid::from_str(head).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if base.id()==head.id(){return Err("Select two different commits".into());}
+    let base_label=format!("commit {}",&base.id().to_string()[..8]);
+    let head_label=format!("commit {}",&head.id().to_string()[..8]);
+    compare_range_trees(&repo,&base,&head,&base_label,&head_label,ComparisonBasis::CommitRange,&cancelled)
+}
+
+fn compare_range_trees(repo:&Repository,base:&git2::Commit<'_>,head:&git2::Commit<'_>,base_ref:&str,head_ref:&str,basis:ComparisonBasis,cancelled:&impl Fn()->bool)->Result<BranchFileComparison,String>{
+    check_discovery_cancelled(cancelled)?;
+    let common = repo.merge_base(base.id(), head.id()).map_err(|_| "Selected revisions have no common Git ancestor".to_owned())?;
+    check_discovery_cancelled(cancelled)?;
     let source = repo.find_commit(common).and_then(|commit| commit.tree()).map_err(|e| e.to_string())?;
     let target = head.tree().map_err(|e| e.to_string())?;
     let (ahead, behind) = repo.graph_ahead_behind(head.id(), base.id()).map_err(|e| e.to_string())?;
+    check_discovery_cancelled(cancelled)?;
     let mut diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None).map_err(|e| e.to_string())?;
+    check_discovery_cancelled(cancelled)?;
     if diff.deltas().len() <= 512 {
         let mut options = DiffFindOptions::new();
         options.renames(true).rename_limit(200);
         diff.find_similar(Some(&mut options)).map_err(|e| e.to_string())?;
     }
+    check_discovery_cancelled(cancelled)?;
     if diff.deltas().len() > 8192 { return Err("Comparison exceeds 8192 changed files; narrow the comparison".into()); }
-    let files = diff.deltas().map(|item| ComparedFile {
-        old_path: item.old_file().path().map(Path::to_path_buf),
-        new_path: item.new_file().path().map(Path::to_path_buf),
-        status: status(item.status()),
-    }).collect();
+    let files = diff.deltas().map(|item| {
+        check_discovery_cancelled(cancelled)?;
+        Ok(ComparedFile {
+            old_path: item.old_file().path().map(Path::to_path_buf),
+            new_path: item.new_file().path().map(Path::to_path_buf),
+            status: status(item.status()),
+        })
+    }).collect::<Result<Vec<_>,String>>()?;
+    check_discovery_cancelled(cancelled)?;
     Ok(BranchFileComparison {
         current_branch: base_ref.to_owned(), selected_branch: head_ref.to_owned(),
-        direction: CompareDirection::CurrentToSelected, basis: ComparisonBasis::MergeBase,
+        direction: CompareDirection::CurrentToSelected, basis,
         merge_base_oid: common.to_string(), source_oid: common.to_string(),
         source_branch: "merge-base".to_owned(), target_oid: head.id().to_string(),
         target_branch: head_ref.to_owned(), ahead, behind, files,
@@ -579,7 +617,7 @@ pub fn open_compared_original_snapshot(
         revision_label: Some(format!(
             "{} {}",
             match comparison.basis {
-                ComparisonBasis::MergeBase => "MERGE BASE",
+                ComparisonBasis::MergeBase | ComparisonBasis::CommitRange => "MERGE BASE",
                 ComparisonBasis::BranchTips => "SOURCE",
                 ComparisonBasis::CommitParent => "PARENT",
             },

@@ -886,6 +886,23 @@ impl ServerActor {
                     .await
                     .map_err(git_favorites_error)
             }
+            "gitFavorites.forDirectory" => {
+                self.require_auth(client_id)?;
+                let root=payload["rootPath"].as_str().ok_or_else(||HostError::state("Missing registered workspace path"))?;
+                let directory=payload["directory"].as_str().ok_or_else(||HostError::state("Missing relative Git directory"))?;
+                self.runtime_store.git_favorites_for_directory(root,Some(directory)).await.map_err(git_favorites_error)
+            }
+            "gitFavorites.casForDirectory" => {
+                self.require_auth(client_id)?;
+                let root=payload["rootPath"].as_str().ok_or_else(||HostError::state("Missing registered workspace path"))?;
+                let directory=payload["directory"].as_str().ok_or_else(||HostError::state("Missing relative Git directory"))?;
+                let scope=payload["expectedScopeKey"].as_str().ok_or_else(||HostError::state("Missing reviewed Git favorites identity"))?;
+                let expected:Vec<String>=serde_json::from_value(payload["expected"].clone()).map_err(|_|HostError::state("Invalid prior Git favorites"))?;
+                let value:Vec<String>=serde_json::from_value(payload["value"].clone()).map_err(|_|HostError::state("Invalid next Git favorites"))?;
+                let result=self.runtime_store.git_favorites_cas_for_directory(root,directory,scope,&expected,&value).await.map_err(git_favorites_error)?;
+                if result["changed"]==true{self.broadcast_authenticated(event("gitFavoritesChanged",json!({})));}
+                Ok(result)
+            }
             "gitFavorites.seedClassic" => {
                 self.require_auth(client_id)?;
                 let result = self

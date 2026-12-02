@@ -368,7 +368,7 @@ impl Workbench {
                         .unwrap_or_else(|| "No comparison selected".into())
                 }
             });
-        let selected_branch = comparison.as_ref().filter(|c| c.basis != ComparisonBasis::CommitParent).map(|c| c.selected_branch.clone());
+        let selected_branch = comparison.as_ref().filter(|c| matches!(c.basis,ComparisonBasis::BranchTips|ComparisonBasis::MergeBase)).map(|c| c.selected_branch.clone());
         let reverse = comparison
             .as_ref()
             .is_some_and(|c| c.direction == CompareDirection::SelectedToCurrent);

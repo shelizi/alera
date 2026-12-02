@@ -785,6 +785,29 @@ impl RuntimeCliBridge {
         ])
     }
 
+    /// Separate verbs ensure an older Host cannot silently interpret a
+    /// scoped request as the registered workspace's root scope.
+    pub fn git_favorites_for_directory(&self,root:&Path,directory:&str)->io::Result<WorkspaceGitFavorites>{
+        let response=self.desktop_settings_command(&[
+            OsString::from("favorites-scoped-get"),OsString::from("--root-path"),root.as_os_str().to_owned(),
+            OsString::from("--directory"),OsString::from(directory),
+        ])?;
+        parse_scoped_git_favorites(&response,directory)
+    }
+
+    pub fn git_favorites_cas_for_directory(&self,root:&Path,directory:&str,scope:&str,expected:&[String],value:&[String])->io::Result<WorkspaceGitFavorites>{
+        let response=self.desktop_settings_command(&[
+            OsString::from("favorites-scoped-set"),OsString::from("--root-path"),root.as_os_str().to_owned(),
+            OsString::from("--directory"),OsString::from(directory),
+            OsString::from("--expected-scope"),OsString::from(scope),
+            OsString::from("--expected"),OsString::from(serde_json::to_string(expected)?),
+            OsString::from("--value"),OsString::from(serde_json::to_string(value)?),
+        ])?;
+        let parsed=parse_scoped_git_favorites(&response,directory)?;
+        if parsed.scope_key!=scope || parsed.branches!=value{return Err(io::Error::new(ErrorKind::InvalidData,"Scoped favorites readback changed"));}
+        Ok(parsed)
+    }
+
     /// Older GPUI builds saved the default Agent Profile in Native JSON.
     /// Migrate at most once in the Host; the Host checks the existing catalog
     /// and prefers an already saved Classic selection.
@@ -2273,6 +2296,50 @@ fn validate_desktop_settings_cas_readback(
     Ok(())
 }
 
+/// Canonical root-scope response from the shared Runtime Host. A list from
+/// a nested scope or malformed legacy transport must never enable writes.
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct WorkspaceGitFavorites {
+    pub scope_key:String,
+    pub relative_root:Option<String>,
+    pub branches:Vec<String>,
+}
+
+fn valid_favorite_relative_root(path:&str)->bool{
+    !path.is_empty() && path.len()<=1024 && !path.contains(['\\',':','\0']) && path.split('/').all(|part|!part.is_empty() && part!="." && part!=".." && !part.chars().any(char::is_control))
+}
+
+pub fn parse_workspace_git_favorites(response:&Value)->io::Result<WorkspaceGitFavorites>{
+    let value=parse_git_favorites_reply(response)?;
+    if value.relative_root.is_some(){return Err(io::Error::new(ErrorKind::InvalidData,"Expected root Git favorites"));}
+    Ok(value)
+}
+
+fn parse_scoped_git_favorites(response:&Value,directory:&str)->io::Result<WorkspaceGitFavorites>{
+    let value=parse_git_favorites_reply(response)?;
+    if !valid_favorite_relative_root(directory) || value.relative_root.as_ref().is_some_and(|relative|
+        relative!=directory && !directory.strip_prefix(relative).is_some_and(|suffix|suffix.starts_with('/'))){
+        return Err(io::Error::new(ErrorKind::InvalidData,"Host favorite repository does not contain the requested directory"));
+    }
+    Ok(value)
+}
+
+fn parse_git_favorites_reply(response:&Value)->io::Result<WorkspaceGitFavorites>{
+    let invalid=||io::Error::new(ErrorKind::InvalidData,"Invalid Git favorites scope or branches");
+    let scope=response["scopeKey"].as_str().ok_or_else(invalid)?;
+    let (project,relative):(String,Option<String>)=serde_json::from_str(scope).map_err(|_|invalid())?;
+    if project.is_empty() || project.len()>256 || project.chars().any(char::is_control)
+        || relative.as_deref().is_some_and(|root|!valid_favorite_relative_root(root))
+        || serde_json::to_string(&(project.as_str(),&relative))?!=scope {return Err(invalid());}
+    let branches:Vec<String>=serde_json::from_value(response["branches"].clone()).map_err(|_|invalid())?;
+    let mut seen=std::collections::HashSet::new();
+    if branches.len()>80 || branches.iter().any(|branch|branch.is_empty() || branch.len()>256
+        || branch.starts_with('-') || branch.chars().any(char::is_control) || !seen.insert(branch.as_str())){
+        return Err(invalid());
+    }
+    Ok(WorkspaceGitFavorites{scope_key:scope.to_owned(),relative_root:relative,branches})
+}
+
 fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> io::Result<()> {
     let valid = match verb {
         Some("sidebar-order-get" | "sidebar-order-move" | "sidebar-sort-set") => {
@@ -2282,8 +2349,9 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
         Some("agent-hooks-cas") => parse_versioned_agent_hook_settings(response).is_ok(),
         Some("pin-list") => response.is_array(),
         Some("pin-set" | "title-set" | "title-generate") => response.is_object(),
+        Some("favorites-scoped-get"|"favorites-scoped-set")=>parse_git_favorites_reply(response).is_ok(),
         Some(verb) if verb.starts_with("favorites-") => {
-            response["branches"].is_array() && response["scopeKey"].is_string()
+            parse_workspace_git_favorites(response).is_ok()
         }
         _ => response["values"].is_object(),
     };
@@ -2295,6 +2363,10 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path="runtime_bridge_git_favorites_smoke.rs"]
+mod git_favorites_host_smoke;
 
 #[cfg(test)]
 mod tests {
@@ -2452,7 +2524,7 @@ mod tests {
         .is_ok());
         assert!(validate_desktop_settings_response(
             Some("favorites-get"),
-            &serde_json::json!({"scopeKey": "project:1", "branches": []})
+            &serde_json::json!({"scopeKey": "[\"project:1\",null]", "branches": []})
         )
         .is_ok());
         // The strict parsers still reject injected Agent secrets or an
@@ -2467,6 +2539,34 @@ mod tests {
             "initialCommand": "secret"
         }]);
         assert!(crate::host_tab_pins::parse_pin_snapshot(&unsafe_reply, "ws-1").is_err());
+    }
+
+    #[test]
+    fn root_favorites_reply_rejects_malformed_scopes_and_ambiguous_lists(){
+        use serde_json::json;
+        let valid=json!({"scopeKey":"[\"p\",null]","branches":["main","refs/remotes/origin/main"],"present":true});
+        let parsed=parse_workspace_git_favorites(&valid).unwrap();
+        assert_eq!(parsed.scope_key,"[\"p\",null]");
+        assert_eq!(parsed.branches,["main","refs/remotes/origin/main"]);
+        for scope in ["p","[\"p\",\"nested\"]","[\"p\", null]","[\"\",null]"] {
+            assert!(parse_workspace_git_favorites(&json!({"scopeKey":scope,"branches":[]})).is_err());
+        }
+        for branches in [json!(["main","main"]),json!([""]),json!(["-bad"]),json!([3]),json!((0..81).map(|i|format!("branch-{i}")).collect::<Vec<_>>())]{
+            assert!(parse_workspace_git_favorites(&json!({"scopeKey":"[\"p\",null]","branches":branches})).is_err());
+        }
+    }
+
+    #[test]
+    fn scoped_favorites_reply_must_contain_exact_requested_directory(){
+        let response=serde_json::json!({"scopeKey":"[\"p\",\"nested/repo\"]","branches":["topic"]});
+        let parsed=parse_scoped_git_favorites(&response,"nested/repo/src").unwrap();
+        assert_eq!(parsed.relative_root.as_deref(),Some("nested/repo"));
+        assert!(parse_scoped_git_favorites(&response,"nested/repo").is_ok());
+        for path in ["nested/repo2","nested","../nested/repo","nested/repo/../repo","nested\\repo"]{
+            assert!(parse_scoped_git_favorites(&response,path).is_err());
+        }
+        assert!(parse_workspace_git_favorites(&response).is_err());
+        assert!(parse_scoped_git_favorites(&serde_json::json!({"scopeKey":"[\"p\",null]","branches":["main"]}),"src").is_ok());
     }
 
     #[test]

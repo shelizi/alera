@@ -75,8 +75,16 @@ fn graph_lane_width(columns: usize, pitch: f32) -> f32 {
 }
 
 /// Shared by the central Graph header and every row, even sparse rows.
-pub(super) fn center_graph_lane_width(columns: usize, compact: bool) -> f32 {
-    graph_lane_width(columns.max(1), if compact { COMPACT_PITCH } else { PITCH })
+pub(super) fn center_graph_lane_width(columns:usize,pitch:f32)->f32 {
+    graph_lane_width(columns.max(1),pitch)
+}
+
+/// Preserve every computed lane, compressing spacing only when a narrow
+/// pane cannot reserve enough room for the commit subject and Ref overflow.
+pub(super) fn graph_lane_pitch(columns:usize,compact:bool,available:f32)->f32 {
+    let preferred=if compact{COMPACT_PITCH}else{PITCH};
+    let columns=(columns.clamp(1,MAX_GRAPH_LANES)+1) as f32;
+    preferred.min((available/columns).max(6.0))
 }
 
 // The sidebar has variable-height rows when commit text and labels wrap.
@@ -131,20 +139,34 @@ pub fn graph_lane_with_density(
     max_lanes: usize,
     is_merge: bool,
     is_head: bool,
-    compact: bool,
+    pitch:f32,
 ) -> impl IntoElement {
-    graph_lane_impl(layout, max_lanes, is_merge, is_head, compact, false)
+    graph_lane_impl(layout,max_lanes,is_merge,is_head,pitch,false)
 }
 
-/// For variable-height Git Tree rows in the Source Control sidebar.
-/// The containing flex row must use `items_stretch()`.
-pub fn graph_lane_stretched(
-    layout: Option<GraphLaneRow>,
-    max_lanes: usize,
-    is_merge: bool,
-    is_head: bool,
-) -> impl IntoElement {
-    graph_lane_impl(layout, max_lanes, is_merge, is_head, false, true)
+/// Full-height rails in the fixed 44px sidebar rows.
+pub(super) fn graph_lane_stretched_compact(layout:Option<GraphLaneRow>,lanes:usize,merge:bool,head:bool,pitch:f32)->impl IntoElement {
+    graph_lane_impl(layout,lanes,merge,head,pitch,true)
+}
+
+/// Insert a non-commit tracking decoration before a real commit without
+/// changing its topology. Only already pending parent lanes pass through.
+pub(super) fn graph_tracking_lane(anchor:Option<GraphLaneRow>,max_lanes:usize,pitch:f32,incoming:bool,height:f32)->impl IntoElement {
+    let columns=max_lanes.clamp(1,MAX_GRAPH_LANES);
+    canvas(|bounds,_,_|bounds,move |bounds,_,window,_|{
+        let y=rail_y(f32::from(bounds.size.height));
+        let at=|lane:usize,y:f32|point(bounds.left()+px(pitch*(lane as f32+1.0)),bounds.top()+px(y));
+        if let Some(row)=anchor.as_ref(){
+            for (lane,color) in row.lane_colors_before.iter().enumerate(){
+                if lane!=row.node_lane || row.has_incoming{
+                    stroke(window,lane_color(*color),at(lane,y.top),at(lane,y.bottom),None,None);
+                }
+            }
+        }
+        let node=anchor.as_ref().map_or(0,|row|row.node_lane);
+        // A distinct hollow marker is not an extra commit/parent edge.
+        circle(window,at(node,y.middle),(pitch*0.36).min(5.5),if incoming{REF_REMOTE_COLOR}else{REF_LOCAL_COLOR},true);
+    }).w(px(graph_lane_width(columns,pitch))).h(px(height)).flex_shrink_0()
 }
 
 fn graph_lane_impl(
@@ -152,15 +174,11 @@ fn graph_lane_impl(
     max_lanes: usize,
     is_merge: bool,
     is_head: bool,
-    compact: bool,
+    pitch:f32,
     stretch_height: bool,
 ) -> impl IntoElement {
-    let pitch = if compact { COMPACT_PITCH } else { PITCH };
-    let columns = if layout.is_some() || !stretch_height {
-        max_lanes.clamp(1, MAX_GRAPH_LANES)
-    } else {
-        1
-    };
+    // Sparse rows still occupy the same column as their neighbors.
+    let columns=max_lanes.clamp(1,MAX_GRAPH_LANES);
     let rail = canvas(
         |bounds, _, _| bounds,
         move |bounds, _, window, _| {
@@ -223,7 +241,7 @@ fn graph_lane_impl(
                 circle(
                     window,
                     center,
-                    if compact { 6.0 } else { 8.0 },
+                    (pitch*0.46).min(8.0),
                     0xE0E0E0,
                     true,
                 );
@@ -232,7 +250,7 @@ fn graph_lane_impl(
                 circle(
                     window,
                     center,
-                    if compact { 4.0 } else { 4.8 },
+                    (pitch*0.30).min(4.8),
                     node_color,
                     true,
                 );
@@ -240,7 +258,7 @@ fn graph_lane_impl(
                 circle(
                     window,
                     center,
-                    if compact { 3.6 } else { 4.2 },
+                    (pitch*0.30).min(4.2),
                     node_color,
                     false,
                 );

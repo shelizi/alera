@@ -6,11 +6,8 @@ use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use std::rc::Rc;
 
-/// Use GPUI logical pixels, not OS physical pixels: the breakpoint must not
-/// jump when an unchanged window is moved between displays with different DPI.
-fn compact_center_graph_controls(has_secondary: bool, viewport_logical_width: f32) -> bool {
-    has_secondary || viewport_logical_width < 720.0
-}
+/// Match Classic's logical-pane breakpoint, not the outer window or split state.
+fn compact_center_graph_controls(pane_width:f32)->bool{pane_width<700.}
 
 fn compact_graph_label(label: &str, limit: usize) -> String {
     if label.chars().count() > limit {
@@ -83,7 +80,10 @@ impl Workbench {
         let next = match choice {
             GitGraphCenterPerspective::Current => (false, false, None),
             GitGraphCenterPerspective::AllBranches => (true, false, None),
-            GitGraphCenterPerspective::Favorites => (true, true, None),
+            GitGraphCenterPerspective::Favorites => {
+                if !self.git_history_options.supports_shared_favorites(){return;}
+                (true,true,None)
+            },
             GitGraphCenterPerspective::Branch { name, remote } => {
                 let verified = self.git_history.as_ref().is_some_and(|history| {
                     history
@@ -294,7 +294,8 @@ impl Workbench {
         let query = self.git_branch_picker_input.read(cx).query().to_owned();
         let needle = query.trim().to_lowercase();
         viewport.sync_query(&query);
-        let favorites = &self.git_history_options.favorites;
+        let favorites = if mode.local_inventory(){self.git_history_options.favorites.as_slice()}else{self.git_history_options.graph_favorites()};
+        let favorite_scope_supported=mode.local_inventory() || self.git_history_options.supports_shared_favorites();
         let current = self.git_snapshot.as_ref().map(|snapshot| snapshot.branch.as_str());
         let mut rows = Vec::new();
         let available;
@@ -339,13 +340,13 @@ impl Workbench {
         let favorite_viewport = viewport.clone();
         let select_viewport = viewport.clone();
         let favorite_query = query.clone();
-        let favorite_enabled = !loading && !self.git_favorites_busy && self.runtime_bridge.is_some();
+        let favorite_enabled = !loading && favorite_scope_supported && if mode.local_inventory(){self.can_edit_root_git_favorites()}else{self.can_edit_graph_git_favorites()};
         let content = if matched == 0 {
             div().flex_1().p_2().text_xs().text_color(rgb(MUTED))
                 .child(if loading { "Loading branches…" } else { "No matching branches" }).into_any_element()
         } else {
             render_favorite_branch_picker_results(
-                "git-center-branch-picker-results", entries, viewport, mode.allows_favorites(), favorite_enabled,
+                "git-center-branch-picker-results", entries, viewport, mode.allows_favorites() && favorite_scope_supported, favorite_enabled,
                 move |row, window, cx| {
                     if !select_input.update(cx, |input, cx| input.form_action_ready(window, cx))
                         || !select_viewport.can_select(&query, select_input.read(cx).query()) {
@@ -373,8 +374,9 @@ impl Workbench {
                         }
                         let key = row.branch.reference();
                         // A delayed click may not invert a newer Host favorite.
-                        if view.git_history_options.favorites.contains(&key) == row.favorite {
-                            view.persist_shared_git_favorite(key, cx);
+                        let favorites=if mode.local_inventory(){view.git_history_options.favorites.as_slice()}else{view.git_history_options.graph_favorites()};
+                        if favorites.contains(&key) == row.favorite {
+                            if mode.local_inventory(){view.persist_root_git_favorite(key,cx);}else{view.persist_shared_git_favorite(key, cx);}
                         }
                     });
                 },
@@ -392,7 +394,7 @@ impl Workbench {
                         ("Favorite Branches", GitGraphCenterPerspective::Favorites)]
                         .into_iter().enumerate().map(|(index, (label, choice))| {
                             let viewport = viewport.clone();
-                            native_components::choice_button(("graph-picker-scope", index), tr(label), index == active_scope, true)
+                            native_components::choice_button(("graph-picker-scope", index), tr(label), index == active_scope, index!=2 || favorite_scope_supported)
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     if !view.git_center_branch_picker_current(mode, generation, ticket)
                                         || !viewport.is_active()
@@ -409,8 +411,9 @@ impl Workbench {
             .child(div().flex().items_center().justify_between().gap_2().text_xs().text_color(rgb(MUTED))
                 .child(format!("{matched} / {available} {}", tr("Branches")))
                 .when(mode.allows_favorites(), |row| row.child(
-                    if self.git_favorites_busy { "Syncing favorites…" }
-                    else if self.runtime_bridge.is_none() { "Favorites: Host unavailable" }
+                    if !favorite_scope_supported { "Waiting for scoped Git favorites" }
+                    else if self.git_favorites_busy { "Syncing favorites…" }
+                    else if !favorite_enabled { "Favorites: Host not synchronized" }
                     else { "☆ Add · ★ Remove" }
                 )))
 
@@ -479,6 +482,7 @@ impl Workbench {
 
     pub(super) fn render_center_git_graph(
         &mut self,
+        pane_width:f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -490,46 +494,11 @@ impl Workbench {
             self.git_center_graph_scroll
                 .scroll_to_item(0, gpui::ScrollStrategy::Top);
         }
-        let query = GitGraphSearch::parse(&filter_text);
-        let visibility = self.git_history_options.merged_visibility;
-        let stale_cache = self.git_graph_render_cache.as_ref().is_none_or(|cache| {
-            cache.workspace_generation != self.workspace_generation
-                || cache.history_request != self.git_history_request
-                || cache.visibility != visibility
-                || cache.sparse_search != full_search
-        });
-        if stale_cache {
-            self.git_graph_render_cache = self.git_history.as_ref().map(|history| {
-                native_git_graph_rows_ui::GitGraphViewCache {
-                    workspace_generation: self.workspace_generation,
-                    history_request: self.git_history_request,
-                    visibility,
-                    sparse_search: full_search,
-                    prepared: Arc::new(PreparedGitGraph::new(history, visibility, full_search)),
-                }
-            });
-        }
-        let prepared = self
-            .git_graph_render_cache
-            .as_ref()
-            .map(|cache| Arc::clone(&cache.prepared));
-        let graph_indices = Arc::new(if self.git_history_loading && full_search {
-            Vec::new()
-        } else {
-            prepared
-                .as_ref()
-                .map(|graph| graph.matching_indices(&query, full_search))
-                .unwrap_or_default()
-        });
+        let (prepared,graph_indices)=self.prepared_git_graph_for_filter(&filter_text,full_search);
         let topology_error = prepared
             .as_ref()
             .and_then(|graph| graph.topology_error.clone());
-        // Logical viewport width scales naturally with OS DPI; never use
-        // physical screen pixels to decide compact Git Graph layout.
-        let compact_graph = compact_center_graph_controls(
-            self.mixed_panes.has_secondary(),
-            f32::from(window.viewport_size().width),
-        );
+        let compact_graph=compact_center_graph_controls(pane_width);
         let count = graph_indices.len();
         let loading = self.git_history_loading;
         let more = !loading
@@ -624,29 +593,24 @@ impl Workbench {
             "No Git history loaded".into()
         };
 
+        let range_hint=self.render_graph_range_hint(cx);
         let graph_lane_count = prepared.as_ref().map_or(1, |graph| graph.lane_count.max(1));
-        let working_boundary=self.render_graph_working_boundary(&filter_text,graph_lane_count,compact_graph,cx);
+        let geometry=native_git_graph_rows_ui::GraphRowGeometry::new(pane_width,graph_lane_count,false);
+        let working_boundary=self.render_graph_working_boundary(&filter_text,graph_lane_count,geometry.pitch,false,cx);
+        let boundaries=if loading {Vec::new()} else {self.git_history.as_ref().map(|history|history.tracking_boundaries(&self.git_history_options,&filter_text)).unwrap_or_default()};
         let graph_view = prepared.map(|graph| {
-            let indices = Arc::clone(&graph_indices);
+            let projection=GraphViewportProjection::new(Arc::clone(&graph_indices),&graph,boundaries);
+            let entry_count=projection.len();
             let lane_count = graph.lane_count;
             gpui::uniform_list(
                 "git-center-graph-virtual-commits",
-                count + usize::from(more),
+                entry_count + usize::from(more),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                    let show_more = more && range.contains(&count);
-                    let mut rows = PreparedGitGraph::viewport_indices(&indices, range)
-                        .iter()
-                        .filter_map(|index| {
-                            graph.rows.get(*index).map(|row| {
-                                this.render_git_graph_viewport_row(
-                                    *index,
-                                    row,
-                                    lane_count,
-                                    compact_graph,
-                                    cx,
-                                )
-                            })
-                        })
+                    let show_more = more && range.contains(&entry_count);
+                    let mut rows=projection.viewport(range).filter_map(|entry|match entry {
+                        GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|this.render_git_graph_viewport_row(index,row,lane_count,geometry,cx)),
+                        GraphViewportEntry::Boundary{anchor,boundary}=>graph.rows.get(anchor).map(|row|this.render_graph_tracking_boundary(boundary,row.topology.clone(),lane_count,geometry.pitch,false,cx)),
+                    })
                         .collect::<Vec<_>>();
                     if show_more {
                         rows.push(div().id("git-center-load-older-row").h(px(28.)).w_full().flex().items_center().justify_center()
@@ -688,7 +652,7 @@ impl Workbench {
                     .child(icon(UiIcon::Graph, 16.0, TEXT))
                     .child(
                         div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT))
                             .child(center_graph_title(compact_graph, count)),
                     )
@@ -793,18 +757,17 @@ impl Workbench {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    // Narrow split panes cannot display all Classic controls at
-                    // full width. Keep every action in a single-line horizontal
-                    // strip instead of squeezing them into wrapped/overlapping
-                    // text. Icons retain their descriptive tooltip labels.
-                    .overflow_x_scroll()
+                    // Only the perspective/filter group scrolls. Compare and
+                    // load-more remain anchored at the trailing edge as in Classic.
                     .when(compact_graph, |bar| bar.gap_1().px_2())
                     .border_b_1()
                     .border_color(rgb(BORDER))
+                    .child(div().id("git-center-control-filters").flex_1().min_w_0().overflow_x_scroll()
+                    .child(div().flex().items_center().flex_shrink_0().gap_1()
                     .child(
                         native_components::select_trigger(
-                            "git-center-perspective-menu", compact_graph_label(&scope, 24), false,
-                        ).compact().tooltip(format!("Perspective: {scope}"))
+                            "git-center-perspective-menu", compact_graph_label(&scope, if compact_graph{16}else{24}), false,
+                        ).compact().flex_shrink_0().tooltip(format!("Perspective: {scope}"))
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.open_git_center_branch_picker(
                                     GitGraphBranchPickerMode::Perspective, graph_generation, window, cx,
@@ -816,7 +779,7 @@ impl Workbench {
                             "git-center-merged-visibility-menu",
                             if compact_graph { merged_mode.label().to_owned() } else { format!("Merged: {}", merged_mode.label()) },
                             false,
-                        ).compact().tooltip("Merged Branch Visibility")
+                        ).compact().flex_shrink_0().tooltip("Merged Branch Visibility")
                             .dropdown_menu(Self::kit_git_center_merged_visibility_menu(
                                 cx.entity().downgrade(), merged_mode, graph_generation,
                             )))
@@ -826,26 +789,34 @@ impl Workbench {
                                 else { format!("Into: {}", compact_graph_label(&merged_target_display, 22)) };
                             bar.child(native_components::select_trigger(
                                 "git-center-merged-target-menu", target_label, false,
-                            ).compact().tooltip(format!("Merged into: {merged_target_display}"))
+                            ).compact().flex_shrink_0().tooltip(format!("Merged into: {merged_target_display}"))
                                 .dropdown_menu(Self::kit_git_center_merged_target_menu(
                                     cx.entity().downgrade(), branch_choices.clone(), current_branch_for_merge,
                                     merged_target.clone(), graph_generation,
                                 )))
                         })
+                    })))
+                    .child({
+                        let button=if compact_graph{
+                            icon_button("git-center-compare-range",UiIcon::GitCompare,"Compare Branches",false)
+                        }else{
+                            native_components::action_button("git-center-compare-range","Compare Branches",false,false).compact()
+                        }.flex_shrink_0().tooltip("Compare any two committed branches in a pinned tab")
+                            .disabled(loading || branch_choices.len()<2)
+                            .on_click(cx.listener(move |view,_,window,cx|{
+                                if view.workspace_generation==graph_generation{view.open_branch_range_dialog(None,window,cx);}
+                            }));
+                        #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+                        if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
+                            native_components::probe_review_action("graph-toolbar-compare",!loading && branch_choices.len()>=2,button)
+                        }else{button.into_any_element()}
+                        #[cfg(not(all(feature="workbench-graph-smoke",debug_assertions)))]
+                        {button.into_any_element()}
                     })
                     .child(
-                        native_components::action_button("git-center-compare-range", "Compare Branches", false, false)
-                            .compact().tooltip("Compare any two committed branches in a pinned tab")
-                            .disabled(loading || branch_choices.len() < 2)
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                if view.workspace_generation == graph_generation { view.open_branch_range_dialog(None, window, cx); }
-                            })),
-                    )
-                    .child(
-                        icon_button("git-center-compare-menu", UiIcon::ChevronDown, "Compare with HEAD (committed tips)", false)
+                        icon_button("git-center-compare-menu", UiIcon::ChevronDown, "Compare with HEAD (committed tips)", false).flex_shrink_0()
                             .dropdown_menu(Self::kit_git_center_compare_menu(cx.entity().downgrade(), branch_choices, selected_ref, graph_generation)),
                     )
-                    .child(div().flex_1().when(compact_graph, |spacer| spacer.hidden()))
                     .when(more, |bar| {
                         bar.child(
                             icon_button(
@@ -853,7 +824,7 @@ impl Workbench {
                                 UiIcon::Add,
                                 "Load older commits",
                                 false,
-                            )
+                            ).flex_shrink_0()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.load_more_git_history(cx);
                             })),
@@ -861,7 +832,7 @@ impl Workbench {
                     })
                     .child(
                         div()
-                            .text_xs()
+                            .flex_shrink_0().text_xs()
                             .text_color(rgb(MUTED))
                             .when(compact_graph, |label| label.hidden())
                             .child(format!("{count} commits{}", if more { "+" } else { "" })),
@@ -894,7 +865,8 @@ impl Workbench {
                             .border_b_1().border_color(rgb(BORDER))
                     })
                     .when(!compact_graph || !self.git_graph_compare_center, |pane| pane.flex_1())
-                    .child(native_git_graph_rows_ui::graph_column_header(graph_lane_count, compact_graph))
+                    .child(native_git_graph_rows_ui::graph_column_header(graph_lane_count, geometry))
+                    .when_some(range_hint,|pane,hint|pane.child(hint))
                     .when_some(working_boundary,|pane,boundary|pane.child(boundary))
                     .when_some(graph_view, |pane, viewport| pane.child(viewport))
                     .when(count == 0 && !loading, |pane| {
@@ -912,13 +884,11 @@ mod compact_graph_controls_tests {
     use super::{center_graph_title, compact_center_graph_controls};
 
     #[test]
-    fn compact_breakpoint_uses_logical_width_and_split_state() {
-        assert!(compact_center_graph_controls(false, 0.0));
-        assert!(compact_center_graph_controls(false, 719.9));
-        assert!(!compact_center_graph_controls(false, 720.0));
-        assert!(!compact_center_graph_controls(false, 1200.0));
-        assert!(compact_center_graph_controls(true, 720.0));
-        assert!(compact_center_graph_controls(true, 1920.0));
+    fn compact_breakpoint_uses_actual_logical_pane_width(){
+        assert!(compact_center_graph_controls(0.));
+        assert!(compact_center_graph_controls(699.9));
+        assert!(!compact_center_graph_controls(700.));
+        assert!(!compact_center_graph_controls(1200.));
     }
 
     #[test]

@@ -261,6 +261,14 @@ impl RuntimeStore {
     /// accepted from Native. Prevents a Native path from aliasing the wrong
     /// Project, another worktree, or nested Git repository.
     pub async fn git_favorites_scope_for_workspace(&self, root: &str) -> Result<String> {
+        self.git_favorites_scope_for_directory(root,None).await
+    }
+
+    /// Resolve a directory inside an exact registered workspace, using its
+    /// actual Git workdir (not the directory filter) as Classic's scope.
+    /// No repository discovery above the registered root; reject aliases
+    /// and traversal instead of creating a second identity for one repo.
+    pub async fn git_favorites_scope_for_directory(&self,root:&str,directory:Option<&str>)->Result<String>{
         ensure!(
             !root.is_empty() && root.len() <= 4096,
             "Invalid Native workspace path"
@@ -280,7 +288,7 @@ impl RuntimeStore {
         );
         let ids: HashSet<String> = projects
             .iter()
-            .filter(|p| p.kind == ProjectKind::GitRepository)
+            .filter(|p| directory.is_some() || p.kind == ProjectKind::GitRepository)
             .filter_map(|p| {
                 dunce::canonicalize(&p.repo_path)
                     .ok()
@@ -301,14 +309,35 @@ impl RuntimeStore {
         let id = ids.into_iter().next().unwrap();
         let project: &Project = projects
             .iter()
-            .find(|p| p.id == id && p.kind == ProjectKind::GitRepository)
-            .context("Workspace refers to a missing or non-Git Host project")?;
-        let _ = project;
-        Ok(serde_json::to_string(&(id, Option::<String>::None))?)
+            .find(|p| p.id == id)
+            .context("Workspace refers to a missing Host project")?;
+        let relative=if let Some(directory)=directory{
+            // Reuse the canonical Classic scope syntax validation for the
+            // input path before touching the filesystem.
+            parse_scope(&serde_json::to_string(&(id.as_str(),Some(directory)))?)?;
+            let requested=directory.split('/').fold(canonical.clone(),|path,part|path.join(part));
+            let target=dunce::canonicalize(&requested).context("Scoped Git directory unavailable")?;
+            ensure!(target.is_dir() && target.starts_with(&canonical) && same_path(&requested,&target),"Scoped Git directory is an alias or escapes the Workspace");
+            let repo=git2::Repository::discover(&target).context("No scoped Git repository")?;
+            let workdir=dunce::canonicalize(repo.workdir().context("Scoped Git repository is bare")?)?;
+            ensure!(target.starts_with(&workdir) && workdir.starts_with(&canonical),"Git repository is outside the Workspace");
+            let relative=workdir.strip_prefix(&canonical)?;
+            if relative.as_os_str().is_empty(){None}else{
+                Some(relative.to_str().context("Non-Unicode Git root")?.replace('\\',"/"))
+            }
+        }else{None};
+        ensure!(relative.is_some() || project.kind==ProjectKind::GitRepository,"Workspace refers to a non-Git Host project");
+        let key=serde_json::to_string(&(id,relative))?;
+        parse_scope(&key)?;
+        Ok(key)
     }
 
     pub async fn git_favorites_for_workspace(&self, root: &str) -> Result<Value> {
-        let key = self.git_favorites_scope_for_workspace(root).await?;
+        self.git_favorites_for_directory(root,None).await
+    }
+
+    pub async fn git_favorites_for_directory(&self,root:&str,directory:Option<&str>)->Result<Value>{
+        let key=self.git_favorites_scope_for_directory(root,directory).await?;
         let mut tx = self.pool().begin().await?;
         let catalog = catalog_in(&mut tx).await?;
         let present = catalog.scopes.contains_key(&key);
@@ -326,6 +355,14 @@ impl RuntimeStore {
         let key = self.git_favorites_scope_for_workspace(root).await?;
         self.git_favorites_compare_and_set(&key, expected, next)
             .await
+    }
+
+    /// Scoped CAS binds the reviewed Classic identity to the currently
+    /// resolved directory. An old client cannot silently write the root.
+    pub async fn git_favorites_cas_for_directory(&self,root:&str,directory:&str,expected_scope:&str,expected:&[String],next:&[String])->Result<Value>{
+        let key=self.git_favorites_scope_for_directory(root,Some(directory)).await?;
+        ensure!(key==expected_scope,"git_favorites_revision_conflict");
+        self.git_favorites_compare_and_set(&key,expected,next).await
     }
 
     /// Native's old per-root JSON is imported once per Host repository scope.

@@ -101,6 +101,43 @@ pub(super) fn tab_chip_shell(id: impl Into<ElementId>, selected: bool) -> Statef
         .bg(rgb(if selected { ELEVATED } else { TOOLBAR }))
 }
 
+// Paint-only bounds instrumentation is compiled exclusively in the debug
+// Workbench smoke feature; ordinary app builds retain the original buttons.
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+thread_local! {
+    static REVIEW_ACTIONS:std::cell::RefCell<std::collections::HashMap<&'static str,(gpui::Bounds<gpui::Pixels>,bool)>>=Default::default();
+}
+
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+pub(super) fn clear_review_probes(){REVIEW_ACTIONS.with(|actions|actions.borrow_mut().clear());}
+
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+pub(super) fn probe_review_action(id:&'static str,enabled:bool,button:gpui_kit::component::button::Button)->gpui::AnyElement {
+    div().relative().flex_shrink_0().child(button)
+        .child(gpui::canvas(|bounds,_,_|bounds,move |bounds,_,_,_|{
+            REVIEW_ACTIONS.with(|actions|{actions.borrow_mut().insert(id,(bounds,enabled));});
+        }).absolute().top_0().left_0().w_full().h_full())
+        .into_any_element()
+}
+
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+pub(super) fn review_action(id:&str)->Option<(gpui::Bounds<gpui::Pixels>,bool)> {
+    REVIEW_ACTIONS.with(|actions|actions.borrow().get(id).copied())
+}
+
+/// Production review actions remain ordinary Kit buttons. The opt-in,
+/// isolated Workbench smoke records their actual rendered bounds, so its
+/// pointer tests exercise real hit targets rather than guessed coordinates.
+pub(super) fn graph_review_action(id:&'static str,enabled:bool,button:Button)->gpui::AnyElement {
+    let button=button.disabled(!enabled);
+    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1") {
+        return probe_review_action(id,enabled,button);
+    }
+    let _=id;
+    button.into_any_element()
+}
+
 pub(super) fn action_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
