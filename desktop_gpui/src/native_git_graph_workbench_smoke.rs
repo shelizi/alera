@@ -311,7 +311,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 85)
+        Ok(self.step >= 99)
     }
 
     fn advance(
@@ -1771,11 +1771,297 @@ impl Scenario {
                 )?;
                 println!("PASS stacked Graph native history/compare toggle preserves independent snapshots and pages");
                 entity.update(cx, |view, cx| {
-                    view.unsplit_mixed_panes(cx);
+                    view.mixed_panes.set_axis(PaneAxis::Horizontal);
                     cx.notify();
                 });
             }
             84 => {
+                if !view.mixed_panes.has_secondary()
+                    || view.mixed_panes.axis() != PaneAxis::Horizontal
+                {
+                    return Ok(false);
+                }
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let (Some(graph), Some(range)) = (
+                    viewport(view, true, true),
+                    range_viewport(view, state.owner, true, true),
+                ) else {
+                    return Ok(false);
+                };
+                if self.waited < 3 {
+                    return Ok(false);
+                }
+                let gb = graph.horizontal.viewport_bounds().size;
+                let rb = range.horizontal.viewport_bounds().size;
+                let gl = graph.horizontal.visible_code_width();
+                let rl = range.horizontal.visible_code_width();
+                require(gb.width >= px(150.) && rb.width >= px(150.) && gl >= px(32.) && rl >= px(32.)
+                    && gb.height >= px(96.) && rb.height >= px(96.),
+                    &format!("horizontal split too narrow: Graph {gb:?} lane {gl:?}, Range {rb:?} lane {rl:?}"))?;
+                println!("PASS horizontal 900x680 split Graph {gb:?} lane {gl:?}, Range {rb:?} lane {rl:?}");
+                click_toolbar("graph-mode", "picker", window, cx)?;
+            }
+            85 => {
+                if !window.has_active_dialog(cx) {
+                    return Ok(false);
+                }
+                if self.waited < 3 {
+                    return Ok(false);
+                }
+                if self.waited == 3 {
+                    click_toolbar("committed-file-picker", "search", window, cx)?;
+                    return Ok(false);
+                }
+                if self.waited < 5 {
+                    return Ok(false);
+                }
+                for letter in ["s", "m", "a", "l", "l"] {
+                    key(letter, window, cx);
+                }
+            }
+            86 => {
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                if !window.has_active_dialog(cx) {
+                    return Ok(false);
+                }
+                let bounds = native_git_compare_viewport::smoke_toolbar_bounds(
+                    "committed-file-picker-viewport",
+                    "list",
+                )
+                .ok_or("missing file picker list")?;
+                require(
+                    bounds.size.height >= px(56.) && bounds.size.width >= px(200.),
+                    "modal file list too small",
+                )?;
+                click(
+                    gpui::point(bounds.left() + px(80.), bounds.top() + px(14.)),
+                    window,
+                    cx,
+                );
+            }
+            87 => {
+                if self.waited < 5 {
+                    return Ok(false);
+                }
+                if !ready(view, 1) {
+                    return Ok(false);
+                }
+                require(
+                    view.git_diff.as_ref().is_some_and(|diff| {
+                        diff.contains("small unique") && !diff.contains("dirty worktree")
+                    }),
+                    "filtered Graph picker chose wrong file",
+                )?;
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                require(
+                    state.selected == 0 && state.patch.full_page.map(|p| p.page) == Some(3),
+                    "Graph picker changed Range",
+                )?;
+                click_toolbar("graph-mode", "picker", window, cx)?;
+            }
+            88 => {
+                if !window.has_active_dialog(cx) {
+                    return Ok(false);
+                }
+                if self.waited < 3 {
+                    return Ok(false);
+                }
+                if self.waited == 3 {
+                    click_toolbar("committed-file-picker", "search", window, cx)?;
+                    return Ok(false);
+                }
+                if self.waited < 5 {
+                    return Ok(false);
+                }
+                for letter in ["l", "a", "r", "g", "e"] {
+                    key(letter, window, cx);
+                }
+            }
+            89 => {
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                let bounds = native_git_compare_viewport::smoke_toolbar_bounds(
+                    "committed-file-picker-viewport",
+                    "list",
+                )
+                .ok_or("missing picker")?;
+                click(
+                    gpui::point(bounds.left() + px(80.), bounds.top() + px(14.)),
+                    window,
+                    cx,
+                );
+            }
+            90 => {
+                if self.waited < 5 {
+                    return Ok(false);
+                }
+                if !ready(view, 0) || page(view) != Some(3) || window.has_active_dialog(cx) {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("range-{}-mode", self.range_first),
+                    "picker",
+                    window,
+                    cx,
+                )?;
+            }
+            91 => {
+                if !window.has_active_dialog(cx) {
+                    return Ok(false);
+                }
+                if self.waited < 3 {
+                    return Ok(false);
+                }
+                if self.waited == 3 {
+                    click_toolbar("committed-file-picker", "search", window, cx)?;
+                    return Ok(false);
+                }
+                if self.waited < 5 {
+                    return Ok(false);
+                }
+                for letter in ["s", "m", "a", "l", "l"] {
+                    key(letter, window, cx);
+                }
+            }
+            92 => {
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                let bounds = native_git_compare_viewport::smoke_toolbar_bounds(
+                    "committed-file-picker-viewport",
+                    "list",
+                )
+                .ok_or("missing range picker")?;
+                click(
+                    gpui::point(bounds.left() + px(80.), bounds.top() + px(14.)),
+                    window,
+                    cx,
+                );
+            }
+            93 => {
+                if self.waited < 5 {
+                    return Ok(false);
+                }
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.selected != 1 {
+                    return Ok(false);
+                }
+                require(
+                    state.text.contains("small unique") && page(view) == Some(3) && ready(view, 0),
+                    "Range picker affected Graph",
+                )?;
+                println!(
+                    "PASS narrow Graph and Range filtered modal file selection and cached page"
+                );
+                click_toolbar(
+                    &format!("{}-nav", graph_scope(view, true, true)),
+                    "find",
+                    window,
+                    cx,
+                )?;
+            }
+            94 => {
+                let Some(find) = find(view) else {
+                    return Ok(false);
+                };
+                if !find.is_visible() || !find.input.focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                for letter in ["n", "e", "e", "d", "l", "e"] {
+                    key(letter, window, cx);
+                }
+            }
+            95 => {
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if page(view) != Some(1)
+                    || find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true)
+                {
+                    return Ok(false);
+                }
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let scope = CompareViewportKey {
+                    owner: state.owner,
+                    full: true,
+                    split: true,
+                }
+                .scope();
+                click_toolbar(&format!("{scope}-nav"), "find", window, cx)?;
+            }
+            96 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let Some(find) = range_find(view, state.owner) else {
+                    return Ok(false);
+                };
+                if !find.is_visible() || !find.input.focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                for letter in ["u", "n", "i", "q", "u", "e"] {
+                    key(letter, window, cx);
+                }
+            }
+            97 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let (Some(rv), Some(rf), Some(gv), Some(gf)) = (
+                    range_viewport(view, state.owner, true, true),
+                    range_find(view, state.owner),
+                    viewport(view, true, true),
+                    find(view),
+                ) else {
+                    return Ok(false);
+                };
+                if rf.search_summary(&rv, UiLocale::English) != ("1/1".into(), true) {
+                    return Ok(false);
+                }
+                require(
+                    gf.is_visible()
+                        && gf.search_summary(&gv, UiLocale::English) == ("1/3".into(), true)
+                        && gf.input.read(cx).query() == "needle"
+                        && rf.input.read(cx).query() == "unique",
+                    "parallel find state leaked",
+                )?;
+                let gs = graph_scope(view, true, true);
+                let rs = CompareViewportKey {
+                    owner: state.owner,
+                    full: true,
+                    split: true,
+                }
+                .scope();
+                for scope in [gs, rs] {
+                    let bounds = native_git_compare_viewport::smoke_toolbar_bounds(
+                        &format!("{scope}-find"),
+                        "input",
+                    )
+                    .ok_or("missing narrow find")?;
+                    require(
+                        bounds.size.width >= px(80.),
+                        &format!("narrow search width {:?}", bounds.size),
+                    )?;
+                    println!("PASS parallel find input {scope} {:?}", bounds.size);
+                }
+                println!("PASS simultaneous independent find controllers in horizontal split");
+                entity.update(cx, |view, cx| {
+                    view.unsplit_mixed_panes(cx);
+                    cx.notify();
+                });
+            }
+            98 => {
                 if view.mixed_panes.has_secondary() {
                     return Ok(false);
                 }

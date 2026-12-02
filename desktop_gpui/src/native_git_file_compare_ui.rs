@@ -223,7 +223,7 @@ impl Workbench {
             self.git_file_compare_rows.clone()
         };
         self.render_git_file_split_rows(
-            rows, full, false, CompareViewportOwner::Dialog(self.git_file_compare_ticket), window, cx,
+            rows, full, false, CompareViewportOwner::Dialog(self.git_file_compare_ticket), false, window, cx,
         )
     }
 
@@ -233,6 +233,7 @@ impl Workbench {
         full: bool,
         embedded: bool,
         owner: CompareViewportOwner,
+        compact_code: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -249,6 +250,7 @@ impl Workbench {
             window,
             cx,
         );
+        viewport.horizontal.set_compact(compact_code);
         let find = self.compare_find(key, &viewport, window, cx);
         let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
@@ -319,7 +321,7 @@ impl Workbench {
     fn render_git_file_full_unified(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.render_git_file_full_unified_rows(
             self.git_file_compare_full_unified_rows.clone(), false,
-            CompareViewportOwner::Dialog(self.git_file_compare_ticket), window, cx,
+            CompareViewportOwner::Dialog(self.git_file_compare_ticket), false, window, cx,
         )
     }
 
@@ -328,6 +330,7 @@ impl Workbench {
         rows: Arc<Vec<GitDiffCell>>,
         embedded: bool,
         owner: CompareViewportOwner,
+        compact_code: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -340,6 +343,7 @@ impl Workbench {
                 .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
         }
         let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), CompareSearchDocument::Unified(rows.clone()), rows.iter(), window, cx);
+        viewport.horizontal.set_compact(compact_code);
         let find = self.compare_find(key, &viewport, window, cx);
         let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
@@ -389,6 +393,7 @@ impl Workbench {
         rows: Arc<Vec<GitUnifiedPatchRow>>,
         embedded: bool,
         owner: CompareViewportOwner,
+        compact_code: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -398,6 +403,7 @@ impl Workbench {
             key, || patch_change_starts(&rows), rows.len(), Vec::new,
             || patch_overview_kinds(&rows), CompareSearchDocument::Patch(rows.clone()), rows.iter().map(|row| &row.cell), window, cx,
         );
+        viewport.horizontal.set_compact(compact_code);
         let find = self.compare_find(key, &viewport, window, cx);
         let navigation = self.render_compare_navigation(key, &viewport, &find, &scope, cx);
         let find_bar = render_compare_find_toolbar(&find, &viewport, &scope, self.settings_menu_locale, window, cx);
@@ -455,13 +461,14 @@ impl Workbench {
                 full,
                 true,
                 owner,
+                false,
                 window,
                 cx,
             )
         } else if full {
-            self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, owner, window, cx)
+            self.render_git_file_full_unified_rows(tab.full_unified_rows.clone(), true, owner, false, window, cx)
         } else if let Some(rows) = tab.unified_patch_rows.clone() {
-            self.render_git_file_patch_unified_rows(rows, true, owner, window, cx)
+            self.render_git_file_patch_unified_rows(rows, true, owner, false, window, cx)
         } else {
             div()
                 .id("pinned-git-compare-unified-patch")
@@ -700,7 +707,7 @@ impl Workbench {
         } else if valid && full {
             self.render_git_file_full_unified(window, cx)
         } else if let Some(rows) = self.git_file_compare_patch_rows.clone().filter(|_| valid) {
-            self.render_git_file_patch_unified_rows(rows, false, CompareViewportOwner::Dialog(ticket), window, cx)
+            self.render_git_file_patch_unified_rows(rows, false, CompareViewportOwner::Dialog(ticket), false, window, cx)
         } else {
             div()
                 .id("git-file-compare-unified-patch")

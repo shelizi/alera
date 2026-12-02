@@ -7,6 +7,27 @@ use gpui::{div, prelude::*, px, rgb, App, Window};
 use gpui_kit::component::list::ListItem;
 use std::{rc::Rc, sync::Arc};
 
+/// Keep the virtual file list beside the patch until it would starve
+/// the comparison controls or leave too little readable code.
+pub(super) fn committed_files_inline(pane_width: f32) -> bool {
+    pane_width.is_finite() && pane_width >= 320.
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::committed_files_inline;
+
+    #[test]
+    fn changed_files_use_picker_only_when_pane_is_narrow() {
+        assert!(!committed_files_inline(f32::NAN));
+        assert!(!committed_files_inline(0.));
+        assert!(!committed_files_inline(180.));
+        assert!(!committed_files_inline(319.9));
+        assert!(committed_files_inline(320.));
+        assert!(committed_files_inline(720.));
+    }
+}
+
 pub(super) const COMPARED_FILE_ROW_HEIGHT: f32 = 28.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

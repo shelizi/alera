@@ -581,6 +581,7 @@ impl Workbench {
         let ticket = tab.file_request;
         let owner = CompareViewportOwner::BranchRange(instance, ticket);
         let compact = self.mixed_panes.has_secondary() || pane_width < 720.;
+        let inline_files = native_compared_file_ui::committed_files_inline(pane_width);
         let loading = tab.loading;
         let file_loading = tab.file_loading;
         let error = tab.error.clone();
@@ -601,7 +602,7 @@ impl Workbench {
         let files_scroll = tab.files_scroll.clone();
         let hunk = tab.hunk;
         let locale = self.settings_menu_locale;
-        let shared_patch = if ready { self.render_committed_projection(&patch, full, split, owner, window, cx) } else { None };
+        let shared_patch = if ready { self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx) } else { None };
         let patch_count = if ready && shared_patch.is_none() { patch.rows.len() } else { 0 };
         let previous = patch.hunk_target(hunk, false).is_some();
         let next = patch.hunk_target(hunk, true).is_some();
@@ -613,7 +614,8 @@ impl Workbench {
         let page_patch = patch.clone();
         let summary = snapshot.as_ref().map(|s| format!("{} files | {} ahead / {} behind | {} -> {}", s.files.len(), s.ahead, s.behind, &s.merge_base_oid[..8], &s.target_oid[..8])).unwrap_or_default();
 
-        let files = if let Some(snapshot) = snapshot {
+        let picker_snapshot = snapshot.clone();
+        let files = if let Some(snapshot) = snapshot.filter(|_| inline_files) {
             gpui::uniform_list(("branch-range-files", instance as usize), count,
                 cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
                     if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|other| Arc::ptr_eq(other, &snapshot))) {
@@ -646,17 +648,32 @@ impl Workbench {
             .when_some(error.clone(), |panel, error| panel.child(div().p_3().text_sm().child(error)))
             .when(!loading && count == 0 && error.is_none(), |panel| panel.child(div().p_3().text_sm().child("No changed files")))
             .when(count > 0, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex()
-                .child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
+                .when(inline_files, |panel| panel.child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
                     .w(px(if compact { 144. } else { 248. })).max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                     .flex_shrink_0().border_r_1()
                     .child(div().h(px(26.)).flex_shrink_0().px_2().flex().items_center().text_xs().text_color(rgb(MUTED)).child(format!("Changed files · {count}")))
-                    .child(files))
+                    .child(files)))
                 .child(div().flex_1().min_h_0().min_w_0().flex().flex_col()
-                    .when(ready, |pane| pane.child(
-                        native_git_compare_viewport::compare_toolbar_row(&format!("range-{instance}-mode"), &["file", "content", "layout"])
+                    .when(ready || (!inline_files && count > 0), |pane| pane.child(
+                        native_git_compare_viewport::compare_toolbar_row(&format!("range-{instance}-mode"), if inline_files { &["file", "content", "layout"] } else { &["file", "picker", "content", "layout"] })
                             .h(px(28.)).min_w_0().px_1().flex_shrink_0().flex().items_center().gap_1()
                             .border_b_1().border_color(rgb(BORDER))
                             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT)).child(file_label))
+                            .when(!inline_files, |bar| bar.child(icon_button(
+                                format!("range-files-{instance}"), UiIcon::List, tr(locale, "Changed files"), false,
+                            ).w(px(24.)).h(px(24.)).flex_shrink_0()
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    let Some(snapshot) = picker_snapshot.clone() else { return; };
+                                    let expected = snapshot.clone();
+                                    view.open_committed_file_picker(snapshot, selected,
+                                        move |view| view.workspace_generation == generation
+                                            && view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance
+                                                && tab.snapshot.as_ref().is_some_and(|snapshot| Arc::ptr_eq(snapshot, &expected))),
+                                        move |view, index, action, cx| match action {
+                                            ComparedFileAction::Preview => view.load_branch_range_file(instance, index, cx),
+                                            ComparedFileAction::Original => view.open_branch_range_original(instance, index, cx),
+                                        }, window, cx);
+                                }))))
                             .child(icon_button(format!("range-content-{instance}"),
                                 if full_selected { UiIcon::File } else { UiIcon::GitCompare },
                                 tr(locale, if full_selected { "Differences only" } else { "Full file" }), full_selected)

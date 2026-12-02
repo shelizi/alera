@@ -2,6 +2,7 @@
 //! It does not replace an Editor buffer or own a Terminal/Host session.
 
 use super::*;
+use std::rc::Rc;
 use crate::native_git_compare_viewport::CompareViewportOwner;
 use alera_gpui_desktop::git_branch_compare::CommittedFileProjection;
 use alera_gpui_desktop::git_file_split_diff::{
@@ -216,18 +217,124 @@ impl CachedGraphPreview {
 impl Workbench {
     /// Both Graph and pinned immutable branch ranges use the same projection,
     /// viewport, find controller, folds, and navigation widgets.
+    /// Narrow panes use a real dialog with the same virtualized Kit file
+    /// rows as the inline navigator. Capture the immutable snapshot and
+    /// revalidate its owning tab on every row action.
+    pub(super) fn open_committed_file_picker(
+        &mut self, snapshot: Arc<BranchFileComparison>, selected: Option<usize>,
+        current: impl Fn(&Self) -> bool + 'static,
+        action: impl Fn(&mut Self, usize, ComparedFileAction, &mut Context<Self>) + 'static,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if snapshot.files.is_empty() || !current(self) || window.has_active_dialog(cx) { return; }
+        let locale = self.settings_menu_locale;
+        let owner = cx.entity().downgrade();
+        let current = Rc::new(current);
+        let action = Rc::new(action);
+        let query = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Search changed files"), cx));
+        cx.observe(&query, |_, _, cx| cx.notify()).detach();
+        let scroll = UniformListScrollHandle::new();
+        if let Some(index) = selected { scroll.scroll_to_item_strict(index, gpui::ScrollStrategy::Center); }
+        let first_focus = std::cell::Cell::new(true);
+        let matches = Rc::new(std::cell::RefCell::new((None::<String>, Arc::new(Vec::<usize>::new()))));
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let width = (f32::from(window.viewport_size().width) - 48.).clamp(240., 620.);
+            let height = (f32::from(window.viewport_size().height) - 168.).clamp(160., 440.);
+            let raw = query.read(cx).query().to_owned();
+            let needle = raw.trim().to_lowercase();
+            let indices = {
+                let mut cached = matches.borrow_mut();
+                if cached.0.as_ref() != Some(&needle) {
+                    let previous = cached.0.is_some();
+                    cached.1 = Arc::new(snapshot.files.iter().enumerate().filter_map(|(index, file)| {
+                        (needle.is_empty() || file.display_path().to_lowercase().contains(&needle)).then_some(index)
+                    }).collect());
+                    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+                    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
+                        println!("PICKER filter {:?}: {} matches", needle, cached.1.len());
+                    }
+                    cached.0 = Some(needle);
+                    if previous { scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top); }
+                }
+                cached.1.clone()
+            };
+            let count = indices.len();
+            let content = owner.upgrade().map(|entity| entity.update(cx, |view, cx| {
+                if !current(view) { return div().p_2().child(tr(locale, "Comparison changed")).into_any_element(); }
+                if first_focus.replace(false) {
+                    let query = query.clone();
+                    let current = current.clone();
+                    cx.defer_in(window, move |view, window, cx| {
+                        if current(view) && window.has_active_dialog(cx) {
+                            window.focus(&query.read(cx).focus_handle(cx), cx);
+                        }
+                    });
+                }
+                let total = snapshot.files.len();
+                let snapshot = snapshot.clone();
+                let row_current = current.clone();
+                let action = action.clone();
+                let row_query = query.clone();
+                let expected_query = raw.clone();
+                let list = gpui::uniform_list("committed-file-picker-list", count,
+                    cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                        if !row_current(view) { return Vec::new(); }
+                        range.filter_map(|row| indices.get(row).copied())
+                            .filter_map(|index| snapshot.files.get(index).map(|file| (index, file)))
+                            .map(|(index, file)| {
+                                let owner = cx.entity().downgrade();
+                                let current = row_current.clone();
+                                let action = action.clone();
+                                let query = row_query.clone();
+                                let expected_query = expected_query.clone();
+                                compared_file_row(index, file, selected == Some(index), true, move |choice, window, cx| {
+                                    let ready = query.read(cx).query() == expected_query
+                                        && query.update(cx, |input, cx| input.form_action_ready(window, cx));
+                                    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+                                    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
+                                        println!("PICKER native row index {index}, action {choice:?}, ready={ready}");
+                                    }
+                                    if !ready { return; }
+                                    let accepted = owner.upgrade().is_some_and(|owner| current(owner.read(cx)));
+                                    if !accepted { return; }
+                                    window.close_dialog(cx);
+                                    let _ = owner.update(cx, |view, cx| {
+                                        if current(view) { action(view, index, choice, cx); }
+                                    });
+                                })
+                            }).collect::<Vec<_>>()
+                    })).track_scroll(&scroll).size_full().min_h_0();
+                native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["search", "count", "list"])
+                    .h(px(height)).w_full().p_2().min_h_0().flex().flex_col().gap_2()
+                    .child(query.clone())
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total}")))
+                    .child(native_git_compare_viewport::compare_toolbar_row("committed-file-picker-viewport", &["list"])
+                        .flex_1().min_h_0().min_w_0().flex().flex_col()
+                        .when(count > 0, |pane| pane.child(list))
+                        .when(count == 0, |pane| pane.child(div().p_2().child(tr(locale, "No matching files")))))
+                    .into_any_element()
+            })).unwrap_or_else(|| div().into_any_element());
+            let cancel_query = query.clone();
+            dialog.title(tr(locale, "Changed files")).w(px(width)).centered().close_button(true).overlay_closable(true)
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, window, cx| cancel_query.update(cx, |input, cx| input.form_action_ready(window, cx)))
+                .child(content)
+        });
+        cx.notify();
+    }
+
     pub(super) fn render_committed_projection(
         &mut self, patch: &CenterBranchPatch, full: bool, split: bool,
-        owner: CompareViewportOwner, window: &mut Window, cx: &mut Context<Self>,
+        owner: CompareViewportOwner, compact_code: bool, window: &mut Window, cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         if full && split {
-            patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
+            patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, compact_code, window, cx))
         } else if full {
-            patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
+            patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, compact_code, window, cx))
         } else if split {
-            patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
+            patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, compact_code, window, cx))
         } else {
-            patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
+            patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, compact_code, window, cx))
         }
     }
 
@@ -458,7 +565,9 @@ impl Workbench {
             .is_some_and(|c| c.direction == CompareDirection::SelectedToCurrent);
         let has_comparison = comparison.is_some();
         let file_count = comparison.as_ref().map_or(0, |c| c.files.len());
-        let list = comparison.as_ref().map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
+        let inline_files = native_compared_file_ui::committed_files_inline(pane_width);
+        let picker_snapshot = comparison.clone();
+        let list = comparison.as_ref().filter(|_| inline_files).map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
             .unwrap_or_else(|| div().into_any_element());
         let reverse_snapshot = comparison.clone();
         let ticket = self.git_diff_request;
@@ -479,7 +588,7 @@ impl Workbench {
         let full_selected = full || full_loading;
         let split_available = ready && (full || patch.projection.split_rows.is_some());
         let shared_patch = if ready {
-            self.render_committed_projection(&patch, full, split, owner, window, cx)
+            self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx)
         } else { None };
         let locale = self.settings_menu_locale;
         let full_patch = patch.clone();
@@ -571,7 +680,7 @@ impl Workbench {
             })
             .child(
                 div().flex().flex_1().min_h_0().min_w_0()
-                    .when(file_count > 0, |panel| panel.child(
+                    .when(file_count > 0 && inline_files, |panel| panel.child(
                         div().id("git-center-compare-files")
                             .w(px(if compact { 144. } else { 248. }))
                             .max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
@@ -589,13 +698,26 @@ impl Workbench {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .when(ready, |pane| {
+                    .when(ready || (!inline_files && file_count > 0), |pane| {
                         pane.child(
-                            native_git_compare_viewport::compare_toolbar_row("graph-mode", &["file", "content", "layout"])
+                            native_git_compare_viewport::compare_toolbar_row("graph-mode", if inline_files { &["file", "content", "layout"] } else { &["file", "picker", "content", "layout"] })
                                 .h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
                                 .border_b_1().border_color(rgb(BORDER))
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
                                     .child(file_label.unwrap_or_default()))
+                                .when(!inline_files, |bar| bar.child(icon_button(
+                                    "git-graph-file-picker", UiIcon::List, tr(locale, "Changed files"), false,
+                                ).w(px(24.)).h(px(24.)).flex_shrink_0()
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        let Some(snapshot) = picker_snapshot.clone() else { return; };
+                                        let expected = snapshot.clone();
+                                        view.open_committed_file_picker(snapshot, selected_index,
+                                            move |view| view.comparison_snapshot_is_current(generation, &expected, true),
+                                            |view, index, action, cx| match action {
+                                                ComparedFileAction::Preview => view.preview_git_compared_file(index, false, cx),
+                                                ComparedFileAction::Original => view.open_git_compared_original_tab(index, cx),
+                                            }, window, cx);
+                                    }))))
                                 .child(icon_button(
                                     "git-graph-content-toggle",
                                     if full_selected { UiIcon::File } else { UiIcon::GitCompare },
@@ -755,6 +877,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+use std::rc::Rc;
 
     #[test]
     fn cached_graph_preview_reuses_real_git_projection_allocations() {

@@ -145,15 +145,14 @@ impl CompareViewportKey {
     }
 }
 
-fn code_lane_width(viewport: gpui::Pixels, split: bool) -> gpui::Pixels {
+fn code_lane_width(viewport: gpui::Pixels, split: bool, compact: bool) -> gpui::Pixels {
+    let gutter = if compact { 36. } else { COMPARE_GUTTER_WIDTH };
+    let padding = if compact { 4. } else { UNIFIED_PADDING };
     let width = if split {
-        (viewport - px(COMPARE_DIVIDER)) / 2. - px(COMPARE_GUTTER_WIDTH + COMPARE_GAP)
+        (viewport - px(COMPARE_DIVIDER)) / 2. - px(gutter + COMPARE_GAP)
     } else {
         viewport
-            - px(COMPARE_GUTTER_WIDTH
-                + UNIFIED_MARKER_WIDTH
-                + COMPARE_GAP * 2.
-                + UNIFIED_PADDING * 2.)
+            - px(gutter + UNIFIED_MARKER_WIDTH + COMPARE_GAP * 2. + padding * 2.)
     };
     width.max(px(0.))
 }
@@ -167,15 +166,24 @@ pub(super) struct CompareHorizontalScroll {
     position: Rc<Cell<gpui::Pixels>>,
     content_width: gpui::Pixels,
     pub(super) split: bool,
+    compact: Rc<Cell<bool>>,
 }
 
 impl CompareHorizontalScroll {
+    pub(super) fn set_compact(&self, compact: bool) {
+        self.compact.set(compact);
+    }
+
+    pub(super) fn visible_code_width(&self) -> gpui::Pixels {
+        code_lane_width(self.viewport_bounds().size.width, self.split, self.compact.get())
+    }
+
     pub(super) fn maximum(&self) -> gpui::Pixels {
         let width = self.viewport_bounds().size.width;
         if width <= px(0.) {
             return px(0.);
         }
-        (self.content_width - code_lane_width(width, self.split)).max(px(0.))
+        (self.content_width - self.visible_code_width()).max(px(0.))
     }
 }
 
@@ -245,6 +253,7 @@ impl CompareViewport {
                 position: Rc::new(Cell::new(px(0.))),
                 content_width,
                 split: key.split,
+                compact: Rc::new(Cell::new(false)),
             },
             vertical,
             changes: Rc::new(changes),
@@ -364,10 +373,7 @@ impl CompareViewport {
         let Some((start, end)) = self.pending_search_x.get() else {
             return false;
         };
-        let width = code_lane_width(
-            self.horizontal.viewport_bounds().size.width,
-            self.horizontal.split,
-        );
+        let width = self.horizontal.visible_code_width();
         if width <= px(0.) {
             return false;
         }
@@ -687,13 +693,14 @@ pub(super) fn render_searchable_compare_cell(
         .flex()
         .items_center()
         .gap(px(COMPARE_GAP))
-        .when(unified, |row| row.px(px(UNIFIED_PADDING)))
+        .when(unified, |row| row.px(px(if horizontal.compact.get() { 4. } else { UNIFIED_PADDING })))
         .bg(rgb(background))
         .child(
             div()
-                .w(px(COMPARE_GUTTER_WIDTH))
+                .w(px(if horizontal.compact.get() { 36. } else { COMPARE_GUTTER_WIDTH }))
                 .flex_shrink_0()
                 .text_xs()
+                .when(horizontal.compact.get(), |gutter| gutter.text_size(px(10.)))
                 .text_color(rgb(MUTED))
                 .flex()
                 .justify_end()
@@ -923,7 +930,7 @@ pub(super) fn render_compare_body_with_navigation(
                     .size_full(),
                 ),
         )
-        .when(!viewport.changes.is_empty(), |body| {
+        .when(!viewport.changes.is_empty() && !viewport.horizontal.compact.get(), |body| {
             body.child(render_compare_overview(viewport, scope, owner))
         })
         .into_any_element()
