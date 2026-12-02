@@ -138,7 +138,7 @@ pub fn compare_branch_files(
     selected_branch: &str,
     direction: CompareDirection,
 ) -> Result<BranchFileComparison, String> {
-    compare_branch_files_with_basis(root, selected_branch, direction, ComparisonBasis::MergeBase)
+    compare_branch_files_with_basis(root, selected_branch, direction, ComparisonBasis::MergeBase, || false)
 }
 
 /// Compare both complete branch tips. Swapping direction reverses additions,
@@ -153,7 +153,23 @@ pub fn compare_branch_trees(
         selected_branch,
         direction,
         ComparisonBasis::BranchTips,
+        || false,
     )
+}
+
+pub(crate) fn compare_branch_discovery(
+    root: &Path,
+    selected_branch: &str,
+    direction: CompareDirection,
+    center: bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<BranchFileComparison, String> {
+    compare_branch_files_with_basis(root, selected_branch, direction,
+        if center { ComparisonBasis::BranchTips } else { ComparisonBasis::MergeBase }, cancelled)
+}
+
+fn check_discovery_cancelled(cancelled: &impl Fn() -> bool) -> Result<(), String> {
+    if cancelled() { Err("Git comparison discovery cancelled".into()) } else { Ok(()) }
 }
 
 fn compare_branch_files_with_basis(
@@ -161,7 +177,9 @@ fn compare_branch_files_with_basis(
     selected_branch: &str,
     direction: CompareDirection,
     basis: ComparisonBasis,
+    cancelled: impl Fn() -> bool,
 ) -> Result<BranchFileComparison, String> {
+    check_discovery_cancelled(&cancelled)?;
     let (name, kind) = if basis == ComparisonBasis::BranchTips {
         selected_branch
             .strip_prefix("refs/remotes/")
@@ -175,6 +193,7 @@ fn compare_branch_files_with_basis(
         return Err("Invalid branch for Git comparison".into());
     }
     let repo = repo_at(root)?;
+    check_discovery_cancelled(&cancelled)?;
     let head = repo.head().map_err(|error| error.to_string())?;
     if !head.is_branch() {
         return Err("Git comparison requires a checked-out branch".into());
@@ -190,9 +209,11 @@ fn compare_branch_files_with_basis(
         .get()
         .peel_to_commit()
         .map_err(|error| error.to_string())?;
+    check_discovery_cancelled(&cancelled)?;
     let common = repo
         .merge_base(current.id(), selected.id())
         .map_err(|_| "Selected branch and current branch have no merge-base".to_owned())?;
+    check_discovery_cancelled(&cancelled)?;
     let display_name = name.to_owned();
     let (source, target, source_name, target_name) = match direction {
         CompareDirection::CurrentToSelected => (
@@ -208,6 +229,7 @@ fn compare_branch_files_with_basis(
     let (ahead, behind) = repo
         .graph_ahead_behind(target.id(), source.id())
         .map_err(|error| error.to_string())?;
+    check_discovery_cancelled(&cancelled)?;
     let base_tree = repo
         .find_commit(common)
         .and_then(|commit| commit.tree())
@@ -218,27 +240,34 @@ fn compare_branch_files_with_basis(
         base_tree
     };
     let target_tree = target.tree().map_err(|error| error.to_string())?;
+    check_discovery_cancelled(&cancelled)?;
     let mut diff = repo
         .diff_tree_to_tree(Some(&source_tree), Some(&target_tree), None)
         .map_err(|error| error.to_string())?;
     // Rename detection is bounded; large renames remain visible as add/delete.
+    check_discovery_cancelled(&cancelled)?;
     if diff.deltas().len() <= 512 {
         let mut options = DiffFindOptions::new();
         options.renames(true).rename_limit(200);
         diff.find_similar(Some(&mut options))
             .map_err(|error| error.to_string())?;
     }
+    check_discovery_cancelled(&cancelled)?;
     if diff.deltas().len() > MAX_FILES {
         return Err("Too many changed files for Native comparison (limit 128)".into());
     }
     let files = diff
         .deltas()
-        .map(|item| ComparedFile {
-            old_path: item.old_file().path().map(Path::to_path_buf),
-            new_path: item.new_file().path().map(Path::to_path_buf),
-            status: status(item.status()),
+        .map(|item| {
+            check_discovery_cancelled(&cancelled)?;
+            Ok(ComparedFile {
+                old_path: item.old_file().path().map(Path::to_path_buf),
+                new_path: item.new_file().path().map(Path::to_path_buf),
+                status: status(item.status()),
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, String>>()?;
+    check_discovery_cancelled(&cancelled)?;
     Ok(BranchFileComparison {
         current_branch: current_name,
         selected_branch: selected_branch.to_owned(),
@@ -267,11 +296,17 @@ fn compare_branch_files_with_basis(
 /// like the existing Git Graph commit preview. Root commits use an empty tree.
 /// This is independent of the checked-out branch, index and working files.
 pub fn compare_commit_files(root: &Path, sha: &str) -> Result<BranchFileComparison, String> {
+    compare_commit_discovery(root, sha, || false)
+}
+
+pub(crate) fn compare_commit_discovery(root: &Path, sha: &str, cancelled: impl Fn() -> bool) -> Result<BranchFileComparison, String> {
+    check_discovery_cancelled(&cancelled)?;
     const MAX_COMMIT_FILES: usize = 8192;
     if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Invalid full commit ID".into());
     }
     let repo = repo_at(root)?;
+    check_discovery_cancelled(&cancelled)?;
     let target = repo
         .find_commit(Oid::from_str(sha).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
@@ -286,15 +321,18 @@ pub fn compare_commit_files(root: &Path, sha: &str) -> Result<BranchFileComparis
         .transpose()
         .map_err(|error| error.to_string())?;
     let target_tree = target.tree().map_err(|error| error.to_string())?;
+    check_discovery_cancelled(&cancelled)?;
     let mut diff = repo
         .diff_tree_to_tree(source_tree.as_ref(), Some(&target_tree), None)
         .map_err(|error| error.to_string())?;
+    check_discovery_cancelled(&cancelled)?;
     if diff.deltas().len() <= 512 {
         let mut options = DiffFindOptions::new();
         options.renames(true).rename_limit(200);
         diff.find_similar(Some(&mut options))
             .map_err(|error| error.to_string())?;
     }
+    check_discovery_cancelled(&cancelled)?;
     if diff.deltas().len() > MAX_COMMIT_FILES {
         return Err(format!(
             "Too many changed files for commit comparison (limit {MAX_COMMIT_FILES})"
@@ -302,12 +340,16 @@ pub fn compare_commit_files(root: &Path, sha: &str) -> Result<BranchFileComparis
     }
     let files = diff
         .deltas()
-        .map(|item| ComparedFile {
-            old_path: item.old_file().path().map(Path::to_path_buf),
-            new_path: item.new_file().path().map(Path::to_path_buf),
-            status: status(item.status()),
+        .map(|item| {
+            check_discovery_cancelled(&cancelled)?;
+            Ok(ComparedFile {
+                old_path: item.old_file().path().map(Path::to_path_buf),
+                new_path: item.new_file().path().map(Path::to_path_buf),
+                status: status(item.status()),
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, String>>()?;
+    check_discovery_cancelled(&cancelled)?;
     let source_oid = parent
         .as_ref()
         .map(|commit| commit.id().to_string())

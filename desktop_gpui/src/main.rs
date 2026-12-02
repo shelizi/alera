@@ -98,11 +98,11 @@ use alera_gpui_desktop::git_actions::{
     GitUntrackedTrashCandidate, GitGraphRefMutation, GitGraphCommitPlan, GitGraphCommitOperation, GitGraphArchiveSource, GitGraphNamedOperation, GitGraphWorkingOperation, GitGraphWorkingPlan,
 };
 use alera_gpui_desktop::git_branch_compare::{
-    compare_branch_files, compare_branch_trees, compare_commit_files,
     open_compared_original_snapshot, BranchFileComparison,
     CompareDirection, ComparisonBasis,
 };
 use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
+use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
 use alera_gpui_desktop::git_graph_layout::{layout_git_graph, GraphCommit};
 use alera_gpui_desktop::git_graph_render::{PreparedGitGraph, PreparedGitGraphRow};
@@ -1188,6 +1188,7 @@ struct Workbench {
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
     git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<native_git_graph_compare_ui::CachedGraphPreview>,
     git_graph_preview_queue: alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewQueue,
+    git_comparison_discovery: DiscoveryQueue,
     // Independent Graph view preferences survive selected-file changes.
     git_graph_compare_full: bool,
     git_graph_compare_split: bool,
@@ -3851,6 +3852,11 @@ impl Workbench {
         }
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        let scope = if center { self.git_history_options.git_diff_root.clone() } else { None };
+        let intent = ComparisonIntent::Branch { selected: selected.clone(), direction, center };
+        if self.git_comparison_discovery.contains(generation, self.git_diff_request, &root, scope.as_deref(), &intent) {
+            return;
+        }
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         self.git_branch_comparison = None;
@@ -3874,62 +3880,68 @@ impl Workbench {
                 "Source Control"
             }
         ));
-        let report_branch = selected.clone();
-        let scope = if center { self.git_history_options.git_diff_root.clone() } else { None };
         if center { self.git_graph_selected_commit = None; }
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let root = if center {
-                        alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?
-                    } else { root };
-                    let comparison = if center {
-                        compare_branch_trees(&root, &selected, direction)
-                    } else {
-                        compare_branch_files(&root, &selected, direction)
-                    }?;
-                    Ok::<_, String>((root, comparison))
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket {
-                    return;
-                }
-                view.git_branch_compare_loading = false;
-                view.git_diff_loading = false;
-                match result {
-                    Ok((root, comparison)) => {
-                        view.git_branch_comparison_root = Some(root);
-                        let preview_first = center && !comparison.files.is_empty();
-                        view.model.set_status(format!(
-                            "Compared HEAD with {report_branch}: {} file(s) - {}",
-                            comparison.files.len(),
-                            if center {
-                                "Git Graph"
-                            } else {
-                                "Source Control"
-                            },
-                        ));
-                        view.git_diff = Some(comparison.summary());
-                        view.git_branch_comparison = Some(Arc::new(comparison));
-                        if preview_first {
-                            view.preview_git_compared_file(0, false, cx);
-                        }
-                    }
-                    Err(error) => {
-                        view.model
-                            .set_status(format!("Branch comparison refused: {error}"));
-                        view.git_diff = Some(format!("Branch comparison refused: {error}"));
-                        view.git_branch_comparison = None;
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        let request = DiscoveryRequest::new(generation, ticket, root, scope, intent);
+        if let Some(request) = self.git_comparison_discovery.enqueue(request) {
+            self.start_git_comparison_discovery(request, cx);
+        }
         cx.notify();
     }
+
+    /// Install a complete immutable file inventory only for the active
+    /// selection. Releasing the slot never releases a newer worker.
+    fn start_git_comparison_discovery(&mut self, request: DiscoveryRequest, cx: &mut Context<Self>) {
+        let task = request.clone();
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move { task.load() }).await;
+            view.update(cx, |view, cx| {
+                if !view.git_comparison_discovery.finish(&request) { return; }
+                let center = request.intent.center();
+                if !request.cancelled()
+                    && view.workspace_generation == request.generation
+                    && view.git_diff_request == request.ticket
+                    && view.git_graph_compare_center == center
+                    && (!center || view.git_history_tab_open)
+                {
+                    view.git_branch_compare_loading = false;
+                    view.git_diff_loading = false;
+                    match result {
+                        Ok((root, comparison)) => {
+                            if let ComparisonIntent::Branch { selected, .. } = &request.intent {
+                                view.model.set_status(format!(
+                                    "Compared HEAD with {selected}: {} file(s) - {}",
+                                    comparison.files.len(),
+                                    if center { "Git Graph" } else { "Source Control" },
+                                ));
+                            }
+                            let preview_first = center && !comparison.files.is_empty();
+                            view.git_branch_comparison_root = Some(root);
+                            view.git_diff = Some(comparison.summary());
+                            view.git_branch_comparison = Some(Arc::new(comparison));
+                            if preview_first {
+                                view.preview_git_compared_file(0, false, cx);
+                            }
+                        }
+                        Err(error) => {
+                            let label = match &request.intent {
+                                ComparisonIntent::Commit(_) => "Git commit comparison",
+                                ComparisonIntent::Branch { .. } => "Branch comparison",
+                            };
+                            let message = format!("{label} refused: {error}");
+                            view.model.set_status(message.clone());
+                            view.git_diff = Some(message);
+                            view.git_branch_comparison = None;
+                        }
+                    }
+                }
+                if let Some(next) = view.git_comparison_discovery.start_next() {
+                    view.start_git_comparison_discovery(next, cx);
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+    }
+
 
     /// Open the exact merge-base file in an immutable Git Original tab.
     /// A changed comparison or Workspace cannot install an obsolete result.
@@ -4216,8 +4228,12 @@ impl Workbench {
         }
         let root = self.model.root().to_path_buf();
         let scope = self.git_history_options.git_diff_root.clone();
-        self.git_graph_selected_commit = Some(oid.clone());
+        let intent = ComparisonIntent::Commit(oid.clone());
         let generation = self.workspace_generation;
+        if self.git_comparison_discovery.contains(generation, self.git_diff_request, &root, scope.as_deref(), &intent) {
+            return;
+        }
+        self.git_graph_selected_commit = Some(oid);
         self.advance_git_diff_request();
         let ticket = self.git_diff_request;
         self.git_branch_comparison = None;
@@ -4232,38 +4248,13 @@ impl Workbench {
         self.center_git_diff_rows = Arc::new(Vec::new());
         self.git_diff = None;
         self.git_diff_loading = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx.background_spawn(async move {
-                let root = alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?;
-                let comparison = compare_commit_files(&root, &oid)?;
-                Ok::<_, String>((root, comparison))
-            }).await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket
-                    || !view.git_graph_compare_center || !view.git_history_tab_open {
-                    return;
-                }
-                view.git_branch_compare_loading = false;
-                view.git_diff_loading = false;
-                match result {
-                    Ok((root, comparison)) => {
-                        view.git_branch_comparison_root = Some(root);
-                        let has_files = !comparison.files.is_empty();
-                        view.git_diff = Some(comparison.summary());
-                        view.git_branch_comparison = Some(Arc::new(comparison));
-                        if has_files {
-                            view.preview_git_compared_file(0, false, cx);
-                        }
-                    }
-                    Err(error) => {
-                        view.git_diff = Some(format!("Git commit comparison refused: {error}"));
-                    }
-                }
-                cx.notify();
-            }).ok();
-        }).detach();
+        let request = DiscoveryRequest::new(generation, ticket, root, scope, intent);
+        if let Some(request) = self.git_comparison_discovery.enqueue(request) {
+            self.start_git_comparison_discovery(request, cx);
+        }
         cx.notify();
     }
+
 
     fn preview_git_history(&mut self, request: GitReadRequest, cx: &mut Context<Self>) {
         let GitReadRequest::Commit(ref oid) = request;
@@ -18993,6 +18984,7 @@ fn main() {
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
                             git_graph_preview_cache: Default::default(),
                             git_graph_preview_queue: Default::default(),
+                            git_comparison_discovery: Default::default(),
                             git_graph_compare_full: false,
                             git_graph_compare_split: false,
                             git_graph_compare_hunk: None,

@@ -9,6 +9,7 @@ use native_git_compare_viewport::{CompareViewport, CompareViewportKey, CompareVi
 pub(super) struct Fixture {
     pub root: PathBuf,
     pub target: String,
+    base: String,
     index: Vec<u8>,
 }
 
@@ -20,6 +21,7 @@ impl Fixture {
         let mut fixture = Self {
             root,
             target: String::new(),
+            base: String::new(),
             index: Vec::new(),
         };
         let repo = git2::Repository::init(&fixture.root)?;
@@ -51,6 +53,7 @@ impl Fixture {
             Ok(repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)?)
         };
         let base = commit(&before, "old small\n", "fixture base", None)?;
+        fixture.base = base.to_string();
         repo.branch("fixture-base", &repo.find_commit(base)?, false)?;
         let target = commit(&after, "small unique\n", "fixture target", Some(base))?;
         fixture.target = target.to_string();
@@ -171,11 +174,16 @@ fn page(view: &Workbench) -> Option<usize> {
 pub(super) struct Scenario {
     step: usize,
     waited: usize,
+    burst_dispatched: usize,
 }
 
 impl Scenario {
     pub fn new() -> Self {
-        Self { step: 0, waited: 0 }
+        Self {
+            step: 0,
+            waited: 0,
+            burst_dispatched: 0,
+        }
     }
 
     pub fn tick(
@@ -204,11 +212,11 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 18)
+        Ok(self.step >= 19)
     }
 
     fn advance(
-        &self,
+        &mut self,
         fixture: &Fixture,
         entity: &Entity<Workbench>,
         window: &mut Window,
@@ -520,16 +528,73 @@ impl Scenario {
                     "branch patch wrong",
                 )?;
                 println!("PASS real Workbench branch-tip comparison reuses committed navigator");
+                require(
+                    view.git_comparison_discovery.is_idle(),
+                    "branch discovery slot not retired",
+                )?;
+                self.burst_dispatched = view.git_comparison_discovery.dispatched();
                 entity.update(cx, |view, cx| {
-                    // Competing async commit/preview requests must not reopen
-                    // the comparison after the tab closes.
+                    // A single UI turn deliberately queues alternating real
+                    // commits faster than any completion can apply.
+                    for index in 0..128 {
+                        let oid = if index % 2 == 0 {
+                            &fixture.base
+                        } else {
+                            &fixture.target
+                        };
+                        view.preview_git_graph_commit(oid.clone(), cx);
+                    }
+                    // Repeated clicks on the same pending selection must not
+                    // retire its ticket or allocate another pending job.
+                    let ticket = view.git_diff_request;
                     for _ in 0..32 {
                         view.preview_git_graph_commit(fixture.target.clone(), cx);
+                    }
+                    assert_eq!(view.git_diff_request, ticket);
+                    assert_eq!(
+                        view.git_comparison_discovery.dispatched(),
+                        self.burst_dispatched + 1
+                    );
+                });
+            }
+            16 => {
+                if !ready(view, 0) || !view.git_comparison_discovery.is_idle() {
+                    return Ok(false);
+                }
+                let snapshot = view
+                    .git_branch_comparison
+                    .as_ref()
+                    .ok_or("missing final snapshot")?;
+                require(
+                    snapshot.target_oid == fixture.target
+                        && snapshot.basis == ComparisonBasis::CommitParent,
+                    "obsolete discovery replaced latest commit",
+                )?;
+                require(
+                    view.git_comparison_discovery.dispatched() == self.burst_dispatched + 2,
+                    "comparison discovery did not coalesce burst",
+                )?;
+                require(
+                    view.git_diff
+                        .as_ref()
+                        .is_some_and(|text| text.contains("NEEDLE")),
+                    "latest selected-file patch missing",
+                )?;
+                println!("PASS real Workbench 128 alternating selections + 32 duplicates: only 2 discovery workers");
+                self.burst_dispatched = view.git_comparison_discovery.dispatched();
+                entity.update(cx, |view, cx| {
+                    for index in 0..32 {
+                        let oid = if index % 2 == 0 {
+                            &fixture.base
+                        } else {
+                            &fixture.target
+                        };
+                        view.preview_git_graph_commit(oid.clone(), cx);
                     }
                     view.close_center_git_graph(cx);
                 });
             }
-            16 => {
+            17 => {
                 require(
                     !view.git_history_tab_open
                         && !view.git_graph_compare_center
@@ -544,16 +609,20 @@ impl Scenario {
                 )?;
                 // Ensure background results have time to arrive before the final check.
             }
-            17 => {
+            18 => {
                 require(
                     !view.git_history_tab_open
                         && !view.git_graph_compare_center
                         && view.git_branch_comparison.is_none(),
                     "late worker reopened closed Graph",
                 )?;
-                if self.waited < 8 {
+                if self.waited < 8 || !view.git_comparison_discovery.is_idle() {
                     return Ok(false);
                 }
+                require(
+                    view.git_comparison_discovery.dispatched() == self.burst_dispatched + 1,
+                    "close started pending discovery",
+                )?;
                 fixture.verify_untouched()?;
                 println!("PASS real Workbench close during request burst; HEAD, Git index and dirty files unchanged");
             }

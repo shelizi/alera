@@ -215,11 +215,13 @@ impl CachedGraphPreview {
 
 impl Workbench {
     pub(super) fn advance_git_diff_request(&mut self) {
+        self.git_comparison_discovery.cancel();
         self.git_graph_preview_queue.cancel();
         self.git_diff_request = self.git_diff_request.wrapping_add(1);
     }
 
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_comparison_discovery.cancel();
         self.git_branch_comparison_root = None;
         self.git_graph_preview_queue.cancel();
         self.git_graph_preview_cache.clear();
@@ -756,7 +758,7 @@ mod tests {
         };
         commit(false);
         let oid = commit(true);
-        let snapshot = Arc::new(compare_commit_files(root, &oid.to_string()).unwrap());
+        let snapshot = Arc::new(alera_gpui_desktop::git_branch_compare::compare_commit_files(root, &oid.to_string()).unwrap());
         let load = |index| {
             let text = diff_compared_file(root, &snapshot, index).unwrap();
             let full = full_compared_file(root, &snapshot, index, &text);
@@ -890,7 +892,7 @@ mod tests {
         };
         commit(false);
         let oid = commit(true);
-        let snapshot = Arc::new(compare_commit_files(root, &oid.to_string()).unwrap());
+        let snapshot = Arc::new(alera_gpui_desktop::git_branch_compare::compare_commit_files(root, &oid.to_string()).unwrap());
         let index = |name: &str| snapshot.files.iter().position(|file| file.display_path() == name).unwrap();
         let request = |index, full| CommittedPreviewRequest::new(
             1, 1, root.to_path_buf(), snapshot.clone(), index, true, false,

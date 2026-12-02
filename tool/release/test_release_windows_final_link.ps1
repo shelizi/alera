@@ -255,5 +255,39 @@ $retry=Run-Release @('-Both')
 Assert-True ($retry -match ('DUAL_STUB_OK '+$dualCommit) -and $retry -match 'Verified coordinated internal publication' -and (Git @('rev-parse','HEAD')) -eq $laterHead -and -not (Test-Path $pending)) 'dual retry resumes exact prior commit without version bump and clears pending only on success'
 $env:ALERA_TEST_DUAL_PIN=$null
 $env:ALERA_TEST_DUAL_FAIL=$null
+# Explicitly defer a locally verified historical dual build while allowing
+# a new release. Incomplete/corrupt builds must never be deferred.
+$env:ALERA_TEST_DUAL_FAIL='1'
+$null=Run-Release @('-Both') -ExpectFailure
+$oldDual=Git @('rev-parse','HEAD')
+$oldPendingText=Get-Content -LiteralPath $pending -Raw
+$oldPending=$oldPendingText|ConvertFrom-Json
+$oldVersion="$($oldPending.version)+$($oldPending.build)"
+$oldShort=$oldDual.Substring(0,12)
+Write-Text (Join-Path $fixture 'newer.txt') 'newer source'
+Git @('add','--','newer.txt')|Out-Null
+Git @('commit','--only','-m','newer source','--','newer.txt')|Out-Null
+$newer=Git @('rev-parse','HEAD')
+$deferred=Join-Path $gitDir "alera-final-link-deferred-$($oldPending.version)-$oldDual.json"
+$blocked=Run-Release @('-Both','-DeferPrevious') -ExpectFailure
+Assert-True ($blocked -match 'no validated combined archive' -and (Get-Content -LiteralPath $pending -Raw) -ceq $oldPendingText -and -not (Test-Path $deferred)) 'deferral refuses an older incomplete build'
+$oldDir=Join-Path $fixture ".worktrees\desktop-final-link-releases\$oldShort"
+New-Item -ItemType Directory -Path $oldDir -Force|Out-Null
+$oldZip=Join-Path $oldDir ("Alera-Desktop-Final-Link-Kit-v"+$oldVersion.Replace('+','-build')+"-$oldShort.zip")
+Write-Text $oldZip 'fixture of previously validated combined artifact'
+$oldHash=(Get-FileHash -LiteralPath $oldZip -Algorithm SHA256).Hash.ToLowerInvariant()
+$oldReceipt=Join-Path $oldDir 'validated.json'
+$receipt=[ordered]@{schemaVersion=1;sourceCommit=$oldDual;version=$oldVersion;sha256=('0'*64);size=(Get-Item -LiteralPath $oldZip).Length}
+Write-Text $oldReceipt ($receipt|ConvertTo-Json)
+$blocked=Run-Release @('-Both','-DeferPrevious') -ExpectFailure
+Assert-True ($blocked -match 'SHA-256 mismatch' -and -not (Test-Path $deferred) -and (Get-Content -LiteralPath $pending -Raw) -ceq $oldPendingText) 'deferral refuses corrupt prior artifact'
+$receipt.sha256=$oldHash
+Write-Text $oldReceipt ($receipt|ConvertTo-Json)
+$env:ALERA_TEST_DUAL_FAIL='0'
+$success=Run-Release @('-Both','-DeferPrevious')
+$newRelease=Git @('rev-parse','HEAD')
+Assert-True ($success -match 'PREVIOUS_REMOTE_VERIFICATION_DEFERRED' -and $success -match 'Verified coordinated internal publication' -and (Get-Content -LiteralPath $deferred -Raw) -ceq $oldPendingText -and -not (Test-Path $pending)) 'deferral retains exact previous record and completes new release'
+Assert-True ((Git @('rev-parse',"$newRelease^")) -eq $newer -and (Get-FileHash -LiteralPath $oldZip -Algorithm SHA256).Hash -eq $oldHash -and (Test-Path $oldReceipt)) 'new release builds latest main and preserves prior validated artifact'
+$env:ALERA_TEST_DUAL_FAIL=$null
 Write-Host "PASS: $checks checks; no actual build, SSH, upload or push."
 Write-Host "Retained disposable fixture: $fixture"
