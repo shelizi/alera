@@ -67,7 +67,20 @@ class const WorkspaceContextSidebar({
       repositoryRoots.insert(0, '');
     }
     final selectedRoot = sourceControlScope?.relativeRoot;
-    if (selectedRoot != null && !repositoryRoots.contains(selectedRoot)) {
+    if (activeTab == WorkbenchContextPanelTab.gitDiff &&
+        selectedRoot != null &&
+        selectedRoot.isNotEmpty &&
+        !repositoryRoots.contains(selectedRoot) &&
+        (ref
+                .watch(
+                  workspaceGitRepositorySelectableProvider((
+                    workspacePath: workspace.path,
+                    relativeRoot: selectedRoot,
+                  )),
+                )
+                .asData
+                ?.value ??
+            false)) {
       repositoryRoots.add(selectedRoot);
     }
     return DecoratedBox(

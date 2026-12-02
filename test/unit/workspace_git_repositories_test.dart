@@ -27,46 +27,93 @@ void main() {
         : await Directory(p.join(root.path, relativePath))
               .create(recursive: true);
     if (worktree) {
-      await File(p.join(directory.path, '.git'))
-          .writeAsString('gitdir: ../.git/worktrees/example');
+      final metadata = await Directory(
+        p.join(root.path, '.git', 'worktrees', p.basename(directory.path)),
+      ).create(recursive: true);
+      await File(p.join(metadata.path, 'commondir')).writeAsString('../..\n');
+      await File(p.join(directory.path, '.git')).writeAsString(
+        'gitdir: ${p.relative(metadata.path, from: directory.path)}\n',
+      );
     } else {
       await Directory(p.join(directory.path, '.git')).create();
     }
   }
 
-  test('finds multiple independent, nested and worktree Git roots', () async {
-    await createRepo('');
-    await createRepo(p.join('packages', 'frontend'));
-    await createRepo(p.join('packages', 'backend'), worktree: true);
-    await createRepo(p.join('packages', 'frontend', 'nested'));
-    await createRepo(p.join('tools', 'cli'));
+  test(
+    'finds independent and nested Git roots but skips linked worktrees',
+    () async {
+      await createRepo('');
+      await createRepo(p.join('packages', 'frontend'));
+      await createRepo(p.join('packages', 'backend'), worktree: true);
+      await createRepo(p.join('packages', 'backend', 'duplicate'));
+      await createRepo(p.join('packages', 'frontend', 'nested'));
+      await createRepo(p.join('tools', 'cli'));
 
-    expect(
-      await const WorkspaceGitRepositoryScanner().scan(root.path),
-      <String>[
-        '',
-        'packages/backend',
-        'packages/frontend',
-        'packages/frontend/nested',
-        'tools/cli',
-      ],
-    );
-  });
+      expect(
+        await const WorkspaceGitRepositoryScanner().scan(root.path),
+        <String>[
+          '',
+
+          'packages/frontend',
+          'packages/frontend/nested',
+          'tools/cli',
+        ],
+      );
+    },
+  );
 
   test(
     'finds child Git roots when the workspace root is a plain folder',
     () async {
       await createRepo('frontend');
       await createRepo(p.join('backend', 'service'));
-      await createRepo(p.join('tools', 'cli'), worktree: true);
+      final linked = await Directory(p.join(root.path, 'tools', 'cli'))
+          .create(recursive: true);
+      final external = await Directory.systemTemp.createTemp(
+        'alera-linked-meta-',
+      );
+      addTearDown(() => external.delete(recursive: true));
+      await File(p.join(external.path, 'commondir')).writeAsString('../..\n');
+      await File(p.join(linked.path, '.git'))
+          .writeAsString('gitdir: ${external.path}\n');
 
       expect(await Directory(p.join(root.path, '.git')).exists(), isFalse);
       expect(
         await const WorkspaceGitRepositoryScanner().scan(root.path),
-        <String>['backend/service', 'frontend', 'tools/cli'],
+        <String>['backend/service', 'frontend'],
       );
     },
   );
+
+  test('preserves submodule gitfiles and the opened worktree root', () async {
+    await createRepo('');
+    await createRepo('linked', worktree: true);
+    await createRepo(p.join('linked', 'nested'));
+    final linked = p.join(root.path, 'linked');
+    final child = await Directory(p.join(root.path, 'submodule')).create();
+    final metadata = await Directory(
+      p.join(root.path, '.git', 'modules', 'submodule'),
+    ).create(recursive: true);
+    await File(
+      p.join(child.path, '.git'),
+    ).writeAsString('gitdir: ${p.relative(metadata.path, from: child.path)}\n');
+    expect(
+      await WorkspaceGitRepositoryScanner.isIndependentRepository(linked),
+      isFalse,
+    );
+    expect(
+      await WorkspaceGitRepositoryScanner.isIndependentRepository(child.path),
+      isTrue,
+    );
+    expect(await const WorkspaceGitRepositoryScanner().scan(root.path), [
+      '',
+      'submodule',
+    ]);
+    expect(await const WorkspaceGitRepositoryScanner().scan(linked), [
+      '',
+      'nested',
+    ]);
+  });
 
   test('does not traverse generated caches or linked worktrees', () async {
     await createRepo(p.join('packages', 'app'));
