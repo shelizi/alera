@@ -2,6 +2,7 @@
 //! It does not replace an Editor buffer or own a Terminal/Host session.
 
 use super::*;
+use std::rc::Rc;
 use crate::native_git_compare_viewport::CompareViewportOwner;
 use alera_gpui_desktop::git_branch_compare::CommittedFileProjection;
 use alera_gpui_desktop::git_file_split_diff::{
@@ -56,7 +57,7 @@ pub(super) fn parse_center_branch_patch_rows(patch: &str) -> Vec<CenterBranchPat
 pub(super) struct CenterBranchPatch {
     pub(super) rows: Arc<Vec<CenterBranchPatchRow>>,
     pub(super) hunks: Arc<Vec<usize>>,
-    projection: CommittedFileProjection,
+    pub(super) projection: CommittedFileProjection,
     pub(super) full_page: Option<FullFilePageInfo>,
     pub(super) full_index: Option<Arc<alera_gpui_desktop::git_file_split_diff::PagedFullFileIndex>>,
 }
@@ -90,7 +91,7 @@ impl CenterBranchPatch {
         self.projection.full_deferred
     }
 
-    fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
+    pub(super) fn displayed_modes(&self, want_full: bool, want_split: bool) -> (bool, bool) {
         self.projection.displayed_modes(want_full, want_split)
     }
 
@@ -213,7 +214,285 @@ impl CachedGraphPreview {
     }
 }
 
+type PickerCurrent = dyn Fn(&Workbench) -> bool;
+type PickerAction = dyn Fn(&mut Workbench, usize, ComparedFileAction, &mut Context<Workbench>);
+
+pub(super) struct CommittedFilePicker {
+    pub(super) input: Entity<QuickOpenInput>,
+    snapshot: Arc<BranchFileComparison>,
+    initial: Option<usize>,
+    current: Box<PickerCurrent>,
+    action: Box<PickerAction>,
+    results: std::cell::RefCell<native_compared_file_ui::CommittedFilePickerResults>,
+    scroll: UniformListScrollHandle,
+    focus_pending: std::cell::Cell<bool>,
+}
+
+impl CommittedFilePicker {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_selection(&self) -> (Option<usize>, usize) {
+        let results = self.results.borrow();
+        (results.selected(), results.indices.len())
+    }
+
+    fn sync(&self, raw: &str) -> bool {
+        let mut results = self.results.borrow_mut();
+        let changed = results.sync(&self.snapshot.files, raw, self.initial);
+        if changed {
+            self.scroll.scroll_to_item_strict(results.position().unwrap_or(0), gpui::ScrollStrategy::Nearest);
+        }
+        changed
+    }
+}
+
 impl Workbench {
+    fn committed_picker_is_active(&self, picker: &Rc<CommittedFilePicker>) -> bool {
+        self.git_committed_file_picker.as_ref().is_some_and(|active| Rc::ptr_eq(active, picker))
+    }
+
+    fn dismiss_committed_file_picker(&mut self, picker: &Rc<CommittedFilePicker>, cx: &mut Context<Self>) {
+        if self.committed_picker_is_active(picker) {
+            self.git_committed_file_picker = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn choose_committed_picker_file(
+        &mut self, picker: &Rc<CommittedFilePicker>, raw: &str, index: usize, choice: ComparedFileAction,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if !self.committed_picker_is_active(picker) || !(picker.current)(self)
+            || !window.has_active_dialog(cx)
+            || picker.input.read(cx).query() != raw
+            || !picker.input.update(cx, |input, cx| input.form_action_ready(window, cx))
+            || !picker.results.borrow().is_displayed(raw)
+            || picker.results.borrow().indices.binary_search(&index).is_err()
+            || !picker.snapshot.files.get(index).is_some_and(|file|
+                choice != ComparedFileAction::Original || file.status != "A") { return; }
+        self.dismiss_committed_file_picker(picker, cx);
+        window.close_dialog(cx);
+        (picker.action)(self, index, choice, cx);
+        cx.notify();
+    }
+
+    /// The existing Workbench pre-keymap interceptor routes only bare keys
+    /// while the actual Kit input owns focus and has no pending IME edit.
+    pub(super) fn handle_committed_file_picker_navigation(
+        &mut self, key: &str, window: &mut Window, cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(picker) = self.git_committed_file_picker.clone() else { return false; };
+        if !window.has_active_dialog(cx) {
+            self.dismiss_committed_file_picker(&picker, cx);
+            return false;
+        }
+        if !picker.input.update(cx, |input, cx| input.navigation_ready(window, cx)) { return false; }
+        if key == "escape" {
+            self.dismiss_committed_file_picker(&picker, cx);
+            window.close_dialog(cx);
+            return true;
+        }
+        if !(picker.current)(self) { return true; }
+        let raw = picker.input.read(cx).query().to_owned();
+        // A result list that has not rendered the committed query must never
+        // submit a selection from an earlier query.
+        if !picker.results.borrow().is_displayed(&raw) {
+            // Only the dialog render marks a query as displayed.
+            cx.notify();
+            return true;
+        }
+        if key == "enter" {
+            let selected = picker.results.borrow().selected();
+            if let Some(index) = selected {
+                self.choose_committed_picker_file(&picker, &raw, index, ComparedFileAction::Preview, window, cx);
+            }
+        } else if let Some(row) = picker.results.borrow_mut().navigate(key) {
+            picker.scroll.scroll_to_item(row, gpui::ScrollStrategy::Nearest);
+            cx.notify();
+        }
+        true
+    }
+
+    /// Narrow panes use a real dialog with the same virtualized Kit file
+    /// rows as the inline navigator. Capture the immutable snapshot and
+    /// revalidate the owning comparison on every mouse/keyboard action.
+    pub(super) fn open_committed_file_picker(
+        &mut self, snapshot: Arc<BranchFileComparison>, selected: Option<usize>,
+        current: impl Fn(&Self) -> bool + 'static,
+        action: impl Fn(&mut Self, usize, ComparedFileAction, &mut Context<Self>) + 'static,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if snapshot.files.is_empty() || !current(self) || window.has_active_dialog(cx) { return; }
+        let locale = self.settings_menu_locale;
+        let owner = cx.entity().downgrade();
+        let input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Search changed files"), cx));
+        cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        let picker = Rc::new(CommittedFilePicker {
+            input, snapshot, initial: selected, current: Box::new(current), action: Box::new(action),
+            results: Default::default(), scroll: UniformListScrollHandle::new(),
+            focus_pending: std::cell::Cell::new(true),
+        });
+        self.git_committed_file_picker = Some(picker.clone());
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let width = (f32::from(window.viewport_size().width) - 48.).clamp(240., 620.);
+            let height = (f32::from(window.viewport_size().height) - 168.).clamp(160., 440.);
+            let content = owner.upgrade().map(|entity| entity.update(cx, |view, cx| {
+                if !view.committed_picker_is_active(&picker) {
+                    return div().into_any_element();
+                }
+                // Initial proxy focus plus a post-layout handoff to the real
+                // Kit field. Never refocus on subsequent filter renders.
+                if picker.focus_pending.replace(false) {
+                    window.focus(&picker.input.read(cx).focus_handle(cx), cx);
+                    let owner = cx.entity().downgrade();
+                    let picker = picker.clone();
+                    window.on_next_frame(move |window, cx| {
+                        if owner.upgrade().is_some_and(|owner| owner.read(cx).committed_picker_is_active(&picker))
+                            && window.has_active_dialog(cx) {
+                            window.focus(&picker.input.read(cx).focus_handle(cx), cx);
+                        }
+                    });
+                }
+                if !(picker.current)(view) {
+                    return div().flex().flex_col().gap_2().p_2()
+                        .child(picker.input.clone())
+                        .child(tr(locale, "Comparison changed")).into_any_element();
+                }
+                let raw = picker.input.read(cx).query().to_owned();
+                picker.sync(&raw);
+                let (indices, selected) = {
+                    let results = picker.results.borrow();
+                    (results.indices.clone(), results.selected())
+                };
+                let count = indices.len();
+                let total = picker.snapshot.files.len();
+                let list_picker = picker.clone();
+                let list = gpui::uniform_list("committed-file-picker-list", count,
+                    cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                        if !view.committed_picker_is_active(&list_picker) || !(list_picker.current)(view) { return Vec::new(); }
+                        range.filter_map(|row| indices.get(row).copied())
+                            .filter_map(|index| list_picker.snapshot.files.get(index).map(|file| (index, file)))
+                            .map(|(index, file)| {
+                                let owner = cx.entity().downgrade();
+                                let picker = list_picker.clone();
+                                let expected_query = raw.clone();
+                                native_compared_file_ui::compared_file_picker_row(index, file, selected == Some(index), move |choice, window, cx| {
+                                    let _ = owner.update(cx, |view, cx| {
+                                        view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx);
+                                    });
+                                })
+                            }).collect::<Vec<_>>()
+                    })).track_scroll(&picker.scroll).size_full().min_h_0();
+                native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["search", "count", "list"])
+                    .h(px(height)).w_full().p_2().min_h_0().flex().flex_col().gap_2()
+                    .child(picker.input.clone())
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total}")))
+                    .child(native_git_compare_viewport::compare_toolbar_row("committed-file-picker-viewport", &["list"])
+                        .flex_1().min_h_0().min_w_0().flex().flex_col()
+                        .when(count > 0, |pane| pane.child(list))
+                        .when(count == 0, |pane| pane.child(div().p_2().child(tr(locale, "No matching files")))))
+                    .into_any_element()
+            })).unwrap_or_else(|| div().into_any_element());
+            let cancel_picker = picker.clone();
+            let cancel_owner = owner.clone();
+            let close_picker = picker.clone();
+            let close_owner = owner.clone();
+            dialog.title(tr(locale, "Changed files")).w(px(width)).centered().close_button(true).overlay_closable(true)
+                .keyboard(false)
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, window, cx| {
+                    if !cancel_picker.input.update(cx, |input, cx| input.form_action_ready(window, cx)) { return false; }
+                    let _ = cancel_owner.update(cx, |view, cx| view.dismiss_committed_file_picker(&cancel_picker, cx));
+                    true
+                })
+                .on_close(move |_, _, cx| {
+                    let _ = close_owner.update(cx, |view, cx| view.dismiss_committed_file_picker(&close_picker, cx));
+                })
+                .child(content)
+        });
+        cx.notify();
+    }
+
+    /// Both Graph and pinned immutable branch ranges use the same projection,
+    /// viewport, find controller, folds, and navigation widgets.
+    pub(super) fn render_committed_projection(
+        &mut self, patch: &CenterBranchPatch, full: bool, split: bool,
+        owner: CompareViewportOwner, compact_code: bool, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if full && split {
+            patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, compact_code, window, cx))
+        } else if full {
+            patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, compact_code, window, cx))
+        } else if split {
+            patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, compact_code, window, cx))
+        } else {
+            patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, compact_code, window, cx))
+        }
+    }
+
+    pub(super) fn render_committed_page_controls(
+        &self, scope: &str, patch: &CenterBranchPatch, page: FullFilePageInfo,
+        busy: bool, on_page: impl Fn(&mut Self, usize, &mut Context<Self>) + Clone + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
+        let visible = page.visible_rows();
+        let previous = page.page.checked_sub(1);
+        let next = (page.page + 1 < page.page_count()).then_some(page.page + 1);
+        let details = format!("{} {}/{} | {} {}-{} / {} | {}",
+            tr(locale, "Page"), page.page + 1, page.page_count(),
+            tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows,
+            tr(locale, "Search entire file"));
+        let controls = [
+            ("First page", (page.page > 0).then_some(0)),
+            ("Last page", (page.page + 1 < page.page_count()).then_some(page.page_count() - 1)),
+            ("First change page", page.first_change_page.filter(|target| *target != page.page)),
+            ("Previous change page", patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false))),
+            ("Next change page", patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true))),
+        ];
+        let prev_action = on_page.clone();
+        let next_action = on_page.clone();
+        let owner = cx.entity().downgrade();
+        native_git_compare_viewport::compare_toolbar_row(&format!("{scope}-page"), &["prev", "menu", "next", "status"])
+            .id(format!("compare-page-controls-{scope}")).h(px(28.)).min_w_0()
+            .flex().items_center().flex_shrink_0().gap_1().px_1()
+            .border_b_1().border_color(rgb(BORDER))
+            .child(icon_button(format!("{scope}-prev-page"), UiIcon::ChevronLeft,
+                tr(locale, "Previous page"), false).w(px(24.)).h(px(24.)).flex_shrink_0()
+                .disabled(busy || previous.is_none())
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if !busy { if let Some(target) = previous { prev_action(view, target, cx); } }
+                })))
+            .child(native_components::select_trigger(format!("{scope}-page-menu"),
+                format!("{}/{}", page.page + 1, page.page_count()), false)
+                .compact().h(px(24.)).flex_shrink_0().tooltip(details.clone()).disabled(busy)
+                .dropdown_menu(move |mut menu, _, _| {
+                    menu = menu.label(details.clone());
+                    for (label, target) in controls {
+                        let owner = owner.clone();
+                        let action = on_page.clone();
+                        menu = menu.item(PopupMenuItem::new(tr(locale, label)).disabled(busy || target.is_none())
+                            .on_click(move |_, _, cx| {
+                                if !busy {
+                                    if let Some(target) = target {
+                                        let _ = owner.update(cx, |view, cx| action(view, target, cx));
+                                    }
+                                }
+                            }));
+                    }
+                    menu
+                }))
+            .child(icon_button(format!("{scope}-next-page"), UiIcon::ChevronRight,
+                tr(locale, "Next page"), false).w(px(24.)).h(px(24.)).flex_shrink_0()
+                .disabled(busy || next.is_none())
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if !busy { if let Some(target) = next { next_action(view, target, cx); } }
+                })))
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(
+                if busy { tr(locale, "Loading full file...") } else { tr(locale, "Search entire file") }))
+            .into_any_element()
+
+    }
+
     pub(super) fn advance_git_diff_request(&mut self) {
         self.git_comparison_discovery.cancel();
         self.git_graph_preview_queue.cancel();
@@ -221,6 +500,7 @@ impl Workbench {
     }
 
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_graph_compact_history_only = false;
         self.git_comparison_discovery.cancel();
         self.git_branch_comparison_root = None;
         self.git_graph_preview_queue.cancel();
@@ -229,6 +509,7 @@ impl Workbench {
     }
 
     pub(super) fn reset_center_branch_viewport(&mut self) {
+        self.git_compare_page_restore.retain(|owner, _| !matches!(owner, CompareViewportOwner::Graph(_)));
         self.git_compare_viewports.retain(|key, _| !matches!(key.owner, CompareViewportOwner::Graph(_)));
         self.git_compare_find.retain(|owner, find| {
             let keep = !matches!(owner, CompareViewportOwner::Graph(_));
@@ -333,6 +614,7 @@ impl Workbench {
 
     pub(super) fn render_center_branch_compare(
         &mut self,
+        pane_width: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -344,7 +626,7 @@ impl Workbench {
         let previous_patch = patch.clone();
         let next_patch = patch.clone();
         let generation = self.workspace_generation;
-        let compact = self.mixed_panes.has_secondary();
+        let compact = self.mixed_panes.has_secondary() || pane_width < 720.;
         let summary = comparison
             .as_ref()
             .map(|c| {
@@ -374,7 +656,9 @@ impl Workbench {
             .is_some_and(|c| c.direction == CompareDirection::SelectedToCurrent);
         let has_comparison = comparison.is_some();
         let file_count = comparison.as_ref().map_or(0, |c| c.files.len());
-        let list = comparison.as_ref().map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
+        let inline_files = native_compared_file_ui::committed_files_inline(pane_width);
+        let picker_snapshot = comparison.clone();
+        let list = comparison.as_ref().filter(|_| inline_files).map(|snapshot| self.render_compared_file_list(snapshot.clone(), true, cx))
             .unwrap_or_else(|| div().into_any_element());
         let reverse_snapshot = comparison.clone();
         let ticket = self.git_diff_request;
@@ -395,15 +679,7 @@ impl Workbench {
         let full_selected = full || full_loading;
         let split_available = ready && (full || patch.projection.split_rows.is_some());
         let shared_patch = if ready {
-            if full && split {
-                patch.projection.full_rows.clone().map(|rows| self.render_git_file_split_rows(rows, true, true, owner, window, cx))
-            } else if full {
-                patch.projection.full_unified_rows.clone().map(|rows| self.render_git_file_full_unified_rows(rows, true, owner, window, cx))
-            } else if split {
-                patch.projection.split_rows.clone().map(|rows| self.render_git_file_split_rows(rows, false, true, owner, window, cx))
-            } else {
-                patch.projection.structured.clone().map(|rows| self.render_git_file_patch_unified_rows(rows, true, owner, window, cx))
-            }
+            self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx)
         } else { None };
         let locale = self.settings_menu_locale;
         let full_patch = patch.clone();
@@ -427,7 +703,7 @@ impl Workbench {
             .bg(rgb(PANEL))
             .child(
                 div()
-                    .h(px(38.0))
+                    .h(px(if compact { 30. } else { 38. }))
                     .flex_shrink_0()
                     .px_3()
                     .flex()
@@ -495,10 +771,10 @@ impl Workbench {
             })
             .child(
                 div().flex().flex_1().min_h_0().min_w_0()
-                    .when(file_count > 0, |panel| panel.child(
+                    .when(file_count > 0 && inline_files, |panel| panel.child(
                         div().id("git-center-compare-files")
-                            .w(px(if compact { 164. } else { 248. }))
-                            .max_w(gpui::relative(0.4))
+                            .w(px(if compact { 144. } else { 248. }))
+                            .max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                             .flex_shrink_0().min_h_0().flex().flex_col()
                             .border_r_1().border_color(rgb(BORDER))
                             .child(div().h(px(28.)).flex_shrink_0().px_2().flex().items_center()
@@ -513,17 +789,32 @@ impl Workbench {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .when(ready, |pane| {
+                    .when(ready || (!inline_files && file_count > 0), |pane| {
                         pane.child(
-                            div().h(px(34.)).flex_shrink_0().flex().items_center().gap_1().px_2()
+                            native_git_compare_viewport::compare_toolbar_row("graph-mode", if inline_files { &["file", "content", "layout"] } else { &["file", "picker", "content", "layout"] })
+                                .h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
                                 .border_b_1().border_color(rgb(BORDER))
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
                                     .child(file_label.unwrap_or_default()))
-                                .child(native_components::compact_action(
+                                .when(!inline_files, |bar| bar.child(icon_button(
+                                    "git-graph-file-picker", UiIcon::List, tr(locale, "Changed files"), false,
+                                ).w(px(24.)).h(px(24.)).flex_shrink_0()
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        let Some(snapshot) = picker_snapshot.clone() else { return; };
+                                        let expected = snapshot.clone();
+                                        view.open_committed_file_picker(snapshot, selected_index,
+                                            move |view| view.comparison_snapshot_is_current(generation, &expected, true),
+                                            |view, index, action, cx| match action {
+                                                ComparedFileAction::Preview => view.preview_git_compared_file(index, false, cx),
+                                                ComparedFileAction::Original => view.open_git_compared_original_tab(index, cx),
+                                            }, window, cx);
+                                    }))))
+                                .child(icon_button(
                                     "git-graph-content-toggle",
+                                    if full_selected { UiIcon::File } else { UiIcon::GitCompare },
                                     tr(locale, if full_selected { "Differences only" } else { "Full file" }),
-                                    full_available,
-                                ).when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    full_selected,
+                                ).w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!full_available).when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation && view.git_diff_request == ticket
                                         && view.git_graph_compare_center && !view.git_diff_loading
                                         && Arc::ptr_eq(&view.git_graph_compare_patch, &full_patch) {
@@ -536,11 +827,12 @@ impl Workbench {
                                         cx.notify();
                                     }
                                 }))))
-                                .child(native_components::compact_action(
+                                .child(icon_button(
                                     "git-graph-layout-toggle",
+                                    if split { UiIcon::GridView } else { UiIcon::List },
                                     tr(locale, if split { "Unified view" } else { "Side-by-side view" }),
-                                    split_available,
-                                ).when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    split,
+                                ).w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!split_available).when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation && view.git_diff_request == ticket
                                         && view.git_graph_compare_center && !view.git_diff_loading
                                         && Arc::ptr_eq(&view.git_graph_compare_patch, &split_patch) {
@@ -551,64 +843,11 @@ impl Workbench {
                         )
                     })
                     .when_some(page_info, |pane, page| {
-                        let previous = page_patch.clone();
-                        let next = page_patch.clone();
-                        let first = page_patch.clone();
-                        let last = page_patch.clone();
-                        let changed = page_patch.clone();
-                        let previous_change = page_patch.clone();
-                        let next_change = page_patch.clone();
-                        let previous_change_page = page_patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false));
-                        let next_change_page = page_patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true));
-                        let visible = page.visible_rows();
-                        pane.child(
-                            div().flex().flex_wrap().items_center().flex_shrink_0().gap_1().px_2().py_1()
-                                .border_b_1().border_color(rgb(BORDER))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                                    "{} {}/{} | {} {}-{} / {}",
-                                    tr(locale, "Page"), page.page + 1, page.page_count(),
-                                    tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows,
-                                )))
-                                .child(native_components::compact_action("graph-first-page", tr(locale, "First page"), !page_loading && page.page > 0)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.request_graph_full_page(0, &first, generation, ticket, cx);
-                                    })))
-                                .child(native_components::compact_action("graph-prev-page", tr(locale, "Previous page"), !page_loading && page.page > 0)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(target) = page.page.checked_sub(1) {
-                                            view.request_graph_full_page(target, &previous, generation, ticket, cx);
-                                        }
-                                    })))
-                                .child(native_components::compact_action("graph-next-page", tr(locale, "Next page"), !page_loading && page.page + 1 < page.page_count())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.request_graph_full_page(page.page + 1, &next, generation, ticket, cx);
-                                    })))
-                                .child(native_components::compact_action("graph-last-page", tr(locale, "Last page"), !page_loading && page.page + 1 < page.page_count())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.request_graph_full_page(page.page_count() - 1, &last, generation, ticket, cx);
-                                    })))
-                                .when_some(page.first_change_page, |bar, target| {
-                                    bar.child(native_components::compact_action("graph-first-change-page", tr(locale, "First change page"), !page_loading && page.page != target)
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.request_graph_full_page(target, &changed, generation, ticket, cx);
-                                        })))
-                                })
-                                .child(native_components::compact_action("graph-prev-change-page", tr(locale, "Previous change page"), !page_loading && previous_change_page.is_some())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(target) = previous_change_page {
-                                            view.request_graph_full_page(target, &previous_change, generation, ticket, cx);
-                                        }
-                                    })))
-                                .child(native_components::compact_action("graph-next-change-page", tr(locale, "Next change page"), !page_loading && next_change_page.is_some())
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        if let Some(target) = next_change_page {
-                                            view.request_graph_full_page(target, &next_change, generation, ticket, cx);
-                                        }
-                                    })))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search entire file")))
-                        )
+                        let expected = page_patch.clone();
+                        pane.child(self.render_committed_page_controls("graph", &page_patch, page, page_loading,
+                            move |view, target, cx| view.request_graph_full_page(target, &expected, generation, ticket, cx), cx))
                     })
-                    .when(full_loading || page_loading, |pane| {
+                    .when(full_loading && page_info.is_none(), |pane| {
                         pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
                             .child(tr(locale, "Loading full file...")))
                     })

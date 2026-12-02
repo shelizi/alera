@@ -82,6 +82,38 @@ pub(super) fn install_compare_key_bindings(cx: &mut gpui::App) {
     ]);
 }
 
+/// Record the actual child bounds of comparison toolbars in the opt-in
+/// native acceptance build. The callback observes layout only: it adds no
+/// wrapper, hitbox, event handler or size constraint to any real control.
+pub(super) fn compare_toolbar_row(scope: &str, controls: &[&str]) -> gpui::Div {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
+        let scope = scope.to_owned();
+        let controls: Vec<String> = controls.iter().map(|name| (*name).to_owned()).collect();
+        return gpui::div().on_children_prepainted(move |bounds, _, _| {
+            SMOKE_TOOLBAR_BOUNDS.with(|recorded| {
+                let mut recorded = recorded.borrow_mut();
+                for (name, bounds) in controls.iter().zip(bounds) {
+                    recorded.insert(format!("{scope}/{name}"), bounds);
+                }
+            });
+        });
+    }
+    let _ = (scope, controls);
+    gpui::div()
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+thread_local! {
+    static SMOKE_TOOLBAR_BOUNDS: std::cell::RefCell<std::collections::HashMap<String, gpui::Bounds<gpui::Pixels>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) fn smoke_toolbar_bounds(scope: &str, control: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    SMOKE_TOOLBAR_BOUNDS.with(|recorded| recorded.borrow().get(&format!("{scope}/{control}")).copied())
+}
+
 pub(super) const COMPARE_ROW_HEIGHT: f32 = 24.;
 pub(super) const COMPARE_OVERVIEW_WIDTH: f32 = 20.;
 
@@ -97,6 +129,7 @@ pub(super) enum CompareViewportOwner {
     Dialog(u64),
     Pinned(u64),
     Graph(u64),
+    BranchRange(u64, u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -112,15 +145,14 @@ impl CompareViewportKey {
     }
 }
 
-fn code_lane_width(viewport: gpui::Pixels, split: bool) -> gpui::Pixels {
+fn code_lane_width(viewport: gpui::Pixels, split: bool, compact: bool) -> gpui::Pixels {
+    let gutter = if compact { 36. } else { COMPARE_GUTTER_WIDTH };
+    let padding = if compact { 4. } else { UNIFIED_PADDING };
     let width = if split {
-        (viewport - px(COMPARE_DIVIDER)) / 2. - px(COMPARE_GUTTER_WIDTH + COMPARE_GAP)
+        (viewport - px(COMPARE_DIVIDER)) / 2. - px(gutter + COMPARE_GAP)
     } else {
         viewport
-            - px(COMPARE_GUTTER_WIDTH
-                + UNIFIED_MARKER_WIDTH
-                + COMPARE_GAP * 2.
-                + UNIFIED_PADDING * 2.)
+            - px(gutter + UNIFIED_MARKER_WIDTH + COMPARE_GAP * 2. + padding * 2.)
     };
     width.max(px(0.))
 }
@@ -134,15 +166,24 @@ pub(super) struct CompareHorizontalScroll {
     position: Rc<Cell<gpui::Pixels>>,
     content_width: gpui::Pixels,
     pub(super) split: bool,
+    compact: Rc<Cell<bool>>,
 }
 
 impl CompareHorizontalScroll {
+    pub(super) fn set_compact(&self, compact: bool) {
+        self.compact.set(compact);
+    }
+
+    pub(super) fn visible_code_width(&self) -> gpui::Pixels {
+        code_lane_width(self.viewport_bounds().size.width, self.split, self.compact.get())
+    }
+
     pub(super) fn maximum(&self) -> gpui::Pixels {
         let width = self.viewport_bounds().size.width;
         if width <= px(0.) {
             return px(0.);
         }
-        (self.content_width - code_lane_width(width, self.split)).max(px(0.))
+        (self.content_width - self.visible_code_width()).max(px(0.))
     }
 }
 
@@ -180,6 +221,7 @@ pub(super) struct CompareViewport {
     search_document: Option<CompareSearchDocument>,
     search: Rc<RefCell<CompareSearch>>,
     pending_search_x: Rc<Cell<Option<(gpui::Pixels, gpui::Pixels)>>>,
+    search_reveal_suspended: Rc<Cell<bool>>,
 }
 
 struct OverviewCache {
@@ -211,6 +253,7 @@ impl CompareViewport {
                 position: Rc::new(Cell::new(px(0.))),
                 content_width,
                 split: key.split,
+                compact: Rc::new(Cell::new(false)),
             },
             vertical,
             changes: Rc::new(changes),
@@ -224,6 +267,7 @@ impl CompareViewport {
             search_document: None,
             search: Rc::new(RefCell::new(CompareSearch::default())),
             pending_search_x: Rc::new(Cell::new(None)),
+            search_reveal_suspended: Rc::new(Cell::new(false)),
         }
     }
 
@@ -244,16 +288,17 @@ impl CompareViewport {
     }
 
     pub(super) fn refresh_paged_search(
-        &self, query: &str, case_sensitive: bool, selected: Option<usize>, window: &mut Window,
+        &self, query: &str, case_sensitive: bool, selected: Option<usize>, reveal: bool, window: &mut Window,
     ) {
         let Some(doc) = &self.search_document else { return; };
         let mut search = self.search.borrow_mut();
         let updated = search.update(doc, query, case_sensitive);
         let changed = search.select(selected);
         drop(search);
-        if updated || changed {
+        let resumed = self.search_reveal_suspended.replace(!reveal) && reveal;
+        if updated || changed || resumed {
             self.pending_search_x.set(None);
-            if selected.is_some() {
+            if reveal && selected.is_some() {
                 self.reveal_search_hit(window);
             }
         }
@@ -328,10 +373,7 @@ impl CompareViewport {
         let Some((start, end)) = self.pending_search_x.get() else {
             return false;
         };
-        let width = code_lane_width(
-            self.horizontal.viewport_bounds().size.width,
-            self.horizontal.split,
-        );
+        let width = self.horizontal.visible_code_width();
         if width <= px(0.) {
             return false;
         }
@@ -355,11 +397,16 @@ impl CompareViewport {
 
     pub(super) fn navigate(&self, forward: bool) {
         if let Some(index) = self.target(forward) {
+            self.select_change(index);
+        }
+    }
+
+    pub(super) fn select_change(&self, index: usize) {
+        if let Some(&source) = self.changes.get(index) {
             self.selected.set(Some(index));
-            if let Some(display) = self.display_for_source(self.changes[index]) {
+            if let Some(display) = self.display_for_source(source) {
                 self.programmatic_scroll.set(true);
-                self.vertical
-                    .scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
+                self.vertical.scroll_to_item_strict(display, gpui::ScrollStrategy::Center);
             }
         }
     }
@@ -646,13 +693,14 @@ pub(super) fn render_searchable_compare_cell(
         .flex()
         .items_center()
         .gap(px(COMPARE_GAP))
-        .when(unified, |row| row.px(px(UNIFIED_PADDING)))
+        .when(unified, |row| row.px(px(if horizontal.compact.get() { 4. } else { UNIFIED_PADDING })))
         .bg(rgb(background))
         .child(
             div()
-                .w(px(COMPARE_GUTTER_WIDTH))
+                .w(px(if horizontal.compact.get() { 36. } else { COMPARE_GUTTER_WIDTH }))
                 .flex_shrink_0()
                 .text_xs()
+                .when(horizontal.compact.get(), |gutter| gutter.text_size(px(10.)))
                 .text_color(rgb(MUTED))
                 .flex()
                 .justify_end()
@@ -807,21 +855,33 @@ pub(super) fn render_compare_body(
     scope: &str,
     owner: gpui::EntityId,
 ) -> gpui::AnyElement {
+    let navigator = viewport.clone();
+    render_compare_body_with_navigation(list, viewport, scope, owner, move |forward, _, cx| {
+        navigator.navigate(forward);
+        cx.notify(owner);
+    })
+}
+
+pub(super) fn render_compare_body_with_navigation(
+    list: gpui::UniformList,
+    viewport: &CompareViewport,
+    scope: &str,
+    owner: gpui::EntityId,
+    navigate: impl Fn(bool, &mut Window, &mut gpui::App) + Clone + 'static,
+) -> gpui::AnyElement {
     let focus = viewport.focus.clone();
-    let next = viewport.clone();
-    let previous = viewport.clone();
+    let next = navigate.clone();
+    let previous = navigate;
     let scroll_sync = viewport.clone();
     div()
         .id(format!("compare-body-{scope}"))
         .track_focus(&viewport.focus)
         .key_context("AleraGpuiFileCompare")
-        .on_action(move |_: &CompareNextDifference, _, cx| {
-            next.navigate(true);
-            cx.notify(owner);
+        .on_action(move |_: &CompareNextDifference, window, cx| {
+            next(true, window, cx);
         })
-        .on_action(move |_: &ComparePreviousDifference, _, cx| {
-            previous.navigate(false);
-            cx.notify(owner);
+        .on_action(move |_: &ComparePreviousDifference, window, cx| {
+            previous(false, window, cx);
         })
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             window.focus(&focus, cx);
@@ -870,7 +930,7 @@ pub(super) fn render_compare_body(
                     .size_full(),
                 ),
         )
-        .when(!viewport.changes.is_empty(), |body| {
+        .when(!viewport.changes.is_empty() && !viewport.horizontal.compact.get(), |body| {
             body.child(render_compare_overview(viewport, scope, owner))
         })
         .into_any_element()

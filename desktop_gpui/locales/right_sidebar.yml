@@ -402,3 +402,18 @@ _version: 2
   zh-TW: "完整檔案搜尋失敗"
   zh-CN: "完整文件搜索失败"
   ja: "ファイル全体の検索に失敗しました"
+"Changed files":
+  en: "Changed files"
+  zh-TW: "變更檔案"
+  zh-CN: "变更文件"
+  ja: "変更ファイル"
+"Search changed files":
+  en: "Search changed files"
+  zh-TW: "搜尋變更檔案"
+  zh-CN: "搜索变更文件"
+  ja: "変更ファイルを検索"
+"Comparison changed":
+  en: "Comparison changed"
+  zh-TW: "比較內容已變更"
+  zh-CN: "比较内容已变更"
+  ja: "比較内容が変更されました"

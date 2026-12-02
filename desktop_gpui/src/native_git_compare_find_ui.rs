@@ -9,15 +9,14 @@ use gpui::Focusable;
 use gpui::{div, prelude::*, px, rgb, App, Context, Entity, Window};
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    Disableable as _, Sizable as _,
+    Disableable as _, Icon, Sizable as _,
 };
+use gpui_kit::assets::IconName;
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
-fn find_button(id: String, label: String, enabled: bool) -> Button {
-    Button::new(id)
-        .small()
-        .ghost()
-        .label(label)
+fn find_button(id: String, icon: IconName, label: String, enabled: bool) -> Button {
+    Button::new(id).compact().ghost().w(px(24.)).h(px(24.)).p_0()
+        .flex_shrink_0().child(Icon::new(icon).with_size(px(14.))).tooltip(label)
         .disabled(!enabled)
 }
 
@@ -33,6 +32,7 @@ struct PagedFindState {
     counts: Option<alera_gpui_desktop::git_file_split_diff::PagedSearchCounts>,
     current: Option<usize>,
     jump: bool,
+    reveal: bool,
     failed: bool,
 }
 
@@ -59,6 +59,7 @@ impl PagedFindState {
         self.counts = None;
         self.current = None;
         self.jump = false;
+        self.reveal = true;
         self.failed = false;
     }
 
@@ -66,9 +67,15 @@ impl PagedFindState {
         self.counts.as_ref()?.target(self.current?)
     }
 
+    fn suspend(&mut self) {
+        self.jump = false;
+        self.reveal = false;
+    }
+
     fn step(&mut self, previous: bool) {
         if let Some(counts) = &self.counts {
             self.current = counts.step(self.current, previous);
+            self.reveal = true;
             self.jump = self.current.is_some();
         }
     }
@@ -85,7 +92,7 @@ impl PagedFindState {
         match result {
             Ok(counts) => {
                 self.current = counts.step(None, false);
-                self.jump = self.current.is_some();
+                self.jump = self.reveal && self.current.is_some();
                 self.counts = Some(counts);
             }
             Err(_) => self.failed = true,
@@ -224,9 +231,16 @@ impl CompareFindUi {
                 _ => { state.jump = false; None }
             }
         } else { None };
+        let reveal = state.reveal;
         drop(state);
-        viewport.refresh_paged_search(&query, case_sensitive, selected, window);
+        viewport.refresh_paged_search(&query, case_sensitive, selected, reveal, window);
         jump
+    }
+
+    /// Explicit difference navigation takes precedence over an earlier find jump.
+    /// Preserve query/results; only suppress automatic reveal until a new search intent.
+    pub(super) fn suspend_page_jump(&self) {
+        self.paged.borrow_mut().suspend();
     }
 
     pub(super) fn wants_page(&self, page: Option<usize>, cx: &App) -> bool {
@@ -299,29 +313,18 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
     let close = (find.clone(), viewport.clone());
     let case = find.clone();
     let case_sensitive = case.case_sensitive.get();
-    div()
-        .id(format!("compare-find-{scope}"))
-        .key_context("AleraGpuiCompareFind")
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .flex_shrink_0()
-        .gap_1()
-        .px_2()
-        .py_1()
-        .bg(rgb(TOOLBAR))
-        .border_b_1()
-        .border_color(rgb(BORDER))
-        .child(div().flex_1().min_w(px(100.)).child(find.input.clone()))
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(summary),
-        )
+    let toolbar_scope = format!("{scope}-find");
+    let input_row = crate::native_git_compare_viewport::compare_toolbar_row(&toolbar_scope, &["input", "count"])
+        .flex().items_center().gap_1().h(px(28.)).flex_1().min_w(px(136.))
+        .child(div().flex_1().min_w_0().overflow_hidden().child(find.input.clone()))
+        .child(div().flex_shrink_0().max_w(px(52.)).truncate()
+            .text_xs().text_color(rgb(MUTED)).child(summary));
+    let actions = crate::native_git_compare_viewport::compare_toolbar_row(&toolbar_scope, &["prev", "next", "case", "close"])
+        .flex().items_center().justify_end().gap_1().flex_shrink_0().h(px(28.))
         .child(
             find_button(
                 format!("compare-find-prev-{scope}"),
+                IconName::ChevronUp,
                 tr(locale, "Previous match"),
                 has_matches,
             )
@@ -333,6 +336,7 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .child(
             find_button(
                 format!("compare-find-next-{scope}"),
+                IconName::ChevronDown,
                 tr(locale, "Next match"),
                 has_matches,
             )
@@ -342,18 +346,11 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
             })),
         )
         .child(
-            find_button(
-                format!("compare-find-case-{scope}"),
-                tr(
-                    locale,
-                    if case_sensitive {
-                        "Match case on"
-                    } else {
-                        "Match case off"
-                    },
-                ),
-                true,
-            )
+            Button::new(format!("compare-find-case-{scope}")).compact()
+                .w(px(26.)).h(px(24.)).p_0().flex_shrink_0().label("Aa")
+                .when(case_sensitive, |button| button.secondary())
+                .when(!case_sensitive, |button| button.ghost())
+                .tooltip(tr(locale, if case_sensitive { "Match case on" } else { "Match case off" }))
             .on_click(cx.listener(move |_, _, window, cx| {
                 if case.ready(window, cx) {
                     case.case_sensitive.set(!case.case_sensitive.get());
@@ -364,6 +361,7 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .child(
             find_button(
                 format!("compare-find-close-{scope}"),
+                IconName::X,
                 tr(locale, "Close find"),
                 true,
             )
@@ -371,8 +369,14 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
                 close.0.hide(&close.1, window, cx);
                 cx.notify();
             })),
-        )
-        .into_any_element()
+        );
+    // Wrap the action group as a whole rather than squeezing the input
+    // to a few pixels. The input row always retains a readable field.
+    div().id(format!("compare-find-{scope}")).key_context("AleraGpuiCompareFind")
+        .flex().flex_wrap().min_w_0().items_center().flex_shrink_0()
+        .gap_1().px_1().py_1().bg(rgb(TOOLBAR))
+        .border_b_1().border_color(rgb(BORDER))
+        .child(input_row).child(actions).into_any_element()
 }
 
 pub(super) fn bind_compare_find_actions<T: 'static>(
@@ -447,6 +451,29 @@ mod paged_tests {
         state.bind(None, "", false);
         assert!(state.target().is_none());
         assert!(!state.jump);
+    }
+
+    #[test]
+    fn explicit_difference_navigation_suppresses_pending_find_reveal_but_retains_results() {
+        let text = format!("{}needle\n", "context\n".repeat(1000));
+        let index = Arc::new(build_paged_full_file_index("", &text, text.clone(), || Ok(())).unwrap());
+        let mut state = PagedFindState::default();
+        state.bind(Some(index.clone()), "needle", false);
+        let token = Arc::new(AtomicBool::new(false));
+        state.running = Some(token.clone());
+        state.suspend();
+        state.finish(&token, index.search_counts("needle", false, || Ok(())));
+        assert_eq!(state.target(), Some((1, 0)));
+        assert!(!state.jump && !state.reveal);
+        state.bind(Some(index.clone()), "needle", false);
+        assert!(!state.jump && !state.reveal);
+        state.step(false);
+        assert!(state.jump && state.reveal);
+        state.suspend();
+        assert_eq!(state.target(), Some((1, 0)));
+        assert!(!state.jump && !state.reveal);
+        state.bind(Some(index), "new query", false);
+        assert!(state.reveal && !state.jump);
     }
 
     #[test]

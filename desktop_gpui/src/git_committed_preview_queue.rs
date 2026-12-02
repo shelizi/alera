@@ -18,6 +18,7 @@ pub struct CommittedPreviewRequest {
     pub full: bool,
     pub page: Option<usize>,
     search_page: bool,
+    pub change_ordinal: Option<usize>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -42,6 +43,7 @@ impl CommittedPreviewRequest {
             full: false,
             page: None,
             search_page: false,
+            change_ordinal: None,
             cancel: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -61,6 +63,12 @@ impl CommittedPreviewRequest {
 
     pub fn for_search_page(mut self) -> Self {
         self.search_page = self.page.is_some();
+        self
+    }
+
+    pub fn for_change_page(mut self, ordinal: usize) -> Self {
+        self.change_ordinal = self.page.map(|_| ordinal);
+        self.search_page = false;
         self
     }
 
@@ -136,6 +144,12 @@ impl CommittedPreviewQueue {
             .any(|request| request.matches(generation, ticket, snapshot, index, center, original))
     }
 
+    /// Explicit page navigation owns the viewport until its worker finishes.
+    pub fn manual_page_pending(&self, ticket: u64) -> bool {
+        self.running.iter().chain(self.pending.iter()).any(|request|
+            !request.cancelled() && request.ticket == ticket && request.page.is_some() && !request.is_search_page())
+    }
+
     pub fn cancel(&mut self) {
         if let Some(running) = &self.running {
             running.cancel();
@@ -207,6 +221,29 @@ impl Drop for CommittedPreviewQueue {
 mod tests {
     use super::*;
     use crate::git_branch_compare::{CompareDirection, ComparedFile, ComparisonBasis};
+
+    #[test]
+    fn manual_difference_page_retains_priority_over_obsolete_search_jump() {
+        let snapshot = snapshot();
+        let mut queue = CommittedPreviewQueue::default();
+        let search = queue.enqueue(request(&snapshot, 1, 10, 0).with_page(3).for_search_page()).unwrap();
+        assert!(!queue.manual_page_pending(10));
+        assert!(queue.cancel_search_page_except(10, None));
+        assert!(search.cancelled());
+        let manual = request(&snapshot, 1, 10, 0).with_page(4).for_change_page(7);
+        assert!(queue.enqueue(manual.clone()).is_none());
+        assert!(queue.manual_page_pending(10));
+        assert!(!queue.manual_page_pending(11));
+        assert!(!queue.cancel_search_page_except(10, Some(3)));
+        assert!(queue.finish(&search));
+        let running = queue.start_next().unwrap();
+        assert_eq!(running.page, Some(4));
+        assert_eq!(running.change_ordinal, Some(7));
+        assert!(!running.is_search_page() && !running.cancelled());
+        assert!(queue.manual_page_pending(10));
+        assert!(queue.finish(&running));
+        assert!(!queue.manual_page_pending(10));
+    }
 
     fn snapshot() -> Arc<BranchFileComparison> {
         Arc::new(BranchFileComparison {

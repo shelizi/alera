@@ -1189,6 +1189,7 @@ struct Workbench {
     git_branch_compare_loading: bool,
     /// Central Graph compares immutable branch tips; sidebar preserves merge-base mode.
     git_graph_compare_center: bool,
+    git_graph_compact_history_only: bool,
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
     git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<native_git_graph_compare_ui::CachedGraphPreview>,
@@ -1232,12 +1233,14 @@ struct Workbench {
         native_git_compare_viewport::CompareViewportKey,
         native_git_compare_viewport::CompareViewport,
     >,
+    git_compare_page_restore: HashMap<native_git_compare_viewport::CompareViewportOwner, native_git_file_compare_ui::ComparePageRestore>,
     /// Explicitly selected view-only compare, independent of Editor/Host.
     active_git_compare_tab: Option<u64>,
     git_branch_range_tabs: Vec<native_branch_range_ui::NativeBranchRangeTab>,
     active_branch_range_tab: Option<u64>,
     next_branch_range_id: u64,
     git_branch_range_draft: Option<native_branch_range_ui::BranchRangeDraft>,
+    git_committed_file_picker: Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
     /// A temporary, read-only center projection; never owns or replaces an
     /// Editor buffer, mixed tab or Host Terminal session.
     center_git_diff_source: Option<native_action_dialog_ui::GitDialogFileSource>,
@@ -4015,6 +4018,7 @@ impl Workbench {
                         view.center_git_conflict_request = view.center_git_conflict_request.wrapping_add(1);
                         view.center_git_conflict = None;
                         view.git_original_active = true;
+                        view.mixed_panes.focus_pane(PaneSlot::Primary);
                         view.explorer_preview_active = false;
                         view.center_view = CenterView::Editor;
                         view.model.set_status(
@@ -4103,7 +4107,7 @@ impl Workbench {
         &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
         generation: u64, ticket: u64, cx: &mut Context<Self>,
     ) {
-        self.request_graph_page(page, expected, generation, ticket, false, cx);
+        self.request_graph_page(page, expected, generation, ticket, false, None, cx);
     }
 
     fn request_graph_search_page(
@@ -4114,13 +4118,13 @@ impl Workbench {
             cx.notify();
         }
         if let Some(page) = page {
-            self.request_graph_page(page, expected, generation, ticket, true, cx);
+            self.request_graph_page(page, expected, generation, ticket, true, None, cx);
         }
     }
 
     fn request_graph_page(
         &mut self, page: usize, expected: &Arc<native_git_graph_compare_ui::CenterBranchPatch>,
-        generation: u64, ticket: u64, search: bool, cx: &mut Context<Self>,
+        generation: u64, ticket: u64, search: bool, change: Option<usize>, cx: &mut Context<Self>,
     ) {
         use alera_gpui_desktop::git_committed_preview_queue::CommittedPreviewRequest;
         if self.workspace_generation != generation || self.git_diff_request != ticket
@@ -4140,7 +4144,9 @@ impl Workbench {
         let request = CommittedPreviewRequest::new(
             generation, ticket, root, snapshot, index, true, false,
         ).with_page(page);
-        let request = if search { request.for_search_page() } else { request };
+        let request = if search { request.for_search_page() } else if let Some(change) = change {
+            request.for_change_page(change)
+        } else { request };
         if let Some(request) = self.git_graph_preview_queue.enqueue(request) {
             self.start_git_compared_file_worker(request, cx);
         }
@@ -4200,7 +4206,7 @@ impl Workbench {
                                     // The key identifies a layout, not a page. Never
                                     // reuse a viewport's old rows or search index.
                                     let owner = native_git_compare_viewport::CompareViewportOwner::Graph(request.ticket);
-                                    view.git_compare_viewports.retain(|key, _| !(key.owner == owner && key.full));
+                                    view.restore_compare_page(owner, request.change_ordinal, &preview.patch, view.git_graph_compare_split);
                                 }
                                 view.git_graph_compare_patch = preview.patch.clone();
                                 if !upgrading {
@@ -7141,10 +7147,14 @@ impl Workbench {
         self.git_graph_center_open = false;
         self.git_compare_tabs.reset();
         self.git_compare_viewports.clear();
+        self.git_compare_page_restore.clear();
         for find in self.git_compare_find.values() { find.retire(); }
         self.git_compare_find.clear();
         self.git_branch_range_tabs.clear();
         self.git_branch_range_draft = None;
+        // Keep a currently mounted picker dismissible during generation
+        // changes. Its captured workspace/snapshot predicate rejects all
+        // actions, and its close handler retires the exact instance.
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.pinned_conflict_tabs.reset();
@@ -11532,6 +11542,7 @@ impl Workbench {
                 }
             }
             WorkbenchTabIdentity::GitBranchCompare(instance) => {
+                self.retire_branch_range_viewports(*instance);
                 self.git_branch_range_tabs.retain(|tab| tab.instance != *instance);
                 if self.active_branch_range_tab == Some(*instance) { self.active_branch_range_tab = None; }
             }
@@ -12839,10 +12850,13 @@ impl Render for Workbench {
         let git_original_is_active = active_git_original.is_some();
         let mixed_secondary_active = self.mixed_panes.active_in(PaneSlot::Secondary).cloned();
         let mixed_primary_active = self.mixed_panes.active_in(PaneSlot::Primary).cloned();
-        let graph_in_primary = mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
+        // Legacy read-only original tabs occupy the primary content surface.
+        // A selected mixed tab remains intact underneath and is revealed
+        // again when the original closes.
+        let graph_in_primary = !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
         let graph_in_secondary = mixed_secondary_active == Some(WorkbenchTabIdentity::GitHistory);
         let compare_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitFileCompare(instance)) => Some(*instance),
+            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active => Some(*instance),
             _ => None,
         };
         let compare_in_secondary = match &mixed_secondary_active {
@@ -12852,7 +12866,7 @@ impl Render for Workbench {
         let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active => Some(*instance), _ => None };
         let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
         let conflict_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) => Some(*instance),
+            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active => Some(*instance),
             _ => None,
         };
         let conflict_in_secondary = match &mixed_secondary_active {
@@ -13433,7 +13447,7 @@ impl Render for Workbench {
             git_original_is_active,
             self.center_git_diff_is_current(),
         );
-        let show_center_git_conflict = self.center_git_conflict_visible();
+        let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
             && compare_in_primary.is_none() && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_diff && !show_center_git_conflict;
@@ -16594,13 +16608,14 @@ impl Render for Workbench {
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
-                                    self.render_center_git_graph((primary_width-4.).max(0.),window,cx)
+                                    self.render_center_git_graph((primary_width-4.).max(0.), primary_height, window, cx)
                                 } else if let Some(instance) = branch_range_in_primary {
-                                    self.render_branch_range_tab(instance, cx)
+                                    self.render_branch_range_tab(instance, primary_width, window, cx)
                                 } else if let Some(instance) = compare_in_primary {
                                     self.render_git_file_compare_center_tab(instance, window, cx)
                                 } else if let Some(original) = active_git_original.clone() {
-                                    div().id("git-original-readonly-view")
+                                    native_git_compare_viewport::compare_toolbar_row("git-original-readonly-view", &["header", "content"])
+                                        .id("git-original-readonly-view")
                                         .flex_1().min_h_0().flex().flex_col()
                                         .bg(rgb(BG))
                                         .child(div().px_4().py_2().bg(rgb(PANEL))
@@ -17097,11 +17112,11 @@ impl Render for Workbench {
                                                     .into_any_element()
                                             })
                                             .child(if graph_in_secondary {
-                                                self.render_center_git_graph((primary_width-4.).max(0.),window,cx)
+                                                self.render_center_git_graph((primary_width-4.).max(0.), secondary_workbench_height, window, cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
-                                                self.render_branch_range_tab(instance, cx)
+                                                self.render_branch_range_tab(instance, primary_width, window, cx)
                                             } else if let Some(instance) = compare_in_secondary {
                                                 self.render_git_file_compare_center_tab(instance, window, cx)
                                             } else if let Some(editor) = secondary_native_editor {
@@ -18912,6 +18927,7 @@ fn main() {
                             git_branch_comparison_root: None,
                             git_branch_compare_loading: false,
                             git_graph_compare_center: false,
+                            git_graph_compact_history_only: false,
                             git_graph_compare_selected: None,
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
                             git_graph_preview_cache: Default::default(),
@@ -18943,12 +18959,14 @@ fn main() {
                             git_file_compare_clipped: false,
                             git_compare_tabs: GitFileCompareTabs::default(),
                             git_compare_viewports: HashMap::new(),
+                            git_compare_page_restore: HashMap::new(),
                             git_compare_find: HashMap::new(),
                             active_git_compare_tab: None,
                             git_branch_range_tabs: Vec::new(),
                             active_branch_range_tab: None,
                             next_branch_range_id: 0,
                             git_branch_range_draft: None,
+                            git_committed_file_picker: None,
                             center_git_diff_source: None,
                             center_git_diff_scroll: UniformListScrollHandle::new(),
                             center_git_diff_hunk: None,
@@ -19287,7 +19305,8 @@ fn main() {
                             owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
                         } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
                             owner.update(cx, |view, cx| {
-                                view.handle_palette_navigation(key, window, cx)
+                                view.handle_committed_file_picker_navigation(key, window, cx)
+                                    || view.handle_palette_navigation(key, window, cx)
                                     || view.handle_quick_open_navigation(key, window, cx)
                             })
                         } else {
