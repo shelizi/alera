@@ -115,6 +115,45 @@ void main() {
     ]);
   });
 
+  test('focused repository fallback respects linked worktree ancestors', () async {
+    await createRepo('');
+    await createRepo('linked', worktree: true);
+    await createRepo(p.join('linked', 'nested'));
+    await createRepo(p.join('ordinary', 'nested'));
+    final linkedWorkspace = p.join(root.path, 'linked');
+    // Isolate the focused-root fallback from background discovery. Scanner
+    // behavior is covered separately; do not race temporary directory cleanup.
+    final container = ProviderContainer(
+      overrides: [
+        workspaceGitRepositoriesProvider(root.path)
+            .overrideWith((ref) async => const <String>[]),
+        workspaceGitRepositoriesProvider(linkedWorkspace)
+            .overrideWith((ref) async => const <String>[]),
+      ],
+    );
+    addTearDown(container.dispose);
+    Future<bool> selectable(String relativeRoot, {String? workspace}) async {
+      final provider = workspaceGitRepositorySelectableProvider((
+        workspacePath: workspace ?? root.path,
+        relativeRoot: relativeRoot,
+      ));
+      final subscription = container.listen(provider, (_, _) {});
+      try {
+        return await container.read(provider.future);
+      } finally {
+        subscription.close();
+      }
+    }
+
+    expect(await selectable('linked'), isFalse);
+    expect(await selectable('linked/nested'), isFalse);
+    expect(await selectable('ordinary/nested'), isTrue);
+    expect(await selectable('../outside'), isFalse);
+    expect(await selectable('ordinary/../linked/nested'), isFalse);
+    expect(await selectable('ordinary'), isFalse);
+    expect(await selectable('nested', workspace: linkedWorkspace), isTrue);
+  });
+
   test('does not traverse generated caches or linked worktrees', () async {
     await createRepo(p.join('packages', 'app'));
     await createRepo(p.join('node_modules', 'package'));

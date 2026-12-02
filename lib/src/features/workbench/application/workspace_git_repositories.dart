@@ -17,11 +17,10 @@ final workspaceGitRepositoriesProvider = FutureProvider.autoDispose
 final workspaceGitRepositorySelectableProvider = FutureProvider.autoDispose
     .family<bool, ({String workspacePath, String relativeRoot})>((ref, scope) {
       ref.watch(workspaceGitRepositoriesProvider(scope.workspacePath));
-      final path = p.joinAll(<String>[
+      return WorkspaceGitRepositoryScanner.isSelectableSubRepository(
         scope.workspacePath,
-        ...scope.relativeRoot.split('/'),
-      ]);
-      return WorkspaceGitRepositoryScanner.isIndependentRepository(path);
+        scope.relativeRoot,
+      );
     });
 
 typedef _DirectoryToScan = ({
@@ -66,6 +65,45 @@ final class WorkspaceGitRepositoryScanner {
 
   static Future<bool> isIndependentRepository(String path) async =>
       await _classifyRoot(path) == _GitRootKind.independent;
+
+  /// Match the scanner's linked-worktree boundary even when a previously
+  /// focused repository was not found during the bounded discovery scan.
+  static Future<bool> isSelectableSubRepository(
+    String workspacePath,
+    String relativeRoot,
+  ) async {
+    final segments = relativeRoot.split('/');
+    if (segments.any(
+      (segment) =>
+          segment.isEmpty ||
+          segment == '.' ||
+          segment == '..' ||
+          segment.contains('\\') ||
+          p.isAbsolute(segment),
+    )) {
+      return false;
+    }
+    final workspace = p.normalize(p.absolute(workspacePath));
+    var path = workspace;
+    try {
+      for (var index = 0; index < segments.length; index++) {
+        path = p.join(path, segments[index]);
+        if (!p.isWithin(workspace, path) ||
+            await FileSystemEntity.type(path, followLinks: false) !=
+                FileSystemEntityType.directory) {
+          return false;
+        }
+        final kind = await _classifyRoot(path);
+        if (kind == _GitRootKind.linkedWorktree) return false;
+        if (index == segments.length - 1) {
+          return kind == _GitRootKind.independent;
+        }
+      }
+    } on FileSystemException {
+      return false;
+    }
+    return false;
+  }
 
   static Future<_GitRootKind> _classifyRoot(String path) async {
     final marker = p.join(path, '.git');
