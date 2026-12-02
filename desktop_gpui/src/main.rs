@@ -1233,6 +1233,7 @@ struct Workbench {
     active_branch_range_tab: Option<u64>,
     next_branch_range_id: u64,
     git_branch_range_draft: Option<native_branch_range_ui::BranchRangeDraft>,
+    git_committed_file_picker: Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
     /// A temporary, read-only center projection; never owns or replaces an
     /// Editor buffer, mixed tab or Host Terminal session.
     center_git_diff_source: Option<native_action_dialog_ui::GitDialogFileSource>,
@@ -7100,6 +7101,7 @@ impl Workbench {
         self.git_compare_find.clear();
         self.git_branch_range_tabs.clear();
         self.git_branch_range_draft = None;
+        self.git_committed_file_picker = None;
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
         self.pinned_conflict_tabs.reset();
@@ -19021,6 +19023,7 @@ fn main() {
                             active_branch_range_tab: None,
                             next_branch_range_id: 0,
                             git_branch_range_draft: None,
+                            git_committed_file_picker: None,
                             center_git_diff_source: None,
                             center_git_diff_scroll: UniformListScrollHandle::new(),
                             center_git_diff_hunk: None,
@@ -19359,7 +19362,8 @@ fn main() {
                             owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
                         } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
                             owner.update(cx, |view, cx| {
-                                view.handle_palette_navigation(key, window, cx)
+                                view.handle_committed_file_picker_navigation(key, window, cx)
+                                    || view.handle_palette_navigation(key, window, cx)
                                     || view.handle_quick_open_navigation(key, window, cx)
                             })
                         } else {

@@ -311,7 +311,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 99)
+        Ok(self.step >= 106)
     }
 
     fn advance(
@@ -1804,45 +1804,37 @@ impl Scenario {
                 click_toolbar("graph-mode", "picker", window, cx)?;
             }
             85 => {
-                if !window.has_active_dialog(cx) {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(0), 2)
+                {
                     return Ok(false);
                 }
-                if self.waited < 3 {
-                    return Ok(false);
-                }
-                if self.waited == 3 {
-                    click_toolbar("committed-file-picker", "search", window, cx)?;
-                    return Ok(false);
-                }
-                if self.waited < 5 {
-                    return Ok(false);
-                }
-                for letter in ["s", "m", "a", "l", "l"] {
-                    key(letter, window, cx);
-                }
+                // No pointer click on the input: autofocus must work.
+                require(
+                    picker.input.read(cx).query().is_empty(),
+                    "new picker query not empty",
+                )?;
+                key("up", window, cx);
+                key("down", window, cx);
             }
             86 => {
-                if self.waited < 4 {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if picker.smoke_selection() != (Some(1), 2) {
                     return Ok(false);
                 }
-                if !window.has_active_dialog(cx) {
-                    return Ok(false);
-                }
-                let bounds = native_git_compare_viewport::smoke_toolbar_bounds(
-                    "committed-file-picker-viewport",
-                    "list",
-                )
-                .ok_or("missing file picker list")?;
+                key("down", window, cx); // bounded at last result
                 require(
-                    bounds.size.height >= px(56.) && bounds.size.width >= px(200.),
-                    "modal file list too small",
+                    picker.smoke_selection() == (Some(1), 2),
+                    "picker navigation wrapped",
                 )?;
-                click(
-                    gpui::point(bounds.left() + px(80.), bounds.top() + px(14.)),
-                    window,
-                    cx,
-                );
+                key("enter", window, cx);
             }
+
             87 => {
                 if self.waited < 5 {
                     return Ok(false);
@@ -1866,38 +1858,34 @@ impl Scenario {
                 click_toolbar("graph-mode", "picker", window, cx)?;
             }
             88 => {
-                if !window.has_active_dialog(cx) {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(1), 2)
+                {
                     return Ok(false);
                 }
-                if self.waited < 3 {
-                    return Ok(false);
-                }
-                if self.waited == 3 {
-                    click_toolbar("committed-file-picker", "search", window, cx)?;
-                    return Ok(false);
-                }
-                if self.waited < 5 {
-                    return Ok(false);
-                }
+                require(
+                    picker.input.read(cx).query().is_empty(),
+                    "reopened picker retained old query",
+                )?;
                 for letter in ["l", "a", "r", "g", "e"] {
                     key(letter, window, cx);
                 }
             }
             89 => {
-                if self.waited < 4 {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if picker.input.read(cx).query() != "large"
+                    || picker.smoke_selection() != (Some(0), 1)
+                {
                     return Ok(false);
                 }
-                let bounds = native_git_compare_viewport::smoke_toolbar_bounds(
-                    "committed-file-picker-viewport",
-                    "list",
-                )
-                .ok_or("missing picker")?;
-                click(
-                    gpui::point(bounds.left() + px(80.), bounds.top() + px(14.)),
-                    window,
-                    cx,
-                );
+                key("enter", window, cx);
             }
+
             90 => {
                 if self.waited < 5 {
                     return Ok(false);
@@ -1913,17 +1901,12 @@ impl Scenario {
                 )?;
             }
             91 => {
-                if !window.has_active_dialog(cx) {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
                     return Ok(false);
-                }
-                if self.waited < 3 {
-                    return Ok(false);
-                }
-                if self.waited == 3 {
-                    click_toolbar("committed-file-picker", "search", window, cx)?;
-                    return Ok(false);
-                }
-                if self.waited < 5 {
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(0), 2)
+                {
                     return Ok(false);
                 }
                 for letter in ["s", "m", "a", "l", "l"] {
@@ -1931,6 +1914,14 @@ impl Scenario {
                 }
             }
             92 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if picker.input.read(cx).query() != "small"
+                    || picker.smoke_selection() != (Some(1), 1)
+                {
+                    return Ok(false);
+                }
                 if self.waited < 4 {
                     return Ok(false);
                 }
@@ -1939,12 +1930,17 @@ impl Scenario {
                     "list",
                 )
                 .ok_or("missing range picker")?;
+                require(
+                    bounds.size.height >= px(56.) && bounds.size.width >= px(200.),
+                    "modal file list too small",
+                )?;
                 click(
                     gpui::point(bounds.left() + px(80.), bounds.top() + px(14.)),
                     window,
                     cx,
                 );
             }
+
             93 => {
                 if self.waited < 5 {
                     return Ok(false);
@@ -2056,12 +2052,135 @@ impl Scenario {
                     println!("PASS parallel find input {scope} {:?}", bounds.size);
                 }
                 println!("PASS simultaneous independent find controllers in horizontal split");
+                click_toolbar("graph-mode", "picker", window, cx)?;
+            }
+            98 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Ok(false);
+                };
+                if !picker.input.read(cx).focus_handle(cx).is_focused(window)
+                    || picker.smoke_selection() != (Some(0), 2)
+                {
+                    return Ok(false);
+                }
+                let Some(state) = picker.input.read(cx).smoke_single_state() else {
+                    return Ok(false);
+                };
+                state.update(cx, |state, cx| {
+                    gpui::EntityInputHandler::replace_and_mark_text_in_range(
+                        state,
+                        Some(0..0),
+                        "\u{4e2d}",
+                        None,
+                        window,
+                        cx,
+                    )
+                });
+            }
+            99 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("IME picker unexpectedly closed".into());
+                };
+                if !picker.input.read(cx).composing() {
+                    return Ok(false);
+                }
+                require(
+                    picker.input.read(cx).query().is_empty(),
+                    "preedit leaked into committed picker query",
+                )?;
+                key("down", window, cx);
+                key("enter", window, cx);
+                require(
+                    picker.smoke_selection() == (Some(0), 2),
+                    "IME navigation changed file selection",
+                )?;
+            }
+            100 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("IME Enter closed picker".into());
+                };
+                require(
+                    ready(view, 0) && page(view) == Some(1),
+                    "IME Enter selected a file",
+                )?;
+                let state = picker
+                    .input
+                    .read(cx)
+                    .smoke_single_state()
+                    .ok_or("missing native input")?;
+                state.update(cx, |state, cx| {
+                    gpui::EntityInputHandler::replace_and_mark_text_in_range(
+                        state, None, "", None, window, cx,
+                    )
+                });
+            }
+            101 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("IME cancel closed picker".into());
+                };
+                if picker.input.read(cx).composing() {
+                    return Ok(false);
+                }
+                key("ctrl-a", window, cx);
+                key("backspace", window, cx);
+                for letter in ["m", "i", "s", "s", "i", "n", "g"] {
+                    key(letter, window, cx);
+                }
+            }
+            102 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("empty search closed picker".into());
+                };
+                if picker.input.read(cx).query() != "missing"
+                    || picker.smoke_selection() != (None, 0)
+                {
+                    return Ok(false);
+                }
+                key("down", window, cx);
+                key("enter", window, cx);
+                require(
+                    picker.smoke_selection() == (None, 0),
+                    "empty search manufactured a selection",
+                )?;
+            }
+            103 => {
+                let Some(picker) = view.git_committed_file_picker.clone() else {
+                    return Err("no-match Enter closed picker".into());
+                };
+                require(
+                    picker.smoke_selection() == (None, 0)
+                        && ready(view, 0)
+                        && page(view) == Some(1),
+                    "no-match Enter changed Graph",
+                )?;
+                key("escape", window, cx);
+            }
+            104 => {
+                if view.git_committed_file_picker.is_some() {
+                    return Ok(false);
+                }
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                require(
+                    ready(view, 0) && page(view) == Some(1) && state.selected == 1,
+                    "picker cancellation changed file or page",
+                )?;
+                require(
+                    find(view).is_some_and(|find| {
+                        find.is_visible() && find.input.read(cx).query() == "needle"
+                    }) && range_find(view, state.owner).is_some_and(|find| {
+                        find.is_visible() && find.input.read(cx).query() == "unique"
+                    }),
+                    "picker cancellation changed independent find queries",
+                )?;
+                println!("PASS native committed picker autofocus, bounded Up/Down, Enter, filtered click, IME preedit and empty-result Escape");
                 entity.update(cx, |view, cx| {
                     view.unsplit_mixed_panes(cx);
                     cx.notify();
                 });
             }
-            98 => {
+            105 => {
                 if view.mixed_panes.has_secondary() {
                     return Ok(false);
                 }

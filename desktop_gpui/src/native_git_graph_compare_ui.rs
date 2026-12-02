@@ -214,12 +214,105 @@ impl CachedGraphPreview {
     }
 }
 
+type PickerCurrent = dyn Fn(&Workbench) -> bool;
+type PickerAction = dyn Fn(&mut Workbench, usize, ComparedFileAction, &mut Context<Workbench>);
+
+pub(super) struct CommittedFilePicker {
+    pub(super) input: Entity<QuickOpenInput>,
+    snapshot: Arc<BranchFileComparison>,
+    initial: Option<usize>,
+    current: Box<PickerCurrent>,
+    action: Box<PickerAction>,
+    results: std::cell::RefCell<native_compared_file_ui::CommittedFilePickerResults>,
+    scroll: UniformListScrollHandle,
+    focus_pending: std::cell::Cell<bool>,
+}
+
+impl CommittedFilePicker {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_selection(&self) -> (Option<usize>, usize) {
+        let results = self.results.borrow();
+        (results.selected(), results.indices.len())
+    }
+
+    fn sync(&self, raw: &str) -> bool {
+        let mut results = self.results.borrow_mut();
+        let changed = results.sync(&self.snapshot.files, raw, self.initial);
+        if changed {
+            self.scroll.scroll_to_item_strict(results.position().unwrap_or(0), gpui::ScrollStrategy::Nearest);
+        }
+        changed
+    }
+}
+
 impl Workbench {
-    /// Both Graph and pinned immutable branch ranges use the same projection,
-    /// viewport, find controller, folds, and navigation widgets.
+    fn committed_picker_is_active(&self, picker: &Rc<CommittedFilePicker>) -> bool {
+        self.git_committed_file_picker.as_ref().is_some_and(|active| Rc::ptr_eq(active, picker))
+    }
+
+    fn dismiss_committed_file_picker(&mut self, picker: &Rc<CommittedFilePicker>, cx: &mut Context<Self>) {
+        if self.committed_picker_is_active(picker) {
+            self.git_committed_file_picker = None;
+            cx.notify();
+        }
+    }
+
+    fn choose_committed_picker_file(
+        &mut self, picker: &Rc<CommittedFilePicker>, raw: &str, index: usize, choice: ComparedFileAction,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        if !self.committed_picker_is_active(picker) || !(picker.current)(self)
+            || !window.has_active_dialog(cx)
+            || picker.input.read(cx).query() != raw
+            || !picker.input.update(cx, |input, cx| input.form_action_ready(window, cx))
+            || !picker.results.borrow().is_displayed(raw)
+            || picker.results.borrow().indices.binary_search(&index).is_err() { return; }
+        self.dismiss_committed_file_picker(picker, cx);
+        window.close_dialog(cx);
+        (picker.action)(self, index, choice, cx);
+        cx.notify();
+    }
+
+    /// The existing Workbench pre-keymap interceptor routes only bare keys
+    /// while the actual Kit input owns focus and has no pending IME edit.
+    pub(super) fn handle_committed_file_picker_navigation(
+        &mut self, key: &str, window: &mut Window, cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(picker) = self.git_committed_file_picker.clone() else { return false; };
+        if !window.has_active_dialog(cx) {
+            self.dismiss_committed_file_picker(&picker, cx);
+            return false;
+        }
+        if !picker.input.update(cx, |input, cx| input.navigation_ready(window, cx)) { return false; }
+        if key == "escape" {
+            self.dismiss_committed_file_picker(&picker, cx);
+            window.close_dialog(cx);
+            return true;
+        }
+        if !(picker.current)(self) { return true; }
+        let raw = picker.input.read(cx).query().to_owned();
+        // A result list that has not rendered the committed query must never
+        // submit a selection from an earlier query.
+        if !picker.results.borrow().is_displayed(&raw) {
+            // Only the dialog render marks a query as displayed.
+            cx.notify();
+            return true;
+        }
+        if key == "enter" {
+            let selected = picker.results.borrow().selected();
+            if let Some(index) = selected {
+                self.choose_committed_picker_file(&picker, &raw, index, ComparedFileAction::Preview, window, cx);
+            }
+        } else if let Some(row) = picker.results.borrow_mut().navigate(key) {
+            picker.scroll.scroll_to_item(row, gpui::ScrollStrategy::Nearest);
+            cx.notify();
+        }
+        true
+    }
+
     /// Narrow panes use a real dialog with the same virtualized Kit file
     /// rows as the inline navigator. Capture the immutable snapshot and
-    /// revalidate its owning tab on every row action.
+    /// revalidate the owning comparison on every mouse/keyboard action.
     pub(super) fn open_committed_file_picker(
         &mut self, snapshot: Arc<BranchFileComparison>, selected: Option<usize>,
         current: impl Fn(&Self) -> bool + 'static,
@@ -229,84 +322,67 @@ impl Workbench {
         if snapshot.files.is_empty() || !current(self) || window.has_active_dialog(cx) { return; }
         let locale = self.settings_menu_locale;
         let owner = cx.entity().downgrade();
-        let current = Rc::new(current);
-        let action = Rc::new(action);
-        let query = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Search changed files"), cx));
-        cx.observe(&query, |_, _, cx| cx.notify()).detach();
-        let scroll = UniformListScrollHandle::new();
-        if let Some(index) = selected { scroll.scroll_to_item_strict(index, gpui::ScrollStrategy::Center); }
-        let first_focus = std::cell::Cell::new(true);
-        let matches = Rc::new(std::cell::RefCell::new((None::<String>, Arc::new(Vec::<usize>::new()))));
+        let input = cx.new(|cx| QuickOpenInput::with_placeholder(tr(locale, "Search changed files"), cx));
+        cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        let picker = Rc::new(CommittedFilePicker {
+            input, snapshot, initial: selected, current: Box::new(current), action: Box::new(action),
+            results: Default::default(), scroll: UniformListScrollHandle::new(),
+            focus_pending: std::cell::Cell::new(true),
+        });
+        self.git_committed_file_picker = Some(picker.clone());
         window.open_dialog(cx, move |dialog, window, cx| {
             let width = (f32::from(window.viewport_size().width) - 48.).clamp(240., 620.);
             let height = (f32::from(window.viewport_size().height) - 168.).clamp(160., 440.);
-            let raw = query.read(cx).query().to_owned();
-            let needle = raw.trim().to_lowercase();
-            let indices = {
-                let mut cached = matches.borrow_mut();
-                if cached.0.as_ref() != Some(&needle) {
-                    let previous = cached.0.is_some();
-                    cached.1 = Arc::new(snapshot.files.iter().enumerate().filter_map(|(index, file)| {
-                        (needle.is_empty() || file.display_path().to_lowercase().contains(&needle)).then_some(index)
-                    }).collect());
-                    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-                    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
-                        println!("PICKER filter {:?}: {} matches", needle, cached.1.len());
-                    }
-                    cached.0 = Some(needle);
-                    if previous { scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top); }
-                }
-                cached.1.clone()
-            };
-            let count = indices.len();
             let content = owner.upgrade().map(|entity| entity.update(cx, |view, cx| {
-                if !current(view) { return div().p_2().child(tr(locale, "Comparison changed")).into_any_element(); }
-                if first_focus.replace(false) {
-                    let query = query.clone();
-                    let current = current.clone();
-                    cx.defer_in(window, move |view, window, cx| {
-                        if current(view) && window.has_active_dialog(cx) {
-                            window.focus(&query.read(cx).focus_handle(cx), cx);
+                if !view.committed_picker_is_active(&picker) {
+                    return div().into_any_element();
+                }
+                // Initial proxy focus plus a post-layout handoff to the real
+                // Kit field. Never refocus on subsequent filter renders.
+                if picker.focus_pending.replace(false) {
+                    window.focus(&picker.input.read(cx).focus_handle(cx), cx);
+                    let owner = cx.entity().downgrade();
+                    let picker = picker.clone();
+                    window.on_next_frame(move |window, cx| {
+                        if owner.upgrade().is_some_and(|owner| owner.read(cx).committed_picker_is_active(&picker))
+                            && window.has_active_dialog(cx) {
+                            window.focus(&picker.input.read(cx).focus_handle(cx), cx);
                         }
                     });
                 }
-                let total = snapshot.files.len();
-                let snapshot = snapshot.clone();
-                let row_current = current.clone();
-                let action = action.clone();
-                let row_query = query.clone();
-                let expected_query = raw.clone();
+                if !(picker.current)(view) {
+                    return div().flex().flex_col().gap_2().p_2()
+                        .child(picker.input.clone())
+                        .child(tr(locale, "Comparison changed")).into_any_element();
+                }
+                let raw = picker.input.read(cx).query().to_owned();
+                picker.sync(&raw);
+                let (indices, selected) = {
+                    let results = picker.results.borrow();
+                    (results.indices.clone(), results.selected())
+                };
+                let count = indices.len();
+                let total = picker.snapshot.files.len();
+                let list_picker = picker.clone();
                 let list = gpui::uniform_list("committed-file-picker-list", count,
                     cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                        if !row_current(view) { return Vec::new(); }
+                        if !view.committed_picker_is_active(&list_picker) || !(list_picker.current)(view) { return Vec::new(); }
                         range.filter_map(|row| indices.get(row).copied())
-                            .filter_map(|index| snapshot.files.get(index).map(|file| (index, file)))
+                            .filter_map(|index| list_picker.snapshot.files.get(index).map(|file| (index, file)))
                             .map(|(index, file)| {
                                 let owner = cx.entity().downgrade();
-                                let current = row_current.clone();
-                                let action = action.clone();
-                                let query = row_query.clone();
-                                let expected_query = expected_query.clone();
+                                let picker = list_picker.clone();
+                                let expected_query = raw.clone();
                                 compared_file_row(index, file, selected == Some(index), true, move |choice, window, cx| {
-                                    let ready = query.read(cx).query() == expected_query
-                                        && query.update(cx, |input, cx| input.form_action_ready(window, cx));
-                                    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-                                    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
-                                        println!("PICKER native row index {index}, action {choice:?}, ready={ready}");
-                                    }
-                                    if !ready { return; }
-                                    let accepted = owner.upgrade().is_some_and(|owner| current(owner.read(cx)));
-                                    if !accepted { return; }
-                                    window.close_dialog(cx);
                                     let _ = owner.update(cx, |view, cx| {
-                                        if current(view) { action(view, index, choice, cx); }
+                                        view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx);
                                     });
                                 })
                             }).collect::<Vec<_>>()
-                    })).track_scroll(&scroll).size_full().min_h_0();
+                    })).track_scroll(&picker.scroll).size_full().min_h_0();
                 native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["search", "count", "list"])
                     .h(px(height)).w_full().p_2().min_h_0().flex().flex_col().gap_2()
-                    .child(query.clone())
+                    .child(picker.input.clone())
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total}")))
                     .child(native_git_compare_viewport::compare_toolbar_row("committed-file-picker-viewport", &["list"])
                         .flex_1().min_h_0().min_w_0().flex().flex_col()
@@ -314,15 +390,28 @@ impl Workbench {
                         .when(count == 0, |pane| pane.child(div().p_2().child(tr(locale, "No matching files")))))
                     .into_any_element()
             })).unwrap_or_else(|| div().into_any_element());
-            let cancel_query = query.clone();
+            let cancel_picker = picker.clone();
+            let cancel_owner = owner.clone();
+            let close_picker = picker.clone();
+            let close_owner = owner.clone();
             dialog.title(tr(locale, "Changed files")).w(px(width)).centered().close_button(true).overlay_closable(true)
+                .keyboard(false)
                 .on_ok(|_, _, _| false)
-                .on_cancel(move |_, window, cx| cancel_query.update(cx, |input, cx| input.form_action_ready(window, cx)))
+                .on_cancel(move |_, window, cx| {
+                    if !cancel_picker.input.update(cx, |input, cx| input.form_action_ready(window, cx)) { return false; }
+                    let _ = cancel_owner.update(cx, |view, cx| view.dismiss_committed_file_picker(&cancel_picker, cx));
+                    true
+                })
+                .on_close(move |_, _, cx| {
+                    let _ = close_owner.update(cx, |view, cx| view.dismiss_committed_file_picker(&close_picker, cx));
+                })
                 .child(content)
         });
         cx.notify();
     }
 
+    /// Both Graph and pinned immutable branch ranges use the same projection,
+    /// viewport, find controller, folds, and navigation widgets.
     pub(super) fn render_committed_projection(
         &mut self, patch: &CenterBranchPatch, full: bool, split: bool,
         owner: CompareViewportOwner, compact_code: bool, window: &mut Window, cx: &mut Context<Self>,
