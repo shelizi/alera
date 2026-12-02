@@ -2,6 +2,7 @@
 param(
     [switch]$Plan,
     [switch]$Both,
+    [switch]$DeferPrevious,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$RecoverPublishedSha256
 )
 
@@ -162,7 +163,39 @@ $gitDir = (Resolve-Path $gitDir).Path
 $pendingPath = Join-Path $gitDir 'alera-final-link-pending.json'
 $lockPath = Join-Path $gitDir 'alera-final-link-release.lock'
 if (($Plan -or $Both) -and $RecoverPublishedSha256) { throw 'Plan and explicit recovery are mutually exclusive.' }
+if($DeferPrevious -and (-not $Both -or $Plan -or $RecoverPublishedSha256)){throw 'DeferPrevious requires an explicit new dual-edition release.'}
 if ($Plan) { Get-ReleasePlan | ConvertTo-Json -Depth 8; return }
+
+function Defer-ValidatedDualRelease {
+    # Preserve an older, locally validated release without claiming that it
+    # was remotely served. This is deliberately opt-in and uses the same
+    # exclusive version allocator lock as ordinary releases.
+    $plan=Get-ReleasePlan
+    if(-not $plan.Existing){return}
+    $p=$plan.Pending
+    $head=$plan.Head
+    if(-not $plan.Prepared -or (Git-Text @('rev-parse','HEAD')) -eq $head){
+        throw 'Deferral requires a prepared older dual release and newer main source.'
+    }
+    $version="$($p.version)+$($p.build)"
+    $short=$head.Substring(0,12)
+    $dir=Join-Path $root ".worktrees\desktop-final-link-releases\$short"
+    $receiptPath=Join-Path $dir 'validated.json'
+    if(-not (Test-Path -LiteralPath $receiptPath -PathType Leaf)){throw 'Previous release has no validated combined archive; refusing deferral.'}
+    $receipt=Get-Content -LiteralPath $receiptPath -Raw|ConvertFrom-Json
+    $zip=Join-Path $dir ("Alera-Desktop-Final-Link-Kit-v"+$version.Replace('+','-build')+"-$short.zip")
+    if($receipt.schemaVersion -ne 1 -or $receipt.sourceCommit -ne $head -or $receipt.version -ne $version -or $receipt.sha256 -notmatch '^[a-f0-9]{64}$' -or $receipt.size -le 0 -or
+        -not (Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-Item -LiteralPath $zip).Length -ne $receipt.size -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $receipt.sha256){
+        throw 'Previous validated archive identity or SHA-256 mismatch; refusing deferral.'
+    }
+    # The immutable versioned ZIP and local receipt remain available for
+    # later exact-version publication recovery; no receipt is fabricated.
+    $deferred=Join-Path $gitDir "alera-final-link-deferred-$($p.version)-$head.json"
+    if(Test-Path -LiteralPath $deferred){throw 'Deferred release record already exists; inspect before changing pending state.'}
+    [IO.File]::Move($pendingPath,$deferred)
+    Write-Host "PREVIOUS_REMOTE_VERIFICATION_DEFERRED version=$version commit=$head sha256=$($receipt.sha256)"
+    Write-Host "Retained pending record: $deferred"
+}
 
 $lock = $null
 try {
@@ -183,6 +216,7 @@ try {
         Complete-ExistingPublication $p $historical $RecoverPublishedSha256
         return
     }
+    if($DeferPrevious){Defer-ValidatedDualRelease}
     $r = Get-ReleasePlan
     $p = $r.Pending
     Write-Host "Final-Link target: $($p.version)+$($p.build)"
