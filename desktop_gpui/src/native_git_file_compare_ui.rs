@@ -183,29 +183,27 @@ impl Workbench {
         let next = viewport.clone();
         let all_folds = viewport.clone();
         let show_find = find.clone();
-        div().h(px(28.)).flex_shrink_0().flex().items_center().gap_2().px_2()
+        div().h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
             .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
-            .child(div().text_xs().text_color(rgb(MUTED))
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED))
                 .child(format!("{} {selected}/{count}", tr(locale, "Difference"))))
-            .child(native_components::compact_action(
-                format!("compare-prev-{scope}"), tr(locale, "Previous difference"), can_previous,
-            ).on_click(cx.listener(move |view, _, window, cx| {
+            .child(icon_button(format!("compare-prev-{scope}"), UiIcon::ChevronUp,
+                tr(locale, "Previous difference"), false).w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!can_previous).on_click(cx.listener(move |view, _, window, cx| {
                 view.navigate_compare(key, &previous, false, window, cx);
             })))
-            .child(native_components::compact_action(
-                format!("compare-next-{scope}"), tr(locale, "Next difference"), can_next,
-            ).on_click(cx.listener(move |view, _, window, cx| {
+            .child(icon_button(format!("compare-next-{scope}"), UiIcon::ChevronDown,
+                tr(locale, "Next difference"), false).w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!can_next).on_click(cx.listener(move |view, _, window, cx| {
                 view.navigate_compare(key, &next, true, window, cx);
             })))
-            .child(native_components::compact_action(format!("compare-find-show-{scope}"), tr(locale, "Find in comparison"), true).on_click(cx.listener(move |_, _, window, cx| {
+            .child(icon_button(format!("compare-find-show-{scope}"), UiIcon::Search,
+                tr(locale, "Find in comparison"), false).w(px(24.)).h(px(24.)).flex_shrink_0().on_click(cx.listener(move |_, _, window, cx| {
                 show_find.show(window, cx);
                 cx.notify();
             })))
-            .when(viewport.has_folds(), |bar| bar.child(native_components::compact_action(
-                format!("compare-fold-all-{scope}"),
+            .when(viewport.has_folds(), |bar| bar.child(icon_button(format!("compare-fold-all-{scope}"),
+                if all_folds.all_expanded() { UiIcon::CollapseAll } else { UiIcon::ExpandAll },
                 tr(locale, if all_folds.all_expanded() { "Collapse all unchanged" } else { "Expand all unchanged" }),
-                true,
-            ).on_click(cx.listener(move |_, _, _, cx| {
+                false).w(px(24.)).h(px(24.)).flex_shrink_0().on_click(cx.listener(move |_, _, _, cx| {
                 all_folds.toggle_all_folds();
                 cx.notify();
             }))))
@@ -301,16 +299,16 @@ impl Workbench {
             .child(navigation)
             .child(find_bar)
             .child(
-                div().h(px(28.)).flex_shrink_0().flex().items_center()
+                div().h(px(24.)).min_w_0().flex_shrink_0().flex().items_center()
                     .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
-                    .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
+                    .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).px_1()
                         .child(if matches!(owner, CompareViewportOwner::Graph(_) | CompareViewportOwner::BranchRange(_, _)) {
-                            "Committed source \u{00b7} old"
+                            "Source (old)"
                         } else { "Committed reference \u{00b7} old" }))
-                    .child(div().flex_1().text_xs().text_color(rgb(MUTED)).px_2()
+                    .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).px_1()
                         .border_l_1().border_color(rgb(BORDER))
                         .child(if matches!(owner, CompareViewportOwner::Graph(_) | CompareViewportOwner::BranchRange(_, _)) {
-                            "Committed target \u{00b7} new"
+                            "Target (new)"
                         } else { "Current working file \u{00b7} new" })),
             )
             .child(self.render_workbench_compare_body(list, key, &viewport, &scope, cx));

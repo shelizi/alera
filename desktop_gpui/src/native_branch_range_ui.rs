@@ -568,7 +568,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn render_branch_range_tab(&mut self, instance: u64, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn render_branch_range_tab(&mut self, instance: u64, pane_width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(tab) = self.git_branch_range_tabs.iter().find(|tab| tab.instance == instance) else {
             return div().child("Comparison closed").into_any_element();
         };
@@ -580,7 +580,7 @@ impl Workbench {
         let title = tab.title();
         let ticket = tab.file_request;
         let owner = CompareViewportOwner::BranchRange(instance, ticket);
-        let compact = self.mixed_panes.has_secondary();
+        let compact = self.mixed_panes.has_secondary() || pane_width < 720.;
         let loading = tab.loading;
         let file_loading = tab.file_loading;
         let error = tab.error.clone();
@@ -647,24 +647,28 @@ impl Workbench {
             .when(!loading && count == 0 && error.is_none(), |panel| panel.child(div().p_3().text_sm().child("No changed files")))
             .when(count > 0, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex()
                 .child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
-                    .w(px(if compact { 164. } else { 248. })).max_w(gpui::relative(0.4))
+                    .w(px(if compact { 144. } else { 248. })).max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                     .flex_shrink_0().border_r_1()
                     .child(div().h(px(26.)).flex_shrink_0().px_2().flex().items_center().text_xs().text_color(rgb(MUTED)).child(format!("Changed files · {count}")))
                     .child(files))
                 .child(div().flex_1().min_h_0().min_w_0().flex().flex_col()
                     .when(ready, |pane| pane.child(
-                        div().h(px(34.)).px_2().flex_shrink_0().flex().items_center().gap_1()
+                        div().h(px(28.)).min_w_0().px_1().flex_shrink_0().flex().items_center().gap_1()
                             .border_b_1().border_color(rgb(BORDER))
                             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT)).child(file_label))
-                            .child(native_components::compact_action(format!("range-content-{instance}"),
-                                tr(locale, if full_selected { "Differences only" } else { "Full file" }), full_available)
+                            .child(icon_button(format!("range-content-{instance}"),
+                                if full_selected { UiIcon::File } else { UiIcon::GitCompare },
+                                tr(locale, if full_selected { "Differences only" } else { "Full file" }), full_selected)
+                                .w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!full_available)
                                 .when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation {
                                         view.set_branch_range_mode(instance, ticket, &full_patch, Some(!full_selected), None, cx);
                                     }
                                 }))))
-                            .child(native_components::compact_action(format!("range-layout-{instance}"),
-                                tr(locale, if split { "Unified view" } else { "Side-by-side view" }), split_available)
+                            .child(icon_button(format!("range-layout-{instance}"),
+                                if split { UiIcon::GridView } else { UiIcon::List },
+                                tr(locale, if split { "Unified view" } else { "Side-by-side view" }), split)
+                                .w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!split_available)
                                 .when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation {
                                         view.set_branch_range_mode(instance, ticket, &split_patch, None, Some(!split), cx);
@@ -679,7 +683,7 @@ impl Workbench {
                                 }
                             }, cx))
                     })
-                    .when(ready && busy, |pane| pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Loading full file..."))))
+                    .when(ready && busy && page_info.is_none(), |pane| pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Loading full file..."))))
                     .when_some(mode_notice, |pane, notice| pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(format!("Full file unavailable: {notice}"))))
                     .when_some(shared_patch, |pane, content| pane.child(content))
                     .when(patch_count > 0, |pane| pane.child(div().h(px(30.)).px_2().flex_shrink_0().flex().items_center().gap_2()

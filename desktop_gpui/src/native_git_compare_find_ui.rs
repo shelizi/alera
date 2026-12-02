@@ -9,15 +9,14 @@ use gpui::Focusable;
 use gpui::{div, prelude::*, px, rgb, App, Context, Entity, Window};
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
-    Disableable as _, Sizable as _,
+    Disableable as _, Icon, Sizable as _,
 };
+use gpui_kit::assets::IconName;
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
-fn find_button(id: String, label: String, enabled: bool) -> Button {
-    Button::new(id)
-        .small()
-        .ghost()
-        .label(label)
+fn find_button(id: String, icon: IconName, label: String, enabled: bool) -> Button {
+    Button::new(id).compact().ghost().w(px(24.)).h(px(24.)).p_0()
+        .flex_shrink_0().child(Icon::new(icon).with_size(px(14.))).tooltip(label)
         .disabled(!enabled)
 }
 
@@ -318,18 +317,18 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .id(format!("compare-find-{scope}"))
         .key_context("AleraGpuiCompareFind")
         .flex()
-        .flex_wrap()
+        .min_w_0()
+        .h(px(32.))
         .items_center()
         .flex_shrink_0()
         .gap_1()
-        .px_2()
-        .py_1()
+        .px_1()
         .bg(rgb(TOOLBAR))
         .border_b_1()
         .border_color(rgb(BORDER))
-        .child(div().flex_1().min_w(px(100.)).child(find.input.clone()))
+        .child(div().flex_1().min_w_0().overflow_hidden().child(find.input.clone()))
         .child(
-            div()
+            div().flex_shrink_0().max_w(px(52.)).truncate()
                 .text_xs()
                 .text_color(rgb(MUTED))
                 .child(summary),
@@ -337,6 +336,7 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .child(
             find_button(
                 format!("compare-find-prev-{scope}"),
+                IconName::ChevronUp,
                 tr(locale, "Previous match"),
                 has_matches,
             )
@@ -348,6 +348,7 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .child(
             find_button(
                 format!("compare-find-next-{scope}"),
+                IconName::ChevronDown,
                 tr(locale, "Next match"),
                 has_matches,
             )
@@ -357,18 +358,11 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
             })),
         )
         .child(
-            find_button(
-                format!("compare-find-case-{scope}"),
-                tr(
-                    locale,
-                    if case_sensitive {
-                        "Match case on"
-                    } else {
-                        "Match case off"
-                    },
-                ),
-                true,
-            )
+            Button::new(format!("compare-find-case-{scope}")).compact()
+                .w(px(26.)).h(px(24.)).p_0().flex_shrink_0().label("Aa")
+                .when(case_sensitive, |button| button.secondary())
+                .when(!case_sensitive, |button| button.ghost())
+                .tooltip(tr(locale, if case_sensitive { "Match case on" } else { "Match case off" }))
             .on_click(cx.listener(move |_, _, window, cx| {
                 if case.ready(window, cx) {
                     case.case_sensitive.set(!case.case_sensitive.get());
@@ -379,6 +373,7 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .child(
             find_button(
                 format!("compare-find-close-{scope}"),
+                IconName::X,
                 tr(locale, "Close find"),
                 true,
             )

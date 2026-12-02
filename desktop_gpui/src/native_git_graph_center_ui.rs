@@ -12,6 +12,15 @@ fn compact_center_graph_controls(has_secondary: bool, viewport_logical_width: f3
     has_secondary || viewport_logical_width < 720.0
 }
 
+/// Use the actual pane budget after sidebars, tabs and split chrome are
+/// deducted. Keep history scrollable while assigning most vertical space
+/// to the selected file. In very short stacked panes reduce history to
+/// one or two rows rather than forcing a fixed 120px minimum.
+fn comparing_history_height(pane_height: f32) -> f32 {
+    if !pane_height.is_finite() { return 72.; }
+    (pane_height * 0.23).clamp(48., 240.)
+}
+
 fn compact_graph_label(label: &str, limit: usize) -> String {
     if label.chars().count() > limit {
         format!("{}…", label.chars().take(limit.saturating_sub(1)).collect::<String>())
@@ -478,6 +487,8 @@ impl Workbench {
 
     pub(super) fn render_center_git_graph(
         &mut self,
+        pane_width: f32,
+        pane_height: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -527,8 +538,10 @@ impl Workbench {
         // physical screen pixels to decide compact Git Graph layout.
         let compact_graph = compact_center_graph_controls(
             self.mixed_panes.has_secondary(),
-            f32::from(window.viewport_size().width),
+            pane_width,
         );
+        let compare_open = self.git_graph_compare_center;
+        let compact_chrome = compare_open && (compact_graph || pane_height < 600.);
         let count = graph_indices.len();
         let loading = self.git_history_loading;
         let more = !loading
@@ -663,7 +676,7 @@ impl Workbench {
         });
         let compare_panel = self
             .git_graph_compare_center
-            .then(|| self.render_center_branch_compare(window, cx));
+            .then(|| self.render_center_branch_compare(pane_width, window, cx));
         div()
             .id("git-center-full-graph")
             .flex_1()
@@ -674,7 +687,7 @@ impl Workbench {
             .bg(rgb(BG))
             .child(
                 div()
-                    .h(px(44.0))
+                    .h(px(if compact_chrome { 32. } else { 44. }))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -724,7 +737,7 @@ impl Workbench {
             )
             .child(
                 div()
-                    .h(px(40.0))
+                    .h(px(if compact_chrome { 32. } else { 40. }))
                     .flex_shrink_0()
                     .flex()
                     .items_center()
@@ -882,15 +895,12 @@ impl Workbench {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    // In a narrow split with an open branch comparison, the
-                    // history graph should remain scrollable but must not
-                    // consume half the pane and leave only 2–3 Patch lines.
-                    // Full-width and non-comparing Graph layouts are unchanged.
-                    .when(compact_graph && self.git_graph_compare_center, |pane| {
-                        pane.h(px(120.0)).flex_shrink_0()
+                    // Reserve a bounded share for scrollable history and give the file viewer the rest.
+                    .when(compare_open, |pane| {
+                        pane.h(px(comparing_history_height(pane_height))).flex_shrink_0()
                             .border_b_1().border_color(rgb(BORDER))
                     })
-                    .when(!compact_graph || !self.git_graph_compare_center, |pane| pane.flex_1())
+                    .when(!compare_open, |pane| pane.flex_1())
                     .child(native_git_graph_rows_ui::graph_column_header(graph_lane_count, compact_graph))
                     .when_some(graph_view, |pane, viewport| pane.child(viewport))
                     .when(count == 0 && !loading, |pane| {
@@ -905,7 +915,16 @@ impl Workbench {
 
 #[cfg(test)]
 mod compact_graph_controls_tests {
-    use super::{center_graph_title, compact_center_graph_controls};
+    use super::{center_graph_title, compact_center_graph_controls, comparing_history_height};
+
+    #[test]
+    fn comparison_history_budget_is_bounded_and_tracks_available_pane_height() {
+        assert_eq!(comparing_history_height(f32::NAN), 72.);
+        assert_eq!(comparing_history_height(0.), 48.);
+        assert_eq!(comparing_history_height(200.), 48.);
+        assert!((comparing_history_height(500.) - 115.).abs() < 0.01);
+        assert_eq!(comparing_history_height(1500.), 240.);
+    }
 
     #[test]
     fn compact_breakpoint_uses_logical_width_and_split_state() {

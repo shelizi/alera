@@ -16672,9 +16672,9 @@ impl Render for Workbench {
                                 } else if let Some(instance) = conflict_in_primary {
                                     self.render_pinned_git_conflict(instance, window, cx)
                                 } else if graph_in_primary {
-                                    self.render_center_git_graph(window, cx)
+                                    self.render_center_git_graph(primary_width, primary_height, window, cx)
                                 } else if let Some(instance) = branch_range_in_primary {
-                                    self.render_branch_range_tab(instance, window, cx)
+                                    self.render_branch_range_tab(instance, primary_width, window, cx)
                                 } else if let Some(instance) = compare_in_primary {
                                     self.render_git_file_compare_center_tab(instance, window, cx)
                                 } else if let Some(original) = active_git_original.clone() {
@@ -17175,11 +17175,11 @@ impl Render for Workbench {
                                                     .into_any_element()
                                             })
                                             .child(if graph_in_secondary {
-                                                self.render_center_git_graph(window, cx)
+                                                self.render_center_git_graph(primary_width, secondary_workbench_height, window, cx)
                                             } else if let Some(instance) = conflict_in_secondary {
                                                 self.render_pinned_git_conflict(instance, window, cx)
                                             } else if let Some(instance) = branch_range_in_secondary {
-                                                self.render_branch_range_tab(instance, window, cx)
+                                                self.render_branch_range_tab(instance, primary_width, window, cx)
                                             } else if let Some(instance) = compare_in_secondary {
                                                 self.render_git_file_compare_center_tab(instance, window, cx)
                                             } else if let Some(editor) = secondary_native_editor {

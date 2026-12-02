@@ -269,7 +269,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 50)
+        Ok(self.step >= 55)
     }
 
     fn advance(
@@ -1130,7 +1130,7 @@ impl Scenario {
                 println!("PASS closed pinned range tabs retired preview/find/viewport state; Git unchanged");
             }
             39 => {
-                window.resize(size(px(1200.), px(800.)));
+                window.resize(size(px(900.), px(680.)));
                 entity.update(cx, |view, cx| {
                     view.open_center_git_graph(cx);
                     view.git_graph_compare_full = true;
@@ -1146,9 +1146,20 @@ impl Scenario {
                     return Ok(false);
                 };
                 let bounds = vp.horizontal.viewport_bounds();
-                if bounds.size.width < px(80.) || bounds.size.height < px(50.) {
+                if bounds.size.width < px(150.) || bounds.size.height < px(96.) {
+                    if self.waited == 8 {
+                        println!(
+                            "compact Graph full-file waiting for usable bounds: {:?}",
+                            bounds.size
+                        );
+                    }
                     return Ok(false);
                 }
+                println!(
+                    "PASS compact Graph at {:?}: full split viewport {:?}",
+                    window.viewport_size(),
+                    bounds.size
+                );
                 require(
                     vp.changes.is_empty(),
                     "initial page unexpectedly has changes",
@@ -1266,6 +1277,82 @@ impl Scenario {
                     return Ok(false);
                 }
                 println!("PASS Graph native F7/Shift+F7 whole-file navigation, exact reverse selection, layout/focus and bounded ends");
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.horizontal.viewport_bounds().size.height >= px(96.),
+                    "compact unified viewport too short",
+                )?;
+                key("ctrl-f", window, cx);
+            }
+            50 => {
+                let Some(find) = find(view) else {
+                    return Ok(false);
+                };
+                if !find.is_visible() || !find.input.focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                let bounds = vp.horizontal.viewport_bounds();
+                require(
+                    bounds.size.width >= px(150.) && bounds.size.height >= px(72.),
+                    &format!("compact Graph search viewport too small: {:?}", bounds.size),
+                )?;
+                println!("PASS compact Graph with find visible: {:?}", bounds.size);
+                for letter in ["n", "e", "e", "d", "l", "e"] {
+                    key(letter, window, cx);
+                }
+            }
+            51 => {
+                if page(view) != Some(1) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (viewport(view, true, false), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true) {
+                    return Ok(false);
+                }
+                require(
+                    find.input.focus_handle(cx).is_focused(window),
+                    "compact find lost focus",
+                )?;
+                key("enter", window, cx);
+            }
+            52 => {
+                if page(view) != Some(8) {
+                    return Ok(false);
+                }
+                let (Some(vp), Some(find)) = (viewport(view, true, false), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("2/3".into(), true) {
+                    return Ok(false);
+                }
+                key("escape", window, cx);
+            }
+            53 => {
+                if find(view).is_some_and(|find| find.is_visible()) {
+                    return Ok(false);
+                }
+                entity.update(cx, |view, cx| {
+                    view.git_graph_compare_full = false;
+                    view.git_graph_compare_split = false;
+                    cx.notify();
+                });
+            }
+            54 => {
+                let Some(vp) = viewport(view, false, false) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.horizontal.viewport_bounds().size.height >= px(96.),
+                    "compact differences viewport too short",
+                )?;
+                println!("PASS compact Graph Ctrl+F/Enter/Escape and differences layout");
                 fixture.verify_untouched()?;
             }
             _ => return Err("invalid smoke step".into()),

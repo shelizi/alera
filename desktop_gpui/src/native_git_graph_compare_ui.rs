@@ -238,34 +238,60 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let locale = self.settings_menu_locale;
         let visible = page.visible_rows();
-        let previous_change = patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false));
-        let next_change = patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true));
+        let previous = page.page.checked_sub(1);
+        let next = (page.page + 1 < page.page_count()).then_some(page.page + 1);
+        let details = format!("{} {}/{} | {} {}-{} / {} | {}",
+            tr(locale, "Page"), page.page + 1, page.page_count(),
+            tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows,
+            tr(locale, "Search entire file"));
         let controls = [
-            ("first-page", "First page", (page.page > 0).then_some(0)),
-            ("prev-page", "Previous page", page.page.checked_sub(1)),
-            ("next-page", "Next page", (page.page + 1 < page.page_count()).then_some(page.page + 1)),
-            ("last-page", "Last page", (page.page + 1 < page.page_count()).then_some(page.page_count() - 1)),
-            ("first-change-page", "First change page", page.first_change_page.filter(|target| *target != page.page)),
-            ("prev-change-page", "Previous change page", previous_change),
-            ("next-change-page", "Next change page", next_change),
+            ("First page", (page.page > 0).then_some(0)),
+            ("Last page", (page.page + 1 < page.page_count()).then_some(page.page_count() - 1)),
+            ("First change page", page.first_change_page.filter(|target| *target != page.page)),
+            ("Previous change page", patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, false))),
+            ("Next change page", patch.full_index.as_ref().and_then(|index| index.adjacent_change_page(page.page, true))),
         ];
-        div().flex().flex_wrap().items_center().flex_shrink_0().gap_1().px_2().py_1()
+        let prev_action = on_page.clone();
+        let next_action = on_page.clone();
+        let owner = cx.entity().downgrade();
+        div().id(format!("compare-page-controls-{scope}")).h(px(28.)).min_w_0()
+            .flex().items_center().flex_shrink_0().gap_1().px_1()
             .border_b_1().border_color(rgb(BORDER))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                "{} {}/{} | {} {}-{} / {}",
-                tr(locale, "Page"), page.page + 1, page.page_count(),
-                tr(locale, "Aligned rows"), visible.start + 1, visible.end, page.total_rows)))
-            .children(controls.into_iter().map(|(id, label, target)| {
-                let on_page = on_page.clone();
-                native_components::compact_action(format!("{scope}-{id}"), tr(locale, label), !busy && target.is_some())
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if !busy {
-                            if let Some(target) = target { on_page(view, target, cx); }
-                        }
-                    }))
-            }))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Search entire file")))
+            .child(icon_button(format!("{scope}-prev-page"), UiIcon::ChevronLeft,
+                tr(locale, "Previous page"), false).w(px(24.)).h(px(24.)).flex_shrink_0()
+                .disabled(busy || previous.is_none())
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if !busy { if let Some(target) = previous { prev_action(view, target, cx); } }
+                })))
+            .child(native_components::select_trigger(format!("{scope}-page-menu"),
+                format!("{}/{}", page.page + 1, page.page_count()), false)
+                .compact().h(px(24.)).flex_shrink_0().tooltip(details.clone()).disabled(busy)
+                .dropdown_menu(move |mut menu, _, _| {
+                    menu = menu.label(details.clone());
+                    for (label, target) in controls {
+                        let owner = owner.clone();
+                        let action = on_page.clone();
+                        menu = menu.item(PopupMenuItem::new(tr(locale, label)).disabled(busy || target.is_none())
+                            .on_click(move |_, _, cx| {
+                                if !busy {
+                                    if let Some(target) = target {
+                                        let _ = owner.update(cx, |view, cx| action(view, target, cx));
+                                    }
+                                }
+                            }));
+                    }
+                    menu
+                }))
+            .child(icon_button(format!("{scope}-next-page"), UiIcon::ChevronRight,
+                tr(locale, "Next page"), false).w(px(24.)).h(px(24.)).flex_shrink_0()
+                .disabled(busy || next.is_none())
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if !busy { if let Some(target) = next { next_action(view, target, cx); } }
+                })))
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(
+                if busy { tr(locale, "Loading full file...") } else { tr(locale, "Search entire file") }))
             .into_any_element()
+
     }
 
     pub(super) fn advance_git_diff_request(&mut self) {
@@ -388,6 +414,7 @@ impl Workbench {
 
     pub(super) fn render_center_branch_compare(
         &mut self,
+        pane_width: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -399,7 +426,7 @@ impl Workbench {
         let previous_patch = patch.clone();
         let next_patch = patch.clone();
         let generation = self.workspace_generation;
-        let compact = self.mixed_panes.has_secondary();
+        let compact = self.mixed_panes.has_secondary() || pane_width < 720.;
         let summary = comparison
             .as_ref()
             .map(|c| {
@@ -474,7 +501,7 @@ impl Workbench {
             .bg(rgb(PANEL))
             .child(
                 div()
-                    .h(px(38.0))
+                    .h(px(if compact { 30. } else { 38. }))
                     .flex_shrink_0()
                     .px_3()
                     .flex()
@@ -544,8 +571,8 @@ impl Workbench {
                 div().flex().flex_1().min_h_0().min_w_0()
                     .when(file_count > 0, |panel| panel.child(
                         div().id("git-center-compare-files")
-                            .w(px(if compact { 164. } else { 248. }))
-                            .max_w(gpui::relative(0.4))
+                            .w(px(if compact { 144. } else { 248. }))
+                            .max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                             .flex_shrink_0().min_h_0().flex().flex_col()
                             .border_r_1().border_color(rgb(BORDER))
                             .child(div().h(px(28.)).flex_shrink_0().px_2().flex().items_center()
@@ -562,15 +589,16 @@ impl Workbench {
                     .flex_col()
                     .when(ready, |pane| {
                         pane.child(
-                            div().h(px(34.)).flex_shrink_0().flex().items_center().gap_1().px_2()
+                            div().h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
                                 .border_b_1().border_color(rgb(BORDER))
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
                                     .child(file_label.unwrap_or_default()))
-                                .child(native_components::compact_action(
+                                .child(icon_button(
                                     "git-graph-content-toggle",
+                                    if full_selected { UiIcon::File } else { UiIcon::GitCompare },
                                     tr(locale, if full_selected { "Differences only" } else { "Full file" }),
-                                    full_available,
-                                ).when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    full_selected,
+                                ).w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!full_available).when(full_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation && view.git_diff_request == ticket
                                         && view.git_graph_compare_center && !view.git_diff_loading
                                         && Arc::ptr_eq(&view.git_graph_compare_patch, &full_patch) {
@@ -583,11 +611,12 @@ impl Workbench {
                                         cx.notify();
                                     }
                                 }))))
-                                .child(native_components::compact_action(
+                                .child(icon_button(
                                     "git-graph-layout-toggle",
+                                    if split { UiIcon::GridView } else { UiIcon::List },
                                     tr(locale, if split { "Unified view" } else { "Side-by-side view" }),
-                                    split_available,
-                                ).when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
+                                    split,
+                                ).w(px(24.)).h(px(24.)).flex_shrink_0().disabled(!split_available).when(split_available, |button| button.on_click(cx.listener(move |view, _, _, cx| {
                                     if view.workspace_generation == generation && view.git_diff_request == ticket
                                         && view.git_graph_compare_center && !view.git_diff_loading
                                         && Arc::ptr_eq(&view.git_graph_compare_patch, &split_patch) {
@@ -602,7 +631,7 @@ impl Workbench {
                         pane.child(self.render_committed_page_controls("graph", &page_patch, page, page_loading,
                             move |view, target, cx| view.request_graph_full_page(target, &expected, generation, ticket, cx), cx))
                     })
-                    .when(full_loading || page_loading, |pane| {
+                    .when(full_loading && page_info.is_none(), |pane| {
                         pane.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
                             .child(tr(locale, "Loading full file...")))
                     })
