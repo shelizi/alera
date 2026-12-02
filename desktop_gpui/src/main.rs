@@ -1182,6 +1182,7 @@ struct Workbench {
     git_branch_compare_loading: bool,
     /// Central Graph compares immutable branch tips; sidebar preserves merge-base mode.
     git_graph_compare_center: bool,
+    git_graph_compact_history_only: bool,
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
     git_graph_preview_cache: alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache<native_git_graph_compare_ui::CachedGraphPreview>,
@@ -18981,6 +18982,7 @@ fn main() {
                             git_branch_comparison_root: None,
                             git_branch_compare_loading: false,
                             git_graph_compare_center: false,
+                            git_graph_compact_history_only: false,
                             git_graph_compare_selected: None,
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),
                             git_graph_preview_cache: Default::default(),

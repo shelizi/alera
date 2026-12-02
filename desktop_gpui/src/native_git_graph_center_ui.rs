@@ -542,6 +542,13 @@ impl Workbench {
         );
         let compare_open = self.git_graph_compare_center;
         let compact_chrome = compare_open && (compact_graph || pane_height < 600.);
+        // A stacked short pane cannot show three history toolbars, history
+        // rows, comparison toolbars and meaningful code simultaneously.
+        // Offer an explicit reversible history/compare switch in its header.
+        let short_compare = compare_open && pane_height < 380.;
+        let show_history = !short_compare || self.git_graph_compact_history_only;
+        let show_compare = compare_open && (!short_compare || !self.git_graph_compact_history_only);
+        let locale = self.settings_menu_locale;
         let count = graph_indices.len();
         let loading = self.git_history_loading;
         let more = !loading
@@ -674,9 +681,7 @@ impl Workbench {
             .track_scroll(&self.git_center_graph_scroll)
             .into_any_element()
         });
-        let compare_panel = self
-            .git_graph_compare_center
-            .then(|| self.render_center_branch_compare(pane_width, window, cx));
+        let compare_panel = show_compare.then(|| self.render_center_branch_compare(pane_width, window, cx));
         div()
             .id("git-center-full-graph")
             .flex_1()
@@ -686,7 +691,8 @@ impl Workbench {
             .flex_col()
             .bg(rgb(BG))
             .child(
-                div()
+                native_git_compare_viewport::compare_toolbar_row("graph-header",
+                    if short_compare { &["icon", "title", "description", "switch", "refresh", "close"] } else { &["icon", "title", "description", "refresh", "close"] })
                     .h(px(if compact_chrome { 32. } else { 44. }))
                     .flex_shrink_0()
                     .flex()
@@ -712,6 +718,17 @@ impl Workbench {
                             .text_color(rgb(MUTED))
                             .child(if compact_graph { String::new() } else { description }),
                     )
+                    .when(short_compare, |bar| bar.child(
+                        icon_button("git-center-compact-history-switch",
+                            if show_history { UiIcon::GitCompare } else { UiIcon::History },
+                            tr(locale, if show_history { "Git Diff Preview" } else { "Git History" }), show_history)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                if view.workspace_generation == graph_generation && view.git_graph_compare_center {
+                                    view.git_graph_compact_history_only = !show_history;
+                                    cx.notify();
+                                }
+                            }))
+                    ))
                     .child(
                         icon_button(
                             "git-center-refresh",
@@ -735,7 +752,7 @@ impl Workbench {
                         })),
                     ),
             )
-            .child(
+            .when(show_history, |pane| pane.child(
                 div()
                     .h(px(if compact_chrome { 32. } else { 40. }))
                     .flex_shrink_0()
@@ -792,8 +809,8 @@ impl Workbench {
                             cx.notify();
                         })),
                     ),
-            )
-            .child(
+            ))
+            .when(show_history, |pane| pane.child(
                 div()
                     .id("git-center-control-toolbar")
                     .h(px(34.0))
@@ -876,8 +893,8 @@ impl Workbench {
                             .when(compact_graph, |label| label.hidden())
                             .child(format!("{count} commits{}", if more { "+" } else { "" })),
                     ),
-            )
-            .when(full_search || topology_error.is_some(), |pane| {
+            ))
+            .when(show_history && (full_search || topology_error.is_some()), |pane| {
                 pane.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(
                     if full_search {
                         "Sparse search matches: parent rails are intentionally hidden".into()
@@ -889,25 +906,25 @@ impl Workbench {
                     },
                 ))
             })
-            .child(
+            .when(show_history, |root| root.child(
                 div()
                     .id("git-center-graph-scroll")
                     .min_h_0()
                     .flex()
                     .flex_col()
                     // Reserve a bounded share for scrollable history and give the file viewer the rest.
-                    .when(compare_open, |pane| {
+                    .when(show_compare, |pane| {
                         pane.h(px(comparing_history_height(pane_height))).flex_shrink_0()
                             .border_b_1().border_color(rgb(BORDER))
                     })
-                    .when(!compare_open, |pane| pane.flex_1())
+                    .when(!show_compare, |pane| pane.flex_1())
                     .child(native_git_graph_rows_ui::graph_column_header(graph_lane_count, compact_graph))
                     .when_some(graph_view, |pane, viewport| pane.child(viewport))
                     .when(count == 0 && !loading, |pane| {
                         pane.child(div().px_3().py_2().text_xs().text_color(rgb(MUTED))
                             .child("No matching commits in this Git Graph view"))
                     }),
-            )
+            ))
             .when_some(compare_panel, |pane, comparison| pane.child(comparison))
             .into_any_element()
     }

@@ -653,7 +653,8 @@ impl Workbench {
                     .child(files))
                 .child(div().flex_1().min_h_0().min_w_0().flex().flex_col()
                     .when(ready, |pane| pane.child(
-                        div().h(px(28.)).min_w_0().px_1().flex_shrink_0().flex().items_center().gap_1()
+                        native_git_compare_viewport::compare_toolbar_row(&format!("range-{instance}-mode"), &["file", "content", "layout"])
+                            .h(px(28.)).min_w_0().px_1().flex_shrink_0().flex().items_center().gap_1()
                             .border_b_1().border_color(rgb(BORDER))
                             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT)).child(file_label))
                             .child(icon_button(format!("range-content-{instance}"),

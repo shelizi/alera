@@ -157,6 +157,46 @@ fn key(chord: &'static str, window: &mut Window, cx: &mut App) {
     window.dispatch_keystroke(gpui::Keystroke::parse(chord).unwrap(), cx);
 }
 
+/// Click the center of a real laid-out control. Refuse tiny or off-window
+/// targets instead of guessing screen coordinates or invoking listeners.
+fn click_toolbar(
+    scope: &str,
+    control: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    let bounds = native_git_compare_viewport::smoke_toolbar_bounds(scope, control)
+        .ok_or_else(|| format!("missing toolbar target {scope}/{control}"))?;
+    let size = window.viewport_size();
+    require(
+        bounds.size.width >= px(20.)
+            && bounds.size.height >= px(20.)
+            && bounds.left() >= px(0.)
+            && bounds.top() >= px(0.)
+            && bounds.right() <= size.width
+            && bounds.bottom() <= size.height,
+        &format!("invalid toolbar target {scope}/{control}: {bounds:?}, window={size:?}"),
+    )?;
+    click(
+        gpui::point(
+            bounds.left() + bounds.size.width / 2.,
+            bounds.top() + bounds.size.height / 2.,
+        ),
+        window,
+        cx,
+    );
+    Ok(())
+}
+
+fn graph_scope(view: &Workbench, full: bool, split: bool) -> String {
+    CompareViewportKey {
+        owner: CompareViewportOwner::Graph(view.git_diff_request),
+        full,
+        split,
+    }
+    .scope()
+}
+
 fn viewport(view: &Workbench, full: bool, split: bool) -> Option<CompareViewport> {
     view.git_compare_viewports
         .get(&CompareViewportKey {
@@ -229,6 +269,7 @@ pub(super) struct Scenario {
     range_first: u64,
     range_second: u64,
     range_cached_patch: Option<Arc<native_git_graph_compare_ui::CenterBranchPatch>>,
+    fold_was_expanded: bool,
 }
 
 impl Scenario {
@@ -240,6 +281,7 @@ impl Scenario {
             range_first: 0,
             range_second: 0,
             range_cached_patch: None,
+            fold_was_expanded: false,
         }
     }
 
@@ -269,7 +311,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= 55)
+        Ok(self.step >= 85)
     }
 
     fn advance(
@@ -1353,6 +1395,390 @@ impl Scenario {
                     "compact differences viewport too short",
                 )?;
                 println!("PASS compact Graph Ctrl+F/Enter/Escape and differences layout");
+                fixture.verify_untouched()?;
+            }
+            55 => {
+                if !ready(view, 0) || view.git_graph_compare_full || view.git_graph_compare_split {
+                    return Ok(false);
+                }
+                click_toolbar("graph-mode", "content", window, cx)?;
+            }
+            56 => {
+                if !view.git_graph_compare_full || page(view) != Some(8) {
+                    return Ok(false);
+                }
+                let Some(_) = viewport(view, true, false) else {
+                    return Ok(false);
+                };
+                click_toolbar("graph-mode", "layout", window, cx)?;
+            }
+            57 => {
+                if !view.git_graph_compare_split || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar("graph-page", "next", window, cx)?;
+            }
+            58 => {
+                if page(view) != Some(9) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar("graph-page", "prev", window, cx)?;
+            }
+            59 => {
+                if page(view) != Some(8) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar("graph-page", "menu", window, cx)?;
+            }
+            60 => {
+                // All five advanced actions are enabled on page nine.
+                // Select the second (Last page) through Kit's native menu.
+                key("down", window, cx);
+                key("down", window, cx);
+                key("enter", window, cx);
+            }
+            61 => {
+                if page(view) != Some(23) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar("graph-page", "next", window, cx)?;
+            }
+            62 => {
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                require(
+                    page(view) == Some(23),
+                    "disabled last-page next button changed selection",
+                )?;
+                click_toolbar("graph-page", "menu", window, cx)?;
+            }
+            63 => {
+                key("down", window, cx); // First page (Last page is disabled).
+                key("enter", window, cx);
+            }
+            64 => {
+                if page(view) != Some(0) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar("graph-page", "prev", window, cx)?;
+            }
+            65 => {
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                require(
+                    page(view) == Some(0),
+                    "disabled first-page previous button changed selection",
+                )?;
+                click_toolbar("graph-page", "menu", window, cx)?;
+            }
+            66 => {
+                key("down", window, cx); // Last page, skips disabled first page.
+                key("down", window, cx); // First change page.
+                key("enter", window, cx);
+            }
+            67 => {
+                if page(view) != Some(3) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-nav", graph_scope(view, true, true)),
+                    "next",
+                    window,
+                    cx,
+                )?;
+            }
+            68 => {
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                if vp.selected.get() != Some(0) {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-nav", graph_scope(view, true, true)),
+                    "next",
+                    window,
+                    cx,
+                )?;
+            }
+            69 => {
+                if page(view) != Some(8) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-nav", graph_scope(view, true, true)),
+                    "find",
+                    window,
+                    cx,
+                )?;
+            }
+            70 => {
+                let Some(find) = find(view) else {
+                    return Ok(false);
+                };
+                if !find.is_visible() || !find.input.focus_handle(cx).is_focused(window) {
+                    return Ok(false);
+                }
+                let scope = format!("{}-find", graph_scope(view, true, true));
+                let input = native_git_compare_viewport::smoke_toolbar_bounds(&scope, "input")
+                    .ok_or("missing find input geometry")?;
+                require(
+                    input.size.width >= px(80.),
+                    &format!("find input too narrow: {:?}", input.size),
+                )?;
+                println!("PASS compact native find input width {:?}", input.size);
+                require(
+                    find.input.read(cx).query() == "needle",
+                    "reopened find lost its query",
+                )?;
+            }
+            71 => {
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if page(view) != Some(1)
+                    || find.search_summary(&vp, UiLocale::English) != ("1/3".into(), true)
+                {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-find", graph_scope(view, true, true)),
+                    "case",
+                    window,
+                    cx,
+                )?;
+            }
+            72 => {
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if find.search_summary(&vp, UiLocale::English) != ("1/2".into(), true) {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-find", graph_scope(view, true, true)),
+                    "next",
+                    window,
+                    cx,
+                )?;
+            }
+            73 => {
+                let (Some(vp), Some(find)) = (viewport(view, true, true), find(view)) else {
+                    return Ok(false);
+                };
+                if page(view) != Some(8)
+                    || find.search_summary(&vp, UiLocale::English) != ("2/2".into(), true)
+                {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-find", graph_scope(view, true, true)),
+                    "prev",
+                    window,
+                    cx,
+                )?;
+            }
+            74 => {
+                if page(view) != Some(1) || viewport(view, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("{}-find", graph_scope(view, true, true)),
+                    "close",
+                    window,
+                    cx,
+                )?;
+            }
+            75 => {
+                if find(view).is_some_and(|find| find.is_visible()) {
+                    return Ok(false);
+                }
+                // A page containing only unchanged rows intentionally has
+                // no folds. Jump to the first changed block before testing.
+                if page(view) == Some(1) {
+                    if !view
+                        .git_graph_preview_queue
+                        .manual_page_pending(view.git_diff_request)
+                    {
+                        click_toolbar(
+                            &format!("{}-nav", graph_scope(view, true, true)),
+                            "next",
+                            window,
+                            cx,
+                        )?;
+                    }
+                    return Ok(false);
+                }
+                if page(view) != Some(3) {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(vp.has_folds(), "missing folds on changed page")?;
+                let was_expanded = vp.all_expanded();
+                click_toolbar(
+                    &format!("{}-nav", graph_scope(view, true, true)),
+                    "fold",
+                    window,
+                    cx,
+                )?;
+                self.fold_was_expanded = was_expanded;
+            }
+            76 => {
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    vp.all_expanded() != self.fold_was_expanded,
+                    "fold button did not toggle",
+                )?;
+                println!("PASS compact Graph measured native mode/page/nav/find/case/fold buttons and dropdown keyboard selection");
+                let head = current_range_head(view).ok_or("missing current branch")?;
+                entity.update(cx, |view, cx| {
+                    assert!(view.open_branch_range_tab(
+                        "refs/heads/fixture-base".into(),
+                        head,
+                        None,
+                        cx
+                    ));
+                    self.range_first = view.active_branch_range_tab.unwrap();
+                    assert!(view
+                        .mixed_panes
+                        .split_with(&WorkbenchTabIdentity::GitBranchCompare(self.range_first)));
+                    view.mixed_panes.set_axis(PaneAxis::Vertical);
+                    cx.notify();
+                });
+            }
+            77 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                let (Some(graph), Some(range)) = (
+                    viewport(view, true, true),
+                    range_viewport(view, state.owner, false, false),
+                ) else {
+                    return Ok(false);
+                };
+                let gb = graph.horizontal.viewport_bounds();
+                let rb = range.horizontal.viewport_bounds();
+                if self.waited < 4 {
+                    return Ok(false);
+                }
+                println!(
+                    "stacked 900x680 measured Graph={:?}, Range={:?}",
+                    gb.size, rb.size
+                );
+                require(
+                    gb.size.height >= px(72.) && rb.size.height >= px(72.),
+                    &format!(
+                        "stacked pane viewport starvation: Graph {:?}, Range {:?}",
+                        gb.size, rb.size
+                    ),
+                )?;
+                click_toolbar(
+                    &format!("range-{}-mode", self.range_first),
+                    "content",
+                    window,
+                    cx,
+                )?;
+            }
+            78 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if !state.full
+                    || state.patch.full_page.map(|p| p.page) != Some(0)
+                    || range_viewport(view, state.owner, true, false).is_none()
+                {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("range-{}-mode", self.range_first),
+                    "layout",
+                    window,
+                    cx,
+                )?;
+            }
+            79 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if !state.split || range_viewport(view, state.owner, true, true).is_none() {
+                    return Ok(false);
+                }
+                click_toolbar(
+                    &format!("range-{}-page", self.range_first),
+                    "menu",
+                    window,
+                    cx,
+                )?;
+            }
+            80 => {
+                key("down", window, cx);
+                key("down", window, cx);
+                key("enter", window, cx);
+            }
+            81 => {
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                if state.patch.full_page.map(|p| p.page) != Some(3) {
+                    return Ok(false);
+                }
+                let Some(vp) = range_viewport(view, state.owner, true, true) else {
+                    return Ok(false);
+                };
+                let bounds = vp.horizontal.viewport_bounds();
+                require(
+                    bounds.size.height >= px(72.),
+                    &format!("stacked range full split viewport {:?}", bounds.size),
+                )?;
+                require(page(view) == Some(3), "range page menu changed Graph")?;
+                println!("PASS stacked pinned Range native mode/page popup, viewport {:?}; Graph unchanged", bounds.size);
+                click_toolbar("graph-header", "switch", window, cx)?;
+            }
+            82 => {
+                if !view.git_graph_compact_history_only {
+                    return Ok(false);
+                }
+                let bounds = view.git_center_graph_scroll.0.borrow().base_handle.bounds();
+                require(
+                    bounds.size.height >= px(48.),
+                    &format!("short-pane history inaccessible: {:?}", bounds.size),
+                )?;
+                click_toolbar("graph-header", "switch", window, cx)?;
+            }
+            83 => {
+                if view.git_graph_compact_history_only {
+                    return Ok(false);
+                }
+                let Some(vp) = viewport(view, true, true) else {
+                    return Ok(false);
+                };
+                require(
+                    page(view) == Some(3) && vp.horizontal.viewport_bounds().size.height >= px(72.),
+                    "short-pane Graph switch lost current comparison",
+                )?;
+                let Some(state) = range_state(view, self.range_first) else {
+                    return Ok(false);
+                };
+                require(
+                    state.patch.full_page.map(|p| p.page) == Some(3),
+                    "Graph switch changed Range",
+                )?;
+                println!("PASS stacked Graph native history/compare toggle preserves independent snapshots and pages");
+                entity.update(cx, |view, cx| {
+                    view.unsplit_mixed_panes(cx);
+                    cx.notify();
+                });
+            }
+            84 => {
+                if view.mixed_panes.has_secondary() {
+                    return Ok(false);
+                }
                 fixture.verify_untouched()?;
             }
             _ => return Err("invalid smoke step".into()),

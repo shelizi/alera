@@ -82,6 +82,38 @@ pub(super) fn install_compare_key_bindings(cx: &mut gpui::App) {
     ]);
 }
 
+/// Record the actual child bounds of comparison toolbars in the opt-in
+/// native acceptance build. The callback observes layout only: it adds no
+/// wrapper, hitbox, event handler or size constraint to any real control.
+pub(super) fn compare_toolbar_row(scope: &str, controls: &[&str]) -> gpui::Div {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1") {
+        let scope = scope.to_owned();
+        let controls: Vec<String> = controls.iter().map(|name| (*name).to_owned()).collect();
+        return gpui::div().on_children_prepainted(move |bounds, _, _| {
+            SMOKE_TOOLBAR_BOUNDS.with(|recorded| {
+                let mut recorded = recorded.borrow_mut();
+                for (name, bounds) in controls.iter().zip(bounds) {
+                    recorded.insert(format!("{scope}/{name}"), bounds);
+                }
+            });
+        });
+    }
+    let _ = (scope, controls);
+    gpui::div()
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+thread_local! {
+    static SMOKE_TOOLBAR_BOUNDS: std::cell::RefCell<std::collections::HashMap<String, gpui::Bounds<gpui::Pixels>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) fn smoke_toolbar_bounds(scope: &str, control: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    SMOKE_TOOLBAR_BOUNDS.with(|recorded| recorded.borrow().get(&format!("{scope}/{control}")).copied())
+}
+
 pub(super) const COMPARE_ROW_HEIGHT: f32 = 24.;
 pub(super) const COMPARE_OVERVIEW_WIDTH: f32 = 20.;
 

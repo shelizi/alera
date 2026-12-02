@@ -254,7 +254,8 @@ impl Workbench {
         let prev_action = on_page.clone();
         let next_action = on_page.clone();
         let owner = cx.entity().downgrade();
-        div().id(format!("compare-page-controls-{scope}")).h(px(28.)).min_w_0()
+        native_git_compare_viewport::compare_toolbar_row(&format!("{scope}-page"), &["prev", "menu", "next", "status"])
+            .id(format!("compare-page-controls-{scope}")).h(px(28.)).min_w_0()
             .flex().items_center().flex_shrink_0().gap_1().px_1()
             .border_b_1().border_color(rgb(BORDER))
             .child(icon_button(format!("{scope}-prev-page"), UiIcon::ChevronLeft,
@@ -301,6 +302,7 @@ impl Workbench {
     }
 
     pub(super) fn reset_center_branch_patch(&mut self) {
+        self.git_graph_compact_history_only = false;
         self.git_comparison_discovery.cancel();
         self.git_branch_comparison_root = None;
         self.git_graph_preview_queue.cancel();
@@ -589,7 +591,8 @@ impl Workbench {
                     .flex_col()
                     .when(ready, |pane| {
                         pane.child(
-                            div().h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
+                            native_git_compare_viewport::compare_toolbar_row("graph-mode", &["file", "content", "layout"])
+                                .h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
                                 .border_b_1().border_color(rgb(BORDER))
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
                                     .child(file_label.unwrap_or_default()))

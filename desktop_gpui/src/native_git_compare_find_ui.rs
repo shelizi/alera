@@ -313,26 +313,14 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
     let close = (find.clone(), viewport.clone());
     let case = find.clone();
     let case_sensitive = case.case_sensitive.get();
-    div()
-        .id(format!("compare-find-{scope}"))
-        .key_context("AleraGpuiCompareFind")
-        .flex()
-        .min_w_0()
-        .h(px(32.))
-        .items_center()
-        .flex_shrink_0()
-        .gap_1()
-        .px_1()
-        .bg(rgb(TOOLBAR))
-        .border_b_1()
-        .border_color(rgb(BORDER))
+    let toolbar_scope = format!("{scope}-find");
+    let input_row = crate::native_git_compare_viewport::compare_toolbar_row(&toolbar_scope, &["input", "count"])
+        .flex().items_center().gap_1().h(px(28.)).flex_1().min_w(px(136.))
         .child(div().flex_1().min_w_0().overflow_hidden().child(find.input.clone()))
-        .child(
-            div().flex_shrink_0().max_w(px(52.)).truncate()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child(summary),
-        )
+        .child(div().flex_shrink_0().max_w(px(52.)).truncate()
+            .text_xs().text_color(rgb(MUTED)).child(summary));
+    let actions = crate::native_git_compare_viewport::compare_toolbar_row(&toolbar_scope, &["prev", "next", "case", "close"])
+        .flex().items_center().justify_end().gap_1().flex_shrink_0().h(px(28.))
         .child(
             find_button(
                 format!("compare-find-prev-{scope}"),
@@ -381,8 +369,14 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
                 close.0.hide(&close.1, window, cx);
                 cx.notify();
             })),
-        )
-        .into_any_element()
+        );
+    // Wrap the action group as a whole rather than squeezing the input
+    // to a few pixels. The input row always retains a readable field.
+    div().id(format!("compare-find-{scope}")).key_context("AleraGpuiCompareFind")
+        .flex().flex_wrap().min_w_0().items_center().flex_shrink_0()
+        .gap_1().px_1().py_1().bg(rgb(TOOLBAR))
+        .border_b_1().border_color(rgb(BORDER))
+        .child(input_row).child(actions).into_any_element()
 }
 
 pub(super) fn bind_compare_find_actions<T: 'static>(

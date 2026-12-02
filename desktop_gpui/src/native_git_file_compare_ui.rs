@@ -183,7 +183,8 @@ impl Workbench {
         let next = viewport.clone();
         let all_folds = viewport.clone();
         let show_find = find.clone();
-        div().h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
+        native_git_compare_viewport::compare_toolbar_row(&format!("{scope}-nav"), &["count", "prev", "next", "find", "fold"])
+            .h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
             .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED))
                 .child(format!("{} {selected}/{count}", tr(locale, "Difference"))))
