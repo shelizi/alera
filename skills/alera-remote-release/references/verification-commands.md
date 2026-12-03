@@ -81,29 +81,20 @@ SIDECAR=1
 
 ## Atomic remote publish
 
-Seed staging from the current stable package when possible, then rsync the new ZIP into staging:
+Run the tracked publisher rather than embedding deployment-specific remote
+commands. Create the ignored repository-root .alera-release.local.json
+from tool/release/local_publish_config.example.json, or provide the
+ALERA_RELEASE_* environment variables. The example contains only fictitious
+settings. Keep SSH keys, tokens and machine-specific deployment settings out
+of Git and out of all distribution ZIPs.
 
-```text
-ssh neo-ai "mkdir -p /opt/running/fileServer/uploads/alera && if [ ! -f /opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip ] && [ -f /opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip ]; then cp -f --reflink=auto /opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip /opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip 2>/dev/null || cp -f /opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip /opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip; fi"
-rsync --partial --inplace --no-whole-file --chmod=F644 --stats --rsync-path=/usr/bin/rsync build/final-link-kit/Alera-Final-Link-Kit.zip neo-ai:/opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip
-```
+For a dual-edition release, use tool/release/release_desktop_final_link.ps1.
+For explicit standalone maintenance, use the corresponding Classic or GPUI
+entrypoint. These scripts validate local archive identity, use hash-checked
+staging, verify remote ZIP contents and the container-visible archive, and
+check the protected download route. A missing configuration fails closed;
+build-only and planning commands do not need a remote configuration.
 
-The tracked PowerShell publisher handles Windows/Cygwin path conversion and SSH executable selection automatically. Use the manual `rsync` form only from a shell where the local path syntax is valid.
-
-Verify the staged file with a single direct remote command, without shell variables:
-
-```text
-ssh neo-ai "sha256sum /opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip && unzip -t /opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip >/dev/null && echo ZIP_OK"
-```
-
-Only after the staged hash equals the local hash and ZIP validation succeeds:
-
-```text
-ssh neo-ai "mv -f /opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip /opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip"
-```
-
-Final verification:
-
-```text
-ssh neo-ai "sha256sum /opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip && unzip -t /opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip >/dev/null && echo ZIP_OK"
-```
+Do not manually promote an archive with mismatched SHA-256, replace a
+different versioned package, or report a successful upload when the served
+archive cannot be verified.

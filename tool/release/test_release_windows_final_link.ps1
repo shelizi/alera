@@ -156,7 +156,11 @@ foreach ($name in @('Get-FileServerState','Assert-ServedPackage')) {
     if ($null -eq $fn) { throw "Missing health function $name" }
     . ([scriptblock]::Create($fn.Extent.Text))
 }
-$ContainerName='file-server'
+$ContainerName='release-service'
+$ContainerDirectory='/srv/served'
+$HealthBaseUrl='http://127.0.0.1:8080'
+$LoginRoute='/login'
+$DownloadRoute='/download/releases'
 $script:expectedHash='A'*64
 $script:fakeState='running'
 $script:startCount=0
@@ -168,7 +172,7 @@ function Invoke-FileServerCommand([string]$Command) {
     switch -Regex ($Command) {
         'docker inspect' { return $script:fakeState }
         'docker start' { $script:startCount++; $script:fakeState='running'; return 'file-server' }
-        'docker exec' { return "$script:hashCode  /app/uploads/alera/Alera-Final-Link-Kit.zip" }
+        'docker exec' { return "$script:hashCode  $ContainerDirectory/Alera-Final-Link-Kit.zip" }
         '/login$' { return $script:loginCode }
         '/download/' { return $script:downloadCode }
         default { throw "Unexpected command: $Command" }

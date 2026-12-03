@@ -142,12 +142,12 @@ Before retrying a failed Windows build, classify the failure. Do not repeatedly 
    - See `references/verification-commands.md` for command templates.
 
 5. Upload to the internal file server only after all local checks pass.
-   - Use the configured SSH alias `neo-ai`; never embed an IP address, password, or private-key path in the Skill or report.
+   - Use the deployment settings loaded by tool/release/local_publish_config.ps1. Copy the inert local_publish_config.example.json to the repository-root .alera-release.local.json (ignored), or use the ALERA_RELEASE_* process environment variables. Never track deployment values or credentials.
    - Stable destination:
-     `/opt/running/fileServer/uploads/alera/Alera-Final-Link-Kit.zip`
+     `<configured-remote-directory>/Alera-Final-Link-Kit.zip`
    - Prefer `rsync` over SCP for repeat releases. The tracked publisher auto-detects local rsync and supports `-RsyncPath`; `-UploadTransport rsync` can require it explicitly, while `auto` falls back to SCP only when local rsync is unavailable.
    - Keep rsync delta/resume behavior together with atomic replacement:
-     1. sync to `/opt/running/fileServer/uploads/alera/.Alera-Final-Link-Kit.uploading.zip`;
+     1. sync to `<configured-remote-directory>/.Alera-Final-Link-Kit.uploading.zip`;
      2. when staging does not exist but the stable package does, seed staging from stable first so rsync has a delta basis; if an interrupted staging file already exists, preserve it so rsync can resume/update it;
      3. use `--partial --inplace --no-whole-file` and do not promote until validation succeeds;
      4. compute staging SHA-256 and run `unzip -t`;

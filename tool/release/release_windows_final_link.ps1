@@ -24,7 +24,7 @@ function Git-Text([string[]]$Arguments) {
 function Assert-Inputs {
     if ((Git-Text @('branch','--show-current')) -ne 'main') { throw 'Run from local main.' }
     if (Git-Text @('diff','--cached','--name-only')) { throw 'Staged changes exist; refusing to modify them.' }
-    if (Git-Text (@('status','--porcelain','--') + $paths + @('tool/release/release_windows_final_link.ps1','tool/release/publish_windows_final_link.ps1'))) {
+    if (Git-Text (@('status','--porcelain','--') + $paths + @('tool/release/release_windows_final_link.ps1','tool/release/publish_windows_final_link.ps1','tool/release/local_publish_config.ps1'))) {
         throw 'Release files have uncommitted changes; inspect or commit them first.'
     }
     foreach ($operation in @('MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD','rebase-merge','rebase-apply','sequencer')) {

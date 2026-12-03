@@ -73,3 +73,6 @@ test/golden/failures/
 
 # Linked worktrees are local development checkouts, never tracked sources.
 /.worktrees/
+
+# Private local release destination; never include it in public source or packages.
+/.alera-release.local.json

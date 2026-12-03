@@ -13,6 +13,7 @@ $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $utf8=[Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'desktop_final_link_artifacts.ps1')
+. (Join-Path $PSScriptRoot 'local_publish_config.ps1')
 function Git-Text([string[]]$Argv){
     $out=@(& git.exe -C $repo @Argv)
     if($LASTEXITCODE -ne 0){throw "Git failed: $($Argv -join ' ')"}
@@ -37,7 +38,7 @@ function Remote([string]$Command){
     $old=$ErrorActionPreference
     $ErrorActionPreference='Continue'
     try{
-        $output=@(& ssh.exe neo-ai $Command)
+        $output=@(& ssh.exe $PublishConfig.remoteHost $Command)
         $code=$LASTEXITCODE
     }finally{$ErrorActionPreference=$old}
     if($code -ne 0){throw "Remote verification failed ($code)."}
@@ -45,7 +46,7 @@ function Remote([string]$Command){
 }
 function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha,[string]$ReplacesSha) {
     if($Name -notmatch '^AleraNative-Final-Link-Kit-[a-f0-9]{12}\.zip$' -or $Sha -notmatch '^[a-f0-9]{64}$'){throw 'Invalid Native archive identity'}
-    $base='/opt/running/fileServer/uploads/alera'
+    $base=$PublishConfig.remoteDirectory
     $stable="$base/$Name"
     # Content-addressed staging allows retries to reuse an already uploaded
     # archive, but never trust a partial stage without verifying its hash.
@@ -70,7 +71,7 @@ function Publish-NativeArchive([string]$Zip,[string]$Name,[string]$Sha,[string]$
             $reuse=$existingStage -match $prefix
         }elseif($stagedExists -ne 'ABSENT'){throw 'Invalid staging path; refusing upload'}
         if($reuse){Write-Host 'Reusing exact previously uploaded Native staging archive.'}
-        else{Run-Native scp.exe @($Zip,"neo-ai:$stage")}
+        else{Run-Native scp.exe @($Zip,"$($PublishConfig.remoteHost):$stage")}
         $staged=Remote "timeout 180s sha256sum '$stage' && timeout 240s unzip -t '$stage' >/dev/null && echo ZIP_OK"
         if($staged -notmatch $prefix -or $staged -notmatch 'ZIP_OK'){throw 'Remote stage hash or ZIP verification failed'}
         # BusyBox mv -nT supports the target filesystem; unlike hard links it
@@ -141,12 +142,13 @@ if($SourceCommit -ne $main){
     & git.exe -C $repo merge-base --is-ancestor $SourceCommit $main
     if($LASTEXITCODE -ne 0 -or (-not $hasReceipt -and -not $shared)){throw 'An older commit may only resume a verified local GPUI archive that belongs to main history.'}
 }
-$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd','tool/release/desktop_final_link_artifacts.ps1')
+$tools=@('tool/release/release_gpui_final_link.ps1','tool/release/export_native_link_inputs.ps1','tool/release/finalize_native_windows.ps1','tool/release/complete_native_link_kit.ps1','tool/release/finalize_native.bat','tool/release/finalize_native_with_portable_sdk.cmd','tool/release/desktop_final_link_artifacts.ps1','tool/release/local_publish_config.ps1')
 if(Git-Text (@('status','--porcelain','--')+$tools)){throw 'Commit reviewed GPUI release tools before running.'}
 if($Plan){
     [pscustomobject]@{sourceCommit=$SourceCommit;version=$version;archive=$name;hasValidatedArchive=$hasReceipt;mode=if($hasReceipt){'verify-or-upload-existing'}else{'build-relink-and-upload'}} | ConvertTo-Json
     return
 }
+if(-not $NoPublish){$PublishConfig=Get-ReleasePublishConfig -RepoRoot $repo}
 # Share the original GPUI prototype's lock and target caches, never Classic's
 # publication path. A managed process deadline bounds the entire operation.
 $lockPath=Join-Path $repo 'build\gpui-final-link.lock'
@@ -257,12 +259,12 @@ try{
     $sha=$verified.sha256
     $size=$verified.size
     Publish-NativeArchive -Zip $zip -Name $name -Sha $sha -ReplacesSha $ReplaceArchiveSha256
-    $state=Remote "timeout 10s docker inspect --format '{{.State.Status}}' file-server"
+    $state=Remote "timeout 10s docker inspect --format '{{.State.Status}}' $($PublishConfig.containerName)"
     if($state -ne 'running'){throw "Native archive published, but file-server state is $state; not restarting services"}
-    $container=Remote "timeout 120s docker exec file-server sha256sum '/app/uploads/alera/$name'"
+    $container=Remote "timeout 120s docker exec $($PublishConfig.containerName) sha256sum '$($PublishConfig.containerDirectory)/$name'"
     if($container -notmatch ('^'+[regex]::Escape($sha)+'\s')){throw 'Container-visible Native archive hash mismatch'}
-    $login=Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login"
-    $download=Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/download/alera/$name"
+    $login=Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' $($PublishConfig.healthBaseUrl)$($PublishConfig.loginRoute)"
+    $download=Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' $($PublishConfig.healthBaseUrl)$($PublishConfig.downloadRoute)/$name"
     if($login -ne '200' -or $download -ne '302'){throw "File-server HTTP check failed: login=$login download=$download"}
     Write-Host "NATIVE_PUBLICATION_OK version=$version commit=$SourceCommit size=$size sha256=$sha ZIP_OK login=$login download=$download name=$name"
     Write-Host 'No Classic update, GitHub push/tag, or file-server restart performed.'

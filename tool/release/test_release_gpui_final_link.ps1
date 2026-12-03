@@ -18,6 +18,7 @@ foreach($nameOfFunction in @('Assert-Archive','Get-VerifiedReceipt','Publish-Nat
     if($null -eq $fn){throw "Missing function $nameOfFunction"}
     . ([scriptblock]::Create($fn.Extent.Text))
 }
+$PublishConfig=[pscustomobject]@{remoteHost='release-host.example.invalid';remoteDirectory='/srv/releases'}
 $SourceCommit='a'*40
 $version='gpui-'+$SourceCommit.Substring(0,12)
 $name='AleraNative-Final-Link-Kit-'+$SourceCommit.Substring(0,12)+'.zip'

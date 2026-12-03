@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [string]$RemoteHost = 'neo-ai',
-    [string]$RemoteDirectory = '/opt/running/fileServer/uploads/alera',
-    [string]$ContainerName = 'file-server',
+    [string]$RemoteHost,
+    [string]$RemoteDirectory,
+    [string]$ContainerName,
     [ValidateSet('auto', 'rsync', 'scp')][string]$UploadTransport = 'auto',
     [string]$RsyncPath = '',
     [switch]$SkipBuild,
@@ -398,7 +398,7 @@ function Get-FileServerState {
 }
 
 function Assert-ServedPackage([string]$ExpectedHash) {
-    $containerPath = '/app/uploads/alera/Alera-Final-Link-Kit.zip'
+    $containerPath = "$ContainerDirectory/Alera-Final-Link-Kit.zip"
     $state = Get-FileServerState
     if ($state -in @('exited','created')) {
         Write-Warning "File server is $state; starting the existing container once (no restart)."
@@ -415,13 +415,13 @@ function Assert-ServedPackage([string]$ExpectedHash) {
         try {
             if ((Get-FileServerState) -ne 'running') { throw 'File server is not running.' }
             $hashText = (Invoke-FileServerCommand "timeout 10s docker exec $ContainerName sha256sum $containerPath") -join "\n"
-            $match = [regex]::Match($hashText,'(?im)^([0-9a-f]{64})\s+/app/uploads/alera/Alera-Final-Link-Kit\.zip\s*$')
+            $match = [regex]::Match($hashText,('(?im)^([0-9a-f]{64})\s+'+[regex]::Escape($containerPath)+'\s*$'))
             if (-not $match.Success -or $match.Groups[1].Value -ne $ExpectedHash) {
                 throw 'Container-visible package hash does not match the verified archive.'
             }
-            $login = ((Invoke-FileServerCommand "curl -sS --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login") -join '').Trim()
+            $login = ((Invoke-FileServerCommand "curl -sS --max-time 8 -o /dev/null -w '%{http_code}' $HealthBaseUrl$LoginRoute") -join '').Trim()
             if ($login -ne '200') { throw "File server login HTTP status: $login" }
-            $download = ((Invoke-FileServerCommand "curl -sS --max-time 8 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/download/alera/Alera-Final-Link-Kit.zip") -join '').Trim()
+            $download = ((Invoke-FileServerCommand "curl -sS --max-time 8 -o /dev/null -w '%{http_code}' $HealthBaseUrl$DownloadRoute/Alera-Final-Link-Kit.zip") -join '').Trim()
             if ($download -ne '302') { throw "Protected download route HTTP status: $download" }
             Write-Host "File server: running; login HTTP $login; protected download HTTP $download; container SHA256 $ExpectedHash"
             return
@@ -465,6 +465,18 @@ if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:RepoRoot = (Resolve-Path -LiteralPath (Join-Path $scriptDir '..\..')).Path
+. (Join-Path $scriptDir 'local_publish_config.ps1')
+if ($VerifyPublishedOnly -and $NoPublish) { throw 'VerifyPublishedOnly and NoPublish are mutually exclusive.' }
+if (-not $NoPublish) {
+    $config=Get-ReleasePublishConfig -RepoRoot $script:RepoRoot -Overrides @{remoteHost=$RemoteHost;remoteDirectory=$RemoteDirectory;containerName=$ContainerName}
+    $RemoteHost=$config.remoteHost
+    $RemoteDirectory=$config.remoteDirectory
+    $ContainerName=$config.containerName
+    $ContainerDirectory=$config.containerDirectory
+    $HealthBaseUrl=$config.healthBaseUrl
+    $LoginRoute=$config.loginRoute
+    $DownloadRoute=$config.downloadRoute
+}
 if ($LocalArchivePath) {
     if (-not $NoPublish -or -not $ExpectedCommit -or -not $ExpectedVersion -or $UseCurrentWorktree -or $VerifyPublishedOnly) { throw 'Local artifact export requires pinned build-only mode.' }
     $LocalArchivePath = [IO.Path]::GetFullPath($LocalArchivePath)

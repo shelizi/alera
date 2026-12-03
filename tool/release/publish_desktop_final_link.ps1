@@ -7,6 +7,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $PSScriptRoot 'desktop_final_link_artifacts.ps1')
+. (Join-Path $PSScriptRoot 'local_publish_config.ps1')
 function Invoke-ReleaseChild([string]$Script,[string[]]$Arguments){
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @Arguments
     if($LASTEXITCODE -ne 0){throw "$Script failed ($LASTEXITCODE). Existing validated artifacts are retained."}
@@ -20,7 +21,7 @@ function Invoke-Remote([string]$Command){
     $previous=$ErrorActionPreference
     $ErrorActionPreference='Continue'
     try{
-        $output=@(& ssh.exe neo-ai $Command)
+        $output=@(& ssh.exe $PublishConfig.remoteHost $Command)
         $code=$LASTEXITCODE
     }finally{$ErrorActionPreference=$previous}
     if($code -ne 0){throw "Remote desktop release operation failed ($code)."}
@@ -28,7 +29,7 @@ function Invoke-Remote([string]$Command){
 }
 function Publish-DesktopBundle([string]$Zip,[string]$Name,[string]$Sha){
     if($Name -notmatch '^Alera-Desktop-Final-Link-Kit-v\d+\.\d+\.\d+-build\d+-[a-f0-9]{12}\.zip$' -or $Sha -notmatch '^[a-f0-9]{64}$'){throw 'Invalid combined archive identity'}
-    $root='/opt/running/fileServer/uploads/alera'
+    $root=$PublishConfig.remoteDirectory
     $stable="$root/$Name"
     $stage="$root/.$Name.uploading-$Sha"
     $pattern='^'+[regex]::Escape($Sha)+'\s'
@@ -43,7 +44,7 @@ function Publish-DesktopBundle([string]$Zip,[string]$Name,[string]$Sha){
             $reuse=(Invoke-Remote "timeout 180s sha256sum '$stage'") -match $pattern
         }elseif($stageState -ne 'ABSENT'){throw 'Invalid remote staging path.'}
         if(-not $reuse){
-            & scp.exe $Zip "neo-ai:$stage"
+            & scp.exe $Zip "$($PublishConfig.remoteHost):$stage"
             if($LASTEXITCODE -ne 0){throw 'Desktop bundle upload failed.'}
         }else{Write-Host 'Reusing exact remote staged desktop bundle.'}
         $validated=Invoke-Remote "timeout 180s sha256sum '$stage' && timeout 240s unzip -t '$stage' >/dev/null && echo ZIP_OK"
@@ -53,12 +54,12 @@ function Publish-DesktopBundle([string]$Zip,[string]$Name,[string]$Sha){
     }else{throw 'Invalid combined destination.'}
     $published=Invoke-Remote "timeout 180s sha256sum '$stable' && timeout 240s unzip -t '$stable' >/dev/null && echo ZIP_OK"
     if($published -notmatch $pattern -or $published -notmatch 'ZIP_OK'){throw 'Published combined archive verification failed.'}
-    $server=Invoke-Remote "timeout 10s docker inspect --format '{{.State.Status}}' file-server"
+    $server=Invoke-Remote "timeout 10s docker inspect --format '{{.State.Status}}' $($PublishConfig.containerName)"
     if($server -ne 'running'){throw 'Bundle is present, but file-server is not running. No automatic restart.'}
-    $container=Invoke-Remote "timeout 180s docker exec file-server sha256sum '/app/uploads/alera/$Name'"
+    $container=Invoke-Remote "timeout 180s docker exec $($PublishConfig.containerName) sha256sum '$($PublishConfig.containerDirectory)/$Name'"
     if($container -notmatch $pattern){throw 'Container-visible desktop bundle hash mismatch.'}
-    $login=Invoke-Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login"
-    $download=Invoke-Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/download/alera/$Name"
+    $login=Invoke-Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' $($PublishConfig.healthBaseUrl)$($PublishConfig.loginRoute)"
+    $download=Invoke-Remote "curl -sS --max-time 10 -o /dev/null -w '%{http_code}' $($PublishConfig.healthBaseUrl)$($PublishConfig.downloadRoute)/$Name"
     if($login -ne '200' -or $download -ne '302'){throw "File-server route check failed: login=$login download=$download"}
     Write-Host "DESKTOP_PUBLICATION_OK version=$ExpectedVersion source=$ExpectedCommit sha256=$Sha ZIP_OK login=$login download=$download name=$Name"
 }
@@ -69,6 +70,7 @@ if($LASTEXITCODE -ne 0 -or $branch -ne 'main'){throw 'Run from local main.'}
 if($LASTEXITCODE -ne 0){throw 'Desktop release commit must belong to main history.'}
 $pub=(& git.exe -C $repo show "$($ExpectedCommit):pubspec.yaml") -join [Environment]::NewLine
 if($LASTEXITCODE -ne 0 -or $pub -notmatch ('(?m)^version: '+[regex]::Escape($ExpectedVersion)+'\r?$')){throw 'Desktop release version does not match the pinned commit.'}
+$PublishConfig=Get-ReleasePublishConfig -RepoRoot $repo
 $short=$ExpectedCommit.Substring(0,12)
 $root=Join-Path $repo ".worktrees\desktop-final-link-releases\$short"
 $lockPath=Join-Path $repo 'build\desktop-final-link.lock'

@@ -97,6 +97,7 @@ $fn=$ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDe
 . ([scriptblock]::Create($fn.Extent.Text))
 $ExpectedCommit=$commit
 $ExpectedVersion=$version
+$PublishConfig=[pscustomobject]@{remoteHost='release-host.example.invalid';remoteDirectory='/srv/releases';containerName='release-service';containerDirectory='/srv/served';healthBaseUrl='http://127.0.0.1:8080';loginRoute='/login';downloadRoute='/download/releases'}
 $script:remoteAnswers=@()
 $script:remoteCalls=@()
 function Invoke-Remote([string]$Command){
