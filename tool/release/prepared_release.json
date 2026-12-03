@@ -1,13 +1,13 @@
 {
     "schemaVersion":  1,
-    "sourceSha":  "0ef6c614276ec946091752fa95b455e70cbc3f42",
+    "sourceSha":  "e4d32410a7aa815dadb4848c415696491d75a0ef",
     "channel":  "stable",
     "desktop":  {
                     "shouldRelease":  true,
-                    "artifactVersion":  "0.91.48",
-                    "releaseVersion":  "0.91.48",
-                    "buildNumber":  341,
-                    "tag":  "v0.91.48",
+                    "artifactVersion":  "0.91.49",
+                    "releaseVersion":  "0.91.49",
+                    "buildNumber":  342,
+                    "tag":  "v0.91.49",
                     "previousTag":  "v0.91.47"
                 },
     "mobile":  {
