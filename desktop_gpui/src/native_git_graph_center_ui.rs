@@ -513,7 +513,7 @@ impl Workbench {
             self.git_center_graph_scroll
                 .scroll_to_item(0, gpui::ScrollStrategy::Top);
         }
-        let (prepared,graph_indices)=self.prepared_git_graph_for_filter(&filter_text,full_search);
+        let (prepared,graph_indices,projection)=self.prepared_git_graph_for_filter(&filter_text,full_search);
         let topology_error = prepared
             .as_ref()
             .and_then(|graph| graph.topology_error.clone());
@@ -610,7 +610,8 @@ impl Workbench {
         // scope. Only show a status message here when it adds information.
         // A narrow/merged toolbar must not hide loading and limit warnings.
         let status = if loading {
-            "Loading Git history…".to_owned()
+            if prepared.is_some(){"Refreshing Git history · previous snapshot (read-only)".into()}
+            else{"Loading Git history…".into()}
         } else if let Some(history)=self.git_history.as_ref(){
             if history.scan_limit_reached {"Scan limit reached".into()}
             else if history.truncated && !more {"History memory limit reached".into()}
@@ -628,27 +629,34 @@ impl Workbench {
 
         let range_hint=self.render_graph_range_hint(cx);
         let graph_lane_count = prepared.as_ref().map_or(1, |graph| graph.lane_count.max(1));
-        let geometry=native_git_graph_rows_ui::GraphRowGeometry::new(pane_width,graph_lane_count,false);
-        let working_boundary=self.render_graph_working_boundary(&filter_text,graph_lane_count,geometry.pitch,false,cx);
-        let boundaries=if loading {Vec::new()} else {self.git_history.as_ref().map(|history|history.tracking_boundaries(&self.git_history_options,&filter_text)).unwrap_or_default()};
-        let graph_view = prepared.map(|graph| {
-            let projection=GraphViewportProjection::new(Arc::clone(&graph_indices),&graph,boundaries);
+        let mut geometry=native_git_graph_rows_ui::GraphRowGeometry::new(pane_width,graph_lane_count,false);
+        let fit=geometry.rail;
+        let dense_controls=graph_lane_count>12 && !full_search && topology_error.is_none();
+        if dense_controls{
+            geometry.rail=self.git_graph_rail_navigation.viewport(graph_lane_count,fit);
+        }
+        let rail_navigation=dense_controls.then(||self.render_dense_rail_controls(graph_lane_count,fit,cx));
+        let working_boundary=self.render_graph_working_boundary(&filter_text,geometry.rail,false,cx);
+        let graph_view = prepared.zip(projection).map(|(graph,projection)| {
             let entry_count=projection.len();
             let lane_count = graph.lane_count;
             gpui::uniform_list(
                 "git-center-graph-virtual-commits",
                 entry_count + usize::from(more),
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                    let Some(interactive)=this.graph_viewport_interaction(&graph,&projection)else{
+                        return range.map(|_|div().h(px(28.)).w_full().into_any_element()).collect();
+                    };
                     let show_more = more && range.contains(&entry_count);
                     let mut rows=projection.viewport(range).filter_map(|entry|match entry {
-                        GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|this.render_git_graph_viewport_row(index,row,lane_count,geometry,cx)),
-                        GraphViewportEntry::Boundary{anchor,boundary}=>graph.rows.get(anchor).map(|row|this.render_graph_tracking_boundary(boundary,row.topology.clone(),lane_count,geometry.pitch,false,cx)),
+                        GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|this.render_git_graph_viewport_row(index,row,lane_count,geometry,interactive,cx)),
+                        GraphViewportEntry::Boundary{anchor,boundary}=>graph.rows.get(anchor).map(|row|this.render_graph_tracking_boundary(boundary,row.topology.clone(),geometry.rail,false,interactive,cx)),
                     })
                         .collect::<Vec<_>>();
                     if show_more {
                         rows.push(div().id("git-center-load-older-row").h(px(28.)).w_full().flex().items_center().justify_center()
-                            .child(native_components::compact_action("git-center-load-older", "Load older commits…", true)
-                                .on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx))))
+                            .child(native_components::compact_action("git-center-load-older", "Load older commits…", interactive)
+                                .when(interactive,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx)))))
                             .into_any_element());
                     }
                     rows
@@ -878,14 +886,12 @@ impl Workbench {
                 pane.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(
                     if full_search {
                         "Sparse search matches: parent rails are intentionally hidden".into()
-                    } else {
-                        format!(
-                            "Graph topology unavailable: {}",
-                            topology_error.unwrap_or_default()
-                        )
-                    },
+                    } else if let Some(error)=topology_error {
+                        format!("Graph topology unavailable: {error}")
+                    } else {String::new()},
                 ))
             })
+            .when_some(rail_navigation.filter(|_|show_history),|pane,controls|pane.child(controls))
             .when(show_history, |root| root.child(
                 div()
                     .id("git-center-graph-scroll")
@@ -908,6 +914,62 @@ impl Workbench {
                     }),
             ))
             .when_some(compare_panel, |pane, comparison| pane.child(comparison))
+            .into_any_element()
+    }
+}
+
+impl Workbench{
+    fn render_dense_rail_controls(&self,lanes:usize,fit:native_git_graph_ui::GraphRailViewport,cx:&mut Context<Self>)->gpui::AnyElement{
+        let navigation=self.git_graph_rail_navigation;
+        let rail=navigation.viewport(lanes,fit);
+        let (first,last)=rail.visible_range(lanes);
+        let generation=self.workspace_generation;
+        let request=self.installed_graph_request();
+        let current=move |view:&Workbench|view.workspace_generation==generation
+            && view.installed_graph_request()==request
+            && view.git_graph_render_cache.as_ref().is_some_and(|cache|cache.prepared.lane_count==lanes);
+        let fit_button=native_components::compact_action("git-rail-fit","Fit",!navigation.is_fit())
+            .tooltip("Fit all graph lanes")
+            .on_click(cx.listener(move |view,_,_,cx|{
+                if current(view){view.git_graph_rail_navigation=Default::default();cx.notify();}
+            }));
+        let zoom_out=native_components::compact_action("git-rail-zoom-out","-",!navigation.is_fit())
+            .tooltip("Reduce graph lane spacing")
+            .on_click(cx.listener(move |view,_,_,cx|{
+                if current(view){view.git_graph_rail_navigation=view.git_graph_rail_navigation.zoom(lanes,fit,false);cx.notify();}
+            }));
+        let zoom_in=native_components::compact_action("git-rail-zoom-in","+",navigation.can_zoom_in(lanes,fit))
+            .tooltip("Increase graph lane spacing")
+            .on_click(cx.listener(move |view,_,_,cx|{
+                if current(view){view.git_graph_rail_navigation=view.git_graph_rail_navigation.zoom(lanes,fit,true);cx.notify();}
+            }));
+        let pan_left=native_components::compact_action("git-rail-pan-left","<",navigation.can_pan(lanes,fit,false))
+            .tooltip("Browse graph lanes to the left")
+            .on_click(cx.listener(move |view,_,_,cx|{
+                if current(view){view.git_graph_rail_navigation=view.git_graph_rail_navigation.pan(lanes,fit,false);cx.notify();}
+            }));
+        let pan_right=native_components::compact_action("git-rail-pan-right",">",navigation.can_pan(lanes,fit,true))
+            .tooltip("Browse graph lanes to the right")
+            .on_click(cx.listener(move |view,_,_,cx|{
+                if current(view){view.git_graph_rail_navigation=view.git_graph_rail_navigation.pan(lanes,fit,true);cx.notify();}
+            }));
+        let probe=|_key:&str,button:Button|{
+            #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+            if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
+                let key=_key.to_owned();
+                return div().relative().flex_shrink_0().child(button)
+                    .child(gpui::canvas(|bounds,_,_|bounds,move |bounds,_,_,_|{
+                        crate::native_git_graph_workbench_smoke::record_graph_subject(key.clone(),bounds);
+                    }).absolute().inset_0()).into_any_element();
+            }
+            button.into_any_element()
+        };
+        div().id("git-center-dense-rail-controls").h(px(30.)).flex_shrink_0().w_full().min_w_0()
+            .flex().items_center().gap_1().px_2().border_b_1().border_color(rgb(BORDER))
+            .child(probe("rail:fit",fit_button)).child(probe("rail:out",zoom_out))
+            .child(probe("rail:in",zoom_in)).child(probe("rail:left",pan_left)).child(probe("rail:right",pan_right))
+            .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED))
+                .child(format!("Lanes {first}-{last} / {lanes}")))
             .into_any_element()
     }
 }

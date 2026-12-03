@@ -3640,6 +3640,44 @@ mod tests {
     }
 
     #[test]
+    fn scoped_reviewed_checkout_never_falls_back_to_parent_even_with_same_commit_objects() {
+        let (_dir,parent,first,second)=soft_reset_fixture();
+        let nested=parent.root.join("review-scope");
+        let clone=Repository::clone(parent.root.to_str().unwrap(),&nested).unwrap();
+        assert_eq!(clone.head().unwrap().target(),Some(second));
+        drop(clone);
+        let parent_index=fs::read(parent.repo.path().join("index")).unwrap();
+        let scoped=GitActions::open_reviewed_graph_repository(&parent.root,Some("review-scope")).unwrap();
+        let source=GitGraphArchiveSource{commit_oid:first.to_string(),reference:None};
+        let plan=scoped.preview_graph_commit_operation(&source.commit_oid,GitGraphCommitOperation::Checkout).unwrap();
+        let nested_index=fs::read(scoped.repo.path().join("index")).unwrap();
+        fs::write(nested.join("a.txt"),"later dirty edit").unwrap();
+        assert!(scoped.apply_graph_commit_review(&plan,&source).is_err());
+        assert_eq!(fs::read(scoped.repo.path().join("index")).unwrap(),nested_index);
+        assert_eq!(fs::read_to_string(nested.join("a.txt")).unwrap(),"later dirty edit");
+        fs::write(nested.join("a.txt"),"after").unwrap();
+        drop(scoped);
+        // Both repositories contain the same commit OIDs. Discovery from
+        // the selected folder alone is insufficient to authorize writes.
+        let retired=nested.join("retired-git");
+        fs::rename(nested.join(".git"),&retired).unwrap();
+        assert!(GitActions::open_reviewed_graph_repository(&parent.root,Some("review-scope")).is_err());
+        assert_eq!(parent.repo.head().unwrap().target(),Some(second));
+        assert_eq!(fs::read(parent.repo.path().join("index")).unwrap(),parent_index);
+        fs::rename(&retired,nested.join(".git")).unwrap();
+        let scoped=GitActions::open_reviewed_graph_repository(&parent.root,Some("review-scope")).unwrap();
+        scoped.apply_graph_commit_review(&plan,&source).unwrap();
+        assert_eq!(scoped.repo.head().unwrap().target(),Some(first));
+        assert!(scoped.repo.head_detached().unwrap());
+        assert_eq!(scoped.repo.refname_to_id(&format!("refs/alera/native-checkout-backup/{second}")).unwrap(),second);
+        assert_eq!(fs::read_to_string(nested.join("a.txt")).unwrap(),"before");
+        assert_eq!(parent.repo.head().unwrap().target(),Some(second));
+        assert_eq!(fs::read(parent.repo.path().join("index")).unwrap(),parent_index);
+        assert_eq!(fs::read_to_string(parent.root.join("a.txt")).unwrap(),"after");
+        assert!(parent.repo.find_reference(&format!("refs/alera/native-checkout-backup/{second}")).is_err());
+    }
+
+    #[test]
     fn graph_commit_checkout_detaches_exact_reviewed_commit_and_keeps_branch() {
         let (_dir, actions, first, second) = soft_reset_fixture();
         let plan = actions.preview_graph_commit_operation(&first.to_string(), GitGraphCommitOperation::Checkout).unwrap();

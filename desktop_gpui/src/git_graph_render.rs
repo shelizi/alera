@@ -2,18 +2,18 @@
 //! Build topology once per history snapshot, then draw only visible rows.
 //! Searching retains full-history lane positions to avoid fabricated edges.
 
-use crate::git_graph_layout::{layout_git_graph, GraphCommit, GraphLaneRow};
-use crate::git_graph_search::GitGraphSearch;
+use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommit, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError};
+use crate::git_graph_search::{GitGraphSearch,NormalizedCommitSearch};
 use crate::git_history::{
     GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, GitGraphBoundary, MAX_HISTORY_PAGE,
 };
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 #[derive(Debug, Clone)]
 pub struct PreparedGitGraphRow {
     pub commit: GitCommitRow,
     pub labels: Vec<String>,
-    pub topology: Option<GraphLaneRow>,
+    pub topology: Option<Arc<GraphLaneRow>>,
     pub is_head: bool,
 }
 
@@ -58,6 +58,59 @@ impl GraphViewportProjection {
         self.indices.get(position.checked_sub(offset)?).copied().map(GraphViewportEntry::Commit)
     }
 
+    /// Map a real commit's identity (not its old display ordinal) through
+    /// filtering and the optional two tracking insertions.
+    pub fn commit_position(&self,graph:&PreparedGitGraph,oid:&str)->Option<usize>{
+        self.viewport(0..self.len()).position(|entry|match entry{
+            GraphViewportEntry::Commit(index)=>graph.rows.get(index).is_some_and(|row|row.commit.oid==oid),
+            GraphViewportEntry::Boundary{..}=>false,
+        })
+    }
+
+    fn real_oid<'a>(&self,graph:&'a PreparedGitGraph,position:usize)->Option<&'a str>{
+        let index=match self.entry(position)?{
+            GraphViewportEntry::Commit(index)=>index,
+            GraphViewportEntry::Boundary{anchor,..}=>anchor,
+        };
+        graph.rows.get(index).map(|row|row.commit.oid.as_str())
+    }
+
+    /// Preserve the exact displayed row across a replacement history page.
+    /// Tracking markers match by kind and anchor OID. If a marker disappears,
+    /// use its real commit. If a commit disappears (rewrite, truncation, etc.),
+    /// prefer the closest surviving old commit, older on equal distance.
+    /// Linear in the page size even when no old commit survives.
+    pub fn remap_reading_position(
+        &self,previous:&Self,previous_graph:&PreparedGitGraph,
+        graph:&PreparedGitGraph,old_position:usize,
+    )->Option<usize>{
+        let old_position=old_position.min(previous.len().checked_sub(1)?);
+        let oid=previous.real_oid(previous_graph,old_position)?;
+        if let Some(GraphViewportEntry::Boundary{boundary,..})=previous.entry(old_position){
+            if let Some((position,_,_))=self.insertions.iter().find(|(_,_,marker)|
+                marker.kind==boundary.kind && marker.anchor_oid==oid){
+                return Some(*position);
+            }
+        }
+        if let Some(position)=self.commit_position(graph,oid){return Some(position);}
+        // Build a borrowed lookup only on the uncommon missing-anchor path.
+        // Do not repeatedly scan the replacement page for each old neighbor.
+        let positions:std::collections::HashMap<&str,usize>=self.viewport(0..self.len())
+            .enumerate().filter_map(|(position,entry)|match entry{
+                GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|(row.commit.oid.as_str(),position)),
+                GraphViewportEntry::Boundary{..}=>None,
+            }).collect();
+        for distance in 1..previous.len(){
+            for candidate in [old_position.checked_add(distance),old_position.checked_sub(distance)].into_iter().flatten(){
+                if let Some(position)=previous.real_oid(previous_graph,candidate)
+                    .and_then(|oid|positions.get(oid)){
+                    return Some(*position);
+                }
+            }
+        }
+        None
+    }
+
     /// Map only GPUI's requested viewport. In the ordinary no-boundary
     /// case the projection retains the original shared index allocation.
     pub fn viewport(&self,range:Range<usize>)->impl Iterator<Item=GraphViewportEntry<'_>> {
@@ -67,11 +120,65 @@ impl GraphViewportProjection {
     }
 }
 
+/// Extra lowercase search data is capped independently of the topology.
+const MAX_NORMALIZED_SEARCH_BYTES:usize=8*1024*1024;
+
 #[derive(Debug, Clone)]
 pub struct PreparedGitGraph {
     pub rows: Vec<PreparedGitGraphRow>,
     pub lane_count: usize,
     pub topology_error: Option<String>,
+    normalized_search:Vec<Option<NormalizedCommitSearch>>,
+    continuation: Option<GraphLayoutContinuation>,
+}
+
+/// One page's filter state, shared by both viewports. Equivalent parsed
+/// queries reuse the same indices; only provably narrower queries may use
+/// a previous subset. Never reuse this object across history snapshots.
+#[derive(Debug)]
+pub struct GraphMatchCache {
+    key:String,
+    query:GitGraphSearch,
+    indices:Arc<Vec<usize>>,
+    all_indices:Arc<Vec<usize>>,
+    sparse:bool,
+    examined:usize,
+}
+
+impl GraphMatchCache {
+    pub fn new(graph:&PreparedGitGraph,filter:&str,sparse:bool)->Self{
+        let key=if sparse{""}else{filter.trim()};
+        let query=GitGraphSearch::parse(key);
+        let all_indices=Arc::new((0..graph.rows.len()).collect());
+        let examined=if sparse || !query.is_active(){0}else{graph.rows.len()};
+        let indices=if examined==0{Arc::clone(&all_indices)}else{Arc::new(graph.matching_indices(&query,sparse))};
+        Self{key:key.to_owned(),indices,all_indices,query,sparse,examined}
+    }
+
+    pub fn update(&mut self,graph:&PreparedGitGraph,filter:&str){
+        let key=if self.sparse{""}else{filter.trim()};
+        if self.key==key{return;}
+        let query=GitGraphSearch::parse(key);
+        self.key=key.to_owned();
+        if self.query==query{return;}
+        if !query.is_active(){
+            self.indices=Arc::clone(&self.all_indices);
+            self.examined=0;
+        }else if query.narrows(&self.query){
+            self.examined=self.indices.len();
+            self.indices=Arc::new(self.indices.iter().copied().filter(|index|graph.matches_index(*index,&query)).collect());
+        }else{
+            self.examined=graph.rows.len();
+            self.indices=Arc::new(graph.matching_indices(&query,false));
+        }
+        self.query=query;
+    }
+
+    pub fn indices(&self)->&Arc<Vec<usize>>{&self.indices}
+    pub fn all_indices(&self)->&Arc<Vec<usize>>{&self.all_indices}
+
+    /// Number of candidate rows examined by the last actual filter change.
+    pub fn examined(&self)->usize{self.examined}
 }
 
 impl PreparedGitGraph {
@@ -80,34 +187,81 @@ impl PreparedGitGraph {
         visibility: GitMergedBranchVisibility,
         sparse_search: bool,
     ) -> Self {
+        Self::new_cancellable(history, visibility, sparse_search, || false)
+            .expect("non-cancellable graph preparation")
+    }
+
+    /// Prepare the entire immutable view on the history worker. Cancellation
+    /// produces no partial projection and cannot masquerade as a topology error.
+    pub fn new_cancellable(
+        history: &GitHistorySnapshot,
+        visibility: GitMergedBranchVisibility,
+        sparse_search: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<Self> {
+        Self::new_cancellable_reusing(history, visibility, sparse_search, None, cancelled)
+    }
+
+    /// Reuse only a strictly shorter, exact display-topology prefix. Ref
+    /// labels, head, search metadata and tracking still come from the new
+    /// snapshot. A ref move, reorder, collapse change or prior error must
+    /// never attach old rails to a different graph.
+    pub fn new_cancellable_reusing(
+        history: &GitHistorySnapshot,
+        visibility: GitMergedBranchVisibility,
+        sparse_search: bool,
+        previous: Option<&PreparedGitGraph>,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<Self> {
+        if cancelled() { return None; }
         let commits = history.display_commits(visibility);
+        if cancelled() { return None; }
+        let mut reuse = previous.filter(|graph| {
+            !sparse_search
+                && graph.continuation.is_some()
+                && graph.rows.len() < commits.len()
+                && graph.rows.iter().zip(&commits).all(|(old, new)| {
+                    !cancelled() && old.commit.oid == new.oid && old.commit.parent_ids == new.parent_ids
+                })
+        });
+        if cancelled() { return None; }
         let layout = if sparse_search {
             None
         } else {
-            Some(layout_git_graph(
-                &commits
-                    .iter()
-                    .map(|row| GraphCommit {
-                        oid: row.oid.clone(),
-                        parents: row.parent_ids.clone(),
-                    })
-                    .collect::<Vec<_>>(),
+            let mut input=Vec::with_capacity(commits.len());
+            for row in &commits {
+                if cancelled() { return None; }
+                input.push(GraphCommit {oid:row.oid.clone(),parents:row.parent_ids.clone()});
+            }
+            Some(layout_git_graph_for_render_incremental(
+                &input, reuse.and_then(|graph| graph.continuation.as_ref()), &cancelled,
             ))
         };
-        let (rails, lane_count, topology_error) = match layout {
-            Some(Ok(graph)) => (Some(graph.rows), graph.max_lanes, None),
-            Some(Err(error)) => (None, 1, Some(error.message().to_owned())),
-            None => (None, 1, None),
+        if cancelled() || matches!(layout,Some(Err(GraphLayoutError::Cancelled))) { return None; }
+        let (rails, lane_count, topology_error, continuation) = match layout {
+            Some(Ok((graph, checkpoint))) => (Some(graph.rows), graph.max_lanes, None, Some(checkpoint)),
+            Some(Err(error)) => {
+                reuse = None;
+                (None, 1, Some(error.message().to_owned()), None)
+            },
+            None => (None, 1, None, None),
         };
         let head_tip = history
             .branches
             .iter()
             .find(|branch| branch.current)
             .map(|branch| branch.oid.as_str());
-        let rows = commits
-            .into_iter()
-            .enumerate()
-            .map(|(index, commit)| {
+        // Move each topology into its shared Arc once. Sidebar, central graph,
+        // and tracking rows clone only a pointer, not edges and color arrays.
+        let mut rails = rails.map(Vec::into_iter);
+        let capacity=commits.len().min(MAX_HISTORY_PAGE);
+        let mut rows=Vec::with_capacity(capacity);
+        let mut normalized_search=if sparse_search{Vec::new()}else{Vec::with_capacity(capacity)};
+        let mut remaining=MAX_NORMALIZED_SEARCH_BYTES.saturating_sub(
+            capacity.saturating_mul(std::mem::size_of::<Option<NormalizedCommitSearch>>()));
+        for (index, commit) in commits.into_iter().take(MAX_HISTORY_PAGE).enumerate() {
+                if cancelled() { return None; }
+                if !sparse_search{normalized_search.push(NormalizedCommitSearch::bounded(&commit,&mut remaining));}
                 let mut labels = commit.labels.clone();
                 labels.sort_by_key(|label| {
                     if label == &history.current {
@@ -121,20 +275,31 @@ impl PreparedGitGraph {
                     }
                 });
                 let is_head = head_tip.is_some_and(|tip| tip == commit.oid);
-                PreparedGitGraphRow {
+                let topology = match reuse.and_then(|graph| graph.rows.get(index)) {
+                    Some(old) => old.topology.clone(),
+                    None => rails.as_mut().and_then(Iterator::next).map(Arc::new),
+                };
+                rows.push(PreparedGitGraphRow {
                     commit,
                     labels,
-                    topology: rails.as_ref().and_then(|rows| rows.get(index).cloned()),
+                    topology,
                     is_head,
-                }
-            })
-            .take(MAX_HISTORY_PAGE)
-            .collect();
-        Self {
+                });
+        }
+        if cancelled() { return None; }
+        Some(Self {
             rows,
             lane_count,
             topology_error,
-        }
+            normalized_search,
+            continuation,
+        })
+    }
+
+    fn matches_index(&self,index:usize,query:&GitGraphSearch)->bool{
+        self.rows.get(index).is_some_and(|row|
+            self.normalized_search.get(index).and_then(Option::as_ref)
+                .map_or_else(||query.commit(&row.commit),|fields|fields.matches(query)))
     }
 
     /// Return original unfiltered indices; sparse matches do NOT rewire rails.
@@ -147,9 +312,7 @@ impl PreparedGitGraph {
         self.rows
             .iter()
             .enumerate()
-            .filter_map(|(index, row)| {
-                (sparse_search || query.commit(&row.commit)).then_some(index)
-            })
+            .filter_map(|(index, _)| self.matches_index(index,query).then_some(index))
             .take(MAX_HISTORY_PAGE)
             .collect()
     }
@@ -218,6 +381,133 @@ mod tests {
     }
 
     #[test]
+    fn expanding_history_reuses_exact_prefix_across_merge_and_width_changes() {
+        let mut history = fixture(512);
+        // A merge in the first page crosses the page boundary; another
+        // merge in the appended page widens the graph.
+        let parent = history.commits[140].oid.clone();
+        history.commits[12].parent_ids.push(parent);
+        history.commits[12].parents += 1;
+        let parent = history.commits[180].oid.clone();
+        history.commits[100].parent_ids.push(parent);
+        history.commits[100].parents += 1;
+        let parent = history.commits[190].oid.clone();
+        history.commits[100].parent_ids.push(parent);
+        history.commits[100].parents += 1;
+        let mut first = history.clone();
+        first.commits.truncate(96);
+        let old = PreparedGitGraph::new(&first, Visibility::ShowAll, false);
+        history.commits[0].labels.push("refs/tags/new-label".into());
+        let mut middle = history.clone();
+        middle.commits.truncate(192);
+        let expanded = PreparedGitGraph::new_cancellable_reusing(
+            &middle, Visibility::ShowAll, false, Some(&old), || false,
+        ).unwrap();
+        let complete = PreparedGitGraph::new_cancellable_reusing(
+            &history, Visibility::ShowAll, false, Some(&expanded), || false,
+        ).unwrap();
+        let rebuilt = PreparedGitGraph::new(&history, Visibility::ShowAll, false);
+        assert!(expanded.lane_count > old.lane_count);
+        assert_eq!(complete.lane_count, rebuilt.lane_count);
+        assert_eq!(complete.topology_error, None);
+        assert_eq!(complete.rows.len(), rebuilt.rows.len());
+        assert_eq!(complete.rows[0].labels, rebuilt.rows[0].labels);
+        for (index, row) in complete.rows.iter().enumerate() {
+            assert_eq!(row.topology.as_deref(), rebuilt.rows[index].topology.as_deref());
+            if index < old.rows.len() {
+                assert!(Arc::ptr_eq(row.topology.as_ref().unwrap(), old.rows[index].topology.as_ref().unwrap()));
+            }
+            if index < expanded.rows.len() {
+                assert!(Arc::ptr_eq(row.topology.as_ref().unwrap(), expanded.rows[index].topology.as_ref().unwrap()));
+            }
+        }
+        // Changed parent topology or sparse search must not reuse old rails.
+        let changed_parent = history.commits[20].oid.clone();
+        history.commits[0].parent_ids.push(changed_parent);
+        history.commits[0].parents += 1;
+        let changed = PreparedGitGraph::new_cancellable_reusing(
+            &history, Visibility::ShowAll, false, Some(&old), || false,
+        ).unwrap();
+        let fresh = PreparedGitGraph::new(&history, Visibility::ShowAll, false);
+        assert!(!Arc::ptr_eq(changed.rows[0].topology.as_ref().unwrap(), old.rows[0].topology.as_ref().unwrap()));
+        assert_eq!(changed.rows[0].topology, fresh.rows[0].topology);
+        assert!(PreparedGitGraph::new_cancellable_reusing(
+            &history, Visibility::ShowAll, false, Some(&old), || true,
+        ).is_none());
+        let sparse = PreparedGitGraph::new_cancellable_reusing(
+            &history, Visibility::ShowAll, true, Some(&old), || false,
+        ).unwrap();
+        assert!(sparse.rows.iter().all(|row| row.topology.is_none()));
+    }
+
+    #[test]
+    fn cancellable_preparation_never_publishes_partial_or_sparse_rows() {
+        let history=fixture(512);
+        for sparse in [false,true] {
+            let polls=std::cell::Cell::new(0usize);
+            assert!(PreparedGitGraph::new_cancellable(&history,Visibility::ShowAll,sparse,||{
+                polls.set(polls.get()+1);
+                polls.get()>=64
+            }).is_none());
+            assert_eq!(polls.get(),64);
+            let ready=PreparedGitGraph::new_cancellable(&history,Visibility::ShowAll,sparse,||false).unwrap();
+            assert_eq!(ready.rows.len(),512);
+            assert_eq!(ready.rows[0].topology.is_none(),sparse);
+        }
+    }
+
+    #[test]
+    fn incremental_search_matches_full_predicate_across_edits_and_scope_changes(){
+        let mut history=fixture(MAX_HISTORY_PAGE);
+        for (index,row) in history.commits.iter_mut().enumerate(){
+            if index%64==0{row.subject="NEEDLE unique 中文".into();row.author="Élodie".into();}
+            if index%173==0{row.labels.push("refs/heads/功能".into());}
+        }
+        let mut graph=PreparedGitGraph::new(&history,Visibility::ShowAll,false);
+        // Simulate a budget-exhausted row: fallback must have identical semantics.
+        graph.normalized_search[0]=None;
+        let mut cache=GraphMatchCache::new(&graph,"",false);
+        let mut samples=Vec::new();
+        for raw in ["message:n","message:needle","message:needle unique","message:needle unique 中文",
+            "MESSAGE:NEEDLE UNIQUE 中文","message:needle","author:él","author:ÉLODIE",
+            "commit:功能","commit:功能 needle","branch:","tag:","sha:commit-000","sha:",
+            "","commit:ALERA","commit:alera tester","commit:tester","commit:missing","commit:missing token",""]
+        {
+            let query=GitGraphSearch::parse(raw);
+            let expected=graph.rows.iter().enumerate().filter_map(|(i,row)|query.commit(&row.commit).then_some(i)).collect::<Vec<_>>();
+            cache.update(&graph,raw);
+            assert_eq!(cache.indices().as_ref(),&expected,"{raw}");
+            samples.push((raw,cache.examined()));
+        }
+        cache.update(&graph,"message:needle");
+        let prior=cache.indices().len();
+        assert!(prior<MAX_HISTORY_PAGE);
+        cache.update(&graph,"message:needle unique");
+        assert_eq!(cache.examined(),prior);
+        let same=cache.indices().clone();
+        cache.update(&graph," MESSAGE:NEEDLE  UNIQUE ");
+        assert!(Arc::ptr_eq(&same,cache.indices()));
+        cache.update(&graph,"message:needle");
+        assert_eq!(cache.examined(),MAX_HISTORY_PAGE);
+        cache.update(&graph,"");
+        assert_eq!(cache.examined(),0);
+        assert_eq!(cache.indices().len(),MAX_HISTORY_PAGE);
+        println!("GRAPH_SEARCH_CANDIDATES rows={} narrow={} samples={:?}",MAX_HISTORY_PAGE,prior,samples);
+    }
+
+    #[test]
+    fn sparse_search_needs_no_normalized_index_and_reuses_all_matches(){
+        let graph=PreparedGitGraph::new(&fixture(512),Visibility::ShowAll,true);
+        assert!(graph.normalized_search.is_empty());
+        let mut cache=GraphMatchCache::new(&graph,"needle",true);
+        let first=cache.indices().clone();
+        cache.update(&graph,"branch:missing");
+        assert!(Arc::ptr_eq(&first,cache.indices()));
+        assert_eq!(first.len(),512);
+        assert_eq!(cache.examined(),0);
+    }
+
+    #[test]
     fn complete_512_commit_page_retains_original_parent_lanes() {
         let prepared = PreparedGitGraph::new(&fixture(512), Visibility::ShowAll, false);
         assert_eq!(prepared.rows.len(), 512);
@@ -265,6 +555,53 @@ mod tests {
     }
 
     #[test]
+    fn reading_position_remaps_inserted_commits_filters_and_tracking_boundaries(){
+        use crate::git_history::GitGraphBoundaryKind;
+        let before=PreparedGitGraph::new(&fixture(32),Visibility::ShowAll,false);
+        let after=PreparedGitGraph::new(&fixture(35),Visibility::ShowAll,false);
+        let all=|graph:&PreparedGitGraph|Arc::new((0..graph.rows.len()).collect());
+        let marker=|graph:&PreparedGitGraph,index:usize,kind|GitGraphBoundary{
+            kind,anchor_oid:graph.rows[index].commit.oid.clone(),count:1,reference:"origin/main".into(),
+        };
+        let old=GraphViewportProjection::new(all(&before),&before,vec![marker(&before,10,GitGraphBoundaryKind::Incoming)]);
+        let new=GraphViewportProjection::new(all(&after),&after,vec![
+            marker(&after,0,GitGraphBoundaryKind::Outgoing),
+            marker(&after,13,GitGraphBoundaryKind::Incoming),
+        ]);
+        assert_eq!(new.remap_reading_position(&old,&before,&after,10),Some(14));
+        assert_eq!(new.remap_reading_position(&old,&before,&after,11),Some(15));
+        assert_eq!(new.remap_reading_position(&old,&before,&after,20),Some(24));
+        let no_markers=GraphViewportProjection::new(all(&after),&after,vec![]);
+        assert_eq!(no_markers.remap_reading_position(&old,&before,&after,10),Some(13));
+        // Anchor filtered out; older neighbor wins over equally near newer one.
+        let filtered=GraphViewportProjection::new(Arc::new(vec![12,14]),&after,vec![]);
+        assert_eq!(filtered.remap_reading_position(&old,&before,&after,11),Some(1));
+        let empty=GraphViewportProjection::new(Arc::new(vec![]),&after,vec![]);
+        assert_eq!(empty.remap_reading_position(&old,&before,&after,11),None);
+        let unrelated=GraphViewportProjection::new(Arc::new(vec![0,1,2]),&after,vec![]);
+        assert_eq!(unrelated.remap_reading_position(&old,&before,&after,11),None);
+        // Old scroll position can include the trailing Load Older control.
+        assert_eq!(no_markers.remap_reading_position(&old,&before,&after,old.len()),Some(34));
+        let empty_old=GraphViewportProjection::new(Arc::new(vec![]),&before,vec![]);
+        assert_eq!(new.remap_reading_position(&empty_old,&before,&after,0),None);
+    }
+
+    #[test]
+    fn reading_position_fallback_is_bounded_on_large_rewritten_page(){
+        let mut rewritten=fixture(MAX_HISTORY_PAGE);
+        for row in &mut rewritten.commits{
+            row.oid=format!("rewrite-{}",row.oid);
+            for parent in &mut row.parent_ids{*parent=format!("rewrite-{parent}");}
+        }
+        let before=PreparedGitGraph::new(&fixture(MAX_HISTORY_PAGE),Visibility::ShowAll,false);
+        let after=PreparedGitGraph::new(&rewritten,Visibility::ShowAll,false);
+        let indices=Arc::new((0..MAX_HISTORY_PAGE).collect::<Vec<_>>());
+        let old=GraphViewportProjection::new(indices.clone(),&before,vec![]);
+        let new=GraphViewportProjection::new(indices,&after,vec![]);
+        assert_eq!(new.remap_reading_position(&old,&before,&after,4096),None);
+    }
+
+    #[test]
     fn tracking_projection_keeps_shared_large_page_and_materializes_only_viewport() {
         use crate::git_history::GitGraphBoundaryKind;
         let graph=PreparedGitGraph::new(&fixture(MAX_HISTORY_PAGE),Visibility::ShowAll,false);
@@ -299,7 +636,8 @@ mod tests {
         let center = include_str!("native_git_graph_center_ui.rs");
         assert!(center.contains("gpui::uniform_list("));
         assert!(center.contains("projection.viewport(range)"));
-        assert!(center.contains("GraphViewportProjection::new"));
+                assert!(!center.contains("GraphViewportProjection::new"));
+        assert!(center.contains("prepared.zip(projection)"));
         assert!(!center.contains(".children(rows)"));
         let rows = include_str!("native_git_graph_rows_ui.rs");
         assert!(rows.contains("graph_lane_with_density"));

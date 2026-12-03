@@ -5,6 +5,9 @@ use gpui::{canvas, point, prelude::*, px, rgb, IntoElement, PathBuilder, Pixels,
 
 const PITCH: f32 = 16.0;
 const COMPACT_PITCH: f32 = 12.0;
+const REGULAR_LANE_COUNT: usize = 12;
+const MIN_DENSE_PITCH: f32 = 0.5;
+use std::sync::Arc;
 // Match Classic GitHistoryGraphPainter.laneHeight and its 28px commit rows.
 const HEIGHT: f32 = 28.0;
 const RAIL_BLEED: f32 = 1.0;
@@ -34,8 +37,9 @@ fn stroke(
     end: Point<Pixels>,
     control_a: Option<Point<Pixels>>,
     control_b: Option<Point<Pixels>>,
+    pitch: f32,
 ) {
-    let mut builder = PathBuilder::stroke(px(1.5));
+    let mut builder = PathBuilder::stroke(px(rail_stroke_width(pitch)));
     builder.move_to(start);
     if let (Some(a), Some(b)) = (control_a, control_b) {
         builder.cubic_bezier_to(end, a, b);
@@ -70,6 +74,10 @@ fn circle(window: &mut Window, center: Point<Pixels>, radius: f32, color: gpui::
     }
 }
 
+fn rail_stroke_width(pitch: f32) -> f32 {
+    (pitch * 0.25).clamp(0.125, 1.5)
+}
+
 fn node_scale(pitch: f32) -> f32 {
     (pitch / PITCH).clamp(0.0, 1.0)
 }
@@ -83,12 +91,94 @@ pub(super) fn center_graph_lane_width(columns:usize,pitch:f32)->f32 {
     graph_lane_width(columns.max(1),pitch)
 }
 
+/// Fixed-width window into an immutable lane layout. Zoom affects only the
+/// lane pitch, never the subject/metadata width or vertical row heights.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct GraphRailViewport {
+    pub pitch:f32,
+    pub width:f32,
+    pub offset:f32,
+}
+
+impl GraphRailViewport {
+    pub(super) fn fit(lanes:usize,pitch:f32)->Self{
+        Self{pitch,width:center_graph_lane_width(lanes,pitch),offset:0.}
+    }
+
+    fn max_offset(self,lanes:usize)->f32{
+        (center_graph_lane_width(lanes,self.pitch)-self.width).max(0.)
+    }
+
+    fn contains_span(self,from:usize,to:usize)->bool{
+        // Every route control point lies within its endpoint X hull.
+        // Retain a margin for node radii and antialiasing at the clip edges.
+        let left=self.pitch*(from.min(to) as f32+1.);
+        let right=self.pitch*(from.max(to) as f32+1.);
+        right+12.>=self.offset && left-12.<=self.offset+self.width
+    }
+
+    pub(super) fn visible_range(self,lanes:usize)->(usize,usize){
+        let lanes=lanes.clamp(1,MAX_GRAPH_LANES);
+        let start=((self.offset/self.pitch).ceil() as usize).clamp(1,lanes);
+        let end=(((self.offset+self.width)/self.pitch).floor() as usize).clamp(start,lanes);
+        (start,end)
+    }
+}
+
+#[derive(Clone,Copy,Debug,Default,PartialEq)]
+pub(super) struct DenseRailNavigation{
+    detail_pitch:f32,
+    left_lane:f32,
+}
+
+impl DenseRailNavigation{
+    pub(super) fn viewport(self,lanes:usize,fit:GraphRailViewport)->GraphRailViewport{
+        if lanes<=REGULAR_LANE_COUNT{return fit;}
+        let pitch=fit.pitch.max(self.detail_pitch).min(PITCH);
+        let mut view=GraphRailViewport{pitch,width:fit.width,offset:0.};
+        view.offset=(self.left_lane*pitch).clamp(0.,view.max_offset(lanes));
+        view
+    }
+
+    pub(super) fn is_fit(self)->bool{self.detail_pitch==0.}
+
+    pub(super) fn can_zoom_in(self,lanes:usize,fit:GraphRailViewport)->bool{
+        self.viewport(lanes,fit).pitch+0.01<PITCH
+    }
+
+    pub(super) fn zoom(self,lanes:usize,fit:GraphRailViewport,increase:bool)->Self{
+        let current=self.viewport(lanes,fit);
+        let detail=if increase{
+            [4.,8.,12.,16.].into_iter().find(|pitch|*pitch>current.pitch+0.01).unwrap_or(PITCH)
+        }else{
+            [16.,12.,8.,4.].into_iter().find(|pitch|*pitch<current.pitch-0.01 && *pitch>fit.pitch+0.01).unwrap_or(0.)
+        };
+        if detail==0.{return Self::default();}
+        // Preserve the visible left lane when changing zoom. Normalize the
+        // effective clamp first so resizing cannot leave an invisible pan.
+        Self{detail_pitch:detail,left_lane:current.offset/current.pitch}
+    }
+
+    pub(super) fn can_pan(self,lanes:usize,fit:GraphRailViewport,right:bool)->bool{
+        let view=self.viewport(lanes,fit);
+        if right{view.offset+0.01<view.max_offset(lanes)}else{view.offset>0.01}
+    }
+
+    pub(super) fn pan(self,lanes:usize,fit:GraphRailViewport,right:bool)->Self{
+        let view=self.viewport(lanes,fit);
+        let step=(view.width*0.75).max(view.pitch);
+        let offset=(view.offset+if right{step}else{-step}).clamp(0.,view.max_offset(lanes));
+        Self{left_lane:offset/view.pitch,..self}
+    }
+}
+
 /// Preserve every computed lane, compressing spacing only when a narrow
 /// pane cannot reserve enough room for the commit subject and Ref overflow.
 pub(super) fn graph_lane_pitch(columns:usize,compact:bool,available:f32)->f32 {
     let preferred=if compact{COMPACT_PITCH}else{PITCH};
+    let floor=if columns>REGULAR_LANE_COUNT { MIN_DENSE_PITCH } else { 6.0 };
     let columns=(columns.clamp(1,MAX_GRAPH_LANES)+1) as f32;
-    preferred.min((available/columns).max(6.0))
+    preferred.min((available/columns).max(floor))
 }
 
 // The sidebar has variable-height rows when commit text and labels wrap.
@@ -132,9 +222,9 @@ struct RailRoute {
 }
 
 impl RailRoute {
-    fn builder(self, origin: Point<Pixels>) -> PathBuilder {
+    fn builder(self, origin: Point<Pixels>, pitch: f32) -> PathBuilder {
         let at = |p: RailPoint| point(origin.x + px(p.0), origin.y + px(p.1));
-        let mut builder = PathBuilder::stroke(px(1.5));
+        let mut builder = PathBuilder::stroke(px(rail_stroke_width(pitch)));
         builder.move_to(at(self.start));
         for segment in self.segments.into_iter().flatten() {
             match segment {
@@ -214,7 +304,7 @@ fn rail_route(edge: &GraphEdge, node_lane: usize, pitch: f32, y: RailY) -> RailR
 fn paint_rail_edge(window: &mut Window, origin: Point<Pixels>, edge: &GraphEdge, row: &GraphLaneRow, pitch: f32, y: RailY) {
     // The destination palette is stable even when a pending lane shifts.
     let color = row.lane_colors_after.get(edge.to_lane).copied().unwrap_or(row.node_color);
-    if let Ok(path) = rail_route(edge, row.node_lane, pitch, y).builder(origin).build() {
+    if let Ok(path) = rail_route(edge, row.node_lane, pitch, y).builder(origin,pitch).build() {
         window.paint_path(path, rgb(lane_color(color)));
     }
 }
@@ -237,10 +327,28 @@ mod compact_layout_tests {
 
     #[test]
     fn compact_twelve_lanes_preserve_all_columns_in_logical_pixels() {
-        assert_eq!(graph_lane_width(MAX_GRAPH_LANES, PITCH), 208.0);
-        assert_eq!(graph_lane_width(MAX_GRAPH_LANES, COMPACT_PITCH), 156.0);
+        assert_eq!(graph_lane_width(12, PITCH), 208.0);
+        assert_eq!(graph_lane_width(12, COMPACT_PITCH), 156.0);
         assert_eq!(graph_lane_width(1, COMPACT_PITCH), 24.0);
-        assert_eq!(graph_lane_width(MAX_GRAPH_LANES + 10, COMPACT_PITCH), 156.0);
+        assert_eq!(graph_lane_width(MAX_GRAPH_LANES + 10, COMPACT_PITCH), graph_lane_width(MAX_GRAPH_LANES,COMPACT_PITCH));
+    }
+
+    #[test]
+    fn dense_graph_reserves_commit_space_and_never_drops_lanes() {
+        for lanes in [13,32,64,128] {
+            for available in [80.,160.,320.,800.,1600.] {
+                let pitch=graph_lane_pitch(lanes,true,available);
+                assert!(pitch>=MIN_DENSE_PITCH && pitch<=COMPACT_PITCH);
+                let width=graph_lane_width(lanes,pitch);
+                assert!(width<=available+0.01);
+                assert!(rail_stroke_width(pitch)<pitch);
+                assert!(10.*node_scale(pitch)<pitch);
+                let edge=GraphEdge { from_lane:lanes-1,to_lane:0,kind:GraphEdgeKind::Parent(1) };
+                let route=rail_route(&edge,lanes-1,pitch,rail_y(28.));
+                assert_eq!(route.start.0,pitch*lanes as f32);
+                assert!(route.builder(point(px(0.),px(0.)),pitch).build().is_ok());
+            }
+        }
     }
 
     #[test]
@@ -257,11 +365,14 @@ mod compact_layout_tests {
 
     #[test]
     fn classic_routes_preserve_exact_topology_and_tessellate_at_all_densities() {
-        for pitch in [6.0, 8.0, 12.0, 16.0] {
+        // Exhaustively cover regular lanes and sample distant dense lanes
+        // without expanding the old path test to hundreds of thousands.
+        let lanes=[0,1,2,3,4,5,6,7,8,9,10,11,12,31,63,127];
+        for pitch in [0.5, 1.5, 3.0, 6.0, 8.0, 12.0, 16.0] {
             for height in [28.0, 44.0] {
                 let y = rail_y(height);
-                for from_lane in 0..MAX_GRAPH_LANES {
-                    for to_lane in 0..MAX_GRAPH_LANES {
+                for from_lane in lanes {
+                    for to_lane in lanes {
                         for kind in [GraphEdgeKind::Through, GraphEdgeKind::Parent(0), GraphEdgeKind::Parent(1)] {
                             let edge = GraphEdge { from_lane, to_lane, kind };
                             let route = rail_route(&edge, (from_lane + 1) % MAX_GRAPH_LANES, pitch, y);
@@ -280,7 +391,7 @@ mod compact_layout_tests {
                                 last = to;
                             }
                             assert_eq!(last, (pitch * (to_lane as f32 + 1.0), y.bottom));
-                            assert!(route.builder(point(px(0.), px(0.))).build().is_ok());
+                            assert!(route.builder(point(px(0.), px(0.)),pitch).build().is_ok());
                         }
                     }
                 }
@@ -330,7 +441,39 @@ mod compact_layout_tests {
                 let Some(RailSegment::Cubic {a,b,to})=route.segments[1] else {panic!("missing late shift")};
                 assert!(a.1>=clear && b.1>=clear && to.1>=clear);
                 assert_eq!(to,(pitch,y.bottom));
-                assert!(route.builder(point(px(0.),px(0.))).build().is_ok());
+                assert!(route.builder(point(px(0.),px(0.)),pitch).build().is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn dense_navigation_preserves_width_and_covers_every_lane(){
+        for lanes in [13,32,64,128]{
+            for width in [80.,160.,320.,800.]{
+                let pitch=graph_lane_pitch(lanes,false,width);
+                let fit=GraphRailViewport::fit(lanes,pitch);
+                let mut nav=DenseRailNavigation::default();
+                for _ in 0..5{nav=nav.zoom(lanes,fit,true);}
+                let detail=nav.viewport(lanes,fit);
+                assert_eq!(detail.pitch,16.);
+                assert_eq!(detail.width,fit.width);
+                let mut seen=vec![false;lanes];
+                for _ in 0..256{
+                    let view=nav.viewport(lanes,fit);
+                    let (first,last)=view.visible_range(lanes);
+                    for lane in first..=last{seen[lane-1]=true;}
+                    assert!(view.offset<=view.max_offset(lanes));
+                    if !nav.can_pan(lanes,fit,true){break;}
+                    nav=nav.pan(lanes,fit,true);
+                }
+                assert!(seen.into_iter().all(|seen|seen),"{lanes} {width}");
+                let end=nav.viewport(lanes,fit);
+                assert_eq!(end.offset,end.max_offset(lanes));
+                assert!(!nav.can_pan(lanes,fit,true));
+                assert!(end.contains_span(0,lanes-1),"crossing edge must survive culling");
+                for _ in 0..5{nav=nav.zoom(lanes,fit,false);}
+                assert!(nav.is_fit());
+                assert_eq!(nav.viewport(lanes,fit),fit);
             }
         }
     }
@@ -367,35 +510,38 @@ mod compact_layout_tests {
 /// Fixed 28px vector rail for center-pane commit rows. Tighten lane spacing
 /// in narrow windows without dropping edges; geometry uses logical pixels.
 pub fn graph_lane_with_density(
-    layout: Option<GraphLaneRow>,
+    layout: Option<Arc<GraphLaneRow>>,
     max_lanes: usize,
     is_merge: bool,
     is_head: bool,
-    pitch:f32,
+    viewport:GraphRailViewport,
 ) -> impl IntoElement {
-    graph_lane_impl(layout,max_lanes,is_merge,is_head,pitch,false)
+    graph_lane_impl(layout,max_lanes,is_merge,is_head,viewport,false)
 }
 
 /// Full-height rails in the fixed 44px sidebar rows.
-pub(super) fn graph_lane_stretched_compact(layout:Option<GraphLaneRow>,lanes:usize,merge:bool,head:bool,pitch:f32)->impl IntoElement {
-    graph_lane_impl(layout,lanes,merge,head,pitch,true)
+pub(super) fn graph_lane_stretched_compact(layout:Option<Arc<GraphLaneRow>>,lanes:usize,merge:bool,head:bool,pitch:f32)->impl IntoElement {
+    graph_lane_impl(layout,lanes,merge,head,GraphRailViewport::fit(lanes,pitch),true)
 }
 
 /// Insert a non-commit tracking decoration before a real commit without
 /// changing its topology. Only already pending parent lanes pass through.
-pub(super) fn graph_tracking_lane(anchor:Option<GraphLaneRow>,max_lanes:usize,pitch:f32,incoming:bool,height:f32)->impl IntoElement {
-    let columns=max_lanes.clamp(1,MAX_GRAPH_LANES);
+pub(super) fn graph_tracking_lane(anchor:Option<Arc<GraphLaneRow>>,viewport:GraphRailViewport,incoming:bool,height:f32)->impl IntoElement {
+    let pitch=viewport.pitch;
     canvas(|bounds,_,_|bounds,move |bounds,_,window,_|{
+        let mask=rail_clip(bounds);
+        window.with_content_mask(Some(mask),|window|{
         let y=rail_y(f32::from(bounds.size.height));
-        let at=|lane:usize,y:f32|point(bounds.left()+px(pitch*(lane as f32+1.0)),bounds.top()+px(y));
+        let at=|lane:usize,y:f32|point(bounds.left()+px(pitch*(lane as f32+1.0)-viewport.offset),bounds.top()+px(y));
         if let Some(row)=anchor.as_ref(){
             for (lane,color) in row.lane_colors_before.iter().enumerate(){
-                if lane!=row.node_lane || row.has_incoming{
-                    stroke(window,lane_color(*color),at(lane,y.top),at(lane,y.bottom),None,None);
+                if (lane!=row.node_lane || row.has_incoming) && viewport.contains_span(lane,lane){
+                    stroke(window,lane_color(*color),at(lane,y.top),at(lane,y.bottom),None,None,pitch);
                 }
             }
         }
         let node=anchor.as_ref().map_or(0,|row|row.node_lane);
+        if !viewport.contains_span(node,node){return;}
         // Classic boundary marker: outer lane color, dark cutout, thin ring.
         // It is still a decoration of the existing topology, not a commit.
         let center = at(node,y.middle);
@@ -403,27 +549,38 @@ pub(super) fn graph_tracking_lane(anchor:Option<GraphLaneRow>,max_lanes:usize,pi
         let color = rgb(if incoming{REF_REMOTE_COLOR}else{REF_LOCAL_COLOR});
         circle(window,center,7.0*scale,color,None);
         circle(window,center,4.0*scale,rgb(alera_gpui_desktop::visual_tokens::BG),None);
-        circle(window,center,5.0*scale,color,Some(scale.max(0.6)));
-    }).w(px(graph_lane_width(columns,pitch))).h(px(height)).flex_shrink_0()
+        circle(window,center,5.0*scale,color,Some(rail_stroke_width(pitch)));
+        });
+    }).w(px(viewport.width)).h(px(height)).flex_shrink_0()
+}
+
+/// Clip horizontally while retaining the one-pixel vertical rail bleed.
+/// The parent virtual list still clips the entire scrollable viewport.
+fn rail_clip(bounds:gpui::Bounds<Pixels>)->gpui::ContentMask<Pixels>{
+    gpui::ContentMask{bounds:gpui::Bounds::new(
+        point(bounds.left(),bounds.top()-px(RAIL_BLEED)),
+        gpui::size(bounds.size.width,bounds.size.height+px(2.*RAIL_BLEED)),
+    )}
 }
 
 fn graph_lane_impl(
-    layout: Option<GraphLaneRow>,
-    max_lanes: usize,
+    layout: Option<Arc<GraphLaneRow>>,
+    _max_lanes: usize,
     is_merge: bool,
     is_head: bool,
-    pitch:f32,
+    viewport:GraphRailViewport,
     stretch_height: bool,
 ) -> impl IntoElement {
     // Sparse rows still occupy the same column as their neighbors.
-    let columns=max_lanes.clamp(1,MAX_GRAPH_LANES);
+    let pitch=viewport.pitch;
     let rail = canvas(
         |bounds, _, _| bounds,
         move |bounds, _, window, _| {
+            window.with_content_mask(Some(rail_clip(bounds)),|window|{
             let y = rail_y(f32::from(bounds.size.height));
             let at = |lane: usize, y: f32| {
                 point(
-                    bounds.left() + px(pitch * (lane as f32 + 1.0)),
+                    bounds.left() + px(pitch * (lane as f32 + 1.0)-viewport.offset),
                     bounds.top() + px(y),
                 )
             };
@@ -431,7 +588,7 @@ fn graph_lane_impl(
                 // Through-lanes are drawn together with their outgoing
                 // edges as a single path; separate half-strokes can crack.
                 // Only the node lane needs an independent incoming stem.
-                if row.has_incoming {
+                if row.has_incoming && viewport.contains_span(row.node_lane,row.node_lane) {
                     stroke(
                         window,
                         lane_color(row.node_color),
@@ -439,19 +596,21 @@ fn graph_lane_impl(
                         at(row.node_lane, y.middle),
                         None,
                         None,
+                        pitch,
                     );
                 }
-                let origin = point(bounds.left(), bounds.top());
-                for edge in row.edges.iter().filter(|edge| !is_additional_parent(edge)) {
+                let origin = point(bounds.left()-px(viewport.offset), bounds.top());
+                for edge in row.edges.iter().filter(|edge| !is_additional_parent(edge) && viewport.contains_span(edge.from_lane,edge.to_lane)) {
                     paint_rail_edge(window, origin, edge, row, pitch, y);
                 }
-                for edge in merge_edges_in_paint_order(row) {
+                for edge in merge_edges_in_paint_order(row).into_iter().filter(|edge|viewport.contains_span(edge.from_lane,edge.to_lane)) {
                     paint_rail_edge(window, origin, edge, row, pitch, y);
                 }
                 (row.node_lane, lane_color(row.node_color))
             } else {
                 (0, PALETTE[0])
             };
+            if !viewport.contains_span(node_lane,node_lane){return;}
             let center = at(node_lane, y.middle);
             // Classic uses a filled node, a hollow merge, and a four-layer
             // HEAD marker. Scale all radii together in compressed lanes.
@@ -460,7 +619,7 @@ fn graph_lane_impl(
             let cutout = rgb(alera_gpui_desktop::visual_tokens::BG);
             if is_head {
                 circle(window, center, 10.0 * scale, gpui::rgba(0xe0e0e029), None);
-                circle(window, center, 8.0 * scale, gpui::rgba(0xe0e0e0e6), Some(1.5));
+                circle(window, center, 8.0 * scale, gpui::rgba(0xe0e0e0e6), Some(rail_stroke_width(pitch)));
                 circle(window, center, 7.0 * scale, node_color, None);
                 circle(window, center, 4.0 * scale, cutout, None);
             } else if is_merge {
@@ -469,9 +628,10 @@ fn graph_lane_impl(
             } else {
                 circle(window, center, 4.0 * scale, node_color, None);
             }
+            });
         },
     )
-    .w(px(graph_lane_width(columns, pitch))).flex_shrink_0();
+    .w(px(viewport.width)).flex_shrink_0();
     if stretch_height {
         rail.min_h(px(HEIGHT)).into_any_element()
     } else {

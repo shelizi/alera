@@ -7,6 +7,8 @@ use crate::native_compared_file_ui::{compared_file_row_with_stats, ComparedFileA
 use std::sync::atomic::{AtomicBool as CancelFlag, Ordering as CancelOrdering};
 
 const MAX_EXPANDED_COMMITS: usize = 12;
+const MAX_CACHED_COMMITS: usize = 12;
+const MAX_CACHED_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SidebarCommitKey {
@@ -17,13 +19,21 @@ pub(super) struct SidebarCommitKey {
 }
 
 impl SidebarCommitKey {
-    fn current_in(&self, view: &Workbench) -> bool {
+    fn matches_context(&self, view: &Workbench) -> bool {
         view.git_history_sidebar_open
             && !view.git_history_loading
             && view.workspace_generation == self.generation
             && view.git_history_request == self.history_request
             && view.git_history_options.git_diff_root == self.scope
+    }
+
+    fn current_in(&self, view: &Workbench) -> bool {
+        self.matches_context(view)
             && view.git_history.as_ref().is_some_and(|history| history.commits.iter().any(|commit| commit.oid == self.oid))
+    }
+
+    fn matches_scope(&self, generation: u64, scope: Option<&str>) -> bool {
+        self.generation == generation && self.scope.as_deref() == scope
     }
 }
 
@@ -32,6 +42,30 @@ pub(super) struct SidebarCommitSnapshot {
     pub(super) root: PathBuf,
     pub(super) comparison: Arc<BranchFileComparison>,
     pub(super) stats: Arc<Vec<Option<CommitFileLineStats>>>,
+}
+
+impl SidebarCommitSnapshot {
+    /// Conservative retained-inventory budget (not the Git blob read budget).
+    fn retained_bytes(&self) -> usize {
+        let comparison = &self.comparison;
+        let paths = comparison.files.iter().flat_map(|file|[file.old_path.as_ref(), file.new_path.as_ref()]).flatten()
+            .fold(0usize, |bytes,path| bytes.saturating_add(path.capacity()));
+        let strings = [&comparison.current_branch,&comparison.selected_branch,&comparison.merge_base_oid,
+            &comparison.source_oid,&comparison.source_branch,&comparison.target_oid,&comparison.target_branch]
+            .iter().map(|s|s.capacity()).sum::<usize>();
+        std::mem::size_of::<BranchFileComparison>()
+            .saturating_add(comparison.files.capacity().saturating_mul(std::mem::size_of::<alera_gpui_desktop::git_branch_compare::ComparedFile>()))
+            .saturating_add(self.stats.capacity().saturating_mul(std::mem::size_of::<Option<CommitFileLineStats>>()))
+            .saturating_add(paths)
+            .saturating_add(strings)
+            .saturating_add(self.root.capacity())
+    }
+}
+
+struct CachedSidebarCommit {
+    key: SidebarCommitKey,
+    snapshot: SidebarCommitSnapshot,
+    bytes: usize,
 }
 
 pub(super) struct SidebarCommitEntry {
@@ -63,6 +97,7 @@ impl SidebarCommitJob {
 #[derive(Default)]
 pub(super) struct SidebarCommitInspector {
     entries: Vec<SidebarCommitEntry>,
+    cached: Vec<CachedSidebarCommit>,
     ticket: u64,
     running: Option<SidebarCommitJob>,
 }
@@ -72,6 +107,49 @@ impl SidebarCommitInspector {
         if let Some(job) = &self.running { job.cancelled.store(true, CancelOrdering::Release); }
         // A cancelled worker still owns the sole slot until completion.
         self.entries.clear();
+        self.cached.clear();
+    }
+
+    /// Stop obsolete work before a refresh; keep only same-scope immutable
+    /// inventories until the replacement history confirms their membership.
+    pub(super) fn prepare_refresh(&mut self, generation: u64, scope: Option<&str>) {
+        if let Some(job) = &self.running { job.cancelled.store(true, CancelOrdering::Release); }
+        self.entries.retain(|entry| entry.key.matches_scope(generation,scope));
+        self.cached.retain(|entry| entry.key.matches_scope(generation,scope));
+    }
+
+    pub(super) fn reconcile_history<'a>(&mut self, generation: u64, request: u64, scope: Option<&str>, commits: impl Iterator<Item=&'a str>, same_repository: bool) {
+        if !same_repository {
+            self.close();
+            return;
+        }
+        if self.entries.is_empty() && self.cached.is_empty() { return; }
+        let ids: std::collections::HashSet<&str> = commits.collect();
+        self.entries.retain(|entry|entry.key.matches_scope(generation,scope) && ids.contains(entry.key.oid.as_str()));
+        self.cached.retain(|entry|entry.key.matches_scope(generation,scope) && ids.contains(entry.key.oid.as_str()));
+        for entry in &mut self.entries {
+            self.ticket=self.ticket.wrapping_add(1);
+            entry.ticket=self.ticket;
+            entry.key.history_request=request;
+        }
+        for entry in &mut self.cached { entry.key.history_request=request; }
+    }
+
+    fn take_cached(&mut self, key: &SidebarCommitKey) -> Option<SidebarCommitSnapshot> {
+        let index=self.cached.iter().position(|entry| &entry.key==key)?;
+        Some(self.cached.remove(index).snapshot)
+    }
+
+    fn remember(&mut self, key: SidebarCommitKey, snapshot: SidebarCommitSnapshot) {
+        let bytes=snapshot.retained_bytes().saturating_add(key.oid.capacity())
+            .saturating_add(key.scope.as_ref().map_or(0,|scope|scope.capacity()))
+            .saturating_add(std::mem::size_of::<CachedSidebarCommit>());
+        if bytes>MAX_CACHED_BYTES { return; }
+        self.cached.retain(|entry|entry.key!=key);
+        self.cached.insert(0,CachedSidebarCommit{key,snapshot,bytes});
+        while self.cached.len()>MAX_CACHED_COMMITS || self.cached.iter().map(|entry|entry.bytes).sum::<usize>()>MAX_CACHED_BYTES {
+            self.cached.pop();
+        }
     }
 
     pub(super) fn has_open(&self) -> bool { !self.entries.is_empty() }
@@ -90,8 +168,9 @@ impl SidebarCommitInspector {
             return false;
         }
         self.ticket = self.ticket.wrapping_add(1);
+        let result=self.take_cached(&key).map(Ok);
         self.entries.insert(0, SidebarCommitEntry {
-            key, ticket: self.ticket, subject, result: None, scroll: UniformListScrollHandle::new(),
+            key, ticket: self.ticket, subject, result, scroll: UniformListScrollHandle::new(),
         });
         true
     }
@@ -103,7 +182,8 @@ impl SidebarCommitInspector {
                 job.cancelled.store(true, CancelOrdering::Release);
             }
         }
-        self.entries.remove(index);
+        let entry=self.entries.remove(index);
+        if let Some(Ok(snapshot))=entry.result { self.remember(entry.key,snapshot); }
         true
     }
 
@@ -127,9 +207,11 @@ impl SidebarCommitInspector {
             if let Some(entry) = self.entries.iter_mut().find(|entry| entry.key == job.key && entry.ticket == job.ticket) {
                 entry.result = Some(result);
             }
-        } else if !current {
+        } else if !current && !job.cancelled.load(CancelOrdering::Acquire) {
             self.remove(&job.key, job.ticket);
         }
+        // A refresh deliberately cancelled the old worker but may retain the
+        // pending entry. Its replacement starts only after history installs.
         true
     }
 
@@ -158,7 +240,8 @@ impl Workbench {
         cx.notify();
     }
 
-    fn start_next_sidebar_commit_files(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn start_next_sidebar_commit_files(&mut self, cx: &mut Context<Self>) {
+        if self.git_history_loading || !self.git_history_sidebar_open { return; }
         let Some(job) = self.git_sidebar_commit_inspector.start_next(self.model.root().to_path_buf()) else { return; };
         let worker = job.clone();
         cx.spawn(async move |owner, cx| {
@@ -206,7 +289,7 @@ impl Workbench {
         if !inspector.has_open() { return None; }
         let mut group = div().id("git-sidebar-commit-inspectors").flex().flex_col().w_full().min_w_0().flex_shrink_0();
         for entry in &inspector.entries {
-            if entry.key.current_in(self) {
+            if entry.key.matches_context(self) {
                 group = group.child(self.render_sidebar_commit_entry(entry, cx));
             }
         }
@@ -252,7 +335,7 @@ impl Workbench {
                 panel = panel.child(button).child(
                     gpui::uniform_list(("git-sidebar-commit-virtual-files",ticket as usize), count,
                         cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                            if !key.current_in(view) || !view.git_sidebar_commit_inspector.snapshot(&key,ticket).is_some_and(|current| Arc::ptr_eq(&current.comparison, &snapshot.comparison)) {
+                            if !key.matches_context(view) || !view.git_sidebar_commit_inspector.snapshot(&key,ticket).is_some_and(|current| Arc::ptr_eq(&current.comparison, &snapshot.comparison)) {
                                 return Vec::new();
                             }
                             range.filter_map(|index| snapshot.comparison.files.get(index).map(|file| (index, file)))
@@ -312,6 +395,97 @@ mod tests {
         assert!(third.cancelled.load(CancelOrdering::Acquire));
         assert!(!inspector.has_open());
         assert!(inspector.finish(&third, Err("stale".into()), false));
+    }
+
+    fn fixture_snapshot(oid: &str) -> SidebarCommitSnapshot {
+        use alera_gpui_desktop::git_branch_compare::ComparisonBasis;
+        SidebarCommitSnapshot {
+            root:"fixture".into(),
+            comparison:Arc::new(BranchFileComparison{
+                current_branch:String::new(),selected_branch:oid.into(),direction:CompareDirection::CurrentToSelected,
+                basis:ComparisonBasis::CommitParent,merge_base_oid:String::new(),source_oid:"parent".into(),
+                source_branch:"parent".into(),target_oid:oid.into(),target_branch:oid.into(),
+                ahead:0,behind:0,files:Vec::new(),
+            }),
+            stats:Arc::new(Vec::new()),
+        }
+    }
+
+    #[test]
+    fn collapsed_ready_snapshot_reopens_without_a_discovery_worker() {
+        let mut inspector=SidebarCommitInspector::default();
+        let key=key("a");
+        let snapshot=fixture_snapshot("a");
+        assert!(inspector.insert(key.clone(),"a".into()));
+        let job=inspector.start_next("fixture".into()).unwrap();
+        assert!(inspector.finish(&job,Ok(snapshot.clone()),true));
+        assert!(inspector.remove(&key,job.ticket));
+        assert_eq!(inspector.cached.len(),1);
+        assert!(inspector.insert(key.clone(),"a".into()));
+        let entry=inspector.entries.first().unwrap();
+        assert_ne!(entry.ticket,job.ticket);
+        assert!(Arc::ptr_eq(&entry.result.as_ref().unwrap().as_ref().unwrap().comparison,&snapshot.comparison));
+        assert!(inspector.snapshot(&key,job.ticket).is_none());
+        assert!(inspector.start_next("fixture".into()).is_none());
+        inspector.close();
+        assert!(inspector.cached.is_empty());
+    }
+
+    #[test]
+    fn refresh_retains_loaded_entries_and_restarts_only_pending_members() {
+        let mut inspector=SidebarCommitInspector::default();
+        let a=key("a"); let b=key("b"); let c=key("c");
+        let snapshot=fixture_snapshot("a");
+        inspector.insert(a.clone(),"a".into());
+        let first=inspector.start_next("fixture".into()).unwrap();
+        assert!(inspector.finish(&first,Ok(snapshot.clone()),true));
+        inspector.insert(b.clone(),"b".into());
+        inspector.insert(c.clone(),"c".into());
+        let pending=inspector.start_next("fixture".into()).unwrap();
+        assert_eq!(pending.key,b);
+        inspector.prepare_refresh(1,Some("nested"));
+        assert!(pending.cancelled.load(CancelOrdering::Acquire));
+        assert!(inspector.finish(&pending,Err("cancelled".into()),false));
+        assert!(inspector.expanded("b"));
+        inspector.reconcile_history(1,3,Some("nested"),["a","b"].into_iter(),true);
+        assert!(!inspector.expanded("c"));
+        let a_new=SidebarCommitKey{history_request:3,..a.clone()};
+        let a_entry=inspector.entries.iter().find(|entry|entry.key==a_new).unwrap();
+        assert!(Arc::ptr_eq(&inspector.snapshot(&a_new,a_entry.ticket).unwrap().comparison,&snapshot.comparison));
+        assert!(inspector.snapshot(&a,first.ticket).is_none());
+        let next=inspector.start_next("fixture".into()).unwrap();
+        assert_eq!(next.key.oid,"b");
+        assert_eq!(next.key.history_request,3);
+        assert_ne!(next.ticket,pending.ticket);
+        assert!(!inspector.finish(&pending,Err("duplicate".into()),true));
+        let ticket=a_entry_ticket(&inspector,&a_new); assert!(inspector.remove(&a_new,ticket));
+        inspector.reconcile_history(1,4,Some("nested"),["b"].into_iter(),true);
+        assert!(inspector.cached.is_empty());
+        inspector.prepare_refresh(1,None);
+        assert!(!inspector.has_open());
+        assert!(next.cancelled.load(CancelOrdering::Acquire));
+    }
+
+    fn a_entry_ticket(inspector:&SidebarCommitInspector,key:&SidebarCommitKey)->u64{
+        inspector.entries.iter().find(|entry|&entry.key==key).unwrap().ticket
+    }
+
+    #[test]
+    fn collapsed_cache_evicts_oldest_and_rejects_oversized_inventories() {
+        let mut inspector=SidebarCommitInspector::default();
+        for index in 0..=MAX_CACHED_COMMITS {
+            let oid=index.to_string();
+            inspector.remember(key(&oid),fixture_snapshot(&oid));
+        }
+        assert_eq!(inspector.cached.len(),MAX_CACHED_COMMITS);
+        assert!(inspector.take_cached(&key("0")).is_none());
+        assert!(inspector.take_cached(&key(&MAX_CACHED_COMMITS.to_string())).is_some());
+        let mut oversized=fixture_snapshot("oversized");
+        oversized.root=PathBuf::with_capacity(MAX_CACHED_BYTES+1);
+        inspector.remember(key("oversized"),oversized);
+        assert!(inspector.take_cached(&key("oversized")).is_none());
+        inspector.reconcile_history(1,3,Some("nested"),["1","2"].into_iter(),false);
+        assert!(inspector.cached.is_empty());
     }
 
     #[test]

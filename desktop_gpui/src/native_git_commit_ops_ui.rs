@@ -7,6 +7,9 @@ use std::{cell::{Cell, RefCell}, rc::Rc};
 pub(super) struct GraphCommitTarget {
     pub source: GitGraphArchiveSource,
     pub scope: Option<String>,
+    /// Outer None means history did not verify an exact repository root.
+    /// Some(None) is the workspace root; Some(Some(path)) is a nested root.
+    repository: Option<Option<String>>,
     generation: u64,
     request: u64,
     pub subject: String,
@@ -18,16 +21,19 @@ impl GraphCommitTarget {
         Self {
             source: GitGraphArchiveSource { commit_oid: oid, reference: None },
             scope: view.git_history_options.git_diff_root.clone(),
+            repository: view.git_history.as_ref().and_then(|history|history.repository_relative_root.clone()),
             generation: view.workspace_generation,
-            request: view.git_history_request,
+            request: view.installed_graph_request(),
             subject,
             source_control_branch: None,
         }
     }
 
     fn source_control(view: &Workbench, branch: String) -> Self {
-        Self {source:GitGraphArchiveSource{commit_oid:String::new(),reference:None},scope:None,generation:view.workspace_generation,request:view.git_action_request,subject:format!("refs/heads/{branch}"),source_control_branch:Some(branch)}
+        Self {source:GitGraphArchiveSource{commit_oid:String::new(),reference:None},scope:None,repository:Some(None),generation:view.workspace_generation,request:view.git_action_request,subject:format!("refs/heads/{branch}"),source_control_branch:Some(branch)}
     }
+
+    pub(super) fn has_reviewed_repository(&self)->bool{self.repository.is_some()}
 
     pub(super) fn current_in(&self, view: &Workbench) -> bool {
         if self.source_control_branch.is_some() {
@@ -38,6 +44,7 @@ impl GraphCommitTarget {
             return false;
         }
         let Some(history) = view.git_history.as_ref() else { return false; };
+        if self.repository.is_none() || history.repository_relative_root!=self.repository{return false;}
         match self.source.reference.as_ref() {
             Some((reference, expected)) => {
                 if let Some(name) = reference.strip_prefix("refs/tags/") {
@@ -76,7 +83,8 @@ impl Workbench {
     }
 
     pub(super) fn open_graph_commit_review(&mut self, target: GraphCommitTarget, operation: GitGraphCommitOperation, window: &mut Window, cx: &mut Context<Self>) {
-        if target.scope.is_some() || window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
+        if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
+        let Some(repository)=target.repository.clone()else{return;};
         if self.editor_dirty(cx) {
             self.git_action_status = "Save unsaved editor buffers before reviewing a commit operation".into();
             cx.notify(); return;
@@ -85,6 +93,7 @@ impl Workbench {
         let root = self.model.root().to_path_buf();
         let source = target.source.clone();
         let branch = target.source_control_branch.clone();
+        let preview_repository=repository.clone();
         let action_request = self.git_action_request;
         let armed = Rc::new(Cell::new(true));
         let result: Rc<RefCell<Option<Result<(GitGraphCommitPlan,GitGraphArchiveSource),String>>>> = Rc::new(RefCell::new(None));
@@ -93,7 +102,7 @@ impl Workbench {
         let completion_target = target.clone();
         cx.spawn(async move |owner, cx| {
             let review = cx.background_spawn(async move {
-                let git = GitActions::open(&root)?;
+                let git = GitActions::open_reviewed_graph_repository(&root,preview_repository.as_deref())?;
                 let source = if let Some(branch) = branch {git.graph_local_branch_source(&branch)?} else {source};
                 git.validate_graph_source(&source)?;
                 let plan=git.preview_graph_commit_operation(&source.commit_oid,operation)?;
@@ -156,6 +165,7 @@ impl Workbench {
             }).unwrap_or_default();
             let submit_owner = owner.clone();
             let submit_target = target.clone();
+            let submit_repository=repository.clone();
             let submit_armed = armed.clone();
             let cancel_armed = armed.clone();
             let close_armed = armed.clone();
@@ -166,6 +176,7 @@ impl Workbench {
                 .on_cancel(move |_,_,_|{cancel_armed.set(false);true})
                 .on_close(move |_,_,_|close_armed.set(false))
                 .child(div().flex().flex_col().gap_3().p_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Repository: {}",repository.as_deref().unwrap_or("Workspace root"))))
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(target.subject.clone()))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(reviewed_oid))
                     .child(div().text_sm().child(detail))
@@ -183,7 +194,7 @@ impl Workbench {
                                     if view.git_action_request != action_request || view.git_action_busy || !submit_target.current_in(view) {
                                         view.git_action_status = "Reviewed commit or workspace changed; refresh Graph".into();cx.notify();return;
                                     }
-                                    view.run_git_action(GitUiAction::ApplyGraphCommit(plan,source),cx);
+                                    view.run_git_action(GitUiAction::ApplyGraphCommit{repository:submit_repository.clone(),plan,source},cx);
                                 });
                                 window.close_dialog(cx);
                             })))))

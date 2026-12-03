@@ -336,7 +336,7 @@ fn tracking_viewport_position(view:&Workbench,kind:Option<GitGraphBoundaryKind>,
     if graph.history_request!=view.git_history_request{return None;}
     let boundaries=history.tracking_boundaries(&view.git_history_options,"");
     if boundaries.len()!=2{return None;}
-    let projection=GraphViewportProjection::new(Arc::new((0..graph.prepared.rows.len()).collect()),&graph.prepared,boundaries);
+    let projection=&graph.projection;
     let position=projection.viewport(0..projection.len()).position(|entry|match entry{
         GraphViewportEntry::Boundary{boundary,..}=>Some(boundary.kind)==kind,
         GraphViewportEntry::Commit(index)=>kind.is_none() && graph.prepared.rows[index].commit.oid==commit,
@@ -502,18 +502,88 @@ fn current_range_head(view: &Workbench) -> Option<String> {
     Some(format!("refs/heads/{}", current.name))
 }
 
+/// Derive the actual row height from the measured total list content, and
+/// reject an old measurement from the previous history page. GPUI's
+/// ItemSize::item is the viewport, not a row.
+fn measured_graph_row_height(view:&Workbench,sidebar:bool)->Option<f32>{
+    let cache=view.git_graph_render_cache.as_ref()?;
+    let more=!sidebar && !view.git_history_loading
+        && view.git_history.as_ref().is_some_and(|history|history.truncated && !history.scan_limit_reached)
+        && view.git_history_options.max_commits.max(HISTORY_PAGE_STEP)<MAX_HISTORY_PAGE;
+    let count=cache.projection.len()+usize::from(more);
+    if count==0{return None;}
+    let state=if sidebar{view.git_sidebar_commit_scroll.0.borrow()}else{view.git_center_graph_scroll.0.borrow()};
+    let height=f32::from(state.last_item_size?.contents.height)/count as f32;
+    let expected=if sidebar{44.}else{28.};
+    ((height-expected).abs()<0.1 && state.base_handle.bounds().size.height>px(0.)).then_some(height)
+}
+
+/// Read the actual virtual-list's logical top commit and fractional offset,
+/// never the selected commit or the last requested scroll ordinal.
+fn graph_reading_probe(view:&Workbench,sidebar:bool)->Option<(String,f32,usize)>{
+    let cache=view.git_graph_render_cache.as_ref()?;
+    let height=measured_graph_row_height(view,sidebar)?;
+    let state=if sidebar{view.git_sidebar_commit_scroll.0.borrow()}else{view.git_center_graph_scroll.0.borrow()};
+    if height<=0. || state.base_handle.bounds().size.height<=px(0.) || state.deferred_scroll_to_item.is_some(){return None;}
+    let top=-f32::from(state.base_handle.offset().y);
+    if top<0.{return None;}
+    let position=(top/height).floor() as usize;
+    let GraphViewportEntry::Commit(index)=cache.projection.entry(position)?else{return None;};
+    Some((cache.prepared.rows.get(index)?.commit.oid.clone(),top-position as f32*height,position))
+}
+
+fn set_graph_reading_offset(view:&Workbench,sidebar:bool,position:usize,fraction:f32)->bool{
+    let Some(height)=measured_graph_row_height(view,sidebar)else{return false;};
+    let mut state=if sidebar{view.git_sidebar_commit_scroll.0.borrow_mut()}else{view.git_center_graph_scroll.0.borrow_mut()};
+    let top=position as f32*height+fraction;
+    if height<=0. || state.base_handle.max_offset().y<px(top){return false;}
+    state.deferred_scroll_to_item=None;
+    state.base_handle.set_offset(gpui::point(px(0.),px(-top)));
+    true
+}
+
+struct GraphScrollFixture {
+    center:(String,f32,usize),
+    sidebar:(String,f32,usize),
+    head:git2::Oid,
+    index:Vec<u8>,
+}
+
+impl GraphScrollFixture {
+    fn verify_reading(&self,view:&Workbench,shift:usize)->Result<(),String>{
+        let center=graph_reading_probe(view,false).ok_or("center reading position absent")?;
+        let sidebar=graph_reading_probe(view,true).ok_or("sidebar reading position absent")?;
+        let matches=|actual:&(String,f32,usize),expected:&(String,f32,usize)|
+            actual.0==expected.0 && (actual.1-expected.1).abs()<0.5 && actual.2==expected.2+shift;
+        require(matches(&center,&self.center) && matches(&sidebar,&self.sidebar),
+            &format!("reading anchor mismatch: center={center:?} sidebar={sidebar:?} expected center={:?} sidebar={:?} shift={shift}",self.center,self.sidebar))
+    }
+
+    fn verify_untouched(&self,root:&Path)->Result<(),String>{
+        let repo=git2::Repository::open(root.join("scroll-anchor")).map_err(|e|e.to_string())?;
+        require(repo.head().ok().and_then(|head|head.target())==Some(self.head),"scroll fixture HEAD changed")?;
+        require(std::fs::read(repo.path().join("index")).map_err(|e|e.to_string())?==self.index,"scroll fixture index changed")?;
+        require(std::fs::read(root.join("scroll-anchor/scroll.txt")).map_err(|e|e.to_string())?==b"scroll dirty sentinel\n","scroll fixture dirty worktree changed")
+    }
+}
+
 pub(super) struct Scenario {
     step: usize,
     waited: usize,
     burst_dispatched: usize,
     sidebar_graph:Option<Arc<PreparedGitGraph>>,
     sidebar_indices:Option<Arc<Vec<usize>>>,
+    sidebar_projection:Option<Arc<GraphViewportProjection>>,
+    scroll_fixture:Option<GraphScrollFixture>,
+    rail_navigation_probe:Option<(Arc<PreparedGitGraph>,u64,gpui::Bounds<gpui::Pixels>,gpui::Pixels,native_git_graph_ui::GraphRailViewport)>,
+    retained_refresh:Option<(Arc<PreparedGitGraph>,Arc<GraphViewportProjection>,native_git_commit_ops_ui::GraphCommitTarget,native_git_ref_menu_ui::GraphRefTarget)>,
     favorite_host:Option<FavoriteHost>,
     favorite_history_request:u64,
     live_favorites:Option<PathBuf>,
     range_first: u64,
     range_second: u64,
     range_cached_patch: Option<Arc<native_git_graph_compare_ui::CenterBranchPatch>>,
+    sidebar_cached_comparison: Option<Arc<BranchFileComparison>>,
     fold_was_expanded: bool,
     stale_picker: Option<std::rc::Rc<native_git_graph_compare_ui::CommittedFilePicker>>,
     parity_suite:bool,
@@ -527,12 +597,17 @@ impl Scenario {
             burst_dispatched: 0,
             sidebar_graph:None,
             sidebar_indices:None,
+            sidebar_projection:None,
+            scroll_fixture:None,
+            rail_navigation_probe:None,
+            retained_refresh:None,
             favorite_host:None,
             favorite_history_request:0,
             live_favorites:std::env::var_os("ALERA_TEST_CLI_PATH").map(PathBuf::from),
             range_first: 0,
             range_second: 0,
             range_cached_patch: None,
+            sidebar_cached_comparison: None,
             fold_was_expanded: false,
             stale_picker: None,
             parity_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").map_or_else(|_|std::env::var_os("ALERA_TEST_CLI_PATH").is_some(),|suite|suite=="parity"),
@@ -566,7 +641,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= if self.parity_suite{if std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_some(){147}else{146}}else{118})
+        Ok(self.step >= if self.parity_suite{if std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_some(){188}else{187}}else{118})
     }
 
     fn advance(
@@ -3160,13 +3235,14 @@ impl Scenario {
                 let Some(history)=view.git_history.as_ref()else{return Ok(false);};
                 require(history.commits.len()==603,"expected 603 actual commits in sidebar fixture")?;
                 let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
-                let Some((_,indices))=cache.matching.as_ref()else{return Ok(false);};
+                let indices=cache.matching.indices();
                 require(indices.len()==603,"sidebar unexpectedly capped loaded history")?;
                 let constructed=sidebar_constructed_rows();
                 if constructed==0{return Ok(false);}
                 require(constructed<=12,&format!("sidebar eagerly constructed {constructed} rows"))?;
                 self.sidebar_graph=Some(cache.prepared.clone());
                 self.sidebar_indices=Some(indices.clone());
+                self.sidebar_projection=Some(cache.projection.clone());
                 println!("PASS sidebar initial viewport: {constructed} unique constructed commit rows / {} loaded",indices.len());
                 entity.update(cx,|view,cx|{
                     view.git_sidebar_commit_scroll.scroll_to_item_strict(604,gpui::ScrollStrategy::Top);
@@ -3175,9 +3251,10 @@ impl Scenario {
             }
             72 => {
                 let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
-                let Some((_,indices))=cache.matching.as_ref()else{return Ok(false);};
+                let indices=cache.matching.indices();
                 require(self.sidebar_graph.as_ref().is_some_and(|graph|Arc::ptr_eq(graph,&cache.prepared)),"sidebar scroll rebuilt shared topology")?;
                 require(self.sidebar_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"sidebar scroll rebuilt shared filter indices")?;
+                require(self.sidebar_projection.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.projection)),"sidebar scroll rebuilt viewport projection")?;
                 let handle=view.git_sidebar_commit_scroll.0.borrow();
                 let clip=handle.base_handle.bounds();
                 drop(handle);
@@ -3596,6 +3673,8 @@ impl Scenario {
                 let Some(result)=entry.result.as_ref()else{return Ok(false);};
                 let snapshot=result.as_ref().map_err(|error|format!("sidebar base inventory failed: {error}"))?;
                 require(inspector.expanded(&fixture.target),"opening second commit collapsed first")?;
+                self.sidebar_cached_comparison=inspector.entry(&fixture.target).and_then(|entry|entry.result.as_ref()?.as_ref().ok()).map(|snapshot|snapshot.comparison.clone());
+                require(self.sidebar_cached_comparison.is_some(),"target snapshot not ready before collapse")?;
                 require(snapshot.comparison.target_oid==fixture.base && snapshot.stats.len()==2,"root commit inventory or stats missing")?;
                 require(snapshot.stats.iter().all(|stat|stat.is_some_and(|stat|stat.additions>0 && stat.deletions==0)),"root statistics did not use empty parent")?;
                 let clip=view.git_sidebar_commit_scroll.0.borrow().base_handle.bounds();
@@ -3621,7 +3700,9 @@ impl Scenario {
                 let Some(entry)=inspector.entry(&fixture.target)else{return Ok(false);};
                 let Some(Ok(snapshot))=entry.result.as_ref()else{return Ok(false);};
                 require(inspector.expanded(&fixture.base),"reopening first commit dropped second")?;
+                require(self.sidebar_cached_comparison.as_ref().is_some_and(|previous|Arc::ptr_eq(previous,&snapshot.comparison)),"reopening re-discovered immutable commit instead of reusing snapshot")?;
                 require(snapshot.comparison.files[1].display_path().contains("b-small"),"sidebar second file mismatch")?;
+                println!("PASS native sidebar collapse/reopen reuses the exact committed inventory and line statistics");
                 let bounds=entry.scroll.0.borrow().base_handle.bounds();
                 let row_height=px(native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT);
                 if bounds.size.height+px(1.)<row_height*2.{return Ok(false);}
@@ -3650,6 +3731,22 @@ impl Scenario {
                 println!("PASS native sidebar Open All Changes reuses exact snapshot and preserves other expanded commit");
             }
             123 => {
+                require(view.git_sidebar_commit_inspector.expanded(&fixture.target) && view.git_sidebar_commit_inspector.expanded(&fixture.base),"expanded panels missing before history refresh")?;
+                entity.update(cx,|view,cx|view.refresh_git_history(cx));
+            }
+            124 => {
+                if view.git_history_loading{return Ok(false);}
+                let inspector=&view.git_sidebar_commit_inspector;
+                let Some(entry)=inspector.entry(&fixture.target)else{return Err("history refresh discarded target expansion".into());};
+                let Some(Ok(snapshot))=entry.result.as_ref()else{return Err("history refresh discarded ready inventory".into());};
+                require(entry.key.history_request==view.git_history_request && inspector.expanded(&fixture.base),"history refresh did not retain both visible commit expansions")?;
+                require(self.sidebar_cached_comparison.as_ref().is_some_and(|previous|Arc::ptr_eq(previous,&snapshot.comparison)),"history refresh recomputed immutable inventory")?;
+                require(ready(view,0),"history refresh discarded active committed comparison")?;
+                fixture.verify_untouched()?;
+                self.sidebar_cached_comparison=None;
+                println!("PASS native same-repository history refresh preserves expanded commits and cached inventory without Git writes");
+            }
+            125 => {
                 // A second real repository with the same branch name as the
                 // parent but distinct objects, paths, index and dirty content.
                 let nested=fixture.root.join("scoped-parity");
@@ -3690,7 +3787,7 @@ impl Scenario {
                     cx.notify();
                 });
             }
-            124 => {
+            126 => {
                 if view.git_history_loading{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?.to_string();
@@ -3701,12 +3798,12 @@ impl Scenario {
                 if pos.y<clip.top() || pos.y>=clip.bottom(){return Ok(false);}
                 right_click(pos,window,cx);
             }
-            125 => {
+            127 => {
                 // Offline favorite entry is disabled; enabled actions are
                 // Show history, Compare with Branch, Compare Files with Current Branch.
                 key("down",window,cx);key("down",window,cx);key("down",window,cx);key("enter",window,cx);
             }
-            126 => {
+            128 => {
                 if !ready(view,0){return Ok(false);}
                 let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
@@ -3720,7 +3817,7 @@ impl Scenario {
                 println!("PASS actual nested Ref context menu compares same-named branch only within scoped repository");
                 entity.update(cx,|view,cx|view.compare_git_graph_center_branch("fixture-base".into(),CompareDirection::SelectedToCurrent,view.workspace_generation,cx));
             }
-            127 => {
+            129 => {
                 if !ready(view,0){return Ok(false);}
                 let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
@@ -3732,7 +3829,7 @@ impl Scenario {
                 let target=GraphRefTarget::branch(view,row);
                 entity.update(cx,|view,cx|view.compare_graph_ref_with_current(&target,cx));
             }
-            128 => {
+            130 => {
                 if !ready(view,0){return Ok(false);}
                 let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
@@ -3749,7 +3846,7 @@ impl Scenario {
                     cx.notify();
                 });
             }
-            129 => {
+            131 => {
                 if view.git_history_loading{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
@@ -3758,8 +3855,8 @@ impl Scenario {
                 if subject.top()<clip.top() || subject.bottom()>clip.bottom()+px(1.){return Ok(false);}
                 right_click(gpui::point(subject.left()+subject.size.width/2.,subject.top()+subject.size.height/2.),window,cx);
             }
-            130 => {key("down",window,cx);key("enter",window,cx);}
-            131 => {
+            132 => {key("down",window,cx);key("enter",window,cx);}
+            133 => {
                 if !ready(view,0){return Ok(false);}
                 let nested=dunce::canonicalize(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
@@ -3776,7 +3873,7 @@ impl Scenario {
                     cx.notify();
                 });
             }
-            132 => {
+            134 => {
                 if view.git_history_loading || !view.git_comparison_discovery.is_idle(){return Ok(false);}
                 require(!view.git_graph_compare_center && view.git_branch_comparison.is_none() && view.git_branch_comparison_root.is_none(),"old scoped comparison survived repository switch")?;
                 require(view.git_history.as_ref().is_some_and(|h|h.repository_relative_root==Some(None)),"scope switch did not restore parent history")?;
@@ -3791,7 +3888,7 @@ impl Scenario {
                 fixture.verify_untouched()?;
                 println!("PASS scope switch retires in-flight comparison; both repositories' HEAD, index and dirty files unchanged");
             }
-            133 => {
+            135 => {
                 entity.update(cx,|view,cx|{
                     view.close_center_git_graph(cx);
                     view.git_history_options.git_diff_root=Some("scoped-parity".into());
@@ -3804,7 +3901,7 @@ impl Scenario {
                     cx.notify();
                 });
             }
-            134 => {
+            136 => {
                 if view.git_history_loading{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?.to_string();
@@ -3813,24 +3910,24 @@ impl Scenario {
                 if subject.top()<clip.top() || subject.bottom()>clip.bottom()+px(1.){return Ok(false);}
                 right_click(gpui::point(subject.left()+subject.size.width/2.,subject.top()+subject.size.height/2.),window,cx);
             }
-            135 => {
+            137 => {
                 // Actual scoped commit menu: Preview, Create Branch.
                 key("down",window,cx);key("down",window,cx);key("enter",window,cx);
             }
-            136 => {
+            138 => {
                 require(window.has_active_dialog(cx),"scoped Create Branch menu did not open review")?;
                 if !review_action("named-confirm").is_some_and(|(_,enabled)|!enabled){return Ok(false);}
                 let Some(bounds)=graph_subject("graph-named-input")else{return Ok(false);};
                 click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
             }
-            137 => {
+            139 => {
                 if self.waited==0{
                     for letter in ["s","c","o","p","e","d","b","r","a","n","c","h"]{key(letter,window,cx);}
                     return Ok(false);
                 }
                 if !click_review("named-confirm",true,window,cx)?{return Ok(false);}
             }
-            138 => {
+            140 => {
                 if view.git_action_busy || view.git_history_loading{return Ok(false);}
                 let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
                 let head=repo.head().map_err(|e|e.to_string())?.target().ok_or("nested HEAD absent")?;
@@ -3844,23 +3941,23 @@ impl Scenario {
                 if subject.top()<clip.top() || subject.bottom()>clip.bottom()+px(1.){return Ok(false);}
                 right_click(gpui::point(subject.left()+subject.size.width/2.,subject.top()+subject.size.height/2.),window,cx);
             }
-            139 => {
+            141 => {
                 key("down",window,cx);key("down",window,cx);key("down",window,cx);key("enter",window,cx);
             }
-            140 => {
+            142 => {
                 require(window.has_active_dialog(cx),"scoped lightweight tag menu did not open review")?;
                 if !review_action("named-confirm").is_some_and(|(_,enabled)|!enabled){return Ok(false);}
                 let Some(bounds)=graph_subject("graph-named-input")else{return Ok(false);};
                 click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
             }
-            141 => {
+            143 => {
                 if self.waited==0{
                     for letter in ["s","c","o","p","e","d","t","a","g"]{key(letter,window,cx);}
                     return Ok(false);
                 }
                 if !click_review("named-confirm",true,window,cx)?{return Ok(false);}
             }
-            142 => {
+            144 => {
                 if view.git_action_busy || view.git_history_loading{return Ok(false);}
                 let nested=fixture.root.join("scoped-parity");
                 let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
@@ -3880,12 +3977,12 @@ impl Scenario {
                     view.open_graph_named_dialog(target,GitGraphNamedOperation::Branch,window,cx);
                 });
             }
-            143 => {
+            145 => {
                 if !review_action("named-confirm").is_some_and(|(_,enabled)|!enabled){return Ok(false);}
                 let Some(bounds)=graph_subject("graph-named-input")else{return Ok(false);};
                 click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
             }
-            144 => {
+            146 => {
                 if self.waited==0{
                     for letter in ["s","t","a","l","e","s","c","o","p","e"]{key(letter,window,cx);}
                     return Ok(false);
@@ -3897,7 +3994,7 @@ impl Scenario {
                     cx.notify();
                 });
             }
-            145 => {
+            147 => {
                 if view.git_history_loading{return Ok(false);}
                 if !click_review("named-confirm",false,window,cx)?{return Ok(false);}
                 require(window.has_active_dialog(cx),"stale scoped review submitted")?;
@@ -3908,7 +4005,562 @@ impl Scenario {
                 fixture.verify_untouched()?;
                 println!("PASS stale scoped named review disabled after switching Repository");
             }
-            146 => {
+            148 => {
+                // A genuine octopus merge, not a synthetic graph row.
+                let nested=fixture.root.join("dense-lanes");
+                std::fs::create_dir_all(&nested).map_err(|e|e.to_string())?;
+                let repo=git2::Repository::init(&nested).map_err(|e|e.to_string())?;
+                let sig=git2::Signature::now("Dense Graph Fixture","fixture@example.invalid").map_err(|e|e.to_string())?;
+                let blob=repo.blob(b"dense graph\n").map_err(|e|e.to_string())?;
+                let mut builder=repo.treebuilder(None).map_err(|e|e.to_string())?;
+                builder.insert("dense.txt",blob,0o100644).map_err(|e|e.to_string())?;
+                let tree=repo.find_tree(builder.write().map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                let base_id=repo.commit(Some("HEAD"),&sig,&sig,"dense root",&tree,&[]).map_err(|e|e.to_string())?;
+                let base=repo.find_commit(base_id).map_err(|e|e.to_string())?;
+                let mut parents=Vec::new();
+                for index in 0..32 {
+                    let message=format!("dense branch {index:02}");
+                    let oid=repo.commit(None,&sig,&sig,&message,&tree,&[&base]).map_err(|e|e.to_string())?;
+                    let parent=repo.find_commit(oid).map_err(|e|e.to_string())?;
+                    repo.branch(&format!("dense-{index:02}"),&parent,false).map_err(|e|e.to_string())?;
+                    parents.push(parent);
+                }
+                let refs=parents.iter().collect::<Vec<_>>();
+                let merge=repo.commit(None,&sig,&sig,"dense octopus merge",&tree,&refs).map_err(|e|e.to_string())?;
+                let head_ref=repo.head().map_err(|e|e.to_string())?.name().map_err(|e|e.to_string())?.to_owned();
+                repo.reference(&head_ref,merge,true,"fixture octopus merge").map_err(|e|e.to_string())?;
+                let mut index=repo.index().map_err(|e|e.to_string())?;
+                index.read_tree(&tree).map_err(|e|e.to_string())?;
+                index.write().map_err(|e|e.to_string())?;
+                std::fs::write(nested.join("dense.txt"),b"dense dirty sentinel\n").map_err(|e|e.to_string())?;
+                entity.update(cx,|view,cx|{
+                    view.close_center_git_graph(cx);
+                    view.git_history_options.git_diff_root=Some("dense-lanes".into());
+                    view.git_history_options.selected_ref=None;
+                    view.git_history_options.file_path=None;
+                    view.git_history_options.all_branches=true;
+                    view.git_history_options.favorites_only=false;
+                    view.git_history_options.merged_visibility=alera_gpui_desktop::git_history::GitMergedBranchVisibility::ShowAll;
+                    view.git_history_options.max_commits=96;
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    view.open_center_git_graph(cx);
+                    view.refresh_git_history(cx);
+                    view.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
+                    view.git_sidebar_commit_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
+                    cx.notify();
+                });
+                window.resize(size(px(1600.),px(1100.)));
+            }
+            149 => {
+                if view.git_history_loading{return Ok(false);}
+                let repo=git2::Repository::open(fixture.root.join("dense-lanes")).map_err(|e|e.to_string())?;
+                let oid=repo.head().map_err(|e|e.to_string())?.target().ok_or("dense HEAD absent")?.to_string();
+                let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
+                let graph=&cache.prepared;
+                require(graph.lane_count==32 && graph.topology_error.is_none(),&format!("dense topology missing: lanes={}, error={:?}",graph.lane_count,graph.topology_error))?;
+                require(cache.built_on!=std::thread::current().id() && cache.history_request==view.git_history_request && cache.workspace_generation==view.workspace_generation,"dense graph topology not prepared on background worker for current snapshot")?;
+                let row=graph.rows.iter().find(|row|row.commit.oid==oid).ok_or("dense merge not present")?;
+                let topology=row.topology.as_ref().ok_or("dense merge topology absent")?;
+                require(topology.edges.len()==32 && topology.lane_colors_after.len()==32 && topology.node_line.is_empty() && topology.connector_line.is_empty(),"dense merge omitted parent rails or retained unused text")?;
+                let Some(subject)=graph_subject(&oid)else{return Ok(false);};
+                require(subject.size.width>px(32.),"wide graph lost commit subject")?;
+                println!("PASS native 32-parent octopus Graph preserves all lanes and commit subject");
+                window.resize(size(px(1100.),px(800.)));
+            }
+            150 => {
+                let repo=git2::Repository::open(fixture.root.join("dense-lanes")).map_err(|e|e.to_string())?;
+                let oid=repo.head().map_err(|e|e.to_string())?.target().ok_or("dense HEAD absent")?.to_string();
+                let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
+                require(cache.prepared.lane_count==32 && cache.prepared.topology_error.is_none(),"narrow dense graph lost lanes")?;
+                let Some(subject)=graph_subject(&oid)else{return Ok(false);};
+                let Some(sidebar)=graph_subject(&format!("sidebar-subject:{oid}"))else{return Ok(false);};
+                require(subject.size.width>px(24.) && sidebar.size.width>px(16.),"dense graph consumed commit subject")?;
+                fixture.verify_untouched()?;
+                require(std::fs::read(fixture.root.join("dense-lanes/dense.txt")).map_err(|e|e.to_string())?==b"dense dirty sentinel\n","dense Graph changed worktree bytes")?;
+                println!("PASS narrow central Graph and sidebar render 32 exact lanes with readable commit columns");
+                entity.update(cx,|view,cx|{
+                    view.close_center_git_graph(cx);
+                    view.git_history_options.git_diff_root=None;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            151 => {
+                if view.git_history_loading{return Ok(false);}
+                require(view.git_history.as_ref().is_some_and(|history|history.repository_relative_root==Some(None)),"dense test scope did not return to root")?;
+                fixture.verify_untouched()?;
+            }
+            152 => {
+                let hidden=entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=Some("dense-lanes".into());
+                    view.git_history_options.search_query=None;
+                    view.refresh_git_history(cx);
+                    let old_hidden=view.prepared_git_graph_for_filter("",false).0.is_none();
+                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    view.refresh_git_history(cx);
+                    view.git_history_options.git_diff_root=Some("dense-lanes".into());
+                    view.git_history_options.search_query=Some("message:dense".into());
+                    view.refresh_git_history(cx);
+                    let sparse_hidden=view.prepared_git_graph_for_filter("",true).0.is_none();
+                    old_hidden && sparse_hidden
+                });
+                require(hidden,"history loading exposed stale or foreground-rebuilt rows")?;
+            }
+            153 => {
+                if view.git_history_loading{return Ok(false);}
+                let history=view.git_history.as_ref().ok_or("latest sparse history absent")?;
+                let cache=view.git_graph_render_cache.as_ref().ok_or("latest sparse projection absent")?;
+                require(history.repository_relative_root==Some(Some("dense-lanes".into())),"superseded repository history installed")?;
+                require(cache.sparse_search && cache.history_request==view.git_history_request && cache.built_on!=std::thread::current().id(),"superseded graph cache installed or built on UI thread")?;
+                require(!cache.prepared.rows.is_empty() && cache.prepared.rows.iter().all(|row|row.topology.is_none() && row.commit.subject.contains("dense")),"latest sparse projection mismatched requested history")?;
+                println!("PASS native request burst atomically installs latest sparse history and background projection; stale rows hidden while loading");
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.search_query=None;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            154 => {
+                if view.git_history_loading{return Ok(false);}
+                let cache=view.git_graph_render_cache.as_ref().ok_or("normal projection absent after sparse search")?;
+                require(!cache.sparse_search && cache.prepared.lane_count==32 && cache.built_on!=std::thread::current().id() && cache.history_request==view.git_history_request,"return from sparse history did not restore exact background-built topology")?;
+                let prepared=cache.prepared.clone();
+                let reused=entity.update(cx,|view,_|{
+                    let (a,all,base)=view.prepared_git_graph_for_filter("",false);
+                    let (_,subset,filtered)=view.prepared_git_graph_for_filter("message:branch",false);
+                    let (_,narrowed,projection)=view.prepared_git_graph_for_filter("message:branch 0",false);
+                    let examined=view.git_graph_render_cache.as_ref().unwrap().matching.examined();
+                    let (b,eq_indices,eq_projection)=view.prepared_git_graph_for_filter(" MESSAGE:BRANCH  0 ",false);
+                    let (_,restored,restored_projection)=view.prepared_git_graph_for_filter("",false);
+                    let same=|left:&Option<Arc<GraphViewportProjection>>,right:&Option<Arc<GraphViewportProjection>>|
+                        left.as_ref().zip(right.as_ref()).is_some_and(|(l,r)|Arc::ptr_eq(l,r));
+                    // "0" is a substring, not a prefix: 00..09, 10, 20, 30.
+                    // Compare exact original predicate results as well as count.
+                    let query=GitGraphSearch::parse("message:branch 0");
+                    let expected=prepared.rows.iter().enumerate()
+                        .filter_map(|(i,row)|query.commit(&row.commit).then_some(i)).collect::<Vec<_>>();
+                    let shared=a.as_ref().is_some_and(|graph|Arc::ptr_eq(graph,&prepared))
+                        && b.as_ref().is_some_and(|graph|Arc::ptr_eq(graph,&prepared));
+                    let equivalent=Arc::ptr_eq(&narrowed,&eq_indices) && same(&projection,&eq_projection);
+                    let reset=!same(&base,&filtered) && Arc::ptr_eq(&all,&restored) && same(&base,&restored_projection);
+                    println!("GRAPH_INCREMENTAL_PROBE all={} subset={} examined={examined} narrowed={} expected={} shared={shared} equivalent={equivalent} reset={reset}",
+                        all.len(),subset.len(),narrowed.len(),expected.len());
+                    shared && subset.len()==32 && examined==subset.len() && narrowed.len()==13
+                        && narrowed.as_ref()==&expected && equivalent && reset
+                });
+                require(reused,"local filtering failed exact incremental match or shared viewport reuse")?;
+                println!("PASS native incremental filter examines only 32 candidates, equivalent query and clearing reuse exact viewport allocations");
+                println!("PASS native sparse exit restores all 32 lanes; local filters reuse the exact background topology");
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=None;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            155 => {
+                if view.git_history_loading{return Ok(false);}
+                require(view.git_history.as_ref().is_some_and(|history|history.repository_relative_root==Some(None)),"worker scope restoration failed")?;
+                fixture.verify_untouched()?;
+            }
+            156 => {
+                let cache=view.git_graph_render_cache.as_ref().ok_or("root projection missing before refresh")?;
+                let graph=cache.prepared.clone();
+                let projection=cache.projection.clone();
+                require(view.graph_viewport_interaction(&graph,&projection)==Some(true),"installed graph not interactive before refresh")?;
+                let expected_request=cache.history_request;
+                let expected_indices=cache.matching.indices().clone();
+                let retained=entity.update(cx,|view,cx|{
+                    view.refresh_git_history(cx);
+                    let (display,indices,projected)=view.prepared_git_graph_for_filter("",false);
+                    let cache=view.git_graph_render_cache.as_ref().ok_or("same perspective dropped previous cache")?;
+                    require(view.git_history_loading && view.retains_git_graph_while_loading(),"same perspective refresh not retaining rows")?;
+                    require(view.installed_graph_request()==expected_request && view.git_history_request!=expected_request,"refresh restamped installed snapshot")?;
+                    require(display.as_ref().is_some_and(|g|Arc::ptr_eq(g,&graph))
+                        && projected.as_ref().is_some_and(|p|Arc::ptr_eq(p,&projection))
+                        && Arc::ptr_eq(&indices,&expected_indices),"refresh rebuilt or replaced previous projection")?;
+                    require(view.graph_viewport_interaction(&graph,&projection)==Some(false),"retained graph still interactive")?;
+                    let commit=cache.prepared.rows.first().ok_or("retained graph empty")?;
+                    let commit_target=native_git_commit_ops_ui::GraphCommitTarget::commit(view,commit.commit.oid.clone(),commit.commit.subject.clone());
+                    let branch=view.git_history.as_ref().and_then(|history|history.branches.iter().find(|row|row.current)).ok_or("retained branch absent")?;
+                    let ref_target=native_git_ref_menu_ui::GraphRefTarget::branch(view,branch);
+                    require(!commit_target.current_in(view) && !ref_target.current_in(view),"retained menu target can act during refresh")?;
+                    Ok::<_,String>((graph.clone(),projection.clone(),commit_target,ref_target))
+                })?;
+                self.retained_refresh=Some(retained);
+                println!("PASS same-perspective refresh retains exact graph and projection read-only; installed action ticket unchanged");
+            }
+            157 => {
+                if view.git_history_loading{return Ok(false);}
+                let (old_graph,old_projection,commit_target,ref_target)=self.retained_refresh.take().ok_or("retained refresh proof missing")?;
+                let cache=view.git_graph_render_cache.as_ref().ok_or("refreshed graph absent")?;
+                require(view.graph_viewport_interaction(&old_graph,&old_projection).is_none(),"retired viewport still accepts render callbacks")?;
+                require(!commit_target.current_in(view) && !ref_target.current_in(view),"stale target revived after refresh")?;
+                require(view.graph_viewport_interaction(&cache.prepared,&cache.projection)==Some(true),"new graph not interactive")?;
+                fixture.verify_untouched()?;
+                println!("PASS fresh snapshot restores interaction; stale viewport and action targets remain retired");
+                let cleared=entity.update(cx,|view,cx|{
+                    view.git_history_options.selected_ref=Some("refs/heads/fixture-base".into());
+                    view.refresh_git_history(cx);
+                    let display=view.prepared_git_graph_for_filter("",false);
+                    !view.retains_git_graph_while_loading() && display.0.is_none() && view.git_graph_render_cache.is_none()
+                });
+                require(cleared,"changed branch perspective retained old rows")?;
+            }
+            158 => {
+                if view.git_history_loading{return Ok(false);}
+                require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==1 && history.commits[0].oid==fixture.base),"changed perspective returned wrong history")?;
+                println!("PASS changing branch perspective clears old snapshot before installing exact new history");
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.selected_ref=None;
+                    view.refresh_git_history(cx);
+                });
+            }
+            159 => {
+                if view.git_history_loading{return Ok(false);}
+                fixture.verify_untouched()?;
+            }
+            160 => {
+                let nested=fixture.root.join("scroll-anchor");
+                let repo=git2::Repository::init(&nested).map_err(|e|e.to_string())?;
+                std::fs::write(nested.join("scroll.txt"),b"scroll fixture base\n").map_err(|e|e.to_string())?;
+                let mut index=repo.index().map_err(|e|e.to_string())?;
+                index.add_path(Path::new("scroll.txt")).map_err(|e|e.to_string())?;
+                index.write().map_err(|e|e.to_string())?;
+                let tree=repo.find_tree(index.write_tree().map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                let sig=git2::Signature::now("Scroll Fixture","scroll@example.invalid").map_err(|e|e.to_string())?;
+                let mut parent=None;
+                for index in 0..160 {
+                    let parents=parent.map(|oid|repo.find_commit(oid)).transpose().map_err(|e|e.to_string())?;
+                    let refs=parents.iter().collect::<Vec<_>>();
+                    parent=Some(repo.commit(Some("HEAD"),&sig,&sig,&format!("scroll commit {index:03}"),&tree,&refs).map_err(|e|e.to_string())?);
+                }
+                std::fs::write(nested.join("scroll.txt"),b"scroll dirty sentinel\n").map_err(|e|e.to_string())?;
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=Some("scroll-anchor".into());
+                    view.git_history_options.selected_ref=None;
+                    view.git_history_options.search_query=None;
+                    view.git_history_options.file_path=None;
+                    view.git_history_options.all_branches=true;
+                    view.git_history_options.favorites_only=false;
+                    view.git_history_options.merged_visibility=GitMergedBranchVisibility::ShowAll;
+                    view.git_history_options.max_commits=96;
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    view.open_center_git_graph(cx);
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+                window.resize(size(px(1600.),px(1100.)));
+            }
+            161 => {
+                if view.git_history_loading{return Ok(false);}
+                let history=view.git_history.as_ref().ok_or("scroll fixture history missing")?;
+                require(history.repository_relative_root==Some(Some("scroll-anchor".into())) && history.commits.len()==96 && history.truncated,"scroll fixture page not loaded")?;
+                let ready=entity.update(cx,|view,cx|{
+                    let ready=set_graph_reading_offset(view,false,13,7.) && set_graph_reading_offset(view,true,37,11.);
+                    cx.notify();
+                    ready
+                });
+                if !ready{return Ok(false);}
+            }
+            162 => {
+                let Some(center)=graph_reading_probe(view,false)else{return Ok(false);};
+                let Some(sidebar)=graph_reading_probe(view,true)else{return Ok(false);};
+                require(center.2==13 && (center.1-7.).abs()<0.5 && sidebar.2==37 && (sidebar.1-11.).abs()<0.5,
+                    &format!("initial scroll offsets not applied: center={center:?} sidebar={sidebar:?}"))?;
+                let repo=git2::Repository::open(fixture.root.join("scroll-anchor")).map_err(|e|e.to_string())?;
+                let index=std::fs::read(repo.path().join("index")).map_err(|e|e.to_string())?;
+                let mut head=repo.head().map_err(|e|e.to_string())?.target().ok_or("fixture head missing")?;
+                let sig=git2::Signature::now("Scroll Fixture","scroll@example.invalid").map_err(|e|e.to_string())?;
+                for added in 0..3{
+                    let parent=repo.find_commit(head).map_err(|e|e.to_string())?;
+                    let tree=parent.tree().map_err(|e|e.to_string())?;
+                    head=repo.commit(Some("HEAD"),&sig,&sig,&format!("scroll new {added}"),&tree,&[&parent]).map_err(|e|e.to_string())?;
+                }
+                self.scroll_fixture=Some(GraphScrollFixture{center,sidebar,head,index});
+                entity.update(cx,|view,cx|{
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            163 => {
+                if view.git_history_loading{return Ok(false);}
+                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
+                let history=view.git_history.as_ref().ok_or("new history missing")?;
+                require(history.commits.first().is_some_and(|row|row.oid==probe.head.to_string()),"new commits did not reach history page")?;
+                probe.verify_reading(view,3)?;
+                probe.verify_untouched(&fixture.root)?;
+                println!("PASS actual 3 new Git commits preserve independent center 13->16 and sidebar 37->40 OID anchors, including 7px/11px offsets");
+                entity.update(cx,|view,cx|{
+                    view.load_more_git_history(cx);
+                    cx.notify();
+                });
+            }
+            164 => {
+                if view.git_history_loading{return Ok(false);}
+                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
+                require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==163 && !history.truncated),"older history page did not grow to 163")?;
+                probe.verify_reading(view,3)?;
+                probe.verify_untouched(&fixture.root)?;
+                let ready=entity.update(cx,|view,cx|{
+                    let ready=set_graph_reading_offset(view,false,120,7.) && set_graph_reading_offset(view,true,140,11.);
+                    cx.notify();
+                    ready
+                });
+                if !ready{return Ok(false);}
+                println!("PASS native Load Older expands 96->163 commits without moving either reading anchor");
+            }
+            165 => {
+                let Some(center)=graph_reading_probe(view,false)else{return Ok(false);};
+                let Some(sidebar)=graph_reading_probe(view,true)else{return Ok(false);};
+                require(center.2==120 && sidebar.2==140,"could not read older history before page shrink")?;
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.max_commits=96;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            166 => {
+                if view.git_history_loading{return Ok(false);}
+                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                let history=view.git_history.as_ref().ok_or("short history missing")?;
+                require(history.commits.len()==96 && history.truncated,"short page not applied")?;
+                let count=view.git_graph_render_cache.as_ref().ok_or("short projection missing")?.projection.len();
+                for (sidebar,handle) in [(false,&view.git_center_graph_scroll),(true,&view.git_sidebar_commit_scroll)] {
+                    let state=handle.0.borrow();
+                    let offset=f32::from(state.base_handle.offset().y);
+                    let height=if sidebar{44.}else{28.};
+                    let viewport=f32::from(state.base_handle.bounds().size.height);
+                    let max=(((count+usize::from(!sidebar && history.truncated)) as f32)*height-viewport).max(0.);
+                    require(offset<=0.5 && -offset<=max+0.5,&format!("short viewport outside bounds: sidebar={sidebar} offset={offset} max={max}"))?;
+                }
+                println!("PASS native shortened history clamps both viewport offsets to valid rows");
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=None;
+                    view.git_history_options.max_commits=96;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            167 => {
+                if view.git_history_loading{return Ok(false);}
+                require(view.git_history.as_ref().is_some_and(|history|history.repository_relative_root==Some(None)),"scroll fixture scope did not return to root")?;
+                let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
+                probe.verify_untouched(&fixture.root)?;
+                fixture.verify_untouched()?;
+            }
+            168 => {
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=Some("dense-lanes".into());
+                    view.git_history_options.selected_ref=None;
+                    view.git_history_options.search_query=None;
+                    view.git_history_options.max_commits=96;
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    view.open_center_git_graph(cx);
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+                window.resize(size(px(1100.),px(800.)));
+            }
+            169 => {
+                if view.git_history_loading{return Ok(false);}
+                let cache=view.git_graph_render_cache.as_ref().ok_or("dense navigation snapshot missing")?;
+                require(cache.prepared.lane_count==32 && view.git_graph_rail_navigation.is_fit(),"dense navigation not initially fitted")?;
+                let Some(subject)=graph_subject("column:header")else{return Ok(false);};
+                let Some(button)=graph_subject("rail:in")else{return Ok(false);};
+                let bounds=view.git_center_graph_scroll.0.borrow().base_handle.bounds();
+                let fit=native_git_graph_rows_ui::GraphRowGeometry::new(f32::from(bounds.size.width),32,false).rail;
+                if !view.git_graph_rail_navigation.can_zoom_in(32,fit){return Err("dense fixture too wide to zoom".into());}
+                let offset=view.git_center_graph_scroll.0.borrow().base_handle.offset().y;
+                self.rail_navigation_probe=Some((cache.prepared.clone(),cache.history_request,subject,offset,fit));
+                click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+            }
+            170 => {
+                let (graph,request,subject,offset,fit)=self.rail_navigation_probe.as_ref().ok_or("rail baseline absent")?;
+                let cache=view.git_graph_render_cache.as_ref().ok_or("rail cache absent")?;
+                require(Arc::ptr_eq(graph,&cache.prepared) && *request==view.git_history_request && !view.git_history_loading,"zoom rebuilt history or topology")?;
+                let nav=view.git_graph_rail_navigation;
+                if nav.is_fit(){return Ok(false);}
+                if nav.can_zoom_in(32,*fit){
+                    let Some(button)=graph_subject("rail:in")else{return Ok(false);};
+                    click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+                    return Ok(false);
+                }
+                let rail=nav.viewport(32,*fit);
+                require(rail.pitch==16. && rail.width==fit.width && rail.offset==0.,"zoom changed fixed rail width")?;
+                let Some(current)=graph_subject("column:header")else{return Ok(false);};
+                require((f32::from(current.left()-subject.left())).abs()<0.5 &&
+                    (f32::from(current.size.width-subject.size.width)).abs()<0.5 &&
+                    view.git_center_graph_scroll.0.borrow().base_handle.offset().y==*offset,"zoom changed subject or vertical reading position")?;
+                require(nav.can_pan(32,*fit,true),"dense zoom cannot pan")?;
+                let Some(button)=graph_subject("rail:right")else{return Ok(false);};
+                click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+            }
+            171 => {
+                let (graph,request,subject,offset,fit)=self.rail_navigation_probe.as_ref().ok_or("rail baseline absent")?;
+                let cache=view.git_graph_render_cache.as_ref().ok_or("panned cache absent")?;
+                let nav=view.git_graph_rail_navigation;
+                let rail=nav.viewport(32,*fit);
+                if rail.offset<=0.{return Ok(false);}
+                require(Arc::ptr_eq(graph,&cache.prepared) && *request==view.git_history_request && !view.git_history_loading,"pan rebuilt history")?;
+                let Some(current)=graph_subject("column:header")else{return Ok(false);};
+                require((f32::from(current.left()-subject.left())).abs()<0.5 &&
+                    (f32::from(current.size.width-subject.size.width)).abs()<0.5 &&
+                    view.git_center_graph_scroll.0.borrow().base_handle.offset().y==*offset,"pan changed commit column or vertical reading position")?;
+                if nav.can_pan(32,*fit,true){
+                    let Some(button)=graph_subject("rail:right")else{return Ok(false);};
+                    click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+                    return Ok(false);
+                }
+                require(rail.visible_range(32).1==32,"rightmost lane not reachable")?;
+                println!("PASS actual dense zoom and pan buttons reach lane 32 at 16px pitch, unchanged topology/request/commit column/vertical offset");
+                let Some(button)=graph_subject("rail:left")else{return Ok(false);};
+                click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+            }
+            172 => {
+                let (_,_,_,_,fit)=self.rail_navigation_probe.as_ref().ok_or("rail baseline absent")?;
+                if view.git_graph_rail_navigation.can_pan(32,*fit,false){
+                    let Some(button)=graph_subject("rail:left")else{return Ok(false);};
+                    click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+                    return Ok(false);
+                }
+                let Some(button)=graph_subject("rail:out")else{return Ok(false);};
+                click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+            }
+            173 => {
+                let (_,_,_,_,fit)=self.rail_navigation_probe.as_ref().ok_or("rail baseline absent")?;
+                require(view.git_graph_rail_navigation.viewport(32,*fit).pitch<16.,"zoom out did not reduce rail pitch")?;
+                if view.git_graph_rail_navigation.is_fit(){
+                    let Some(button)=graph_subject("rail:in")else{return Ok(false);};
+                    click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+                    return Ok(false);
+                }
+                let Some(button)=graph_subject("rail:fit")else{return Ok(false);};
+                click(gpui::point(button.left()+button.size.width/2.,button.top()+button.size.height/2.),window,cx);
+            }
+            174 => {
+                let (graph,request,_,_,fit)=self.rail_navigation_probe.as_ref().ok_or("rail baseline absent")?;
+                let cache=view.git_graph_render_cache.as_ref().ok_or("fit cache absent")?;
+                require(view.git_graph_rail_navigation.is_fit() && view.git_graph_rail_navigation.viewport(32,*fit)==*fit,"Fit did not reset the viewport")?;
+                require(Arc::ptr_eq(graph,&cache.prepared) && *request==view.git_history_request,"Fit rebuilt history")?;
+                require(std::fs::read(fixture.root.join("dense-lanes/dense.txt")).map_err(|e|e.to_string())?==b"dense dirty sentinel\n","rail controls modified working tree")?;
+                println!("PASS actual left pan, zoom out and Fit restore all 32 lanes without Git changes");
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=None;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            175 => {
+                if view.git_history_loading{return Ok(false);}
+                require(view.git_history.as_ref().is_some_and(|history|history.repository_relative_root==Some(None)),"dense navigation scope did not restore")?;
+                fixture.verify_untouched()?;
+            }
+            176 => {
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    view.git_history_options.selected_ref=None;
+                    view.git_history_options.search_query=None;
+                    view.git_history_options.all_branches=true;
+                    view.git_history_options.favorites_only=false;
+                    view.git_history_open=true;
+                    view.open_center_git_graph(cx);
+                    view.refresh_git_history(cx);
+                });
+            }
+            177 => {
+                if view.git_history_loading{return Ok(false);}
+                let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
+                let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
+                require(view.git_history.as_ref().is_some_and(|h|h.repository_relative_root==Some(Some("scoped-parity".into())) && h.commits.iter().any(|row|row.oid==base.to_string())),"scoped checkout history missing")?;
+                entity.update(cx,|view,cx|{
+                    let target=GraphCommitTarget::commit(view,base.to_string(),"Scoped base".into());
+                    view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
+                });
+            }
+            178 => {
+                if self.waited<6 || !click_review("commit-confirm",false,window,cx)?{return Ok(false);}
+            }
+            179 => {
+                require(window.has_active_dialog(cx),"dirty scoped checkout confirmed")?;
+                let nested=fixture.root.join("scoped-parity");
+                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
+                require(repo.head().map_err(|e|e.to_string())?.peel_to_commit().map_err(|e|e.to_string())?.summary().ok().flatten()==Some("scoped target"),"dirty scoped review changed HEAD")?;
+                require(std::fs::read(nested.join("nested-only.txt")).map_err(|e|e.to_string())?==b"dirty nested sentinel\n","dirty scoped review changed worktree")?;
+                fixture.verify_untouched()?;
+                key("escape",window,cx);
+                println!("PASS nested checkout refuses dirty worktree without affecting parent repository");
+            }
+            180 => {
+                require(!window.has_active_dialog(cx),"dirty review did not close")?;
+                let nested=fixture.root.join("scoped-parity");
+                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
+                let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
+                std::fs::write(nested.join("nested-only.txt"),b"new nested\n").map_err(|e|e.to_string())?;
+                entity.update(cx,|view,cx|{
+                    let target=GraphCommitTarget::commit(view,base.to_string(),"Scoped base".into());
+                    view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
+                });
+            }
+            181 => {
+                if !review_action("commit-confirm").is_some_and(|(_,enabled)|enabled){return Ok(false);}
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=None;
+                    view.refresh_git_history(cx);
+                });
+            }
+            182 => {
+                if view.git_history_loading || !click_review("commit-confirm",false,window,cx)?{return Ok(false);}
+                require(window.has_active_dialog(cx),"stale scoped review submitted")?;
+                let nested=fixture.root.join("scoped-parity");
+                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
+                require(repo.head().map_err(|e|e.to_string())?.peel_to_commit().map_err(|e|e.to_string())?.summary().ok().flatten()==Some("scoped target"),"stale scoped review changed HEAD")?;
+                require(std::fs::read(nested.join("nested-only.txt")).map_err(|e|e.to_string())?==b"new nested\n","stale scoped review changed files")?;
+                fixture.verify_untouched()?;
+                key("escape",window,cx);
+                println!("PASS changing repository disables an already-approved nested checkout review");
+            }
+            183 => {
+                require(!window.has_active_dialog(cx),"stale review did not close")?;
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    view.refresh_git_history(cx);
+                });
+            }
+            184 => {
+                if view.git_history_loading{return Ok(false);}
+                let repo=git2::Repository::open(fixture.root.join("scoped-parity")).map_err(|e|e.to_string())?;
+                let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
+                entity.update(cx,|view,cx|{
+                    let target=GraphCommitTarget::commit(view,base.to_string(),"Scoped base".into());
+                    view.open_graph_commit_review(target,GitGraphCommitOperation::Checkout,window,cx);
+                });
+            }
+            185 => {
+                if !click_review("commit-confirm",true,window,cx)?{return Ok(false);}
+            }
+            186 => {
+                if view.git_action_busy || view.git_history_loading{return Ok(false);}
+                let action_status=view.git_action_status.clone();
+                require(!window.has_active_dialog(cx),"confirmed scoped review did not close")?;
+                let nested=fixture.root.join("scoped-parity");
+                let repo=git2::Repository::open(&nested).map_err(|e|e.to_string())?;
+                let base=repo.refname_to_id("refs/heads/fixture-base").map_err(|e|e.to_string())?;
+                let target=repo.find_reference("refs/tags/scopedtag").map_err(|e|e.to_string())?.peel_to_commit().map_err(|e|e.to_string())?.id();
+                require(repo.head_detached().map_err(|e|e.to_string())? && repo.head().map_err(|e|e.to_string())?.target()==Some(base),
+                    &format!("scoped checkout failed: {action_status}"))?;
+                require(repo.refname_to_id(&format!("refs/alera/native-checkout-backup/{target}")).ok()==Some(target),"scoped recovery ref missing")?;
+                require(repo.index().and_then(|mut index|index.write_tree()).map_err(|e|e.to_string())?==repo.find_commit(base).map_err(|e|e.to_string())?.tree_id(),"scoped index not checked out to reviewed tree")?;
+                require(std::fs::read(nested.join("nested-only.txt")).map_err(|e|e.to_string())?==b"old nested\n","scoped checkout did not materialize reviewed file")?;
+                require(fixture_repo(fixture)?.find_reference(&format!("refs/alera/native-checkout-backup/{target}")).is_err(),"nested recovery ref leaked into parent")?;
+                fixture.verify_untouched()?;
+                println!("PASS actual nested checkout confirmation changes only nested HEAD, index and tracked file, with local recovery ref");
+            }
+            187 => {
                 // Opt-in, bounded capture dwell in the isolated fixture only.
                 // Let the UI keep painting so app-only PrintWindow can run.
                 if self.waited==0 {println!("GRAPH_CAPTURE_READY");}

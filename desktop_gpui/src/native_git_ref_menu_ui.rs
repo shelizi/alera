@@ -22,7 +22,7 @@ impl GraphRefTarget {
     fn new(view: &Workbench, reference: String, object_oid: String, commit_oid: String) -> Self {
         Self {
             reference, object_oid, commit_oid,
-            generation: view.workspace_generation, history_request: view.git_history_request,
+            generation: view.workspace_generation, history_request: view.installed_graph_request(),
             scope: view.git_history_options.git_diff_root.clone(),
             current: false, has_worktree: false, favorite: false,
             remotes: Arc::new(view.git_history.as_ref().map(|history| history.remotes.clone()).unwrap_or_default()),
@@ -294,6 +294,10 @@ impl Workbench {
                         });
                     }));
                 }
+            }
+            // Review uses an exact verified repository, unlike unreviewed
+            // local-branch switching and worktree/favorites management.
+            {
                 if !target.current {
                     for operation in [GitGraphCommitOperation::Merge,GitGraphCommitOperation::Rebase] {
                         let owner = owner.clone();

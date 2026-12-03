@@ -375,7 +375,7 @@ enum GitUiAction {
     SwitchBranch(String),
     Fetch,
     GraphRefMutation { scope: Option<String>, reference: String, expected: String, mutation: GitGraphRefMutation },
-    ApplyGraphCommit(GitGraphCommitPlan, GitGraphArchiveSource),
+    ApplyGraphCommit { repository: Option<String>, plan: GitGraphCommitPlan, source: GitGraphArchiveSource },
     GraphWorking(GitGraphWorkingPlan,String),
     GraphNamed { repository: Option<String>, source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
     PullSelected(String),
@@ -578,11 +578,11 @@ mod g05_branch_remote_ui_tests {
 #[cfg(test)]
 fn reviewed_merge_action_for_test() -> GitUiAction {
     let oid="a".repeat(40);
-    GitUiAction::ApplyGraphCommit(GitGraphCommitPlan {
+    GitUiAction::ApplyGraphCommit{repository:None,plan:GitGraphCommitPlan {
         operation:GitGraphCommitOperation::Merge,head_ref:Some("refs/heads/current".into()),head_oid:"b".repeat(40),
         target_oid:oid.clone(),target_subject:"Reviewed target".into(),reset_guard:None,replay:Vec::new(),replay_subjects:Vec::new(),
         commit_apply:None,merge_tree:None,fast_forward:true,
-    },GitGraphArchiveSource{commit_oid:oid,reference:None})
+    },source:GitGraphArchiveSource{commit_oid:oid,reference:None}}
 }
 #[test]
 fn g06_create_commit_worktree_may_proceed_with_unsaved_editor_but_merge_cannot() {
@@ -1121,6 +1121,7 @@ struct Workbench {
     /// Cached bounded topology and refs for the central Graph viewport.
     git_graph_render_cache: Option<native_git_graph_rows_ui::GitGraphViewCache>,
     git_center_graph_scroll: UniformListScrollHandle,
+    git_graph_rail_navigation: native_git_graph_ui::DenseRailNavigation,
     git_sidebar_graph_scroll: gpui::ScrollHandle,
     git_sidebar_commit_scroll: UniformListScrollHandle,
     git_sidebar_commit_inspector: native_git_graph_sidebar_ui::SidebarCommitInspector,
@@ -3471,7 +3472,7 @@ impl Workbench {
             self.git_history_options.scoped_favorites=None;
         }
         if !self.git_history_options.supports_shared_favorites(){self.git_history_options.favorites_only=false;}
-        self.git_sidebar_commit_inspector.close();
+        self.git_sidebar_commit_inspector.prepare_refresh(generation,self.git_history_options.git_diff_root.as_deref());
         // Immutable patches may remain across a refresh of the same repository,
         // but a scope change must retire the previous graph and pending workers.
         if self.git_graph_compare_center && self.git_graph_compare_scope != self.git_history_options.git_diff_root {
@@ -3479,6 +3480,15 @@ impl Workbench {
             self.git_graph_selected_commit = None;
         }
         let options = self.git_history_options.clone();
+        if self.git_graph_render_cache.as_ref().is_some_and(|cache|!cache.retains_perspective(generation,&options)){
+            self.git_graph_render_cache=None;
+            self.git_graph_rail_navigation=Default::default();
+            self.git_sidebar_commit_filter=None;
+            self.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
+        }
+        let filter = self.git_graph_search_input.read(cx).query().to_owned();
+        let previous_graph=self.git_graph_render_cache.as_ref()
+            .and_then(|cache|cache.expansion_source(generation,&options));
         let cancelled = Arc::new(AtomicBool::new(false));
         self.git_history_cancel.store(true, Ordering::Release);
         self.git_history_cancel = Arc::clone(&cancelled);
@@ -3493,9 +3503,12 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    GitHistorySnapshot::load_filtered_cancellable(&root, &options, || {
-                        cancelled.load(Ordering::Acquire)
-                    })
+                    let is_cancelled=||cancelled.load(Ordering::Acquire);
+                    let history=GitHistorySnapshot::load_filtered_cancellable(&root,&options,&is_cancelled)?;
+                    let cache=native_git_graph_rows_ui::GitGraphViewCache::prepare_reusing(
+                        &history,&options,generation,request,&filter,previous_graph.as_deref(),&is_cancelled
+                    ).ok_or_else(||"Git Graph preparation cancelled".to_owned())?;
+                    Ok::<_,String>((history,cache))
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -3516,7 +3529,7 @@ impl Workbench {
                 let refresh_after = std::mem::take(&mut view.git_history_watch_pending);
                 let mut applied = false;
                 match result {
-                    Ok(history) => {
+                    Ok((history,mut cache)) => {
                         // A replaced page may lose the old commit if refs moved
                         // or the scan limit was reached. Never compare a stale
                         // anchor. Also honor cancel/filter changes during load.
@@ -3526,13 +3539,22 @@ impl Workbench {
                         if view.git_history_options.active_scoped_favorites().is_some_and(|scope|history.repository_relative_root.as_ref()!=Some(&scope.relative_root)){
                             view.git_history_options.scoped_favorites=None;
                         }
+                        let same_repository=history.repository_relative_root.is_some() && view.git_history.as_ref()
+                            .is_some_and(|previous|previous.repository_relative_root==history.repository_relative_root);
+                        view.git_sidebar_commit_inspector.reconcile_history(generation,request,view.git_history_options.git_diff_root.as_deref(),history.commits.iter().map(|row|row.oid.as_str()),same_repository);
+                        if same_repository {
+                            let filter=view.git_graph_search_input.read(cx).query().to_owned();
+                            view.restore_git_graph_reading_position(&mut cache,&history,&filter);
+                        }
                         view.git_history = Some(history);
-                        view.git_graph_render_cache = None;
+                        view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
+                        view.start_next_sidebar_commit_files(cx);
                         applied = view.git_history_open;
                     }
                     Err(error) => {
                         view.git_graph_range_anchor=None;
+                        view.git_sidebar_commit_inspector.close();
                         view.git_history = None;
                         view.git_graph_render_cache = None;
                         view.git_history_error = Some(error);
@@ -4697,6 +4719,8 @@ impl Workbench {
                         _ => root.clone(),
                     };
                     let mut git = match &action {
+                        GitUiAction::ApplyGraphCommit {repository,..} =>
+                            GitActions::open_reviewed_graph_repository(&root,repository.as_deref())?,
                         GitUiAction::GraphNamed { repository, operation, .. } => {
                             if repository.is_some() && !operation.allows_scoped_creation() {
                                 return Err("This Graph operation requires the root repository".into());
@@ -4755,7 +4779,7 @@ impl Workbench {
                             Ok("Fetched remote refs; working tree unchanged".to_string())
                         }
                         GitUiAction::GraphRefMutation { reference, expected, mutation, .. } => git.apply_graph_ref_mutation(&reference, &expected, &mutation),
-                        GitUiAction::ApplyGraphCommit(plan, source) => git.apply_graph_commit_review(&plan,&source),
+                        GitUiAction::ApplyGraphCommit{plan,source,..} => git.apply_graph_commit_review(&plan,&source),
                         GitUiAction::GraphWorking(plan,message) => git.apply_graph_working(&plan,&message),
                         GitUiAction::GraphNamed { source, operation, name, .. } => git.apply_graph_named_operation(&source,&operation,&name),
                         GitUiAction::PullSelected(branch) => {
@@ -7207,6 +7231,7 @@ impl Workbench {
         self.git_refresh_gate.reset();
         self.git_history = None;
         self.git_graph_render_cache = None;
+        self.git_graph_rail_navigation=Default::default();
         self.git_sidebar_graph_scroll=gpui::ScrollHandle::new();
         self.git_sidebar_commit_scroll=UniformListScrollHandle::new();
         self.git_sidebar_commit_inspector.close();
@@ -13785,7 +13810,9 @@ impl Render for Workbench {
                 .is_some_and(|history| history.truncated && !history.scan_limit_reached)
             && self.git_history_options.max_commits.max(HISTORY_PAGE_STEP) < MAX_HISTORY_PAGE;
         let git_history_status = if self.git_history_loading {
-            if git_graph_full_search_active {
+            if self.retains_git_graph_while_loading(){
+                "Refreshing history · previous snapshot (read-only)".to_owned()
+            } else if git_graph_full_search_active {
                 "Searching reachable Git history in background…".to_owned()
             } else {
                 "Loading commit graph…".to_owned()
@@ -18845,6 +18872,7 @@ fn main() {
                             git_history: None,
                             git_graph_render_cache: None,
                             git_center_graph_scroll: UniformListScrollHandle::new(),
+                            git_graph_rail_navigation: Default::default(),
                             git_sidebar_graph_scroll: gpui::ScrollHandle::new(),
                             git_sidebar_commit_scroll: UniformListScrollHandle::new(),
                             git_sidebar_commit_inspector: Default::default(),
