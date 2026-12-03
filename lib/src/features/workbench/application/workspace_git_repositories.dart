@@ -12,11 +12,24 @@ final workspaceGitRepositoriesProvider = FutureProvider.autoDispose
       return const WorkspaceGitRepositoryScanner().scan(workspacePath);
     });
 
+/// A manually focused root may be outside the bounded discovery scan. Keep it
+/// selectable only if it is an independent repository, not a linked worktree.
+final workspaceGitRepositorySelectableProvider = FutureProvider.autoDispose
+    .family<bool, ({String workspacePath, String relativeRoot})>((ref, scope) {
+      ref.watch(workspaceGitRepositoriesProvider(scope.workspacePath));
+      return WorkspaceGitRepositoryScanner.isSelectableSubRepository(
+        scope.workspacePath,
+        scope.relativeRoot,
+      );
+    });
+
 typedef _DirectoryToScan = ({
   Directory directory,
   String relativePath,
   int depth,
 });
+
+enum _GitRootKind { none, independent, linkedWorktree }
 
 /// Detect independent repositories and submodules with direct .git markers.
 /// Stay out of symlinks, worktree storage, and generated dependency directories.
@@ -50,6 +63,79 @@ final class WorkspaceGitRepositoryScanner {
     'target',
   };
 
+  static Future<bool> isIndependentRepository(String path) async =>
+      await _classifyRoot(path) == _GitRootKind.independent;
+
+  /// Match the scanner's linked-worktree boundary even when a previously
+  /// focused repository was not found during the bounded discovery scan.
+  static Future<bool> isSelectableSubRepository(
+    String workspacePath,
+    String relativeRoot,
+  ) async {
+    final segments = relativeRoot.split('/');
+    if (segments.any(
+      (segment) =>
+          segment.isEmpty ||
+          segment == '.' ||
+          segment == '..' ||
+          segment.contains('\\') ||
+          p.isAbsolute(segment),
+    )) {
+      return false;
+    }
+    final workspace = p.normalize(p.absolute(workspacePath));
+    var path = workspace;
+    try {
+      for (var index = 0; index < segments.length; index++) {
+        path = p.join(path, segments[index]);
+        if (!p.isWithin(workspace, path) ||
+            await FileSystemEntity.type(path, followLinks: false) !=
+                FileSystemEntityType.directory) {
+          return false;
+        }
+        final kind = await _classifyRoot(path);
+        if (kind == _GitRootKind.linkedWorktree) return false;
+        if (index == segments.length - 1) {
+          return kind == _GitRootKind.independent;
+        }
+      }
+    } on FileSystemException {
+      return false;
+    }
+    return false;
+  }
+
+  static Future<_GitRootKind> _classifyRoot(String path) async {
+    final marker = p.join(path, '.git');
+    try {
+      if (await Directory(marker).exists()) return _GitRootKind.independent;
+      final file = File(marker);
+      if (!await file.exists()) return _GitRootKind.none;
+      final match = RegExp(
+        r'^gitdir:\s*(.+)$',
+        caseSensitive: false,
+      ).firstMatch((await file.readAsString()).trim());
+      final rawGitDir = match?.group(1)?.trim();
+      if (rawGitDir == null || rawGitDir.isEmpty) return _GitRootKind.none;
+      final gitDir = p.normalize(
+        p.isAbsolute(rawGitDir) ? rawGitDir : p.join(path, rawGitDir),
+      );
+      // Git creates commondir in each linked worktree's private Git directory.
+      // Submodules and --separate-git-dir repositories also use .git files,
+      // but do not have that linked-worktree marker.
+      if (await File(p.join(gitDir, 'commondir')).exists()) {
+        return _GitRootKind.linkedWorktree;
+      }
+      return await Directory(gitDir).exists()
+          ? _GitRootKind.independent
+          : _GitRootKind.none;
+    } on FileSystemException {
+      return _GitRootKind.none;
+    } on FormatException {
+      return _GitRootKind.none;
+    }
+  }
+
   Future<List<String>> scan(String workspacePath) async {
     final root = Directory(workspacePath);
     if (!await root.exists()) return const <String>[];
@@ -68,14 +154,15 @@ final class WorkspaceGitRepositoryScanner {
         repositories.length < maxRepositories) {
       final current = pending[nextDirectory++];
       checkedDirectories++;
-      // A linked worktree or submodule may have a .git file, not a directory.
-      final marker = p.join(current.directory.path, '.git');
-      try {
-        if (await Directory(marker).exists() || await File(marker).exists()) {
-          repositories.add(current.relativePath);
-        }
-      } on FileSystemException {
-        // The directory may disappear during a scan.
+      final kind = await _classifyRoot(current.directory.path);
+      if (kind == _GitRootKind.linkedWorktree &&
+          current.relativePath.isNotEmpty) {
+        // Do not discover repositories again inside another worktree checkout.
+        continue;
+      }
+      if (kind != _GitRootKind.none) {
+        // The explicitly opened workspace itself may be a linked worktree.
+        repositories.add(current.relativePath);
       }
 
       if (current.depth >= maxDepth) continue;
