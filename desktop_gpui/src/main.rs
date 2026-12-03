@@ -19,6 +19,7 @@ mod native_git_graph_workbench_smoke;
 mod native_branch_range_ui;
 mod native_compared_file_ui;
 mod native_git_graph_rows_ui;
+mod native_git_graph_sidebar_ui;
 mod native_git_ref_menu_ui;
 mod native_git_commit_ops_ui;
 mod native_git_working_boundary_ui;
@@ -107,7 +108,7 @@ use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
 use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch};
 use alera_gpui_desktop::git_history::{
-    compare_git_refs, preview_commit, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
+    compare_git_refs, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
     MAX_HISTORY_PAGE,
 };
@@ -376,7 +377,7 @@ enum GitUiAction {
     GraphRefMutation { scope: Option<String>, reference: String, expected: String, mutation: GitGraphRefMutation },
     ApplyGraphCommit(GitGraphCommitPlan, GitGraphArchiveSource),
     GraphWorking(GitGraphWorkingPlan,String),
-    GraphNamed { source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
+    GraphNamed { repository: Option<String>, source: GitGraphArchiveSource, operation: GitGraphNamedOperation, name: String },
     PullSelected(String),
     PushSelected(String),
     StashSave,
@@ -585,7 +586,7 @@ fn reviewed_merge_action_for_test() -> GitUiAction {
 }
 #[test]
 fn g06_create_commit_worktree_may_proceed_with_unsaved_editor_but_merge_cannot() {
-    let creation = GitUiAction::GraphNamed { source: GitGraphArchiveSource { commit_oid: "a".repeat(40), reference: None }, operation: GitGraphNamedOperation::Worktree, name: "feat/g06-checkout".into() };
+    let creation = GitUiAction::GraphNamed { repository: None, source: GitGraphArchiveSource { commit_oid: "a".repeat(40), reference: None }, operation: GitGraphNamedOperation::Worktree, name: "feat/g06-checkout".into() };
     assert!(creation.is_worktree_independent());
     assert!(!GitUiAction::SwitchBranch("feat/g06-checkout".into()).is_worktree_independent());
     assert!(
@@ -726,10 +727,6 @@ impl ConfirmGitAction {
     }
 }
 
-#[derive(Clone)]
-enum GitReadRequest {
-    Commit(String),
-}
 
 /// Explicit, inert selectors for Classic's History Tab branch perspective.
 /// A ref is accepted only when it still exists in the current Git snapshot.
@@ -1126,6 +1123,7 @@ struct Workbench {
     git_center_graph_scroll: UniformListScrollHandle,
     git_sidebar_graph_scroll: gpui::ScrollHandle,
     git_sidebar_commit_scroll: UniformListScrollHandle,
+    git_sidebar_commit_inspector: native_git_graph_sidebar_ui::SidebarCommitInspector,
     git_sidebar_commit_filter: Option<(u64,u64,GitMergedBranchVisibility,bool,String)>,
     git_center_graph_filter: String,
     git_history_open: bool,
@@ -1189,6 +1187,8 @@ struct Workbench {
     git_branch_compare_loading: bool,
     /// Central Graph compares immutable branch tips; sidebar preserves merge-base mode.
     git_graph_compare_center: bool,
+    /// Repository/directory scope captured when the central comparison began.
+    git_graph_compare_scope: Option<String>,
     git_graph_compact_history_only: bool,
     git_graph_compare_selected: Option<usize>,
     git_graph_compare_patch: Arc<native_git_graph_compare_ui::CenterBranchPatch>,
@@ -3471,6 +3471,13 @@ impl Workbench {
             self.git_history_options.scoped_favorites=None;
         }
         if !self.git_history_options.supports_shared_favorites(){self.git_history_options.favorites_only=false;}
+        self.git_sidebar_commit_inspector.close();
+        // Immutable patches may remain across a refresh of the same repository,
+        // but a scope change must retire the previous graph and pending workers.
+        if self.git_graph_compare_center && self.git_graph_compare_scope != self.git_history_options.git_diff_root {
+            self.close_center_branch_compare(cx);
+            self.git_graph_selected_commit = None;
+        }
         let options = self.git_history_options.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.git_history_cancel.store(true, Ordering::Release);
@@ -3625,6 +3632,7 @@ impl Workbench {
 
     fn toggle_git_history(&mut self, cx: &mut Context<Self>) {
         self.git_history_sidebar_open = !self.git_history_sidebar_open;
+        if !self.git_history_sidebar_open { self.git_sidebar_commit_inspector.close(); }
         let was_open = self.git_history_open;
         self.git_history_open = self.git_history_sidebar_open || self.git_history_tab_open;
         if self.git_history_open {
@@ -3902,6 +3910,7 @@ impl Workbench {
         self.git_graph_compare_center = center;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
+        self.git_graph_compare_scope = scope.clone();
         self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_sidebar_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_diff = None;
@@ -3939,7 +3948,7 @@ impl Workbench {
                     && view.workspace_generation == request.generation
                     && view.git_diff_request == request.ticket
                     && view.git_graph_compare_center == center
-                    && (!center || view.git_history_tab_open)
+                    && (!center || (view.git_history_tab_open && view.git_graph_compare_scope == view.git_history_options.git_diff_root))
                 {
                     view.git_branch_compare_loading = false;
                     view.git_diff_loading = false;
@@ -4260,14 +4269,12 @@ impl Workbench {
     }
 
 
-    /// Open the shared committed-file navigator for a Graph commit. Sidebar
-    /// history keeps its existing compact preview path. Guard all async results
-    /// by generation and request ticket, including rapid commit selection.
+    /// Explicit commit preview uses the same scoped immutable file navigator
+    /// from both central history and the sidebar context menu.
     fn preview_git_graph_commit(&mut self, oid: String, cx: &mut Context<Self>) {
         self.git_graph_range_anchor = None;
-        if !self.git_history_tab_open {
-            self.preview_git_history(GitReadRequest::Commit(oid), cx);
-            return;
+        if !self.git_history_tab_open || !self.git_graph_center_open {
+            self.open_center_git_graph(cx);
         }
         let intent = ComparisonIntent::Commit(oid.clone());
         self.preview_git_graph_selection(oid,intent,cx);
@@ -4288,6 +4295,7 @@ impl Workbench {
         self.git_graph_compare_center = true;
         self.git_graph_compare_selected = None;
         self.reset_center_branch_patch();
+        self.git_graph_compare_scope = scope.clone();
         self.git_graph_compare_files_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         self.git_file_diff_paging = None;
         self.center_git_diff_source = None;
@@ -4302,48 +4310,6 @@ impl Workbench {
         cx.notify();
     }
 
-
-    fn preview_git_history(&mut self, request: GitReadRequest, cx: &mut Context<Self>) {
-        let GitReadRequest::Commit(ref oid) = request;
-        self.git_graph_range_anchor=None;
-        self.git_graph_selected_commit = Some(oid.clone());
-        self.git_graph_compare_center = false;
-        self.git_graph_compare_selected = None;
-        self.reset_center_branch_patch();
-        self.git_branch_comparison = None;
-        self.git_branch_compare_loading = false;
-        let root = self.model.root().to_path_buf();
-        let generation = self.workspace_generation;
-        self.advance_git_diff_request();
-        let ticket = self.git_diff_request;
-        self.git_file_diff_paging = None;
-        self.center_git_diff_source = None;
-        self.center_git_diff_hunk = None;
-        self.center_git_diff_rows = Arc::new(Vec::new());
-        self.git_diff = None;
-        self.git_diff_loading = true;
-        cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    match request {
-                        GitReadRequest::Commit(oid) => preview_commit(&root, &oid),
-                    }
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation || view.git_diff_request != ticket {
-                    return;
-                }
-                view.git_diff_loading = false;
-                view.git_diff =
-                    Some(result.unwrap_or_else(|error| format!("Git preview refused: {error}")));
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
 
     /// Match Classic's Source Control action menu without bypassing the
     /// Native Git writer, snapshot bounds, or existing two-click confirmation.
@@ -4672,7 +4638,7 @@ impl Workbench {
         let index_only = action.is_index_only();
         let worktree_independent = action.is_worktree_independent();
         let deleted_graph_ref = action.deleted_graph_ref().map(str::to_owned);
-        let renamed_graph_ref = match &action { GitUiAction::GraphNamed { source, operation: GitGraphNamedOperation::Rename { .. }, name } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
+        let renamed_graph_ref = match &action { GitUiAction::GraphNamed { repository: None, source, operation: GitGraphNamedOperation::Rename { .. }, name } => source.reference.as_ref().map(|(reference,_)|(reference.clone(),name.clone())), _ => None };
         if renamed_graph_ref.is_some() && self.git_favorites_busy {
             self.git_action_status = "Wait for the current favorites synchronization before renaming".into();
             cx.notify();return;
@@ -4730,7 +4696,15 @@ impl Workbench {
                         GitUiAction::GraphRefMutation { scope, .. } => alera_gpui_desktop::git_branch_compare::range_comparison_root(&root, scope.as_deref())?,
                         _ => root.clone(),
                     };
-                    let mut git = GitActions::open(&action_root)?;
+                    let mut git = match &action {
+                        GitUiAction::GraphNamed { repository, operation, .. } => {
+                            if repository.is_some() && !operation.allows_scoped_creation() {
+                                return Err("This Graph operation requires the root repository".into());
+                            }
+                            GitActions::open_reviewed_graph_repository(&root, repository.as_deref())?
+                        }
+                        _ => GitActions::open(&action_root)?,
+                    };
                     match action {
                         GitUiAction::Stage(path) => {
                             git.stage_file(&path)?;
@@ -4783,7 +4757,7 @@ impl Workbench {
                         GitUiAction::GraphRefMutation { reference, expected, mutation, .. } => git.apply_graph_ref_mutation(&reference, &expected, &mutation),
                         GitUiAction::ApplyGraphCommit(plan, source) => git.apply_graph_commit_review(&plan,&source),
                         GitUiAction::GraphWorking(plan,message) => git.apply_graph_working(&plan,&message),
-                        GitUiAction::GraphNamed { source, operation, name } => git.apply_graph_named_operation(&source,&operation,&name),
+                        GitUiAction::GraphNamed { source, operation, name, .. } => git.apply_graph_named_operation(&source,&operation,&name),
                         GitUiAction::PullSelected(branch) => {
                             git.pull_branch_without_switch(&branch)
                         }
@@ -7235,6 +7209,7 @@ impl Workbench {
         self.git_graph_render_cache = None;
         self.git_sidebar_graph_scroll=gpui::ScrollHandle::new();
         self.git_sidebar_commit_scroll=UniformListScrollHandle::new();
+        self.git_sidebar_commit_inspector.close();
         self.git_sidebar_commit_filter=None;
         self.git_history_loading = false;
         self.git_history_watch_pending = false;
@@ -15815,7 +15790,15 @@ impl Render for Workbench {
                                     .id("git-graph-panel")
                                     .flex()
                                     .flex_col()
-                                    .max_h(px(330.0)).min_h_0().flex_shrink_0().w_full()
+                                    // The inspector must not extend beyond the old
+                                    // fixed 330px history footer. Keep the changed-file
+                                    // list flexible and make the enlarged footer
+                                    // independently scrollable in short windows.
+                                    .max_h(px(if self.git_sidebar_commit_inspector.has_open() {
+                                        (f32::from(window.viewport_size().height)*0.65).clamp(220.,510.)
+                                    } else {330.}))
+                                    .min_h_0().flex_shrink_0().w_full()
+                                    .when(self.git_sidebar_commit_inspector.has_open(), |panel| panel.overflow_y_scroll())
                                     .child(div().id("git-graph-controls").max_h(px(108.)).min_h_0().w_full()
                                     .overflow_y_scroll().track_scroll(&self.git_sidebar_graph_scroll)
                                     .child(div().flex().flex_col().flex_shrink_0().w_full().min_w_0().gap_1()
@@ -15974,7 +15957,6 @@ impl Render for Workbench {
                                             icon_button("git-graph-load-more", UiIcon::Add,
                                                 "Load older commits in Git Graph", false)
                                                 .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.open_center_git_graph(cx);
                                                     this.load_more_git_history(cx);
                                                 }))
                                         )))
@@ -18865,6 +18847,7 @@ fn main() {
                             git_center_graph_scroll: UniformListScrollHandle::new(),
                             git_sidebar_graph_scroll: gpui::ScrollHandle::new(),
                             git_sidebar_commit_scroll: UniformListScrollHandle::new(),
+                            git_sidebar_commit_inspector: Default::default(),
                             git_sidebar_commit_filter: None,
                             git_center_graph_filter: String::new(),
                             git_history_open: false,
@@ -18927,6 +18910,7 @@ fn main() {
                             git_branch_comparison_root: None,
                             git_branch_compare_loading: false,
                             git_graph_compare_center: false,
+                            git_graph_compare_scope: None,
                             git_graph_compact_history_only: false,
                             git_graph_compare_selected: None,
                             git_graph_compare_patch: Arc::new(native_git_graph_compare_ui::CenterBranchPatch::default()),

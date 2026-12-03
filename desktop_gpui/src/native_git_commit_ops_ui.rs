@@ -241,8 +241,15 @@ impl Workbench {
     /// One Kit form for the Graph's named mutations. Inputs are created only
     /// when opening the modal; no abandoned draft remains in Source Control.
     pub(super) fn open_graph_named_dialog(&mut self, target: GraphCommitTarget, operation: GitGraphNamedOperation, window: &mut Window, cx: &mut Context<Self>) {
-        if target.scope.is_some() || window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
+        if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
+        let Some(repository) = self.git_history.as_ref().and_then(|history| history.repository_relative_root.clone()) else {
+            self.model.set_status("Cannot verify Graph repository; refresh history");
+            cx.notify();
+            return;
+        };
+        if (target.scope.is_some() || repository.is_some()) && !operation.allows_scoped_creation() { return; }
         let title = operation.label();
+        let repository_label = repository.as_deref().unwrap_or("Workspace root").to_owned();
         let original = if matches!(operation,GitGraphNamedOperation::Rename { .. }) {
             target.source.reference.as_ref().and_then(|(reference,_)|reference.strip_prefix("refs/heads/")).map(str::to_owned)
         } else { None };
@@ -258,6 +265,8 @@ impl Workbench {
         let request = self.git_action_request;
         let armed = Rc::new(Cell::new(true));
         let first_focus = Cell::new(true);
+        #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+        let last_trace = RefCell::new(String::new());
         window.open_dialog(cx,move |dialog,window,cx|{
             if first_focus.replace(false) {window.focus(&name.read(cx).focus_handle(cx),cx);}
             let value = name.read(cx).query().to_owned();
@@ -265,6 +274,7 @@ impl Workbench {
             let current = owner.upgrade().is_some_and(|entity|{
                 let view = entity.read(cx);
                 armed.get() && !view.git_action_busy && view.git_action_request == request && target.current_in(view)
+                    && view.git_history.as_ref().and_then(|history|history.repository_relative_root.as_ref()) == Some(&repository)
             });
             let valid = operation.valid_name(&value) && original.as_deref() != Some(value.as_str())
                 && (message.is_none() || (!annotation.trim().is_empty() && annotation.len() <= 4096));
@@ -285,6 +295,21 @@ impl Workbench {
                 GitGraphNamedOperation::Branch => "Create a local branch pointing to this commit without switching branches.",
                 GitGraphNamedOperation::LightweightTag => "Create a lightweight tag pointing to this commit, without checkout or push.",
             };
+            #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+            if repository.is_some() && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1") {
+                let trace = format!("{title}: value={value:?}, current={current}, valid={valid}, exists={exists}, focused={}",name.read(cx).focus_handle(cx).is_focused(window));
+                if *last_trace.borrow()!=trace {
+                    println!("SCOPED_NAMED_REVIEW {trace}");
+                    *last_trace.borrow_mut()=trace;
+                }
+            }
+            let input = div().relative().w_full().child(name.clone());
+            #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+            let input = input.when(std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"), |input|input.child(
+                gpui::canvas(|bounds,_,_|bounds,move |bounds,_,_,_|{
+                    crate::native_git_graph_workbench_smoke::record_graph_subject("graph-named-input".into(),bounds);
+                }).absolute().inset_0()
+            ));
             let validation = if !current {"Graph context changed. Close and reopen this dialog."}
                 else if exists {"Name already exists. Choose a different name."}
                 else if !valid {"Enter a valid new name and any required annotation."}
@@ -295,6 +320,7 @@ impl Workbench {
             let submit_armed = armed.clone();
             let submit_owner = owner.clone();
             let submit_target = target.clone();
+            let submit_repository = repository.clone();
             let submit_name = name.clone();
             let submit_message = message.clone();
             let submit_operation = operation.clone();
@@ -314,10 +340,11 @@ impl Workbench {
                 .child(div().id("graph-named-dialog").flex().flex_col().gap_3().p_2()
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(target.subject.clone()))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(target.source.commit_oid.clone()))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Repository: {repository_label}")))
                     .child(div().text_sm().child(detail))
                     .child(div().flex().flex_col().gap_1()
                         .child(div().text_xs().text_color(rgb(MUTED)).child("Name"))
-                        .child(name.clone()))
+                        .child(input))
                     .when_some(message.clone(),|body,message|body.child(div().flex().flex_col().gap_1()
                         .child(div().text_xs().text_color(rgb(MUTED)).child("Tag annotation (up to 4096 bytes)"))
                         .child(message)))
@@ -343,10 +370,11 @@ impl Workbench {
                                 };
                                 if !op.valid_name(&value) || !submit_armed.replace(false) {return;}
                                 let _ = submit_owner.update(cx,|view,cx|{
-                                    if view.git_action_request != request || view.git_action_busy || !submit_target.current_in(view) {
-                                        view.git_action_status = "Reviewed source changed; refresh Graph".into();cx.notify();return;
+                                    if view.git_action_request != request || view.git_action_busy || !submit_target.current_in(view)
+                                        || view.git_history.as_ref().and_then(|history|history.repository_relative_root.as_ref()) != Some(&submit_repository) {
+                                        view.git_action_status = "Reviewed source or repository changed; refresh Graph".into();cx.notify();return;
                                     }
-                                    view.run_git_action(GitUiAction::GraphNamed {source:submit_target.source.clone(),operation:op,name:value.clone()},cx);
+                                    view.run_git_action(GitUiAction::GraphNamed {repository:submit_repository.clone(),source:submit_target.source.clone(),operation:op,name:value.clone()},cx);
                                 });
                                 window.close_dialog(cx);
                             })))))

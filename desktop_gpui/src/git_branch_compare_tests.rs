@@ -384,6 +384,46 @@ fn commit_comparison_lists_exact_files_and_ignores_live_worktree() {
 }
 
 #[test]
+fn sidebar_commit_line_stats_match_exact_inventory_and_skip_non_text_or_oversized_blobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path()).unwrap();
+    let mut before = repo.treebuilder(None).unwrap();
+    fixture_blob(&repo, &mut before, "changed.txt", b"one\nold\nlast\n", 0o100644);
+    fixture_blob(&repo, &mut before, "delete.txt", b"gone\nagain\n", 0o100644);
+    fixture_blob(&repo, &mut before, "rename.txt", b"unchanged rename\n", 0o100644);
+    let root_oid = commit_fixture_tree(&repo, before.write().unwrap(), "root");
+    let (_, root_stats) = compare_commit_files_with_stats(dir.path(), &root_oid.to_string(), || false).unwrap();
+    assert!(root_stats.iter().all(|stat| stat.is_some_and(|s| s.additions > 0 && s.deletions == 0)));
+    let mut after = repo.treebuilder(None).unwrap();
+    fixture_blob(&repo, &mut after, "changed.txt", b"one\nnew\nextra\nlast\n", 0o100644);
+    fixture_blob(&repo, &mut after, "added.txt", b"added\n", 0o100644);
+    fixture_blob(&repo, &mut after, "renamed.txt", b"unchanged rename\n", 0o100644);
+    fixture_blob(&repo, &mut after, "binary.dat", b"\0binary\0content", 0o100644);
+    let big = vec![b'x'; MAX_COMMIT_STAT_FILE_BYTES + 1];
+    fixture_blob(&repo, &mut after, "too-big.txt", &big, 0o100644);
+    let oid = commit_fixture_tree(&repo, after.write().unwrap(), "target");
+    std::fs::write(dir.path().join("changed.txt"), b"uncommitted\n").unwrap();
+    let (snapshot, stats) = compare_commit_files_with_stats(dir.path(), &oid.to_string(), || false).unwrap();
+    let plain = compare_commit_files(dir.path(), &oid.to_string()).unwrap();
+    assert_eq!(snapshot.files, plain.files);
+    assert_eq!(snapshot.source_oid, root_oid.to_string());
+    assert_eq!(stats.len(), snapshot.files.len());
+    let stat = |path: &str| {
+        let index = snapshot.files.iter().position(|file| file.display_path() == path).unwrap();
+        stats[index]
+    };
+    assert_eq!(stat("changed.txt"), Some(CommitFileLineStats { additions: 2, deletions: 1 }));
+    assert_eq!(stat("added.txt"), Some(CommitFileLineStats { additions: 1, deletions: 0 }));
+    assert_eq!(stat("delete.txt"), Some(CommitFileLineStats { additions: 0, deletions: 2 }));
+    assert_eq!(stat("rename.txt → renamed.txt"), Some(CommitFileLineStats { additions: 0, deletions: 0 }));
+    assert_eq!(stat("binary.dat"), None);
+    assert_eq!(stat("too-big.txt"), None);
+    assert_eq!(std::fs::read(dir.path().join("changed.txt")).unwrap(), b"uncommitted\n");
+    assert_eq!(repo.head().unwrap().target(), Some(oid));
+    assert!(compare_commit_files_with_stats(dir.path(), &oid.to_string(), || true).is_err());
+}
+
+#[test]
 fn committed_full_file_restores_context_and_handles_add_delete_binary_and_stale_patch() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

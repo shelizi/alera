@@ -38,6 +38,28 @@ fn branded_agent_popup_item(agent_id: String, label: String) -> PopupMenuItem {
     PopupMenuItem::new(label).icon(IconName::Terminal)
 }
 
+/// Graph topology supports twelve lanes. Also handle unusually wide merge
+/// histories without creating an unbounded context menu.
+const MAX_GRAPH_APPLY_MENU_PARENTS: usize = 64;
+
+fn graph_commit_apply_choices(parents: usize) -> Vec<(String, alera_gpui_desktop::git_actions::GitCommitApplyKind, u32)> {
+    use alera_gpui_desktop::git_actions::GitCommitApplyKind;
+    if parents <= 1 {
+        return vec![
+            ("Cherry-pick commit (preview and confirm)…".into(), GitCommitApplyKind::CherryPick, 0),
+            ("Revert commit (preview and confirm)…".into(), GitCommitApplyKind::Revert, 0),
+        ];
+    }
+    let count = parents.min(MAX_GRAPH_APPLY_MENU_PARENTS) as u32;
+    let mut choices = Vec::with_capacity(count as usize * 2);
+    for (label, kind) in [("Cherry-pick", GitCommitApplyKind::CherryPick), ("Revert", GitCommitApplyKind::Revert)] {
+        for mainline in 1..=count {
+            choices.push((format!("{label} merge (mainline parent {mainline})…"), kind, mainline));
+        }
+    }
+    choices
+}
+
 impl Workbench {
     fn kit_menu_host_is_active(&self, target: &TerminalTabContextTarget) -> bool {
         self.terminals.context_target_is_live(target)
@@ -1149,15 +1171,12 @@ impl Workbench {
             let oid = target.source.commit_oid.clone();
             let subject = target.subject.clone();
             let preview = owner.clone();
-            let preview_oid = oid.clone();
+            let preview_target = target.clone();
             menu = menu.item(PopupMenuItem::new("Preview commit changes").on_click(
                 move |_, _, cx| {
                     let _ = preview.update(cx, |view, cx| {
-                        let exists = view.git_history.as_ref().is_some_and(|graph| {
-                            graph.commits.iter().any(|commit| commit.oid == preview_oid)
-                        });
-                        if exists {
-                            view.preview_git_graph_commit(preview_oid.clone(), cx);
+                        if preview_target.current_in(view) {
+                            view.preview_git_graph_commit(preview_target.source.commit_oid.clone(), cx);
                         } else {
                             view.model
                                 .set_status("Commit list changed; refresh Git Graph");
@@ -1166,8 +1185,9 @@ impl Workbench {
                     });
                 },
             ));
-            if target.scope.is_none() {
+            {
                 for operation in [GitGraphNamedOperation::Branch,GitGraphNamedOperation::LightweightTag,GitGraphNamedOperation::AnnotatedTag {message:String::new()},GitGraphNamedOperation::Worktree] {
+                    if target.scope.is_some() && !operation.allows_scoped_creation() { continue; }
                     let owner = owner.clone();
                     let target = target.clone();
                     menu = menu.item(PopupMenuItem::new(format!("{}…",operation.label())).on_click(move |_,window,cx|{
@@ -1179,47 +1199,13 @@ impl Workbench {
                 }
             }
             menu = menu.separator();
-            let apply_choices = if parents == 2 {
-                vec![
-                    (
-                        "Cherry-pick merge (mainline parent 1)…",
-                        alera_gpui_desktop::git_actions::GitCommitApplyKind::CherryPick,
-                        1,
-                    ),
-                    (
-                        "Cherry-pick merge (mainline parent 2)…",
-                        alera_gpui_desktop::git_actions::GitCommitApplyKind::CherryPick,
-                        2,
-                    ),
-                    (
-                        "Revert merge (mainline parent 1)…",
-                        alera_gpui_desktop::git_actions::GitCommitApplyKind::Revert,
-                        1,
-                    ),
-                    (
-                        "Revert merge (mainline parent 2)…",
-                        alera_gpui_desktop::git_actions::GitCommitApplyKind::Revert,
-                        2,
-                    ),
-                ]
-            } else if parents == 1 {
-                vec![
-                    (
-                        "Cherry-pick commit (preview and confirm)…",
-                        alera_gpui_desktop::git_actions::GitCommitApplyKind::CherryPick,
-                        0,
-                    ),
-                    (
-                        "Revert commit (preview and confirm)…",
-                        alera_gpui_desktop::git_actions::GitCommitApplyKind::Revert,
-                        0,
-                    ),
-                ]
-            } else {
-                Vec::new()
-            };
             if target.scope.is_none() {
-                for (title,kind,mainline) in apply_choices {
+                if parents > MAX_GRAPH_APPLY_MENU_PARENTS {
+                    menu = menu.item(PopupMenuItem::new(format!(
+                        "Showing first {MAX_GRAPH_APPLY_MENU_PARENTS} of {parents} merge parents"
+                    )).disabled(true));
+                }
+                for (title,kind,mainline) in graph_commit_apply_choices(parents) {
                     let owner = owner.clone();
                     let target = target.clone();
                     menu = menu.item(PopupMenuItem::new(title).on_click(move |_,window,cx|{
@@ -1279,5 +1265,37 @@ impl Workbench {
                 .then_with(|| left.cmp(right))
         });
         branches
+    }
+}
+
+#[cfg(test)]
+mod graph_commit_apply_menu_tests {
+    use super::*;
+    use alera_gpui_desktop::git_actions::GitCommitApplyKind;
+
+    #[test]
+    fn root_and_single_parent_have_ordinary_reviewed_actions() {
+        for parents in [0, 1] {
+            let choices = graph_commit_apply_choices(parents);
+            assert_eq!(choices.len(), 2);
+            assert_eq!((choices[0].1, choices[0].2), (GitCommitApplyKind::CherryPick, 0));
+            assert_eq!((choices[1].1, choices[1].2), (GitCommitApplyKind::Revert, 0));
+        }
+    }
+
+    #[test]
+    fn every_supported_merge_parent_is_selectable_and_menu_is_bounded() {
+        for parents in [2, 3, 12, 64] {
+            let choices = graph_commit_apply_choices(parents);
+            assert_eq!(choices.len(), parents * 2);
+            for index in 0..parents {
+                let mainline = (index + 1) as u32;
+                assert_eq!((choices[index].1, choices[index].2), (GitCommitApplyKind::CherryPick, mainline));
+                assert_eq!((choices[parents + index].1, choices[parents + index].2), (GitCommitApplyKind::Revert, mainline));
+                assert!(choices[index].0.contains(&format!("parent {mainline}")));
+                assert!(choices[parents + index].0.contains(&format!("parent {mainline}")));
+            }
+        }
+        assert_eq!(graph_commit_apply_choices(usize::MAX).len(), MAX_GRAPH_APPLY_MENU_PARENTS * 2);
     }
 }

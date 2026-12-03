@@ -305,6 +305,53 @@ pub fn compare_commit_files(root: &Path, sha: &str) -> Result<BranchFileComparis
 }
 
 pub(crate) fn compare_commit_discovery(root: &Path, sha: &str, cancelled: impl Fn() -> bool) -> Result<BranchFileComparison, String> {
+    compare_commit_inventory(root, sha, false, cancelled).map(|(snapshot, _)| snapshot)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommitFileLineStats {
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+/// Statistics share the inventory's exact first-parent diff and delta order.
+/// None means unavailable (binary, non-blob, failed patch or bounded work),
+/// never a fabricated zero. Ordinary comparison discovery remains lazy.
+pub fn compare_commit_files_with_stats(root: &Path, sha: &str, cancelled: impl Fn() -> bool) -> Result<(BranchFileComparison, Vec<Option<CommitFileLineStats>>), String> {
+    compare_commit_inventory(root, sha, true, cancelled)
+}
+
+const MAX_COMMIT_STAT_FILE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_COMMIT_STAT_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+
+fn commit_file_line_stats(repo: &Repository, diff: &git2::Diff<'_>, index: usize, remaining: &mut usize) -> Option<CommitFileLineStats> {
+    let delta = diff.get_delta(index)?;
+    let odb = repo.odb().ok()?;
+    let mut bytes = 0usize;
+    for file in [delta.old_file(), delta.new_file()] {
+        if file.id().is_zero() { continue; }
+        if !matches!(file.mode(), git2::FileMode::Blob | git2::FileMode::BlobExecutable | git2::FileMode::BlobGroupWritable | git2::FileMode::Link) {
+            return None;
+        }
+        let (size, kind) = odb.read_header(file.id()).ok()?;
+        if kind != git2::ObjectType::Blob || size > MAX_COMMIT_STAT_FILE_BYTES {
+            return None;
+        }
+        bytes = bytes.checked_add(size)?;
+    }
+    if bytes > *remaining { return None; }
+    *remaining -= bytes;
+    if delta.old_file().id() == delta.new_file().id() && !delta.old_file().id().is_zero() {
+        let blob = repo.find_blob(delta.old_file().id()).ok()?;
+        return (!blob.is_binary()).then_some(CommitFileLineStats { additions: 0, deletions: 0 });
+    }
+    let patch = git2::Patch::from_diff(diff, index).ok()??;
+    if patch.delta().flags().contains(git2::DiffFlags::BINARY) { return None; }
+    let (_, additions, deletions) = patch.line_stats().ok()?;
+    Some(CommitFileLineStats { additions, deletions })
+}
+
+fn compare_commit_inventory(root: &Path, sha: &str, include_stats: bool, cancelled: impl Fn() -> bool) -> Result<(BranchFileComparison, Vec<Option<CommitFileLineStats>>), String> {
     check_discovery_cancelled(&cancelled)?;
     const MAX_COMMIT_FILES: usize = 8192;
     if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -355,6 +402,14 @@ pub(crate) fn compare_commit_discovery(root: &Path, sha: &str, cancelled: impl F
         })
         .collect::<Result<Vec<_>, String>>()?;
     check_discovery_cancelled(&cancelled)?;
+    let stats = if include_stats {
+        let mut remaining = MAX_COMMIT_STAT_TOTAL_BYTES;
+        (0..files.len()).map(|index| {
+            check_discovery_cancelled(&cancelled)?;
+            Ok(commit_file_line_stats(&repo, &diff, index, &mut remaining))
+        }).collect::<Result<Vec<_>, String>>()?
+    } else { Vec::new() };
+    check_discovery_cancelled(&cancelled)?;
     let source_oid = parent
         .as_ref()
         .map(|commit| commit.id().to_string())
@@ -364,7 +419,7 @@ pub(crate) fn compare_commit_discovery(root: &Path, sha: &str, cancelled: impl F
     } else {
         format!("parent {}", &source_oid[..8])
     };
-    Ok(BranchFileComparison {
+    Ok((BranchFileComparison {
         current_branch: String::new(),
         selected_branch: target
             .summary()
@@ -382,7 +437,7 @@ pub(crate) fn compare_commit_discovery(root: &Path, sha: &str, cancelled: impl F
         ahead: 0,
         behind: 0,
         files,
-    })
+    }, stats))
 }
 
 /// Resolve the Graph's source-control scope without escaping the active workspace.

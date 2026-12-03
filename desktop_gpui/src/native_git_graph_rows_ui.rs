@@ -1,8 +1,58 @@
 //! Viewport-only central Git Graph row rendering. Header and commits share
 //! identical logical column geometry, including sparse search results.
 use super::*;
+use alera_gpui_desktop::git_history::GitCommitRow;
+use alera_gpui_desktop::visual_tokens::{ACCENT,FAINT};
 
 const ROW_HEIGHT: f32 = 28.0;
+// Classic central row: 8px leading + 12px trailing + 4px graph gap.
+// Additional metadata columns each retain Classic's 8px gap.
+const CENTER_ROW_FIXED_WIDTH: f32 = 8.0 + 12.0 + 4.0;
+const CENTER_META_GAP: f32 = 8.0;
+const HEAD_ROW_BACKGROUND: u32 = 0x212121;
+const REF_STAR_HEIGHT: f32 = 24.;
+const REF_TAG_HEIGHT: f32 = 18.;
+// Use explicit logical text metrics instead of the shell's inherited
+// text_sm/text_xs scale. Classic bodySmall is 12px and labelSmall 10px.
+const GRAPH_SUBJECT_FONT: f32 = 12.;
+const GRAPH_SUBJECT_LINE: f32 = 16.;
+const GRAPH_META_FONT: f32 = 10.;
+const GRAPH_META_LINE: f32 = 14.;
+const COMPACT_SUBJECT_PREFERRED: f32 = 112.;
+
+/// Match Classic's category tint, warning-colored favorites and current-ref
+/// accent without treating other refs at the same commit as current.
+fn ref_badge_colors(color: u32, current: bool, favorite: bool) -> (u32,u32) {
+    let fill = if favorite {(native_git_graph_ui::REF_TAG_COLOR << 8) | 0x29}
+        else {(color << 8) | if current {0x47} else {0x24}};
+    let outline = if current {(ACCENT << 8) | 0xff}
+        else if favorite {(native_git_graph_ui::REF_TAG_COLOR << 8) | 0xff}
+        else {(color << 8) | 0xb8};
+    (fill,outline)
+}
+
+fn ref_is_current(label:&str,oid:&str,branches:&[alera_gpui_desktop::git_history::GitBranchRow])->bool {
+    if label.starts_with("refs/tags/") || label.starts_with("refs/remotes/") {
+        return false;
+    }
+    let name=label.strip_prefix("refs/heads/").unwrap_or(label);
+    branches.iter().any(|row|row.current && !row.remote && row.name==name && row.oid==oid)
+}
+
+/// Keep the persistent selection distinct from transient hover. Classic
+/// compare anchors use surfaceVariant; the native selected commit also has
+/// its own visual state because its details can stay open.
+fn graph_row_colors(head: bool, selected: bool, anchor: bool) -> (Option<u32>, u32) {
+    if anchor {
+        (Some(PANEL), PANEL)
+    } else if selected {
+        (Some(ACTIVE), ACTIVE)
+    } else if head {
+        (Some(HEAD_ROW_BACKGROUND), 0x292929)
+    } else {
+        (None, ELEVATED)
+    }
+}
 
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub(super) struct GraphRangeAnchor {
@@ -42,18 +92,79 @@ pub(super) struct GitGraphViewCache {
 fn relative_commit_time(timestamp: i64, now: i64) -> String {
     let age = now.saturating_sub(timestamp).max(0);
     match age {
-        0..=59 => "now".into(),
+        0..=59 => "just now".into(),
         60..=3599 => format!("{}m ago", age / 60),
         3600..=86399 => format!("{}h ago", age / 3600),
-        86400..=604799 => format!("{}d ago", age / 86400),
+        86400..=2591999 => format!("{}d ago", age / 86400),
         _ => chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
-            .map(|date| date.format("%Y-%m-%d").to_string()).unwrap_or_else(|| "—".into()),
+            .map(|date| date.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()).unwrap_or_else(|| "—".into()),
     }
 }
 
+/// Exact metadata remains available when responsive columns are hidden.
+fn commit_metadata_tooltip(commit:&GitCommitRow)->String{
+    let date=chrono::DateTime::<chrono::Utc>::from_timestamp(commit.timestamp,0)
+        .map(|value|value.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S %:z").to_string())
+        .unwrap_or_else(||"—".into());
+    format!("{}\n{}\n{}\n{}",commit.subject,commit.author,date,commit.oid)
+}
+
+/// Paint Classic's 3px HEAD stripe and subtle 1px outline without consuming
+/// flex space or introducing a different lane origin for HEAD rows.
+fn head_outline_bounds(bounds: gpui::Bounds<gpui::Pixels>) -> [gpui::Bounds<gpui::Pixels>; 4] {
+    let stripe = px(3.).min(bounds.size.width);
+    let edge = px(1.).min(bounds.size.height / 2.).min((bounds.size.width - stripe).max(px(0.)));
+    let width = (bounds.size.width - stripe).max(px(0.));
+    let rect = |x, y, w, h| gpui::Bounds::new(gpui::point(x, y), gpui::size(w, h));
+    [
+        rect(bounds.left(), bounds.top(), stripe, bounds.size.height),
+        rect(bounds.left() + stripe, bounds.top(), width, edge),
+        rect(bounds.right() - edge, bounds.top() + edge, edge, (bounds.size.height - edge * 2.).max(px(0.))),
+        rect(bounds.left() + stripe, bounds.bottom() - edge, width, edge),
+    ]
+}
+
+fn head_row_accent(_sidebar:bool,_oid:String)->impl IntoElement{
+    gpui::canvas(|bounds,_,_|bounds,move |bounds,_,window,_|{
+        let outline = head_outline_bounds(bounds);
+        window.paint_quad(gpui::fill(outline[0],rgb(ACCENT)));
+        for edge in &outline[1..] {
+            window.paint_quad(gpui::fill(*edge,gpui::rgba((ACCENT << 8) | 0x47)));
+        }
+        #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+        if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
+            crate::native_git_graph_workbench_smoke::record_head_outline(_sidebar,_oid.clone(),outline);
+        }
+    }).absolute().inset_0()
+}
+
+fn date_cell(label:impl Into<gpui::SharedString>,width:f32,_key:String)->impl IntoElement{
+    let text=div().min_w_0().truncate().text_size(px(GRAPH_META_FONT)).line_height(px(GRAPH_META_LINE)).font_weight(gpui::FontWeight::MEDIUM).text_color(rgb(FAINT)).child(label.into());
+    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+    let text=if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
+        text.relative().child(gpui::canvas(|bounds,_,_|bounds,move |bounds,_,_,_|{
+            crate::native_git_graph_workbench_smoke::record_graph_date(_key.clone(),bounds);
+        }).absolute().top_0().left_0().w_full().h_full())
+    }else{text};
+    div().ml_1().w(px(width)).min_w_0().flex_shrink_0().flex().items_center().justify_end().child(text)
+}
+
 fn meta_cell(label: impl Into<gpui::SharedString>, width: f32) -> impl IntoElement {
-    div().w(px(width)).flex_shrink_0().min_w_0().truncate().text_xs()
+    div().w(px(width)).flex_shrink_0().min_w_0().truncate()
+        .text_size(px(GRAPH_META_FONT)).line_height(px(GRAPH_META_LINE)).font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(MUTED)).child(label.into())
+}
+
+fn center_meta_cell(label: impl Into<gpui::SharedString>, width: f32) -> impl IntoElement {
+    div().ml_1().w(px(width)).flex_shrink_0().min_w_0().child(meta_cell(label, width))
+}
+
+/// Instrument actual commit-column geometry only in the native QA build.
+fn probe_commit_column(_key: String) -> impl IntoElement {
+    gpui::canvas(|bounds,_,_|bounds,move |_bounds,_,_,_|{
+        #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+        crate::native_git_graph_workbench_smoke::record_graph_subject(_key.clone(),_bounds);
+    }).absolute().inset_0()
 }
 
 /// Shared width budget for the header, commit rows and boundary rails.
@@ -77,7 +188,7 @@ impl GraphRowGeometry{
         let width=width.max(0.);
         let compact=sidebar || width<700.;
         let subject=if width<260.{32.}else{64.};
-        let available=(width-24.).max(0.);
+        let available=(width-CENTER_ROW_FIXED_WIDTH).max(0.);
         let pitch=native_git_graph_ui::graph_lane_pitch(lanes,compact,available-subject-REF_OVERFLOW_WIDTH-REF_GAP);
         let body=(available-native_git_graph_ui::center_graph_lane_width(lanes,pitch)).max(0.);
         let (author,date,hash)=if sidebar{
@@ -89,15 +200,24 @@ impl GraphRowGeometry{
         }else if width>=360. && body>=220.{
             (0.,0.,68.)
         }else{(0.,0.,0.)};
-        let meta=if sidebar{0.}else{[author,date,hash].into_iter().filter(|w|*w>0.).map(|w|w+8.).sum()};
+        let meta=if sidebar{0.}else{[author,date,hash].into_iter().filter(|w|*w>0.).map(|w|w+CENTER_META_GAP).sum()};
         Self{pitch,compact,author,date,hash,content:(body-meta).max(0.),width,sidebar}
     }
 
     fn anchor_chip(self,anchor:bool)->bool{anchor && self.content>=216. && !self.sidebar}
 
     fn refs(self,count:usize,anchor:bool)->RefBudget{
-        let reserved=if self.sidebar{32.}else if self.width<260.{32.}else{64.};
-        let available=(self.content-reserved-if self.anchor_chip(anchor){44.}else{0.}).max(0.);
+        let minimum=if self.sidebar || self.width<260.{32.}else{64.};
+        // Keep the commit subject useful when a long badge consumes its
+        // entire pixel budget. The preferred reserve applies only when
+        // enough room remains for one useful pill (and overflow if needed).
+        // Extremely narrow panes keep the former minimum and never drop lanes.
+        let overhead=if count>1{REF_OVERFLOW_WIDTH+REF_GAP}else{0.}
+            +if self.anchor_chip(anchor){44.}else{0.};
+        let preferred=if !self.sidebar && self.compact && self.width>=400.{
+            (self.content-overhead-MIN_REF_WIDTH-REF_GAP).clamp(minimum,COMPACT_SUBJECT_PREFERRED)
+        }else{minimum};
+        let available=(self.content-preferred-if self.anchor_chip(anchor){44.}else{0.}).max(0.);
         let cap=if self.sidebar{if self.width>=416.{2}else{1}}else if self.compact{if self.width>=460.{2}else{1}}else{3};
         for visible in (1..=count.min(cap)).rev(){
             let overflow=if visible<count{REF_OVERFLOW_WIDTH+REF_GAP}else{0.};
@@ -113,13 +233,16 @@ impl GraphRowGeometry{
 pub(super) fn graph_column_header(lanes:usize,geometry:GraphRowGeometry)->gpui::AnyElement {
     let compact=geometry.compact;
     div().id("git-center-graph-column-header").h(px(26.)).flex_shrink_0().w_full()
-        .flex().items_center().gap_2().px_2()
+        .flex().items_center().gap_1().pl_2().pr_3()
         .bg(rgb(PANEL)).border_b_1().border_color(rgb(BORDER))
         .child(meta_cell("Graph", native_git_graph_ui::center_graph_lane_width(lanes, geometry.pitch)))
-        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(if compact {"Commit"}else if cfg!(target_os="macos") {"Commit - Cmd+click two commits to compare"}else{"Commit - Ctrl+click two commits to compare"}))
-        .when(geometry.author>0.,|row|row.child(meta_cell("Author",geometry.author)))
-        .when(geometry.date>0.,|row|row.child(meta_cell("Date",geometry.date)))
-        .when(geometry.hash>0.,|row|row.child(meta_cell("Hash",geometry.hash))).into_any_element()
+        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED))
+            .when(cfg!(all(feature="workbench-graph-smoke",debug_assertions)) && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"),
+                |column|column.relative().child(probe_commit_column("column:header".into())))
+            .child(if compact {"Commit"}else if cfg!(target_os="macos") {"Commit - Cmd+click two commits to compare"}else{"Commit - Ctrl+click two commits to compare"}))
+        .when(geometry.author>0.,|row|row.child(center_meta_cell("Author",geometry.author)))
+        .when(geometry.date>0.,|row|row.child(date_cell("Date",geometry.date,"header".into())))
+        .when(geometry.hash>0.,|row|row.child(center_meta_cell("Hash",geometry.hash))).into_any_element()
 }
 
 impl Workbench {
@@ -158,24 +281,34 @@ impl Workbench {
         let generation=self.workspace_generation;
         let request=self.git_history_request;
         let anchor=self.current_graph_range_anchor(cx).is_some_and(|anchor|anchor.oid==oid);
-        let selected=self.git_graph_selected_commit.as_deref()==Some(oid.as_str());
+        let expanded=self.git_sidebar_commit_inspector.expanded(&oid);
+        let selected=expanded || self.git_graph_selected_commit.as_deref()==Some(oid.as_str());
+        let inspector_subject=row.commit.subject.clone();
+        let probe_oid=format!("sidebar-subject:{oid}");
         let budget=geometry.refs(row.labels.len(),false);
         let badge_limit=budget.visible;
         let hidden=row.labels.len().saturating_sub(badge_limit);
         let overflow=(hidden>0).then(||Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(),oid.clone(),row.labels[badge_limit..].to_vec(),generation,request));
         let badges=self.render_graph_ref_badges(&oid,&row.labels,badge_limit,budget.max_width,true,true,cx);
+        let (background,hover)=graph_row_colors(row.is_head,selected,anchor);
         div().id(("git-graph-commit",index)).h(px(44.)).w_full().min_w_0().flex_shrink_0()
-            .flex().items_stretch().gap_2().px_2().cursor_pointer().text_xs()
-            .when(selected || anchor,|item|item.bg(rgb(ACTIVE)))
-            .when(!selected && !anchor && row.is_head,|item|item.bg(rgb(ELEVATED)))
-            .hover(|style|style.bg(rgb(ACTIVE)))
+            .flex().items_stretch().gap_1().pl_2().pr(px(6.)).cursor_pointer()
+            .text_size(px(GRAPH_META_FONT)).line_height(px(GRAPH_META_LINE))
+            .when_some(background,|item,color|item.bg(rgb(color)))
+            .relative().when(row.is_head,|item|item.child(head_row_accent(true,oid.clone())))
+            .hover(move |style|style.bg(rgb(hover)))
             .child(native_git_graph_ui::graph_lane_stretched_compact(row.topology.clone(),lanes,row.commit.parent_ids.len()>1,row.is_head,geometry.pitch))
             .child(div().flex_1().min_w_0().flex().flex_col().justify_center().overflow_hidden()
                 .child(div().flex().items_center().gap_1().h(px(18.)).min_w_0()
+                    .child(icon(if expanded {UiIcon::ChevronDown} else {UiIcon::ChevronRight},12.,MUTED))
                     .when(anchor && geometry.content>=180.,|line|line.child(native_components::status_tag("Base",ELEVATED,TEXT)))
-                    .child(div().flex_1().min_w_0().truncate().text_color(rgb(TEXT))
-                        .when(row.is_head,|line|line.font_weight(gpui::FontWeight::SEMIBOLD))
-                        .child(row.commit.subject.clone()))
+                    .child(div().id(("git-sidebar-commit-subject",index)).flex_1().min_w_0().truncate()
+                        .text_size(px(GRAPH_SUBJECT_FONT)).line_height(px(GRAPH_SUBJECT_LINE)).text_color(rgb(TEXT))
+                        .tooltip({let detail=commit_metadata_tooltip(&row.commit);move |window,cx|gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window,cx)})
+                        .font_weight(gpui::FontWeight::NORMAL)
+                        .relative()
+                        .child(row.commit.subject.clone())
+                        .when(cfg!(all(feature="workbench-graph-smoke",debug_assertions)),|subject|subject.child(probe_commit_column(probe_oid))))
                     .when(geometry.hash>0.,|line|line.child(meta_cell(row.commit.short.clone(),geometry.hash))))
                 .child(div().flex().items_center().gap_1().h(px(24.)).min_w_0().overflow_hidden()
                     .children(badges)
@@ -185,7 +318,7 @@ impl Workbench {
                 if view.workspace_generation!=generation || view.git_history_request!=request || view.git_history_loading{return;}
                 if view.git_history_tab_open && range_modifier(event.modifiers()){
                     view.select_graph_commit_row(oid.clone(),event.modifiers(),generation,request,cx);
-                }else{view.preview_git_history(GitReadRequest::Commit(oid.clone()),cx);}
+                }else{view.toggle_sidebar_commit_files(oid.clone(),inspector_subject.clone(),generation,request,cx);}
             }))
             .context_menu(Self::kit_git_graph_commit_menu(cx.entity().downgrade(),GraphCommitTarget::commit(self,menu_oid,row.commit.subject.clone()),row.commit.parents))
             .into_any_element()
@@ -199,6 +332,7 @@ impl Workbench {
         let identity=(self.workspace_generation,self.git_history_request,self.git_history_options.merged_visibility,sparse,filter.to_owned());
         if self.git_sidebar_commit_filter.as_ref()!=Some(&identity){
             self.git_sidebar_commit_filter=Some(identity);
+            self.git_sidebar_commit_inspector.close();
             self.git_sidebar_commit_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
         }
         let (prepared,indices)=self.prepared_git_graph_for_filter(filter,sparse);
@@ -220,7 +354,9 @@ impl Workbench {
         });
         (Some(div().id("git-graph-commits").flex().flex_col().flex_shrink_0().w_full().min_w_0()
             .when_some(working,|body,row|body.child(row))
-            .when_some(viewport,|body,list|body.child(list)).into_any_element()),note)
+            .when_some(viewport,|body,list|body.child(list))
+            .when_some(self.render_sidebar_commit_inspector(cx),|body,inspector|body.child(inspector))
+            .into_any_element()),note)
     }
 
     pub(super) fn current_graph_range_anchor(&self,cx:&App)->Option<&GraphRangeAnchor>{
@@ -261,7 +397,7 @@ impl Workbench {
 
     /// A single badge renderer for both Graph surfaces. Right-click always
     /// resolves the exact Ref, and favorite actions never propagate to rows.
-    pub(super) fn render_graph_ref_badges(&self,oid:&str,labels:&[String],limit:usize,max_width:f32,compact:bool,sidebar:bool,cx:&mut Context<Self>)->Vec<gpui::AnyElement>{
+    pub(super) fn render_graph_ref_badges(&self,oid:&str,labels:&[String],limit:usize,max_width:f32,_compact:bool,sidebar:bool,cx:&mut Context<Self>)->Vec<gpui::AnyElement>{
         labels.iter().take(limit).enumerate().map(|(label_index,label)| {
             let color = if label.starts_with("refs/remotes/") {
                 native_git_graph_ui::REF_REMOTE_COLOR
@@ -270,24 +406,31 @@ impl Workbench {
             } else { native_git_graph_ui::REF_LOCAL_COLOR };
             let display = label.strip_prefix("refs/tags/").or_else(|| label.strip_prefix("refs/remotes/"))
                 .or_else(|| label.strip_prefix("refs/heads/")).unwrap_or(label);
-            let limit = if sidebar { 16 } else if compact { 12 } else { 24 };
-            let display = if display.chars().count() > limit {
-                format!("{}…", display.chars().take(limit - 1).collect::<String>())
-            } else { display.to_owned() };
+            // Truncate by measured pixels, not a character count: Unicode
+            // names and wide panes should use the actual allocated space.
+            let display = display.to_owned();
             let key = label.strip_prefix("refs/heads/").unwrap_or(label).to_owned();
             let ref_target = GraphRefTarget::from_label(self,label,oid);
             let can_star = self.git_history_options.supports_shared_favorites() && !label.starts_with("refs/tags/") && ref_target.is_some();
-            let favorite=self.git_history_options.graph_favorites().contains(&key);
+            let favorite=can_star && self.git_history_options.graph_favorites().contains(&key);
+            let current=self.git_history.as_ref().is_some_and(|history|ref_is_current(label,oid,&history.branches));
+            let (fill,outline)=ref_badge_colors(color,current,favorite);
             let star_target=ref_target.clone();
             let star_enabled = self.can_edit_graph_git_favorites() && !self.git_history_loading;
-            let badge = div().id((if sidebar {"git-sidebar-ref-badge"}else{"git-center-ref-badge"},label_index)).flex().items_center().gap_1()
-                .max_w(px(max_width)).min_w_0().flex_shrink_0()
-                .px_1().rounded_sm().bg(rgb(ELEVATED)).text_xs().text_color(rgb(color))
-                .tooltip({let full=label.clone();move |window,cx|gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window,cx)})
-                .child(div().min_w_0().truncate().child(display))
+            let badge = div().id((if sidebar {"git-sidebar-ref-badge"}else{"git-center-ref-badge"},label_index)).flex().items_center()
+                .max_w(px(max_width)).min_w_0().flex_shrink_0().h(px(if can_star {REF_STAR_HEIGHT}else{REF_TAG_HEIGHT}))
+                .px(px(6.)).rounded_full().border_1()
+                .when(current,|pill|pill.border_2().shadow(vec![
+                    gpui::BoxShadow::new(px(0.),px(0.),gpui::rgba((ACCENT<<8)|0x2e).into())
+                        .blur_radius(px(6.)).spread_radius(px(1.))
+                ]))
+                .border_color(gpui::rgba(outline)).bg(gpui::rgba(fill))
+                .text_size(px(10.)).line_height(px(12.))
+                .font_weight(if current{gpui::FontWeight::EXTRA_BOLD}else{gpui::FontWeight::BOLD}).text_color(rgb(color))
+                .tooltip({let full=if favorite {format!("{label} · Favorite")}else{label.clone()};move |window,cx|gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(window,cx)})
                 .when(can_star, |badge| {
                     let button=Button::new((if sidebar {"git-sidebar-ref-star"}else{"git-center-ref-star"},label_index)).small().ghost().w(px(20.)).h(px(20.)).p_0().flex_shrink_0()
-                        .label(if favorite { "★" } else { "☆" }).selected(favorite)
+                        .child(div().text_size(px(16.)).line_height(px(20.)).text_color(rgb(if favorite {native_git_graph_ui::REF_TAG_COLOR}else{MUTED})).child(if favorite {"★"}else{"☆"})).selected(favorite)
                         .disabled(!star_enabled).tooltip(if favorite { "Remove From Favorites" } else { "Add To Favorites" })
                         .on_click(cx.listener(move |view, _, _, cx| {
                             cx.stop_propagation();
@@ -302,7 +445,8 @@ impl Workbench {
                         return badge.child(crate::native_git_graph_workbench_smoke::probe_favorite_star(sidebar,oid.to_owned(),label.clone(),favorite,star_enabled,button));
                     }
                     badge.child(button)
-                });
+                })
+                .child(div().min_w_0().truncate().child(display));
             #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
             let badge=if sidebar && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1") {
                 let oid=oid.to_owned();let label=label.clone();
@@ -310,9 +454,18 @@ impl Workbench {
                     crate::native_git_graph_workbench_smoke::record_sidebar_badge(oid.clone(),label.clone(),bounds);
                 }).absolute().top_0().left_0().w_full().h_full())
             }else{badge};
-            if let Some(target) = ref_target {
+            let badge=if let Some(target) = ref_target {
                 badge.context_menu(Self::kit_git_graph_ref_menu(cx.entity().downgrade(), target)).into_any_element()
-            } else { badge.into_any_element() }
+            } else { badge.into_any_element() };
+            #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+            let badge=if !sidebar && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1") {
+                // Probe the outer box from a borderless wrapper. A probe
+                // inside the pill sees its padding box, not the painted border.
+                let key=format!("badge:{oid}:{label}");
+                div().relative().flex_shrink_0().child(badge)
+                    .child(probe_commit_column(key)).into_any_element()
+            }else{badge};
+            badge
         }).collect()
     }
 
@@ -333,10 +486,10 @@ impl Workbench {
         let hidden_labels = row.labels.len().saturating_sub(badge_limit);
         let overflow_menu = (hidden_labels > 0).then(|| Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(), oid.clone(), row.labels[badge_limit..].to_vec(), generation, self.git_history_request));
         let badges=self.render_graph_ref_badges(&row.commit.oid,&row.labels,badge_limit,budget.max_width,geometry.compact,false,cx);
-        let subject=div().id(("git-graph-subject",index)).flex_1().min_w_0().truncate().text_sm().text_color(rgb(TEXT))
-            .tooltip({let detail=format!("{}\n{} · {}\n{}",row.commit.subject,row.commit.author,relative_commit_time(row.commit.timestamp,chrono::Utc::now().timestamp()),row.commit.oid);
+        let subject=div().id(("git-graph-subject",index)).flex_1().min_w_0().truncate()
+            .text_size(px(GRAPH_SUBJECT_FONT)).line_height(px(GRAPH_SUBJECT_LINE)).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(TEXT))
+            .tooltip({let detail=commit_metadata_tooltip(&row.commit);
                 move |window,cx|gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window,cx)})
-            .when(row.is_head,|subject|subject.font_weight(gpui::FontWeight::SEMIBOLD))
             .child(row.commit.subject.clone());
         #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
         let subject=if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
@@ -354,23 +507,26 @@ impl Workbench {
             }
             button.into_any_element()
         });
+        let (background,hover)=graph_row_colors(row.is_head,selected,is_anchor);
         div().id(("git-center-graph-commit", index))
             .h(px(ROW_HEIGHT)).flex_shrink_0().w_full().min_w_0()
-            .flex().items_center().gap_2().px_2().cursor_pointer()
-            .when(selected || is_anchor, |item| item.bg(rgb(ACTIVE)))
-            .when(!selected && !is_anchor && row.is_head, |item| item.bg(rgb(ELEVATED)))
-            .hover(|style| style.bg(rgb(ACTIVE)))
+            .flex().items_center().gap_1().pl_2().pr_3().cursor_pointer()
+            .when_some(background,|item,color|item.bg(rgb(color)))
+            .relative().when(row.is_head,|item|item.child(head_row_accent(false,oid.clone())))
+            .hover(move |style| style.bg(rgb(hover)))
             .child(native_git_graph_ui::graph_lane_with_density(
                 row.topology.clone(), lane_count, is_merge, row.is_head, geometry.pitch,
             ))
             .child(div().flex_1().min_w_0().flex().items_center().gap_1().overflow_hidden()
+                .when(cfg!(all(feature="workbench-graph-smoke",debug_assertions)) && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"),
+                    |column|column.relative().child(probe_commit_column(format!("column:{oid}"))))
                 .when(geometry.anchor_chip(is_anchor),|item|item.child(native_components::status_tag("Base",ELEVATED,TEXT)))
                 .children(badges)
                 .when_some(overflow,|item,button|item.child(button))
                 .child(subject))
-            .when(geometry.author>0.,|entry|entry.child(meta_cell(row.commit.author.clone(),geometry.author)))
-            .when(geometry.date>0.,|entry|entry.child(meta_cell(relative_commit_time(row.commit.timestamp,chrono::Utc::now().timestamp()),geometry.date)))
-            .when(geometry.hash>0.,|entry|entry.child(meta_cell(row.commit.short.clone(),geometry.hash)))
+            .when(geometry.author>0.,|entry|entry.child(center_meta_cell(row.commit.author.clone(),geometry.author)))
+            .when(geometry.date>0.,|entry|entry.child(date_cell(relative_commit_time(row.commit.timestamp,chrono::Utc::now().timestamp()),geometry.date,oid.clone())))
+            .when(geometry.hash>0.,|entry|entry.child(center_meta_cell(row.commit.short.clone(),geometry.hash)))
             .on_click(cx.listener(move |this,event:&gpui::ClickEvent,_,cx| {
                 this.select_graph_commit_row(oid.clone(),event.modifiers(),generation,history_request,cx);
             }))
@@ -416,11 +572,86 @@ mod tests {
     }
 
     #[test]
+    fn compact_many_refs_prioritize_commit_subject() {
+        for lanes in 1..=12 {
+            let g=GraphRowGeometry::new(473.6,lanes,false);
+            let budget=g.refs(21,false);
+            let used=budget.visible as f32*(budget.max_width+REF_GAP)+REF_OVERFLOW_WIDTH+REF_GAP;
+            assert!(g.content-used>=COMPACT_SUBJECT_PREFERRED-1., "{lanes}: {}",g.content-used);
+            assert!(budget.visible>=1);
+        }
+        assert_eq!(GRAPH_SUBJECT_FONT,12.);
+        assert_eq!(GRAPH_META_FONT,10.);
+        assert!(GRAPH_META_LINE<GRAPH_SUBJECT_LINE && GRAPH_SUBJECT_LINE<ROW_HEIGHT);
+    }
+
+    #[test]
+    fn ref_badge_colors_and_current_identity_match_classic() {
+        let green=native_git_graph_ui::REF_LOCAL_COLOR;
+        let yellow=native_git_graph_ui::REF_TAG_COLOR;
+        assert_eq!(ref_badge_colors(green,false,false),((green<<8)|0x24,(green<<8)|0xb8));
+        assert_eq!(ref_badge_colors(green,true,false),((green<<8)|0x47,(ACCENT<<8)|0xff));
+        assert_eq!(ref_badge_colors(green,false,true),((yellow<<8)|0x29,(yellow<<8)|0xff));
+        assert_eq!(ref_badge_colors(green,true,true),((yellow<<8)|0x29,(ACCENT<<8)|0xff));
+        let branches=vec![alera_gpui_desktop::git_history::GitBranchRow{name:"main".into(),current:true,tip:"same".into(),oid:"same".into(),remote:false,favorite:false}];
+        assert!(ref_is_current("main","same",&branches));
+        assert!(ref_is_current("refs/heads/main","same",&branches));
+        assert!(!ref_is_current("main","different",&branches));
+        assert!(!ref_is_current("refs/tags/main","same",&branches));
+        assert!(!ref_is_current("refs/remotes/main","same",&branches));
+        assert!(!ref_is_current("other","same",&branches));
+        assert!(REF_STAR_HEIGHT<=ROW_HEIGHT && REF_TAG_HEIGHT<REF_STAR_HEIGHT);
+    }
+
+    #[test]
+    fn hover_does_not_replace_selection_or_compare_anchor() {
+        assert_eq!(graph_row_colors(false,false,false),(None,ELEVATED));
+        assert_eq!(graph_row_colors(true,false,false),(Some(HEAD_ROW_BACKGROUND),0x292929));
+        for head in [false,true] {
+            assert_eq!(graph_row_colors(head,true,false),(Some(ACTIVE),ACTIVE));
+            assert_eq!(graph_row_colors(head,false,true),(Some(PANEL),PANEL));
+            assert_eq!(graph_row_colors(head,true,true),(Some(PANEL),PANEL));
+        }
+    }
+
+    #[test]
+    fn head_outline_is_inside_row_and_does_not_shift_columns() {
+        for (width,height) in [(473.6,28.),(1242.4,28.),(314.4,44.),(2.,28.)] {
+            let row = gpui::Bounds::new(gpui::point(px(12.),px(30.)),gpui::size(px(width),px(height)));
+            let [stripe,top,right,bottom] = head_outline_bounds(row);
+            assert_eq!(stripe.size.width, px(3.).min(row.size.width));
+            assert_eq!(stripe.size.height, row.size.height);
+            assert_eq!(stripe.left(), row.left());
+            assert_eq!(top.left(), stripe.right());
+            assert_eq!(top.right(), row.right());
+            assert_eq!(right.right(), row.right());
+            assert_eq!(bottom.bottom(), row.bottom());
+            assert_eq!(top.bottom(), right.top());
+            assert_eq!(right.bottom(), bottom.top());
+        }
+    }
+
+    #[test]
+    fn tooltip_keeps_full_commit_identity_author_and_exact_local_time(){
+        let row=GitCommitRow{oid:"1234567890abcdef1234567890abcdef12345678".into(),short:"1234567".into(),
+            subject:"Full commit subject".into(),author:"Fixture author".into(),timestamp:1700000000,parents:0,parent_ids:vec![],labels:vec![]};
+        let expected=chrono::DateTime::<chrono::Utc>::from_timestamp(row.timestamp,0).unwrap()
+            .with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S %:z").to_string();
+        assert_eq!(commit_metadata_tooltip(&row),format!("{}\n{}\n{}\n{}",row.subject,row.author,expected,row.oid));
+    }
+
+    #[test]
     fn commit_time_uses_stable_compact_units() {
-        assert_eq!(relative_commit_time(100, 100), "now");
+        assert_eq!(relative_commit_time(100,100),"just now");
+        assert_eq!(relative_commit_time(100,99),"just now");
+        assert_eq!(relative_commit_time(100,159),"just now");
+        assert_eq!(relative_commit_time(100,160),"1m ago");
         assert_eq!(relative_commit_time(100, 220), "2m ago");
         assert_eq!(relative_commit_time(100, 7300), "2h ago");
         assert_eq!(relative_commit_time(100, 172900), "2d ago");
-        assert_eq!(relative_commit_time(0, 864000), "1970-01-01");
+        assert_eq!(relative_commit_time(0,864000),"10d ago");
+        assert_eq!(relative_commit_time(0,2591999),"29d ago");
+        let local_date=chrono::DateTime::<chrono::Utc>::from_timestamp(0,0).unwrap().with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
+        assert_eq!(relative_commit_time(0,2592000),local_date);
     }
 }

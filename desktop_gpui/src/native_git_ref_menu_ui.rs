@@ -83,13 +83,35 @@ impl GraphRefTarget {
 }
 
 impl Workbench {
+    /// Explicit comparison of a live Ref. Root local sidebar keeps its
+    /// existing merge-base workflow; remote and scoped refs use the central
+    /// immutable branch-tip navigator, which resolves the repository scope.
+    pub(super) fn compare_graph_ref_with_current(&mut self, target: &GraphRefTarget, cx: &mut Context<Self>) {
+        if target.current || target.is_tag() || !target.current_in(self) {
+            return;
+        }
+        if target.scope.is_none() && !target.is_remote() && !self.git_history_tab_open {
+            self.compare_git_branch_files(target.name().to_owned(), CompareDirection::CurrentToSelected, cx);
+            return;
+        }
+        if !self.git_history_tab_open || !self.git_graph_center_open {
+            self.open_center_git_graph(cx);
+        }
+        self.compare_git_graph_center_branch(target.favorite_key(), CompareDirection::CurrentToSelected, target.generation, cx);
+    }
+
     pub(super) fn open_graph_ref_mutation_modal(&mut self, target: GraphRefTarget, mutation: GitGraphRefMutation, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
+        if matches!(mutation, GitGraphRefMutation::PullCurrentBranch)
+            && (!target.current || target.is_remote() || target.is_tag() || target.scope.is_some()) {
+            return;
+        }
         let (title, detail, destructive) = match &mutation {
             GitGraphRefMutation::DeleteTag => ("Delete Local Tag", "Only the reviewed local tag is deleted. Remote tags and working files are unchanged.".to_owned(), true),
             GitGraphRefMutation::PushTag { remote } => ("Push Tag", format!("Push only this reviewed tag object to remote {remote}. No force or other tags will be pushed."), false),
             GitGraphRefMutation::DeleteMergedBranch => ("Delete Merged Branch", "Only a merged, inactive, non-protected branch with no worktree owner may be deleted.".to_owned(), true),
             GitGraphRefMutation::PullBranch => ("Pull Branch", "Fetch its configured upstream and fast-forward the inactive branch only; no checkout or merge.".to_owned(), false),
+            GitGraphRefMutation::PullCurrentBranch => ("Pull Current Branch", "Fetch the current branch's configured upstream and fast-forward the reviewed HEAD and working tree only. Save, commit, or stash changes first. Divergent history is refused; no merge commit or rebase.".to_owned(), false),
             GitGraphRefMutation::PushBranch => ("Push Branch", "Push the selected branch to its configured upstream only. No checkout or force push.".to_owned(), false),
             GitGraphRefMutation::CheckoutRemoteBranch { current_branch, .. } => ("Checkout Remote Branch", format!("Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first."), false),
             GitGraphRefMutation::PullRemoteBranch { current_branch, .. } => ("Pull into Current Branch", format!("Fetch this exact branch and fast-forward {current_branch} only if both reviewed tips are unchanged. No merge commit or rebase. A clean worktree is required."), false),
@@ -123,7 +145,7 @@ impl Workbench {
                     .child(div().flex().justify_end().gap_2()
                          .child(native_components::graph_review_action("ref-cancel",true,native_components::action_button("graph-ref-cancel", "Cancel", false, false)
                             .on_click(move |_, window, cx| { footer_cancel.set(false); window.close_dialog(cx); })))
-                        .child(native_components::graph_review_action("ref-confirm",current,native_components::action_button("graph-ref-confirm", title, !destructive, destructive)
+                        .child(native_components::graph_review_action(if matches!(mutation,GitGraphRefMutation::PullCurrentBranch) {"ref-current-pull-confirm"} else {"ref-confirm"},current,native_components::action_button("graph-ref-confirm", title, !destructive, destructive)
                             .on_click(move |_, window, cx| {
                                 if !current || !submit_armed.replace(false) { return; }
                                 let _ = submit_owner.update(cx, |view, cx| {
@@ -207,20 +229,12 @@ impl Workbench {
                         });
                     });
                 }));
-                if !target.current && target.scope.is_none() {
+                if !target.current && target.current_head.is_some() {
                     let compare_owner = owner.clone();
                     let compare_target = target.clone();
                     menu = menu.item(PopupMenuItem::new("Compare Files with Current Branch").on_click(move |_, _, cx| {
                         let _ = compare_owner.update(cx, |view, cx| {
-                            if !compare_target.current_in(view) { return; }
-                            if view.git_history_tab_open {
-                                view.compare_git_graph_center_branch(compare_target.favorite_key(), CompareDirection::CurrentToSelected, compare_target.generation, cx);
-                            } else if !compare_target.is_remote() {
-                                view.compare_git_branch_files(compare_target.name().to_owned(), CompareDirection::CurrentToSelected, cx);
-                            } else {
-                                view.model.set_status("Open central Git Graph to compare remote branch tips, or use Compare with Branch…");
-                                cx.notify();
-                            }
+                            view.compare_graph_ref_with_current(&compare_target, cx);
                         });
                     }));
                 }
@@ -249,7 +263,9 @@ impl Workbench {
                             }));
                         }
                     }
-                    if !target.current && !target.has_worktree {
+                    if target.current && target.scope.is_none() {
+                        menu = menu.item(mutation_item("Pull Current Branch…".into(), GitGraphRefMutation::PullCurrentBranch));
+                    } else if !target.current && !target.has_worktree {
                         menu = menu.item(mutation_item("Pull Branch…".into(), GitGraphRefMutation::PullBranch));
                         menu = menu.item(mutation_item("Delete Merged Branch…".into(), GitGraphRefMutation::DeleteMergedBranch));
                     }

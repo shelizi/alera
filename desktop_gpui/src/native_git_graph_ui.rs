@@ -1,6 +1,6 @@
 //! Native Git Graph lane painting. The immutable layout comes from the
 //! headless graph module; this GPUI canvas never reads or modifies a repo.
-use alera_gpui_desktop::git_graph_layout::{GraphEdgeKind, GraphLaneRow, MAX_GRAPH_LANES};
+use alera_gpui_desktop::git_graph_layout::{GraphEdge, GraphEdgeKind, GraphLaneRow, MAX_GRAPH_LANES};
 use gpui::{canvas, point, prelude::*, px, rgb, IntoElement, PathBuilder, Pixels, Point, Window};
 
 const PITCH: f32 = 16.0;
@@ -49,9 +49,9 @@ fn stroke(
 
 // Four cubic segments make a smooth, DPI-independent circle without
 // allocating images or importing a second rendering engine.
-fn circle(window: &mut Window, center: Point<Pixels>, radius: f32, color: u32, outline: bool) {
-    let mut builder = if outline {
-        PathBuilder::stroke(px(1.5))
+fn circle(window: &mut Window, center: Point<Pixels>, radius: f32, color: gpui::Rgba, stroke_width: Option<f32>) {
+    let mut builder = if let Some(width) = stroke_width {
+        PathBuilder::stroke(px(width))
     } else {
         PathBuilder::fill()
     };
@@ -66,8 +66,12 @@ fn circle(window: &mut Window, center: Point<Pixels>, radius: f32, color: u32, o
     builder.cubic_bezier_to(point(x + r, y), point(x + k, y - r), point(x + r, y - k));
     builder.close();
     if let Ok(path) = builder.build() {
-        window.paint_path(path, rgb(color));
+        window.paint_path(path, color);
     }
+}
+
+fn node_scale(pitch: f32) -> f32 {
+    (pitch / PITCH).clamp(0.0, 1.0)
 }
 
 fn graph_lane_width(columns: usize, pitch: f32) -> f32 {
@@ -93,6 +97,7 @@ pub(super) fn graph_lane_pitch(columns:usize,compact:bool,available:f32)->f32 {
 struct RailY {
     top: f32,
     middle: f32,
+    shift_start: f32,
     bend: f32,
     bottom: f32,
 }
@@ -103,9 +108,127 @@ fn rail_y(actual_height: f32) -> RailY {
     RailY {
         top: -RAIL_BLEED,
         middle,
+        // Classic begins shifted through-lanes at y=6 in a 28px row.
+        // Scale the vertical rhythm for the taller sidebar.
+        shift_start: height * (6.0 / HEIGHT),
         bend: (middle + height) / 2.0,
         bottom: height + RAIL_BLEED,
     }
+}
+
+type RailPoint = (f32, f32);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum RailSegment {
+    Line(RailPoint),
+    Quad { control: RailPoint, to: RailPoint },
+    Cubic { a: RailPoint, b: RailPoint, to: RailPoint },
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RailRoute {
+    start: RailPoint,
+    segments: [Option<RailSegment>; 3],
+}
+
+impl RailRoute {
+    fn builder(self, origin: Point<Pixels>) -> PathBuilder {
+        let at = |p: RailPoint| point(origin.x + px(p.0), origin.y + px(p.1));
+        let mut builder = PathBuilder::stroke(px(1.5));
+        builder.move_to(at(self.start));
+        for segment in self.segments.into_iter().flatten() {
+            match segment {
+                RailSegment::Line(to) => builder.line_to(at(to)),
+                RailSegment::Quad { control, to } => builder.curve_to(at(to), at(control)),
+                RailSegment::Cubic { a, b, to } => builder.cubic_bezier_to(at(to), at(a), at(b)),
+            }
+        }
+        builder
+    }
+}
+
+/// Translate exact topology edges into Classic-style routes. Coordinates are
+/// local to a single row; the next row always starts on the same lane center.
+/// No new lane or parent is inferred by the renderer.
+fn rail_route(edge: &GraphEdge, node_lane: usize, pitch: f32, y: RailY) -> RailRoute {
+    let from = pitch * (edge.from_lane as f32 + 1.0);
+    let to = pitch * (edge.to_lane as f32 + 1.0);
+    let through = edge.kind == GraphEdgeKind::Through;
+    let start = (from, if through { y.top } else { y.middle });
+    let end = (to, y.bottom);
+    let segments = if edge.from_lane == edge.to_lane {
+        [Some(RailSegment::Line(end)), None, None]
+    } else if through
+        && (edge.from_lane.min(edge.to_lane)..=edge.from_lane.max(edge.to_lane)).contains(&node_lane)
+    {
+        // The native topology can release a commit's lane and reuse it
+        // for an unrelated pending branch. Never route that branch across
+        // the commit's node or HEAD halo. Only shift below the largest node.
+        let clear = (y.middle + 10.0 * node_scale(pitch) + 1.5).min(y.bottom - 1.0);
+        let bend = (clear + y.bottom) / 2.0;
+        [
+            Some(RailSegment::Line((from, clear))),
+            Some(RailSegment::Cubic { a: (from, bend), b: (to, bend), to: end }),
+            None,
+        ]
+    } else if through {
+        // Shift above the node line, then continue vertically across the
+        // lower half. This leaves the lower half for actual parent edges.
+        [
+            Some(RailSegment::Line((from, y.shift_start))),
+            Some(RailSegment::Quad {
+                control: (from, y.middle),
+                to: (to, y.middle),
+            }),
+            Some(RailSegment::Line(end)),
+        ]
+    } else if matches!(edge.kind, GraphEdgeKind::Parent(0)) {
+        // Unlike Classic, this topology may reuse a first-parent lane.
+        // Preserve the actual target and its smooth convergence.
+        [
+            Some(RailSegment::Cubic {
+                a: (from, y.bend),
+                b: (to, y.bend),
+                to: end,
+            }),
+            None,
+            None,
+        ]
+    } else {
+        // Additional merge parents branch from the node horizontally,
+        // like Classic. Round the elbow without adding a dependency.
+        let radius = (pitch * 0.25).min(3.0).min((to - from).abs() / 2.0);
+        let direction = (to - from).signum();
+        [
+            Some(RailSegment::Line((to - direction * radius, y.middle))),
+            Some(RailSegment::Quad {
+                control: (to, y.middle),
+                to: (to, y.middle + radius),
+            }),
+            Some(RailSegment::Line(end)),
+        ]
+    };
+    RailRoute { start, segments }
+}
+
+fn paint_rail_edge(window: &mut Window, origin: Point<Pixels>, edge: &GraphEdge, row: &GraphLaneRow, pitch: f32, y: RailY) {
+    // The destination palette is stable even when a pending lane shifts.
+    let color = row.lane_colors_after.get(edge.to_lane).copied().unwrap_or(row.node_color);
+    if let Ok(path) = rail_route(edge, row.node_lane, pitch, y).builder(origin).build() {
+        window.paint_path(path, rgb(lane_color(color)));
+    }
+}
+
+fn is_additional_parent(edge: &GraphEdge) -> bool {
+    matches!(edge.kind, GraphEdgeKind::Parent(index) if index > 0)
+}
+
+/// Farther merge branches paint first. A nearer branch must not lose its
+/// colored horizontal segment beneath a more distant octopus parent.
+fn merge_edges_in_paint_order(row: &GraphLaneRow) -> Vec<&GraphEdge> {
+    let mut edges: Vec<_> = row.edges.iter().filter(|edge| is_additional_parent(edge)).collect();
+    edges.sort_unstable_by_key(|edge| std::cmp::Reverse(edge.from_lane.abs_diff(edge.to_lane)));
+    edges
 }
 
 #[cfg(test)]
@@ -121,10 +244,119 @@ mod compact_layout_tests {
     }
 
     #[test]
+    fn classic_node_radii_scale_with_compressed_lanes() {
+        assert_eq!(node_scale(PITCH), 1.0);
+        assert_eq!(node_scale(COMPACT_PITCH), 0.75);
+        for pitch in [6.0, 8.0, 12.0, 16.0] {
+            let scale = node_scale(pitch);
+            assert!(4.0 * scale < 5.0 * scale);
+            assert!(5.0 * scale < pitch / 2.0);
+            assert!(10.0 * scale < pitch);
+        }
+    }
+
+    #[test]
+    fn classic_routes_preserve_exact_topology_and_tessellate_at_all_densities() {
+        for pitch in [6.0, 8.0, 12.0, 16.0] {
+            for height in [28.0, 44.0] {
+                let y = rail_y(height);
+                for from_lane in 0..MAX_GRAPH_LANES {
+                    for to_lane in 0..MAX_GRAPH_LANES {
+                        for kind in [GraphEdgeKind::Through, GraphEdgeKind::Parent(0), GraphEdgeKind::Parent(1)] {
+                            let edge = GraphEdge { from_lane, to_lane, kind };
+                            let route = rail_route(&edge, (from_lane + 1) % MAX_GRAPH_LANES, pitch, y);
+                            assert_eq!(route.start, (pitch * (from_lane as f32 + 1.0), if kind == GraphEdgeKind::Through { y.top } else { y.middle }));
+                            let mut last = route.start;
+                            for segment in route.segments.into_iter().flatten() {
+                                let (points, to) = match segment {
+                                    RailSegment::Line(to) => ([to, to, to], to),
+                                    RailSegment::Quad { control, to } => ([control, to, to], to),
+                                    RailSegment::Cubic { a, b, to } => ([a, b, to], to),
+                                };
+                                for p in points {
+                                    assert!(p.0 >= pitch && p.0 <= pitch * MAX_GRAPH_LANES as f32);
+                                    assert!(p.1 >= last.1 && p.1 <= y.bottom);
+                                }
+                                last = to;
+                            }
+                            assert_eq!(last, (pitch * (to_lane as f32 + 1.0), y.bottom));
+                            assert!(route.builder(point(px(0.), px(0.))).build().is_ok());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shifted_through_and_merge_routes_use_distinct_halves_of_row() {
+        let y = rail_y(28.);
+        let through = rail_route(&GraphEdge {from_lane:2,to_lane:1,kind:GraphEdgeKind::Through},0,16.,y);
+        assert_eq!(through.segments, [
+            Some(RailSegment::Line((48.,6.))),
+            Some(RailSegment::Quad {control:(48.,14.),to:(32.,14.)}),
+            Some(RailSegment::Line((32.,29.))),
+        ]);
+        let merge = rail_route(&GraphEdge {from_lane:0,to_lane:2,kind:GraphEdgeKind::Parent(2)},0,16.,y);
+        assert_eq!(merge.start,(16.,14.));
+        assert_eq!(merge.segments,[
+            Some(RailSegment::Line((45.,14.))),
+            Some(RailSegment::Quad {control:(48.,14.),to:(48.,17.)}),
+            Some(RailSegment::Line((48.,29.))),
+        ]);
+    }
+
+    #[test]
+    fn released_node_lane_does_not_connect_unrelated_pending_branch() {
+        use alera_gpui_desktop::git_graph_layout::{layout_git_graph,GraphCommit};
+        let c = |oid: &str, parents: &[&str]| GraphCommit {
+            oid: oid.into(), parents: parents.iter().map(|parent|(*parent).into()).collect(),
+        };
+        // The left root releases lane zero while the right branch is pending.
+        let graph=layout_git_graph(&[c("merge",&["left-root","right"]),c("left-root",&[]),c("right",&[])]).unwrap();
+        let row=&graph.rows[1];
+        assert_eq!(row.node_lane,0);
+        assert_eq!(row.edges.len(),1);
+        let edge=&row.edges[0];
+        assert_eq!(*edge,GraphEdge {from_lane:1,to_lane:0,kind:GraphEdgeKind::Through});
+        for pitch in [6.,8.,12.,16.] {
+            for height in [28.,44.] {
+                let y=rail_y(height);
+                let route=rail_route(edge,row.node_lane,pitch,y);
+                let clearance=y.middle+10.*node_scale(pitch)+1.5;
+                let Some(RailSegment::Line((x,clear)))=route.segments[0] else {panic!("missing isolated vertical stem")};
+                assert_eq!(x,2.*pitch);
+                assert!(clear>=clearance-0.001);
+                let Some(RailSegment::Cubic {a,b,to})=route.segments[1] else {panic!("missing late shift")};
+                assert!(a.1>=clear && b.1>=clear && to.1>=clear);
+                assert_eq!(to,(pitch,y.bottom));
+                assert!(route.builder(point(px(0.),px(0.))).build().is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn octopus_merge_draws_farther_parent_first_without_dropping_any_edge() {
+        use alera_gpui_desktop::git_graph_layout::{layout_git_graph,GraphCommit};
+        let graph=layout_git_graph(&[GraphCommit {
+            oid:"merge".into(), parents:vec!["left".into(),"middle".into(),"right".into()],
+        }]).unwrap();
+        let row=&graph.rows[0];
+        let order=merge_edges_in_paint_order(row);
+        assert_eq!(row.edges.len(),3);
+        assert_eq!(order.len(),2);
+        assert_eq!(order[0].kind,GraphEdgeKind::Parent(2));
+        assert_eq!(order[1].kind,GraphEdgeKind::Parent(1));
+        assert!(row.edges.iter().any(|edge|edge.kind==GraphEdgeKind::Parent(0)));
+    }
+
+    #[test]
     fn rail_geometry_covers_wrapped_sidebar_rows_and_overlaps_neighbors() {
         for height in [28.0, 36.0, 44.0, 60.0] {
             let y = rail_y(height);
             assert_eq!(y.middle, height / 2.0);
+            assert!((y.shift_start - height * 6.0 / 28.0).abs() < 0.001);
+            assert!(y.shift_start > 0.0 && y.shift_start < y.middle);
             assert_eq!(y.bend, height * 0.75);
             assert!(y.top < 0.0 && y.bottom > height);
             assert!(y.bottom > height + rail_y(28.0).top);
@@ -164,8 +396,14 @@ pub(super) fn graph_tracking_lane(anchor:Option<GraphLaneRow>,max_lanes:usize,pi
             }
         }
         let node=anchor.as_ref().map_or(0,|row|row.node_lane);
-        // A distinct hollow marker is not an extra commit/parent edge.
-        circle(window,at(node,y.middle),(pitch*0.36).min(5.5),if incoming{REF_REMOTE_COLOR}else{REF_LOCAL_COLOR},true);
+        // Classic boundary marker: outer lane color, dark cutout, thin ring.
+        // It is still a decoration of the existing topology, not a commit.
+        let center = at(node,y.middle);
+        let scale = node_scale(pitch);
+        let color = rgb(if incoming{REF_REMOTE_COLOR}else{REF_LOCAL_COLOR});
+        circle(window,center,7.0*scale,color,None);
+        circle(window,center,4.0*scale,rgb(alera_gpui_desktop::visual_tokens::BG),None);
+        circle(window,center,5.0*scale,color,Some(scale.max(0.6)));
     }).w(px(graph_lane_width(columns,pitch))).h(px(height)).flex_shrink_0()
 }
 
@@ -203,65 +441,33 @@ fn graph_lane_impl(
                         None,
                     );
                 }
-                for edge in &row.edges {
-                    let color = row
-                        .lane_colors_after
-                        .get(edge.to_lane)
-                        .map(|id| lane_color(*id))
-                        .unwrap_or(lane_color(row.node_color));
-                    let through = matches!(edge.kind, GraphEdgeKind::Through);
-                    let start = at(edge.from_lane, if through { y.top } else { y.middle });
-                    let end = at(edge.to_lane, y.bottom);
-                    if edge.from_lane == edge.to_lane {
-                        stroke(window, color, start, end, None, None);
-                    } else {
-                        // Keep a shifting through-lane continuous before
-                        // curving towards its column in the next row.
-                        let mut builder = PathBuilder::stroke(px(1.5));
-                        builder.move_to(start);
-                        if through {
-                            builder.line_to(at(edge.from_lane, y.middle));
-                        }
-                        builder.cubic_bezier_to(
-                            end,
-                            at(edge.from_lane, y.bend),
-                            at(edge.to_lane, y.bend),
-                        );
-                        if let Ok(path) = builder.build() {
-                            window.paint_path(path, rgb(color));
-                        }
-                    }
+                let origin = point(bounds.left(), bounds.top());
+                for edge in row.edges.iter().filter(|edge| !is_additional_parent(edge)) {
+                    paint_rail_edge(window, origin, edge, row, pitch, y);
+                }
+                for edge in merge_edges_in_paint_order(row) {
+                    paint_rail_edge(window, origin, edge, row, pitch, y);
                 }
                 (row.node_lane, lane_color(row.node_color))
             } else {
                 (0, PALETTE[0])
             };
             let center = at(node_lane, y.middle);
+            // Classic uses a filled node, a hollow merge, and a four-layer
+            // HEAD marker. Scale all radii together in compressed lanes.
+            let scale = node_scale(pitch);
+            let node_color = rgb(node_color);
+            let cutout = rgb(alera_gpui_desktop::visual_tokens::BG);
             if is_head {
-                circle(
-                    window,
-                    center,
-                    (pitch*0.46).min(8.0),
-                    0xE0E0E0,
-                    true,
-                );
-            }
-            if is_merge {
-                circle(
-                    window,
-                    center,
-                    (pitch*0.30).min(4.8),
-                    node_color,
-                    true,
-                );
+                circle(window, center, 10.0 * scale, gpui::rgba(0xe0e0e029), None);
+                circle(window, center, 8.0 * scale, gpui::rgba(0xe0e0e0e6), Some(1.5));
+                circle(window, center, 7.0 * scale, node_color, None);
+                circle(window, center, 4.0 * scale, cutout, None);
+            } else if is_merge {
+                circle(window, center, 5.0 * scale, node_color, None);
+                circle(window, center, 2.5 * scale, cutout, None);
             } else {
-                circle(
-                    window,
-                    center,
-                    (pitch*0.30).min(4.2),
-                    node_color,
-                    false,
-                );
+                circle(window, center, 4.0 * scale, node_color, None);
             }
         },
     )

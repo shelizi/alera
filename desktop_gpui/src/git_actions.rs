@@ -18,6 +18,8 @@ pub enum GitGraphRefMutation {
     PushTag { remote: String },
     DeleteMergedBranch,
     PullBranch,
+    /// Fast-forward the reviewed checked-out branch from its configured upstream.
+    PullCurrentBranch,
     PushBranch,
     CheckoutRemoteBranch { current_branch: String, current_oid: String },
     PullRemoteBranch { current_branch: String, current_oid: String },
@@ -26,7 +28,7 @@ pub enum GitGraphRefMutation {
 
 impl GitGraphRefMutation {
     pub fn is_worktree_independent(&self) -> bool {
-        !matches!(self, Self::CheckoutRemoteBranch { .. } | Self::PullRemoteBranch { .. })
+        !matches!(self, Self::CheckoutRemoteBranch { .. } | Self::PullRemoteBranch { .. } | Self::PullCurrentBranch)
     }
 }
 
@@ -132,6 +134,12 @@ pub enum GitGraphNamedOperation {
 }
 
 impl GitGraphNamedOperation {
+    /// Creating new refs never checks out files, changes existing refs,
+    /// or registers a managed Worktree. Other operations remain root-only.
+    pub fn allows_scoped_creation(&self) -> bool {
+        matches!(self, Self::Branch | Self::LightweightTag | Self::AnnotatedTag { .. })
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Rename { .. } => "Rename Branch",
@@ -211,7 +219,7 @@ impl GitCommitApplyKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitCommitApplyPreview {
     pub kind: GitCommitApplyKind,
-    /// Zero for ordinary single-parent commits; 1 or 2 selects merge mainline.
+    /// Zero for root/single-parent commits; otherwise the one-based merge parent.
     pub mainline: u32,
     pub source_oid: String,
     pub source_subject: String,
@@ -413,6 +421,10 @@ impl GitActions {
                 let name = reference.strip_prefix("refs/heads/").ok_or("Expected exact local branch ref")?;
                 self.delete_merged_inactive_branch_checked(name, Some(expected))
             }
+            GitGraphRefMutation::PullCurrentBranch => {
+                let name = reference.strip_prefix("refs/heads/").ok_or("Expected exact local branch ref")?;
+                self.pull_reviewed_current_branch(name, object)
+            }
             GitGraphRefMutation::PullBranch | GitGraphRefMutation::PushBranch => {
                 let name = reference.strip_prefix("refs/heads/").ok_or("Expected exact local branch ref")?;
                 if matches!(mutation, GitGraphRefMutation::PullBranch) {
@@ -480,6 +492,41 @@ impl GitActions {
             return Err(format!("Checked out new local branch {branch} at the reviewed commit, but setting upstream failed; configure tracking manually"));
         }
         Ok(format!("Checked out {branch} at reviewed {remote}/{branch}; upstream configured"))
+    }
+
+    /// Current-branch Pull explicitly requests fresh upstream commits.
+    /// Recheck the reviewed local identity, tracking mapping and clean
+    /// working tree before merging the exact fetched commit.
+    fn pull_reviewed_current_branch(&self, branch: &str, object: Oid) -> Result<String, String> {
+        let expected = object.to_string();
+        let head = self.reviewed_graph_head(branch, &expected, true)?;
+        let tracking = self.current_tracking()?;
+        let (_, remote, upstream) = &tracking;
+        let reference = format!("refs/remotes/{remote}/{upstream}");
+        if self.reviewed_remote_branch(&reference)? != (remote.clone(), upstream.clone()) {
+            return Err("Upstream mapping changed; refresh and review again".into());
+        }
+        let refspec = format!("refs/heads/{upstream}:{reference}");
+        git_in_dir(&self.root, &["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--", remote, &refspec])
+            .map_err(|_| "Fetch refused; current local branch has not been changed".to_owned())?;
+        let target = self.repo.find_reference(&reference)
+            .and_then(|reference| reference.peel_to_commit())
+            .map_err(|_| "Fetched upstream commit unavailable; local branch unchanged")?.id();
+        self.reviewed_graph_head(branch, &expected, true)?;
+        if self.current_tracking()? != tracking
+            || self.reviewed_remote_branch(&reference)? != (remote.clone(), upstream.clone()) {
+            return Err("Current upstream changed during fetch; refresh and review again".into());
+        }
+        self.exact_graph_ref(&reference, &target.to_string())?;
+        if head == target || self.repo.graph_descendant_of(head, target).map_err(|e| e.to_string())? {
+            return Ok(format!("{branch} is already up to date with {remote}/{upstream}"));
+        }
+        if !self.repo.graph_descendant_of(target, head).map_err(|e| e.to_string())? {
+            return Err("Upstream has diverged from current HEAD; merge or rebase explicitly".into());
+        }
+        git_in_dir(&self.root, &["merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", "--", &target.to_string()])
+            .map_err(|_| "Fast-forward refused; inspect Git status before retrying".to_owned())?;
+        Ok(format!("Pulled {remote}/{upstream} into {branch} (fast-forward only)"))
     }
 
     fn pull_reviewed_remote(&self, reference: &str, object: Oid, current_branch: &str, current_oid: &str) -> Result<String, String> {
@@ -2103,6 +2150,26 @@ impl GitActions {
         Ok(())
     }
 
+    /// Open only the exact repository root captured by history review.
+    /// Discovery from an arbitrary directory could silently fall back to a
+    /// parent repo if the nested .git disappears. Never do that for writes.
+    pub fn open_reviewed_graph_repository(workspace: &Path, relative: Option<&str>) -> Result<Self, String> {
+        let root = dunce::canonicalize(workspace).map_err(|error| error.to_string())?;
+        if root != workspace || !root.is_dir() {
+            return Err("Reviewed workspace root changed".into());
+        }
+        let mut expected = root;
+        if let Some(relative) = relative {
+            let path = Path::new(relative);
+            if path.as_os_str().is_empty() || path.components().any(|part| !matches!(part, Component::Normal(_))) {
+                return Err("Invalid reviewed repository path".into());
+            }
+            for part in path.components() { expected.push(part.as_os_str()); }
+        }
+        // open() verifies canonical path equality AND exact Git workdir.
+        Self::open(&expected)
+    }
+
     pub fn open(workspace: &Path) -> Result<Self, String> {
         let root = dunce::canonicalize(workspace).map_err(|error| error.to_string())?;
         if root != workspace || !root.is_dir() {
@@ -2616,15 +2683,14 @@ impl GitActions {
             .repo
             .find_commit(Oid::from_str(sha).map_err(|e| e.to_string())?)
             .map_err(|_| "Selected Git commit does not exist".to_string())?;
+        // libgit2 calculates root operations against an empty parent tree,
+        // and merge operations against the selected exact one-based parent.
+        // Keep every existing clean-worktree, conflict and stale-plan guard.
         match target.parent_count() {
-            1 if mainline == 0 => {}
-            2 if matches!(mainline, 1 | 2) => {}
-            0 => {
-                return Err("Root commits cannot be cherry-picked/reverted with a mainline".into())
-            }
-            1 => return Err("Single-parent commits must use the ordinary operation".into()),
-            2 => return Err("Select explicit merge parent 1 or 2 (mainline)".into()),
-            _ => return Err("Octopus merges are unsupported; use a dedicated Git tool".into()),
+            0 | 1 if mainline == 0 => {}
+            0 | 1 => return Err("Root and single-parent commits must use the ordinary operation".into()),
+            count if mainline > 0 && (mainline as usize) <= count => {}
+            count => return Err(format!("Select explicit merge parent 1 through {count} (mainline)")),
         }
         let head = self.repo.head().map_err(|e| e.to_string())?;
         if !head.is_branch() {
@@ -3345,6 +3411,54 @@ mod tests {
         assert_eq!(repo.head().unwrap().target(),Some(second));
         assert_eq!(fs::read(repo.path().join("index")).unwrap(),original_index);
         assert_eq!(fs::read_to_string(actions.root.join("a.txt")).unwrap(),"dirty editor content");
+    }
+
+    #[test]
+    fn reviewed_graph_repository_refuses_parent_fallback_and_creates_refs_only_in_nested_repo() {
+        let (_dir, actions, first, second) = soft_reset_fixture();
+        let nested = actions.root.join("nested").join("repo");
+        fs::create_dir_all(&nested).unwrap();
+        // A normal folder in the parent repository is not a nested repo.
+        assert!(GitActions::open_reviewed_graph_repository(&actions.root, Some("nested/repo")).is_err());
+        assert!(GitActions::open_reviewed_graph_repository(&actions.root, Some("../outside")).is_err());
+        assert!(GitActions::open_reviewed_graph_repository(&actions.root, Some("")).is_err());
+        let repo = Repository::init(&nested).unwrap();
+        repo.config().unwrap().set_str("user.name", "Nested Fixture").unwrap();
+        repo.config().unwrap().set_str("user.email", "fixture@example.invalid").unwrap();
+        let blob = repo.blob(b"nested only\n").unwrap();
+        let mut builder = repo.treebuilder(None).unwrap();
+        builder.insert("nested.txt", blob, 0o100644).unwrap();
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let sig = repo.signature().unwrap();
+        let oid = repo.commit(Some("HEAD"), &sig, &sig, "nested commit", &tree, &[]).unwrap();
+        let mut index = repo.index().unwrap();
+        index.read_tree(&tree).unwrap();
+        index.write().unwrap();
+        let index_before = fs::read(repo.path().join("index")).unwrap();
+        fs::write(nested.join("nested.txt"), b"dirty nested\n").unwrap();
+        let parent_before = fs::read(actions.repo.path().join("index")).unwrap();
+        // Same ref name in the parent is independent, not a collision.
+        let branch = GitGraphNamedOperation::Branch;
+        actions.apply_graph_named_operation(&GitGraphArchiveSource{commit_oid:first.to_string(),reference:None}, &branch, "same-name").unwrap();
+        let scoped = GitActions::open_reviewed_graph_repository(&actions.root, Some("nested/repo")).unwrap();
+        let source = GitGraphArchiveSource{commit_oid:oid.to_string(),reference:None};
+        scoped.apply_graph_named_operation(&source, &branch, "same-name").unwrap();
+        scoped.apply_graph_named_operation(&source, &GitGraphNamedOperation::LightweightTag, "nested-light").unwrap();
+        scoped.apply_graph_named_operation(&source, &GitGraphNamedOperation::AnnotatedTag{message:"nested annotation".into()}, "nested-annotated").unwrap();
+        assert!(scoped.apply_graph_named_operation(&source, &branch, "same-name").is_err());
+        assert_eq!(repo.refname_to_id("refs/heads/same-name").unwrap(),oid);
+        assert_eq!(repo.refname_to_id("refs/tags/nested-light").unwrap(),oid);
+        assert_eq!(repo.find_reference("refs/tags/nested-annotated").unwrap().peel_to_commit().unwrap().id(),oid);
+        assert_eq!(actions.repo.refname_to_id("refs/heads/same-name").unwrap(),first);
+        assert!(actions.repo.find_reference("refs/tags/nested-light").is_err());
+        assert!(actions.repo.find_reference("refs/tags/nested-annotated").is_err());
+        assert_eq!(actions.repo.head().unwrap().target(),Some(second));
+        assert_eq!(repo.head().unwrap().target(),Some(oid));
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(),index_before);
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(),parent_before);
+        assert_eq!(fs::read(nested.join("nested.txt")).unwrap(),b"dirty nested\n");
+        assert!(!GitGraphNamedOperation::Worktree.allows_scoped_creation());
+        assert!(!GitGraphNamedOperation::Rename{owned:false}.allows_scoped_creation());
     }
 
     #[test]
@@ -4657,6 +4771,102 @@ mod tests {
     }
 
     #[test]
+    fn root_commit_cherry_pick_and_revert_are_reviewed_against_empty_parent_tree() {
+        let (_dir, actions) = repo_fixture();
+        let repo = &actions.repo;
+        let original = repo.head().unwrap().target().unwrap();
+        let original_index = repo.index().unwrap().write_tree().unwrap();
+        let sig = Signature::now("Root Tester", "root@example.invalid").unwrap();
+        let mut builder = repo.treebuilder(None).unwrap();
+        builder.insert("root-only.txt", repo.blob(b"root content\n").unwrap(), 0o100644).unwrap();
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let source = repo.commit(Some("refs/heads/independent-root"), &sig, &sig, "independent root", &tree, &[]).unwrap();
+        let sha = source.to_string();
+
+        for kind in [GitCommitApplyKind::CherryPick, GitCommitApplyKind::Revert] {
+            assert!(actions.preview_commit_apply_with_mainline(&sha, kind, 1).is_err());
+        }
+        let cherry = actions.preview_commit_apply(&sha, GitCommitApplyKind::CherryPick).unwrap();
+        assert_eq!(cherry.mainline, 0);
+        assert_eq!(cherry.changed_paths, vec!["root-only.txt"]);
+        assert_eq!(repo.head().unwrap().target(), Some(original));
+        assert_eq!(repo.index().unwrap().write_tree().unwrap(), original_index);
+        assert!(!actions.root().join("root-only.txt").exists());
+        assert!(repo.statuses(None).unwrap().is_empty());
+        actions.apply_commit_preview(&cherry).unwrap();
+        assert_eq!(fs::read_to_string(actions.root().join("root-only.txt")).unwrap(), "root content\n");
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "before");
+        assert!(actions.apply_commit_preview(&cherry).is_err());
+
+        let picked = repo.head().unwrap().target().unwrap();
+        let revert = actions.preview_commit_apply(&sha, GitCommitApplyKind::Revert).unwrap();
+        assert_eq!(revert.changed_paths, vec!["root-only.txt"]);
+        assert_eq!(repo.head().unwrap().target(), Some(picked));
+        assert!(actions.root().join("root-only.txt").exists());
+        actions.apply_commit_preview(&revert).unwrap();
+        assert!(!actions.root().join("root-only.txt").exists());
+        assert_eq!(repo.index().unwrap().write_tree().unwrap(), original_index);
+        assert_eq!(fs::read_to_string(actions.root().join("a.txt")).unwrap(), "before");
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert_eq!(repo.find_reference("refs/heads/independent-root").unwrap().target(), Some(source));
+    }
+
+    #[test]
+    fn octopus_merge_uses_exact_selected_parent_and_rejects_invalid_mainline() {
+        let (_dir, actions) = repo_fixture();
+        let repo = &actions.repo;
+        let base = repo.head().unwrap().peel_to_commit().unwrap();
+        let base_tree = base.tree().unwrap();
+        let sig = Signature::now("Octopus Tester", "octopus@example.invalid").unwrap();
+        let mut parents = Vec::new();
+        let mut combined = repo.treebuilder(Some(&base_tree)).unwrap();
+        for i in 1..=3 {
+            let filename = format!("parent-{i}.txt");
+            let blob = repo.blob(format!("from parent {i}\n").as_bytes()).unwrap();
+            let mut builder = repo.treebuilder(Some(&base_tree)).unwrap();
+            builder.insert(&filename, blob, 0o100644).unwrap();
+            combined.insert(&filename, blob, 0o100644).unwrap();
+            let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+            let oid = repo.commit(Some(&format!("refs/heads/parent-{i}")), &sig, &sig, &format!("parent {i}"), &tree, &[&base]).unwrap();
+            parents.push(repo.find_commit(oid).unwrap());
+        }
+        let combined_tree = repo.find_tree(combined.write().unwrap()).unwrap();
+        let merge = repo.commit(Some("refs/heads/octopus"), &sig, &sig, "three parent merge", &combined_tree, &[&parents[0], &parents[1], &parents[2]]).unwrap();
+        actions.switch_branch("parent-3").unwrap();
+        let current = parents[2].id();
+        let original_tree = parents[2].tree_id();
+        let sha = merge.to_string();
+
+        for mainline in [0, 4, u32::MAX] {
+            for kind in [GitCommitApplyKind::CherryPick, GitCommitApplyKind::Revert] {
+                assert!(actions.preview_commit_apply_with_mainline(&sha, kind, mainline).is_err());
+            }
+        }
+        let preview = actions.preview_commit_apply_with_mainline(&sha, GitCommitApplyKind::CherryPick, 3).unwrap();
+        assert_eq!(preview.mainline, 3);
+        assert_eq!(preview.changed_paths, vec!["parent-1.txt", "parent-2.txt"]);
+        assert_eq!(repo.head().unwrap().target(), Some(current));
+        assert_eq!(repo.index().unwrap().write_tree().unwrap(), original_tree);
+        assert!(!actions.root().join("parent-1.txt").exists());
+        assert!(!actions.root().join("parent-2.txt").exists());
+        actions.apply_commit_preview(&preview).unwrap();
+        for i in 1..=3 {
+            assert_eq!(fs::read_to_string(actions.root().join(format!("parent-{i}.txt"))).unwrap(), format!("from parent {i}\n"));
+        }
+        assert!(actions.apply_commit_preview(&preview).is_err());
+
+        let revert = actions.preview_commit_apply_with_mainline(&sha, GitCommitApplyKind::Revert, 3).unwrap();
+        assert_eq!(revert.changed_paths, vec!["parent-1.txt", "parent-2.txt"]);
+        actions.apply_commit_preview(&revert).unwrap();
+        assert!(!actions.root().join("parent-1.txt").exists());
+        assert!(!actions.root().join("parent-2.txt").exists());
+        assert_eq!(fs::read_to_string(actions.root().join("parent-3.txt")).unwrap(), "from parent 3\n");
+        assert_eq!(repo.index().unwrap().write_tree().unwrap(), original_tree);
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert_eq!(repo.find_reference("refs/heads/octopus").unwrap().target(), Some(merge));
+    }
+
+    #[test]
     fn two_parent_merge_requires_explicit_mainline_and_keeps_head_untouched_during_preview() {
         let (_dir, actions) = repo_fixture();
         let repo = &actions.repo;
@@ -5072,6 +5282,63 @@ mod tests {
         git_in_dir(actions.root(), &["checkout", &current]).unwrap();
         assert!(actions.apply_graph_ref_mutation(&reference, &target.to_string(), &action).is_err(), "must never overwrite existing local branch");
         assert_eq!(actions.repo.head().unwrap().target(), Some(original));
+    }
+
+    #[test]
+    fn graph_current_pull_fetches_and_fast_forwards_only_reviewed_checked_out_branch() {
+        let (work, _remote, actions, current) = bare_remote_fixture();
+        let original = actions.repo.head().unwrap().target().unwrap();
+        let reference = format!("refs/heads/{current}");
+        let tracking = format!("refs/remotes/origin/{current}");
+        let incoming = graph_remote_commit(&actions, original, "current pull incoming");
+        let refspec = format!("{incoming}:{reference}");
+        git_in_dir(actions.root(), &["push", "--no-follow-tags", "--", "origin", &refspec]).unwrap();
+        actions.repo.reference(&tracking, original, true, "stale upstream fixture").unwrap();
+        let mutation = GitGraphRefMutation::PullCurrentBranch;
+        assert!(!mutation.is_worktree_independent());
+        let index_before = fs::read(actions.repo.path().join("index")).unwrap();
+        let file_before = fs::read(work.path().join("a.txt")).unwrap();
+        fs::write(work.path().join("untracked.txt"), "keep me").unwrap();
+        assert!(actions.apply_graph_ref_mutation(&reference, &original.to_string(), &mutation).is_err());
+        assert_eq!(actions.repo.find_reference(&tracking).unwrap().target(), Some(original));
+        assert_eq!(actions.repo.head().unwrap().target(), Some(original));
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(), index_before);
+        assert_eq!(fs::read(work.path().join("a.txt")).unwrap(), file_before);
+        assert_eq!(fs::read_to_string(work.path().join("untracked.txt")).unwrap(), "keep me");
+        fs::remove_file(work.path().join("untracked.txt")).unwrap();
+
+        actions.repo.branch("other", &actions.repo.find_commit(original).unwrap(), false).unwrap();
+        actions.repo.set_head("refs/heads/other").unwrap();
+        assert!(actions.apply_graph_ref_mutation(&reference, &original.to_string(), &mutation).is_err());
+        assert_eq!(actions.repo.head().unwrap().name().ok(), Some("refs/heads/other"));
+        actions.repo.set_head(&reference).unwrap();
+        assert!(actions.apply_graph_ref_mutation(&reference, &incoming.to_string(), &mutation).is_err());
+
+        let result = actions.apply_graph_ref_mutation(&reference, &original.to_string(), &mutation).unwrap();
+        assert!(result.contains("fast-forward only"));
+        assert_eq!(actions.repo.head().unwrap().name().ok(), Some(reference.as_str()));
+        assert_eq!(actions.repo.head().unwrap().target(), Some(incoming));
+        assert_eq!(fs::read_to_string(work.path().join("a.txt")).unwrap(), "current pull incoming");
+        assert!(actions.repo.statuses(None).unwrap().is_empty());
+        assert!(actions.apply_graph_ref_mutation(&reference, &original.to_string(), &mutation).is_err());
+        assert!(actions.apply_graph_ref_mutation(&reference, &incoming.to_string(), &mutation).unwrap().contains("already up to date"));
+    }
+
+    #[test]
+    fn graph_current_pull_rejects_divergence_and_preserves_local_files() {
+        let (work, _remote, actions, current) = bare_remote_fixture();
+        let original = actions.repo.head().unwrap().target().unwrap();
+        let incoming = graph_remote_commit(&actions, original, "remote divergent contents");
+        graph_push_remote_tip(&actions, &current, incoming);
+        let local = fixture_commit(&actions, "a.txt", "local divergent contents", "local divergence");
+        let reference = format!("refs/heads/{current}");
+        let index = fs::read(actions.repo.path().join("index")).unwrap();
+        let result = actions.apply_graph_ref_mutation(&reference, &local.to_string(), &GitGraphRefMutation::PullCurrentBranch);
+        assert!(result.unwrap_err().contains("diverged"));
+        assert_eq!(actions.repo.head().unwrap().target(), Some(local));
+        assert_eq!(fs::read(work.path().join("a.txt")).unwrap(), b"local divergent contents");
+        assert_eq!(fs::read(actions.repo.path().join("index")).unwrap(), index);
+        assert!(actions.repo.statuses(None).unwrap().is_empty());
     }
 
     #[test]

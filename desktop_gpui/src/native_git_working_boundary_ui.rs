@@ -103,8 +103,8 @@ impl Workbench {
         let detail=format!("{} commit(s) · {reference}",boundary.count);
         let color=if incoming {native_git_graph_ui::REF_REMOTE_COLOR}else{native_git_graph_ui::REF_LOCAL_COLOR};
         let height=if sidebar{44.}else{28.};
-        div().id(row_id).h(px(height)).w_full().min_w_0().flex().items_center().gap_2()
-            .px_2().bg(rgb(PANEL)).cursor_pointer().hover(|style|style.bg(rgb(ACTIVE)))
+        div().id(row_id).h(px(height)).w_full().min_w_0().flex().items_center().gap_1()
+            .pl_2().pr(px(if sidebar{6.}else{12.})).bg(rgb(PANEL)).cursor_pointer().hover(|style|style.bg(rgb(ELEVATED)))
             .child(native_git_graph_ui::graph_tracking_lane(topology,lanes,pitch,incoming,height))
             .child(div().flex_1().min_w_0().flex().items_center().gap_1().overflow_hidden()
                 .child(icon(if incoming{UiIcon::GitPull}else{UiIcon::GitPush},12.,color))
@@ -132,7 +132,8 @@ impl Workbench {
         let menu=Self::kit_graph_working_menu(cx.entity().downgrade(),generation,request,counts,self.git_action_busy);
         let dropdown=menu.clone();
         let (row_id,menu_id)=if sidebar{("git-sidebar-working-boundary","git-sidebar-working-menu")}else{("git-graph-working-boundary","git-graph-working-menu")};
-        let row=div().id(row_id).h(px(28.)).w_full().min_w_0().flex().items_center().gap_2().px_2()
+        let row=div().id(row_id).h(px(28.)).w_full().min_w_0().flex().items_center().gap_1()
+            .pl_2().pr(px(if sidebar{6.}else{12.}))
             .bg(rgb(ELEVATED)).border_b_1().border_color(rgb(BORDER)).cursor_pointer()
             .hover(|style|style.bg(rgb(ACTIVE)))
             .child(div().w(px(native_git_graph_ui::center_graph_lane_width(lanes,pitch))).flex_shrink_0().flex().items_center()

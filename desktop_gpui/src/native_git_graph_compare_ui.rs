@@ -9,7 +9,7 @@ use alera_gpui_desktop::git_file_split_diff::{
     align_git_file_patch, project_unified_patch, FullFilePageInfo, GitSplitDiffView,
 };
 use alera_gpui_desktop::native_i18n::tr;
-use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction};
+use crate::native_compared_file_ui::{compared_file_row, matches_comparison_snapshot, ComparedFileAction, ComparedFileStatus, CommittedFilePickerResults};
 
 /// Parsed once by the comparison background reader; uniform-list renders
 /// these owned rows without rescanning the Git patch on every GPUI frame.
@@ -217,13 +217,89 @@ impl CachedGraphPreview {
 type PickerCurrent = dyn Fn(&Workbench) -> bool;
 type PickerAction = dyn Fn(&mut Workbench, usize, ComparedFileAction, &mut Context<Workbench>);
 
+/// Shared status menu for the inline navigator and the modal picker.
+/// Its state is scoped to one navigator instance, not the workbench.
+pub(super) fn compared_file_status_menu(
+    id: impl Into<gpui::ElementId>, status: Rc<std::cell::Cell<ComparedFileStatus>>,
+    cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
+    let owner = cx.entity().downgrade();
+    native_components::select_trigger(id, status.get().label(), false)
+        .compact().min_w_0().w_full().h(px(28.))
+        .tooltip("Filter changed files by Git status")
+        .dropdown_menu(move |mut menu, _, _| {
+            for choice in ComparedFileStatus::OPTIONS {
+                let status = status.clone();
+                let owner = owner.clone();
+                let label = if status.get() == choice {
+                    format!("✓ {}", choice.label())
+                } else { choice.label().to_owned() };
+                menu = menu.item(gpui_kit::component::menu::PopupMenuItem::new(label)
+                    .on_click(move |_,_,cx| {
+                        if status.replace(choice) != choice {
+                            let _ = owner.update(cx,|_,cx|cx.notify());
+                        }
+                    }));
+            }
+            menu
+        }).into_any_element()
+}
+
+/// One independent inline navigator per pinned Branch Compare tab. Store
+/// only original snapshot indices and keep the selected patch unchanged
+/// when its row is filtered out, exactly as Classic does.
+pub(super) struct InlineComparedFileFilter {
+    pub(super) input: Entity<QuickOpenInput>,
+    pub(super) status: Rc<std::cell::Cell<ComparedFileStatus>>,
+    results: std::cell::RefCell<CommittedFilePickerResults>,
+}
+
+impl InlineComparedFileFilter {
+    pub(super) fn new(cx: &mut Context<Workbench>) -> Rc<Self> {
+        let input = cx.new(|cx| QuickOpenInput::with_placeholder("Filter changed files", cx));
+        cx.observe(&input, |_,_,cx|cx.notify()).detach();
+        Rc::new(Self { input, status: Default::default(), results: Default::default() })
+    }
+
+    pub(super) fn sync(&self, files: &[alera_gpui_desktop::git_branch_compare::ComparedFile],
+        selected: Option<usize>, scroll: &UniformListScrollHandle, cx: &App,
+    ) -> Arc<Vec<usize>> {
+        let mut results=self.results.borrow_mut();
+        if results.sync_filtered(files, self.input.read(cx).query(), self.status.get(), selected) {
+            scroll.scroll_to_item_strict(results.position().unwrap_or(0),gpui::ScrollStrategy::Top);
+        }
+        results.indices.clone()
+    }
+
+    pub(super) fn accepts(&self, index: usize, cx: &App) -> bool {
+        let results=self.results.borrow();
+        results.is_displayed_filtered(self.input.read(cx).query(),self.status.get())
+            && results.indices.binary_search(&index).is_ok()
+    }
+
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_indices(&self) -> Vec<usize> {
+        self.results.borrow().indices.as_ref().clone()
+    }
+
+    pub(super) fn controls(&self, scope: &str, count: usize, total: usize, cx: &mut Context<Workbench>) -> gpui::AnyElement {
+        native_git_compare_viewport::compare_toolbar_row(scope, &["search","status","count"])
+            .flex().flex_col().gap_1().px_1().py_1().min_w_0().flex_shrink_0()
+            .child(self.input.clone())
+            .child(compared_file_status_menu(scope.to_owned(),self.status.clone(),cx))
+            .child(div().px_1().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total} files")))
+            .into_any_element()
+    }
+}
+
 pub(super) struct CommittedFilePicker {
     pub(super) input: Entity<QuickOpenInput>,
     snapshot: Arc<BranchFileComparison>,
     initial: Option<usize>,
     current: Box<PickerCurrent>,
     action: Box<PickerAction>,
-    results: std::cell::RefCell<native_compared_file_ui::CommittedFilePickerResults>,
+    results: std::cell::RefCell<CommittedFilePickerResults>,
+    status: Rc<std::cell::Cell<ComparedFileStatus>>,
     scroll: UniformListScrollHandle,
     focus_pending: std::cell::Cell<bool>,
 }
@@ -237,7 +313,7 @@ impl CommittedFilePicker {
 
     fn sync(&self, raw: &str) -> bool {
         let mut results = self.results.borrow_mut();
-        let changed = results.sync(&self.snapshot.files, raw, self.initial);
+        let changed = results.sync_filtered(&self.snapshot.files, raw, self.status.get(), self.initial);
         if changed {
             self.scroll.scroll_to_item_strict(results.position().unwrap_or(0), gpui::ScrollStrategy::Nearest);
         }
@@ -265,7 +341,7 @@ impl Workbench {
             || !window.has_active_dialog(cx)
             || picker.input.read(cx).query() != raw
             || !picker.input.update(cx, |input, cx| input.form_action_ready(window, cx))
-            || !picker.results.borrow().is_displayed(raw)
+            || !picker.results.borrow().is_displayed_filtered(raw, picker.status.get())
             || picker.results.borrow().indices.binary_search(&index).is_err()
             || !picker.snapshot.files.get(index).is_some_and(|file|
                 choice != ComparedFileAction::Original || file.status != "A") { return; }
@@ -295,7 +371,7 @@ impl Workbench {
         let raw = picker.input.read(cx).query().to_owned();
         // A result list that has not rendered the committed query must never
         // submit a selection from an earlier query.
-        if !picker.results.borrow().is_displayed(&raw) {
+        if !picker.results.borrow().is_displayed_filtered(&raw, picker.status.get()) {
             // Only the dialog render marks a query as displayed.
             cx.notify();
             return true;
@@ -328,7 +404,7 @@ impl Workbench {
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
         let picker = Rc::new(CommittedFilePicker {
             input, snapshot, initial: selected, current: Box::new(current), action: Box::new(action),
-            results: Default::default(), scroll: UniformListScrollHandle::new(),
+            results: Default::default(), status: Default::default(), scroll: UniformListScrollHandle::new(),
             focus_pending: std::cell::Cell::new(true),
         });
         self.git_committed_file_picker = Some(picker.clone());
@@ -366,9 +442,10 @@ impl Workbench {
                 let count = indices.len();
                 let total = picker.snapshot.files.len();
                 let list_picker = picker.clone();
+                let expected_status = picker.status.get();
                 let list = gpui::uniform_list("committed-file-picker-list", count,
                     cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                        if !view.committed_picker_is_active(&list_picker) || !(list_picker.current)(view) { return Vec::new(); }
+                        if !view.committed_picker_is_active(&list_picker) || !(list_picker.current)(view) || list_picker.status.get()!=expected_status { return Vec::new(); }
                         range.filter_map(|row| indices.get(row).copied())
                             .filter_map(|index| list_picker.snapshot.files.get(index).map(|file| (index, file)))
                             .map(|(index, file)| {
@@ -377,14 +454,15 @@ impl Workbench {
                                 let expected_query = raw.clone();
                                 native_compared_file_ui::compared_file_picker_row(index, file, selected == Some(index), move |choice, window, cx| {
                                     let _ = owner.update(cx, |view, cx| {
-                                        view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx);
+                                        if picker.status.get()==expected_status { view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx); }
                                     });
                                 })
                             }).collect::<Vec<_>>()
                     })).track_scroll(&picker.scroll).size_full().min_h_0();
-                native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["search", "count", "list"])
+                native_git_compare_viewport::compare_toolbar_row("committed-file-picker", &["search", "status", "count", "list"])
                     .h(px(height)).w_full().p_2().min_h_0().flex().flex_col().gap_2()
                     .child(picker.input.clone())
+                    .child(compared_file_status_menu("committed-file-picker-status",picker.status.clone(),cx))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} / {total}")))
                     .child(native_git_compare_viewport::compare_toolbar_row("committed-file-picker-viewport", &["list"])
                         .flex_1().min_h_0().min_w_0().flex().flex_col()
@@ -503,6 +581,7 @@ impl Workbench {
         self.git_graph_compact_history_only = false;
         self.git_comparison_discovery.cancel();
         self.git_branch_comparison_root = None;
+        self.git_graph_compare_scope = None;
         self.git_graph_preview_queue.cancel();
         self.git_graph_preview_cache.clear();
         self.reset_center_branch_viewport();
@@ -528,7 +607,7 @@ impl Workbench {
             && self.git_graph_compare_center == center
             && !self.git_branch_compare_loading
             && self.git_branch_comparison_root.is_some()
-            && (!center || self.git_history_tab_open)
+            && (!center || (self.git_history_tab_open && self.git_graph_compare_scope == self.git_history_options.git_diff_root))
             && matches_comparison_snapshot(self.git_branch_comparison.as_ref(), snapshot)
     }
 
@@ -789,15 +868,15 @@ impl Workbench {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .when(ready || (!inline_files && file_count > 0), |pane| {
+                    .when(ready || file_count > 0, |pane| {
                         pane.child(
-                            native_git_compare_viewport::compare_toolbar_row("graph-mode", if inline_files { &["file", "content", "layout"] } else { &["file", "picker", "content", "layout"] })
+                            native_git_compare_viewport::compare_toolbar_row("graph-mode", &["file", "picker", "content", "layout"])
                                 .h(px(28.)).min_w_0().flex_shrink_0().flex().items_center().gap_1().px_1()
                                 .border_b_1().border_color(rgb(BORDER))
                                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(TEXT))
                                     .child(file_label.unwrap_or_default()))
-                                .when(!inline_files, |bar| bar.child(icon_button(
-                                    "git-graph-file-picker", UiIcon::List, tr(locale, "Changed files"), false,
+                                .child(icon_button(
+                                    "git-graph-file-picker", UiIcon::List, "Search and filter changed files", false,
                                 ).w(px(24.)).h(px(24.)).flex_shrink_0()
                                     .on_click(cx.listener(move |view, _, window, cx| {
                                         let Some(snapshot) = picker_snapshot.clone() else { return; };
@@ -808,7 +887,7 @@ impl Workbench {
                                                 ComparedFileAction::Preview => view.preview_git_compared_file(index, false, cx),
                                                 ComparedFileAction::Original => view.open_git_compared_original_tab(index, cx),
                                             }, window, cx);
-                                    }))))
+                                    })))
                                 .child(icon_button(
                                     "git-graph-content-toggle",
                                     if full_selected { UiIcon::File } else { UiIcon::GitCompare },

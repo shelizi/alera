@@ -3,7 +3,7 @@
 use super::*;
 use crate::native_branch_picker_ui::{BranchPickerRow, BranchPickerViewport, FavoriteBranchRow, render_favorite_branch_picker_results};
 use crate::native_compared_file_ui::{compared_file_row, ComparedFileAction};
-use crate::native_git_graph_compare_ui::{CachedGraphPreview, CenterBranchPatch};
+use crate::native_git_graph_compare_ui::{CachedGraphPreview, CenterBranchPatch, InlineComparedFileFilter};
 use crate::native_git_compare_viewport::{CompareViewport, CompareViewportOwner};
 use crate::native_git_compare_find_ui::CompareFindUi;
 use alera_gpui_desktop::git_branch_compare::{compare_branch_range, range_comparison_root};
@@ -31,6 +31,7 @@ pub(super) struct NativeBranchRangeTab {
     preview_queue: CommittedPreviewQueue,
     preview_cache: CommittedPreviewCache<CachedGraphPreview>,
     files_scroll: UniformListScrollHandle,
+    file_filter: Rc<InlineComparedFileFilter>,
     patch_scroll: UniformListScrollHandle,
     hunk: Option<usize>,
 }
@@ -50,6 +51,10 @@ pub(super) struct BranchRangeSmokeState {
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 impl NativeBranchRangeTab {
+    pub(super) fn smoke_file_filter(&self) -> Rc<InlineComparedFileFilter> {
+        self.file_filter.clone()
+    }
+
     pub(super) fn smoke_state(&self) -> Option<BranchRangeSmokeState> {
         if self.loading || self.file_loading { return None; }
         Some(BranchRangeSmokeState {
@@ -297,12 +302,13 @@ impl Workbench {
         let instance = self.next_branch_range_id;
         let workspace = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        let file_filter=InlineComparedFileFilter::new(cx);
         self.git_branch_range_tabs.push(NativeBranchRangeTab {
             instance, base: base.clone(), head: head.clone(), root: None, snapshot: None,
             loading: true, error: None, selected: None, file_request: 0, file_loading: false,
             file_error: None, patch: Arc::new(CenterBranchPatch::default()),
             text: None, full: false, split: false, preview_queue: Default::default(), preview_cache: Default::default(),
-            files_scroll: UniformListScrollHandle::new(), patch_scroll: UniformListScrollHandle::new(), hunk: None,
+            files_scroll: UniformListScrollHandle::new(), file_filter, patch_scroll: UniformListScrollHandle::new(), hunk: None,
         });
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
@@ -598,6 +604,7 @@ impl Workbench {
         let fallback_empty = tab.text.as_ref().is_some_and(|text| text.is_empty());
         let patch_scroll = tab.patch_scroll.clone();
         let files_scroll = tab.files_scroll.clone();
+        let filter = tab.file_filter.clone();
         let hunk = tab.hunk;
         let locale = self.settings_menu_locale;
         let shared_patch = if ready { self.render_committed_projection(&patch, full, split, owner, !inline_files, window, cx) } else { None };
@@ -613,19 +620,26 @@ impl Workbench {
         let summary = snapshot.as_ref().map(|s| format!("{} files | {} ahead / {} behind | {} -> {}", s.files.len(), s.ahead, s.behind, &s.merge_base_oid[..8], &s.target_oid[..8])).unwrap_or_default();
 
         let picker_snapshot = snapshot.clone();
+        let indices = snapshot.as_ref().filter(|_| inline_files).map(|snapshot|
+            filter.sync(&snapshot.files,selected,&files_scroll,cx)).unwrap_or_default();
+        let filtered_count = indices.len();
+        let filter_controls = inline_files.then(||filter.controls(&format!("range-files-filter-{instance}"),filtered_count,count,cx));
         let files = if let Some(snapshot) = snapshot.filter(|_| inline_files) {
-            gpui::uniform_list(("branch-range-files", instance as usize), count,
+            let list_filter=filter.clone();
+            gpui::uniform_list(("branch-range-files", instance as usize), filtered_count,
                 cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
                     if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|other| Arc::ptr_eq(other, &snapshot))) {
                         return Vec::new();
                     }
-                    range.filter_map(|index| snapshot.files.get(index).map(|file| (index,file)))
+                    range.filter_map(|position| indices.get(position).copied())
+                        .filter_map(|index| snapshot.files.get(index).map(|file| (index,file)))
                         .map(|(index,file)| {
                             let expected = snapshot.clone();
                             let owner = cx.entity().downgrade();
+                            let row_filter=list_filter.clone();
                             compared_file_row(index, file, selected == Some(index), true, move |action, _, cx| {
                                 let _ = owner.update(cx, |view,cx| {
-                                    if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|other| Arc::ptr_eq(other,&expected))) { return; }
+                                    if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|other| Arc::ptr_eq(other,&expected))) || !row_filter.accepts(index,cx) { return; }
                                     match action {
                                         ComparedFileAction::Preview => view.load_branch_range_file(instance,index,cx),
                                         ComparedFileAction::Original => view.open_branch_range_original(instance,index,cx),
@@ -649,8 +663,9 @@ impl Workbench {
                 .when(inline_files, |panel| panel.child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
                     .w(px(if compact { 144. } else { 248. })).max_w(gpui::relative(if compact { 0.32 } else { 0.4 }))
                     .flex_shrink_0().border_r_1()
-                    .child(div().h(px(26.)).flex_shrink_0().px_2().flex().items_center().text_xs().text_color(rgb(MUTED)).child(format!("Changed files · {count}")))
-                    .child(files)))
+                    .when_some(filter_controls, |panel, controls| panel.child(controls))
+                    .when(filtered_count>0,|panel|panel.child(files))
+                    .when(filtered_count==0,|panel|panel.child(div().p_2().text_xs().text_color(rgb(MUTED)).child("No matching files")))))
                 .child(div().flex_1().min_h_0().min_w_0().flex().flex_col()
                     .when(ready || (!inline_files && count > 0), |pane| pane.child(
                         native_git_compare_viewport::compare_toolbar_row(&format!("range-{instance}-mode"), if inline_files { &["file", "content", "layout"] } else { &["file", "picker", "content", "layout"] })
