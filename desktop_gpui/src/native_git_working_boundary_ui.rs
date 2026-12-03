@@ -84,7 +84,7 @@ impl Workbench {
 
     /// A boundary is a display-only marker on an existing commit's lane.
     /// Its menu is shared with the Working Tree row, never the commit menu.
-    pub(super) fn render_graph_tracking_boundary(&mut self,boundary:&GitGraphBoundary,topology:Option<alera_gpui_desktop::git_graph_layout::GraphLaneRow>,lanes:usize,pitch:f32,sidebar:bool,cx:&mut Context<Self>)->gpui::AnyElement {
+    pub(super) fn render_graph_tracking_boundary(&mut self,boundary:&GitGraphBoundary,topology:Option<Arc<alera_gpui_desktop::git_graph_layout::GraphLaneRow>>,rail:native_git_graph_ui::GraphRailViewport,sidebar:bool,interactive:bool,cx:&mut Context<Self>)->gpui::AnyElement {
         let generation=self.workspace_generation;
         let request=self.git_history_request;
         let snapshot=self.git_snapshot.as_ref().filter(|_|!self.git_loading);
@@ -103,16 +103,18 @@ impl Workbench {
         let detail=format!("{} commit(s) · {reference}",boundary.count);
         let color=if incoming {native_git_graph_ui::REF_REMOTE_COLOR}else{native_git_graph_ui::REF_LOCAL_COLOR};
         let height=if sidebar{44.}else{28.};
-        div().id(row_id).h(px(height)).w_full().min_w_0().flex().items_center().gap_1()
-            .pl_2().pr(px(if sidebar{6.}else{12.})).bg(rgb(PANEL)).cursor_pointer().hover(|style|style.bg(rgb(ELEVATED)))
-            .child(native_git_graph_ui::graph_tracking_lane(topology,lanes,pitch,incoming,height))
+        let row=div().id(row_id).h(px(height)).w_full().min_w_0().flex().items_center().gap_1()
+            .pl_2().pr(px(if sidebar{6.}else{12.})).bg(rgb(PANEL)).when(interactive,|row|row.cursor_pointer().hover(|style|style.bg(rgb(ELEVATED))))
+            .child(native_git_graph_ui::graph_tracking_lane(topology,rail,incoming,height))
             .child(div().flex_1().min_w_0().flex().items_center().gap_1().overflow_hidden()
                 .child(icon(if incoming{UiIcon::GitPull}else{UiIcon::GitPush},12.,color))
                 .child(div().min_w_0().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(color)).child(boundary.label()))
                 .child(div().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(detail)))
-            .child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().tooltip("Working tree actions (local tracking refs)").dropdown_menu(dropdown))
+            .when(!interactive,|row|row.child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().disabled(true)));
+        if !interactive{return row.into_any_element();}
+        row.child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().tooltip("Working tree actions (local tracking refs)").dropdown_menu(dropdown))
             .on_click(cx.listener(move |view,_,_,cx|{
-                if view.workspace_generation==generation && view.git_history_request==request {
+                if view.workspace_generation==generation && view.git_history_request==request && !view.git_history_loading {
                     view.right_sidebar_view=RightSidebarView::Git;
                     view.right_sidebar_visible=true;
                     view.save_sidebar_layout(cx);
@@ -122,7 +124,7 @@ impl Workbench {
             .context_menu(menu).into_any_element()
     }
 
-    pub(super) fn render_graph_working_boundary(&mut self,filter:&str,lanes:usize,pitch:f32,sidebar:bool,cx:&mut Context<Self>)->Option<gpui::AnyElement>{
+    pub(super) fn render_graph_working_boundary(&mut self,filter:&str,rail:native_git_graph_ui::GraphRailViewport,sidebar:bool,cx:&mut Context<Self>)->Option<gpui::AnyElement>{
         let snapshot=self.git_snapshot.as_ref()?;
         if self.git_loading || self.git_history_loading || !shows_working_boundary(&self.git_history_options,&snapshot.branch,filter) {return None;}
         let counts=WorkingCounts::from_snapshot(snapshot);
@@ -136,7 +138,7 @@ impl Workbench {
             .pl_2().pr(px(if sidebar{6.}else{12.}))
             .bg(rgb(ELEVATED)).border_b_1().border_color(rgb(BORDER)).cursor_pointer()
             .hover(|style|style.bg(rgb(ACTIVE)))
-            .child(div().w(px(native_git_graph_ui::center_graph_lane_width(lanes,pitch))).flex_shrink_0().flex().items_center()
+            .child(div().w(px(rail.width)).flex_shrink_0().flex().items_center()
                 .child(icon(UiIcon::Edit,14.,MUTED)))
             .child(div().flex_1().min_w_0().flex().items_center().gap_2()
                 .child(div().min_w_0().truncate().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Uncommitted Changes"))

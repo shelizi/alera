@@ -1199,7 +1199,7 @@ impl Workbench {
                 }
             }
             menu = menu.separator();
-            if target.scope.is_none() {
+            if target.has_reviewed_repository() {
                 if parents > MAX_GRAPH_APPLY_MENU_PARENTS {
                     menu = menu.item(PopupMenuItem::new(format!(
                         "Showing first {MAX_GRAPH_APPLY_MENU_PARENTS} of {parents} merge parents"
@@ -1215,7 +1215,7 @@ impl Workbench {
                     }));
                 }
             }
-            if target.scope.is_none() {
+            if target.has_reviewed_repository() {
                 for operation in [GitGraphCommitOperation::Checkout, GitGraphCommitOperation::Merge, GitGraphCommitOperation::Rebase, GitGraphCommitOperation::SoftReset, GitGraphCommitOperation::MixedReset, GitGraphCommitOperation::HardReset, GitGraphCommitOperation::Drop] {
                     if operation == GitGraphCommitOperation::Drop && parents != 1 { continue; }
                     let owner = owner.clone();

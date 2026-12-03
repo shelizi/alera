@@ -59,7 +59,56 @@ pub struct GitGraphSearch {
     pub terms: Vec<String>,
 }
 
+/// Lowercase each searchable field once per immutable display snapshot.
+/// Separate fields preserve the original substring semantics, including
+/// Unicode lowercasing and terms that can match different fields.
+#[derive(Clone, Debug)]
+pub(crate) struct NormalizedCommitSearch {
+    fields: Box<[Box<str>]>,
+}
+
+impl NormalizedCommitSearch {
+    pub(crate) fn bounded(row:&GitCommitRow,remaining:&mut usize)->Option<Self>{
+        let count=row.labels.len().checked_add(3)?;
+        let mut cost=count.checked_mul(std::mem::size_of::<Box<str>>())?;
+        if cost>*remaining{return None;}
+        let mut fields=Vec::with_capacity(count);
+        for raw in [row.oid.as_str(),row.subject.as_str(),row.author.as_str()].into_iter()
+            .chain(row.labels.iter().map(String::as_str))
+        {
+            // Conservatively skip pathological fields before allocating.
+            // A row that does not fit uses the original exact predicate.
+            if raw.len()>remaining.saturating_sub(cost){return None;}
+            let lower=raw.to_lowercase().into_boxed_str();
+            cost=cost.checked_add(lower.len())?;
+            if cost>*remaining{return None;}
+            fields.push(lower);
+        }
+        *remaining-=cost;
+        Some(Self{fields:fields.into_boxed_slice()})
+    }
+
+    pub(crate) fn matches(&self,query:&GitGraphSearch)->bool{
+        let fields=match query.scope {
+            GitGraphSearchScope::Branch | GitGraphSearchScope::Tag=>return false,
+            GitGraphSearchScope::Sha=>&self.fields[0..1],
+            GitGraphSearchScope::Message=>&self.fields[1..2],
+            GitGraphSearchScope::Author=>&self.fields[2..3],
+            GitGraphSearchScope::All | GitGraphSearchScope::Commit=>&self.fields[..],
+        };
+        query.terms.iter().all(|term|fields.iter().any(|field|field.contains(term)))
+    }
+}
+
 impl GitGraphSearch {
+    /// A sufficient (not necessary) implication test. Every previous term
+    /// must be a substring of a required new term in the same search scope.
+    /// When that is not provable, rescan the full original page.
+    pub(crate) fn narrows(&self,previous:&Self)->bool{
+        self.scope==previous.scope && previous.terms.iter()
+            .all(|old|self.terms.iter().any(|new|new.contains(old)))
+    }
+
     pub fn parse(raw: &str) -> Self {
         let trimmed = raw.trim();
         let lower = trimmed.to_lowercase();
@@ -184,6 +233,40 @@ mod tests {
             parent_ids: vec![],
             labels: vec!["refs/heads/main".into()],
         }
+    }
+
+    #[test]
+    fn normalized_commit_fields_preserve_exact_unicode_scope_and_field_boundaries(){
+        let mut row=commit();
+        row.subject="FIX Straße İSTANBUL ΟΣ 中文".into();
+        row.author="ÉLODIE".into();
+        row.labels=vec!["refs/heads/功能分支".into(),"refs/tags/V2".into()];
+        let mut remaining=4096;
+        let normalized=NormalizedCommitSearch::bounded(&row,&mut remaining).unwrap();
+        assert!(remaining<4096);
+        for raw in ["","fix","STRASSE","straße","İSTANBUL","ος","ΟΣ","中文",
+            "ÉLODIE v2","message:élodie","author:ÉLODIE","sha:ABCDEF",
+            "commit:功能分支","branch:","tag:v2","message:中文 ÉLODIE","message:文É",
+            "message:","commit:","author:","sha:"]
+        {
+            let query=GitGraphSearch::parse(raw);
+            assert_eq!(normalized.matches(&query),query.commit(&row),"{raw}");
+        }
+        let mut too_small=1;
+        assert!(NormalizedCommitSearch::bounded(&row,&mut too_small).is_none());
+        assert_eq!(too_small,1);
+    }
+
+    #[test]
+    fn incremental_narrowing_requires_provable_implication(){
+        let query=GitGraphSearch::parse;
+        assert!(query("message:fix rendering").narrows(&query("message:fi")));
+        assert!(query("fix rendering").narrows(&query("render")));
+        assert!(query("message:fix rendering").narrows(&query("message:render fix")));
+        assert!(!query("message:fi").narrows(&query("message:fix")));
+        assert!(!query("author:fix").narrows(&query("message:fix")));
+        assert!(!query("fix").narrows(&query("fix rendering")));
+        assert!(!query("branch:fix").narrows(&query("tag:fix")));
     }
 
     #[test]

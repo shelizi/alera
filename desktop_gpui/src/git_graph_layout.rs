@@ -5,10 +5,13 @@
 //! rails and true parent edges instead of guessing from the parent count.
 //! An unsupported history returns a clear error; no fake connections.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub const MAX_GRAPH_COMMITS: usize = crate::git_history::MAX_HISTORY_PAGE;
-pub const MAX_GRAPH_LANES: usize = 12;
+/// Live topology width, not the number of refs/branches in the repository.
+pub const MAX_GRAPH_LANES: usize = 128;
+/// Bound retained edges plus lane color cells across the whole history page.
+const MAX_GRAPH_LAYOUT_CELLS: usize = 2_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphCommit {
@@ -52,10 +55,23 @@ pub struct GitGraphLayout {
     pub max_lanes: usize,
 }
 
+/// Immutable checkpoint of the pending lanes at a verified history prefix.
+/// Only vector rendering may resume: legacy text rails depend on final width.
+#[derive(Debug, Clone)]
+pub(crate) struct GraphLayoutContinuation {
+    processed: usize,
+    live: Vec<(String, usize)>,
+    next_color: usize,
+    max_lanes: usize,
+    cells: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphLayoutError {
     TooManyCommits,
     TooManyLanes,
+    TooComplex,
+    Cancelled,
     InvalidCommit,
     DuplicateCommit,
     DuplicateParent,
@@ -66,7 +82,9 @@ impl GraphLayoutError {
     pub fn message(self) -> &'static str {
         match self {
             Self::TooManyCommits => "Graph reached the explicit history memory budget",
-            Self::TooManyLanes => "More than 12 simultaneous branches",
+            Self::TooManyLanes => "More than 128 simultaneous graph lanes",
+            Self::TooComplex => "Graph reached the topology memory budget",
+            Self::Cancelled => "Graph preparation cancelled",
             Self::InvalidCommit => "Commit or parent ID is empty",
             Self::DuplicateCommit => "Duplicate commit in history",
             Self::DuplicateParent => "Repeated commit parent",
@@ -75,78 +93,122 @@ impl GraphLayoutError {
     }
 }
 
-#[derive(Debug)]
-struct PendingRow {
-    oid: String,
-    node_lane: usize,
-    has_incoming: bool,
-    lane_colors_before: Vec<usize>,
-    lane_colors_after: Vec<usize>,
-    node_color: usize,
-    before_lanes: usize,
-    after_lanes: usize,
-    is_merge: bool,
-    edges: Vec<GraphEdge>,
+/// Public text projection preserves the original padded box-drawing contract.
+pub fn layout_git_graph(commits: &[GraphCommit]) -> Result<GitGraphLayout, GraphLayoutError> {
+    layout_git_graph_with_budget(commits, true, MAX_GRAPH_LAYOUT_CELLS)
 }
 
-/// No repository I/O, no mutation, bounded CPU and memory.
-pub fn layout_git_graph(commits: &[GraphCommit]) -> Result<GitGraphLayout, GraphLayoutError> {
+/// Native vector rails do not consume the two legacy padded text strings.
+/// Skip allocating and drawing those strings on every row.
+#[cfg(test)]
+pub(crate) fn layout_git_graph_for_render(commits: &[GraphCommit]) -> Result<GitGraphLayout, GraphLayoutError> {
+    layout_git_graph_for_render_cancellable(commits, || false)
+}
+
+#[cfg(test)]
+pub(crate) fn layout_git_graph_for_render_cancellable(commits: &[GraphCommit], cancelled: impl Fn() -> bool) -> Result<GitGraphLayout, GraphLayoutError> {
+    layout_git_graph_for_render_incremental(commits, None, cancelled).map(|(graph, _)| graph)
+}
+
+/// Caller verifies the exact OID and parent sequence of the reused prefix.
+/// Returns only newly computed rows and a checkpoint for the complete page.
+pub(crate) fn layout_git_graph_for_render_incremental(
+    commits: &[GraphCommit],
+    previous: Option<&GraphLayoutContinuation>,
+    cancelled: impl Fn() -> bool,
+) -> Result<(GitGraphLayout, GraphLayoutContinuation), GraphLayoutError> {
+    layout_git_graph_with_resume(commits, false, MAX_GRAPH_LAYOUT_CELLS, previous, cancelled)
+}
+
+/// Borrow exact commit IDs, reuse the row-local index and two live-lane
+/// buffers. Rebuild lane order once per commit, rather than repeatedly
+/// searching and shifting the pending vector for every parent and edge.
+/// O(sum of live lane widths + parent counts), excluding optional text rails.
+fn layout_git_graph_with_budget(commits: &[GraphCommit], text: bool, budget: usize) -> Result<GitGraphLayout, GraphLayoutError> {
+    layout_git_graph_with_budget_cancellable(commits, text, budget, || false)
+}
+
+fn layout_git_graph_with_budget_cancellable(commits: &[GraphCommit], text: bool, budget: usize, cancelled: impl Fn() -> bool) -> Result<GitGraphLayout, GraphLayoutError> {
+    layout_git_graph_with_resume(commits, text, budget, None, cancelled).map(|(graph, _)| graph)
+}
+
+fn layout_git_graph_with_resume(
+    commits: &[GraphCommit],
+    text: bool,
+    budget: usize,
+    previous: Option<&GraphLayoutContinuation>,
+    cancelled: impl Fn() -> bool,
+) -> Result<(GitGraphLayout, GraphLayoutContinuation), GraphLayoutError> {
+    if cancelled() { return Err(GraphLayoutError::Cancelled); }
     if commits.len() > MAX_GRAPH_COMMITS {
         return Err(GraphLayoutError::TooManyCommits);
     }
+    let start = previous.map_or(0, |state| state.processed);
+    debug_assert!(!text || previous.is_none());
+    if start > commits.len() { return Err(GraphLayoutError::WrongCommitOrder); }
+    let mut seen = HashSet::<&str>::with_capacity(commits.len());
+    for commit in &commits[..start] {
+        if cancelled() { return Err(GraphLayoutError::Cancelled); }
+        seen.insert(commit.oid.as_str());
+    }
+    let mut parents = HashSet::<&str>::new();
+    let mut live = previous.map_or_else(Vec::new, |state| {
+        state.live.iter().map(|(oid, color)| (oid.as_str(), *color)).collect()
+    });
+    let mut next = Vec::<(&str, usize)>::new();
+    let mut inserted = Vec::<(&str, usize)>::new();
+    let mut positions = HashMap::<&str, usize>::new();
+    positions.extend(live.iter().enumerate().map(|(lane, (oid, _))| (*oid, lane)));
+    let mut rows = Vec::with_capacity(commits.len() - start);
+    let mut next_color = previous.map_or(0, |state| state.next_color);
+    let mut max_lanes = previous.map_or(1, |state| state.max_lanes);
+    let mut cells = previous.map_or(0, |state| state.cells);
+    if cells > budget { return Err(GraphLayoutError::TooComplex); }
 
-    let mut seen = HashSet::<String>::new();
-    let mut live = Vec::<String>::new();
-    let mut colors = Vec::<usize>::new();
-    let mut next_color = 0usize;
-    let mut pending = Vec::with_capacity(commits.len());
-    let mut max_lanes = 1;
-
-    for commit in commits {
-        if commit.oid.is_empty() || commit.parents.iter().any(String::is_empty) {
+    for commit in &commits[start..] {
+        if cancelled() { return Err(GraphLayoutError::Cancelled); }
+        let oid = commit.oid.as_str();
+        if oid.is_empty() || commit.parents.iter().any(String::is_empty) {
             return Err(GraphLayoutError::InvalidCommit);
         }
-        if !seen.insert(commit.oid.clone()) {
+        if !seen.insert(oid) {
             return Err(GraphLayoutError::DuplicateCommit);
         }
-        let mut unique = HashSet::<&str>::new();
+        parents.clear();
         for parent in &commit.parents {
-            if parent == &commit.oid || seen.contains(parent) {
+            let parent = parent.as_str();
+            if seen.contains(parent) {
                 return Err(GraphLayoutError::WrongCommitOrder);
             }
-            if !unique.insert(parent) {
+            if !parents.insert(parent) {
                 return Err(GraphLayoutError::DuplicateParent);
+            }
+            if parents.len() > MAX_GRAPH_LANES {
+                return Err(GraphLayoutError::TooManyLanes);
             }
         }
 
-        let (node_lane, has_incoming) = match live.iter().position(|oid| oid == &commit.oid) {
-            Some(existing) => (existing, true),
-            None => {
-                if live.len() >= MAX_GRAPH_LANES {
-                    return Err(GraphLayoutError::TooManyLanes);
-                }
-                live.push(commit.oid.clone());
-                colors.push(next_color);
-                next_color += 1;
-                (live.len() - 1, false)
+        let (node_lane, has_incoming) = if let Some(&lane) = positions.get(oid) {
+            (lane, true)
+        } else {
+            if live.len() >= MAX_GRAPH_LANES {
+                return Err(GraphLayoutError::TooManyLanes);
             }
+            live.push((oid, next_color));
+            next_color += 1;
+            (live.len() - 1, false)
         };
-        let before = live.clone();
-        let lane_colors_before = colors.clone();
-        let node_color = colors.remove(node_lane);
-        live.remove(node_lane);
+        let node_color = live[node_lane].1;
 
-        // Reuse a pending parent lane rather than drawing a second disconnected
-        // parent node. Insert first-parent at the removed node lane when free.
-        let mut insert_at = node_lane.min(live.len());
+        // Already pending parents keep their original position and color.
+        // Insert only missing parents, in Git's exact parent order, in the
+        // slot released by the node. The first parent inherits its color.
+        inserted.clear();
         for (parent_index, parent) in commit.parents.iter().enumerate() {
-            if !live.iter().any(|tracked| tracked == parent) {
-                if live.len() >= MAX_GRAPH_LANES {
+            if !positions.contains_key(parent.as_str()) {
+                if live.len() - 1 + inserted.len() >= MAX_GRAPH_LANES {
                     return Err(GraphLayoutError::TooManyLanes);
                 }
-                live.insert(insert_at, parent.clone());
-                // First parent continues this branch's color; additional
-                // parents use their own palette IDs until convergence.
                 let color = if parent_index == 0 {
                     node_color
                 } else {
@@ -154,84 +216,78 @@ pub fn layout_git_graph(commits: &[GraphCommit]) -> Result<GitGraphLayout, Graph
                     next_color += 1;
                     color
                 };
-                colors.insert(insert_at, color);
-                insert_at += 1;
+                inserted.push((parent.as_str(), color));
             }
         }
 
-        let mut edges = Vec::new();
-        for (from_lane, id) in before.iter().enumerate() {
-            if from_lane == node_lane {
-                continue;
-            }
-            let to_lane = live
-                .iter()
-                .position(|entry| entry == id)
-                .expect("pending non-node lane is always retained");
+        let after = live.len() - 1 + inserted.len();
+        let edge_count = live.len() - 1 + commit.parents.len();
+        cells = cells.saturating_add(live.len()).saturating_add(after).saturating_add(edge_count);
+        if cells > budget {
+            return Err(GraphLayoutError::TooComplex);
+        }
+
+        next.clear();
+        next.extend_from_slice(&live[..node_lane]);
+        next.extend_from_slice(&inserted);
+        next.extend_from_slice(&live[node_lane + 1..]);
+        positions.clear();
+        positions.extend(next.iter().enumerate().map(|(lane,(oid,_))|(*oid,lane)));
+        let mut edges = Vec::with_capacity(edge_count);
+        for (from_lane, (id, _)) in live.iter().enumerate() {
+            if from_lane == node_lane { continue; }
             edges.push(GraphEdge {
                 from_lane,
-                to_lane,
+                to_lane: positions[id],
                 kind: GraphEdgeKind::Through,
             });
         }
         for (parent_index, id) in commit.parents.iter().enumerate() {
-            let to_lane = live
-                .iter()
-                .position(|entry| entry == id)
-                .expect("every parent was inserted or already pending");
             edges.push(GraphEdge {
                 from_lane: node_lane,
-                to_lane,
+                to_lane: positions[id.as_str()],
                 kind: GraphEdgeKind::Parent(parent_index),
             });
         }
 
-        max_lanes = max_lanes.max(before.len()).max(live.len());
-        pending.push(PendingRow {
+        max_lanes = max_lanes.max(live.len()).max(next.len());
+        rows.push(GraphLaneRow {
             oid: commit.oid.clone(),
             node_lane,
             has_incoming,
-            lane_colors_before,
-            lane_colors_after: colors.clone(),
+            lane_colors_before: live.iter().map(|(_,color)| *color).collect(),
+            lane_colors_after: next.iter().map(|(_,color)| *color).collect(),
             node_color,
-            before_lanes: before.len(),
-            after_lanes: live.len(),
-            is_merge: commit.parents.len() > 1,
             edges,
+            node_line: String::new(),
+            connector_line: String::new(),
         });
+        std::mem::swap(&mut live, &mut next);
     }
-    let rows = pending
-        .into_iter()
-        .map(|row| {
+
+    if text {
+        for row in &mut rows {
+            if cancelled() { return Err(GraphLayoutError::Cancelled); }
             let mut symbols = vec![' '; max_lanes * 2 - 1];
-            for lane in 0..row.before_lanes {
+            let is_merge = row.edges.iter().any(|edge| matches!(edge.kind,GraphEdgeKind::Parent(1)));
+            for lane in 0..row.lane_colors_before.len() {
                 symbols[lane * 2] = if lane == row.node_lane {
-                    if row.is_merge {
-                        '◆'
-                    } else {
-                        '●'
-                    }
-                } else {
-                    '│'
-                };
+                    if is_merge { '◆' } else { '●' }
+                } else { '│' };
             }
-            let node_line: String = symbols.into_iter().collect();
-            let connector_line = render_connectors(&row.edges, max_lanes);
-            debug_assert!(row.after_lanes <= max_lanes);
-            GraphLaneRow {
-                oid: row.oid,
-                node_lane: row.node_lane,
-                has_incoming: row.has_incoming,
-                lane_colors_before: row.lane_colors_before,
-                lane_colors_after: row.lane_colors_after,
-                node_color: row.node_color,
-                edges: row.edges,
-                node_line,
-                connector_line,
-            }
-        })
-        .collect();
-    Ok(GitGraphLayout { rows, max_lanes })
+            row.node_line = symbols.into_iter().collect();
+            row.connector_line = render_connectors(&row.edges, max_lanes);
+        }
+    }
+    if cancelled() { return Err(GraphLayoutError::Cancelled); }
+    let continuation = GraphLayoutContinuation {
+        processed: commits.len(),
+        live: live.into_iter().map(|(oid, color)| (oid.to_owned(), color)).collect(),
+        next_color,
+        max_lanes,
+        cells,
+    };
+    Ok((GitGraphLayout { rows, max_lanes }, continuation))
 }
 
 // Box drawing connectivity masks: U, D, L, R. Merging masks preserves
@@ -296,6 +352,25 @@ mod tests {
             oid: oid.to_owned(),
             parents: parents.iter().map(|parent| (*parent).to_owned()).collect(),
         }
+    }
+
+    #[test]
+    fn resumed_layout_retains_budget_and_prior_order_validation() {
+        let commits = [c("a", &["b"]), c("b", &["c"]), c("c", &[])];
+        let (_, checkpoint) = layout_git_graph_with_resume(&commits[..1], false, 5, None, || false).unwrap();
+        assert!(matches!(
+            layout_git_graph_with_resume(&commits, false, 5, Some(&checkpoint), || false),
+            Err(GraphLayoutError::TooComplex)
+        ));
+        assert!(matches!(
+            layout_git_graph_for_render_incremental(&commits, Some(&checkpoint), || true),
+            Err(GraphLayoutError::Cancelled)
+        ));
+        let wrong = [c("a", &["b"]), c("b", &["a"])];
+        assert!(matches!(
+            layout_git_graph_for_render_incremental(&wrong, Some(&checkpoint), || false),
+            Err(GraphLayoutError::WrongCommitOrder)
+        ));
     }
 
     #[test]
@@ -423,6 +498,99 @@ mod tests {
         assert_eq!(graph.max_lanes, 1);
         assert!(graph.rows.iter().skip(1).all(|row| row.has_incoming));
         assert!(graph.rows.iter().all(|row| row.node_color == 0));
+    }
+
+    fn dense_history(lanes:usize, rounds:usize) -> Vec<GraphCommit> {
+        let mut commits=vec![GraphCommit{oid:"merge".into(),
+            parents:(0..lanes).map(|lane|format!("branch-{lane}-0")).collect()}];
+        for round in 0..rounds {
+            for lane in 0..lanes {
+                commits.push(GraphCommit{oid:format!("branch-{lane}-{round}"),
+                    parents:vec![if round+1==rounds{"root".into()}else{format!("branch-{lane}-{}",round+1)}]});
+            }
+        }
+        commits.push(c("root",&[]));
+        commits
+    }
+
+    #[test]
+    fn dense_128_lane_graph_keeps_exact_parent_and_through_edges() {
+        let commits=dense_history(128,3);
+        let graph=layout_git_graph_for_render(&commits).unwrap();
+        assert_eq!(graph.max_lanes,128);
+        assert_eq!(graph.rows.len(),commits.len());
+        // Independently reconstruct pending IDs with each produced edge.
+        // Every lane and parent must survive, with no synthetic connection.
+        let mut live:Vec<Option<&str>>=Vec::new();
+        for (commit,row) in commits.iter().zip(&graph.rows) {
+            if !row.has_incoming { live.push(Some(commit.oid.as_str())); }
+            assert_eq!(live.len(),row.lane_colors_before.len());
+            assert_eq!(live[row.node_lane],Some(commit.oid.as_str()));
+            let mut next=vec![None;row.lane_colors_after.len()];
+            let mut through=HashSet::new();
+            let mut parents=HashSet::new();
+            for edge in &row.edges {
+                let id=match edge.kind {
+                    GraphEdgeKind::Through=>{
+                        assert_ne!(edge.from_lane,row.node_lane);
+                        assert!(through.insert(edge.from_lane));
+                        assert_eq!(row.lane_colors_before[edge.from_lane],row.lane_colors_after[edge.to_lane]);
+                        live[edge.from_lane].unwrap()
+                    }
+                    GraphEdgeKind::Parent(index)=>{
+                        assert_eq!(edge.from_lane,row.node_lane);
+                        assert!(parents.insert(index));
+                        commit.parents[index].as_str()
+                    }
+                };
+                assert!(next[edge.to_lane].is_none_or(|existing|existing==id));
+                next[edge.to_lane]=Some(id);
+            }
+            assert_eq!(through.len(),live.len()-1);
+            assert_eq!(parents.len(),commit.parents.len());
+            assert!(next.iter().all(Option::is_some));
+            assert!(row.node_line.is_empty() && row.connector_line.is_empty());
+            live=next;
+        }
+        assert!(live.is_empty());
+        let small=dense_history(32,2);
+        let mut text=layout_git_graph(&small).unwrap();
+        for row in &mut text.rows {
+            assert!(!row.node_line.is_empty());
+            row.node_line.clear();
+            row.connector_line.clear();
+        }
+        assert_eq!(text,layout_git_graph_for_render(&small).unwrap());
+    }
+
+    #[test]
+    fn dense_8130_commit_page_remains_bounded_and_reports_projection_cost() {
+        let commits=dense_history(64,127);
+        assert_eq!(commits.len(),8130);
+        let started=std::time::Instant::now();
+        let graph=layout_git_graph_for_render(&commits).unwrap();
+        let elapsed=started.elapsed();
+        assert_eq!(graph.max_lanes,64);
+        assert_eq!(graph.rows.len(),8130);
+        let edges:usize=graph.rows.iter().map(|row|row.edges.len()).sum();
+        let cells:usize=graph.rows.iter().map(|row|row.edges.len()+row.lane_colors_before.len()+row.lane_colors_after.len()).sum();
+        assert!(cells<=MAX_GRAPH_LAYOUT_CELLS);
+        assert!(graph.rows.iter().all(|row|row.node_line.capacity()==0 && row.connector_line.capacity()==0));
+        println!("DENSE_GRAPH_PERF rows={} lanes={} edges={} cells={} elapsed_ms={:.2}",graph.rows.len(),graph.max_lanes,edges,cells,elapsed.as_secs_f64()*1000.);
+        assert_eq!(layout_git_graph_with_budget(&dense_history(32,3),false,1000),Err(GraphLayoutError::TooComplex));
+    }
+
+    #[test]
+    fn dense_topology_stops_on_cancellation_without_partial_rows() {
+        let commits=dense_history(64,127);
+        let polls=std::cell::Cell::new(0usize);
+        let result=layout_git_graph_for_render_cancellable(&commits,||{
+            polls.set(polls.get()+1);
+            polls.get()>=300
+        });
+        assert_eq!(result,Err(GraphLayoutError::Cancelled));
+        assert_eq!(polls.get(),300);
+        assert_eq!(layout_git_graph_for_render_cancellable(&[],||true),Err(GraphLayoutError::Cancelled));
     }
 
     #[test]
