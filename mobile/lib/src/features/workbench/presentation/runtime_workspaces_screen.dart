@@ -25,6 +25,7 @@ import 'package:alera_mobile/src/features/workbench/application/workspace_agent_
 import 'package:alera_mobile/src/features/workbench/application/workspace_search_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/create_workspace_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_section_header.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_actions_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_agent_terminal_actions.dart';
@@ -33,7 +34,14 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_view_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum _ScreenMenuAction { projects, quotas, settings, hostDetails, renameHost }
+enum _ScreenMenuAction {
+  agents,
+  projects,
+  quotas,
+  settings,
+  hostDetails,
+  renameHost,
+}
 
 /// Host detail screen: the workspace list mirroring the desktop sidebar,
 /// with pinning, project grouping, and the parent/child tree.
@@ -79,6 +87,10 @@ class const RuntimeWorkspacesScreen({
             onSelected: (action) =>
                 _handleMenu(context, ref, action, currentHost),
             itemBuilder: (context) => const <PopupMenuEntry<_ScreenMenuAction>>[
+              PopupMenuItem<_ScreenMenuAction>(
+                value: .agents,
+                child: Text('Agent Dashboard'),
+              ),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .projects,
                 child: Text('Projects'),
@@ -198,6 +210,14 @@ class const RuntimeWorkspacesScreen({
     PairedHostProfile currentHost,
   ) async {
     switch (action) {
+      case _ScreenMenuAction.agents:
+        if (context.mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MobileAgentDashboardScreen(hostId: host.id),
+            ),
+          );
+        }
       case _ScreenMenuAction.hostDetails:
         if (context.mounted) {
           Navigator.of(context).push(
