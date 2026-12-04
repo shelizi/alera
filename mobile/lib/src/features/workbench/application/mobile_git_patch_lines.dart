@@ -7,32 +7,60 @@ class const MobileGitPatchLine({
   required final MobileGitPatchLineKind kind,
   final int? changedStart,
   final int? changedEnd,
+  final int? oldLineNumber,
+  final int? newLineNumber,
 });
 
 /// Keep the original line markers for accurate copy/paste. File headers
 /// `+++` and `---` are not actual added/removed source lines.
 List<MobileGitPatchLine> classifyMobileGitPatchLines(String patch) {
-  final lines = <MobileGitPatchLine>[
-    for (final line in const LineSplitter().convert(patch))
-      MobileGitPatchLine(
-        text: line,
-        kind: switch (line) {
-          final String value when value.startsWith('@@') =>
-            MobileGitPatchLineKind.hunk,
-          final String value
-              when value.startsWith('diff --git ') ||
+  final lines = <MobileGitPatchLine>[];
+  final hunkPattern = RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
+  int? oldNumber;
+  int? newNumber;
+  for (final text in const LineSplitter().convert(patch)) {
+    final hunk = hunkPattern.firstMatch(text);
+    if (hunk != null) {
+      oldNumber = int.parse(hunk.group(1)!);
+      newNumber = int.parse(hunk.group(2)!);
+      lines.add(MobileGitPatchLine(text: text, kind: .hunk));
+      continue;
+    }
+    if (text.startsWith('diff --git ')) {
+      oldNumber = null;
+      newNumber = null;
+    }
+    final inHunk = oldNumber != null && newNumber != null;
+    final kind = switch (text) {
+      final value when value.startsWith('@@') => MobileGitPatchLineKind.hunk,
+      final value
+          when !inHunk &&
+              (value.startsWith('diff --git ') ||
                   value.startsWith('index ') ||
                   value.startsWith('--- ') ||
-                  value.startsWith('+++ ') =>
-            MobileGitPatchLineKind.header,
-          final String value when value.startsWith('+') =>
-            MobileGitPatchLineKind.added,
-          final String value when value.startsWith('-') =>
-            MobileGitPatchLineKind.removed,
-          _ => MobileGitPatchLineKind.context,
-        },
+                  value.startsWith('+++ ')) =>
+        MobileGitPatchLineKind.header,
+      final value when value.startsWith('+') => MobileGitPatchLineKind.added,
+      final value when value.startsWith('-') => MobileGitPatchLineKind.removed,
+      _ => MobileGitPatchLineKind.context,
+    };
+    final oldAt = inHunk && (kind == .removed || text.startsWith(' '))
+        ? oldNumber
+        : null;
+    final newAt = inHunk && (kind == .added || text.startsWith(' '))
+        ? newNumber
+        : null;
+    lines.add(
+      MobileGitPatchLine(
+        text: text,
+        kind: kind,
+        oldLineNumber: oldAt,
+        newLineNumber: newAt,
       ),
-  ];
+    );
+    if (oldAt != null) oldNumber = oldAt + 1;
+    if (newAt != null) newNumber = newAt + 1;
+  }
   // Only equal-size, small contiguous -/+ groups have unambiguous line pairs.
   // Unequal groups, moves and long lines retain the existing whole-line colors.
   for (var index = 0; index < lines.length;) {
@@ -62,12 +90,16 @@ List<MobileGitPatchLine> classifyMobileGitPatchLines(String patch) {
           kind: removed.kind,
           changedStart: bounds.$1,
           changedEnd: bounds.$2,
+          oldLineNumber: removed.oldLineNumber,
+          newLineNumber: removed.newLineNumber,
         );
         lines[firstAdded + pair] = MobileGitPatchLine(
           text: added.text,
           kind: added.kind,
           changedStart: bounds.$3,
           changedEnd: bounds.$4,
+          oldLineNumber: added.oldLineNumber,
+          newLineNumber: added.newLineNumber,
         );
       }
     }

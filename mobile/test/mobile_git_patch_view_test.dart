@@ -1,69 +1,164 @@
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-void main() {
-  testWidgets(
-    'revision patch keeps line markers selectable and warns on truncation',
-    (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: MobileGitPatchView(
-              patch: '@@ -1 +1 @@\n-before\n+after\n',
-              truncated: true,
-            ),
-          ),
-        ),
-      );
-      expect(find.text('Patch truncated at 512 KiB.'), findsOneWidget);
-      final selectable = tester.widget<SelectableText>(
-        find.byType(SelectableText),
-      );
-      expect(selectable.textSpan?.toPlainText(), contains('-before'));
-      expect(selectable.textSpan?.toPlainText(), contains('+after'));
-    },
+Finder patchLine(String line) => find.byWidgetPredicate(
+  (widget) => widget is Text && widget.textSpan?.toPlainText() == line,
+);
+
+Future<void> mountPatch(
+  WidgetTester tester,
+  String patch, {
+  bool truncated = false,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: MobileGitPatchView(patch: patch, truncated: truncated),
+      ),
+    ),
   );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('patch is selectable and copy preserves exact original bytes', (
+    tester,
+  ) async {
+    const patch = '@@ -1 +1 @@\r\n-before\r\n+after';
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await mountPatch(tester, patch, truncated: true);
+    expect(find.text('Patch truncated at 512 KiB.'), findsOneWidget);
+    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(patchLine('-before'), findsOneWidget);
+    expect(patchLine('+after'), findsOneWidget);
+    await tester.tap(find.byTooltip('Copy patch'));
+    await tester.pumpAndSettle();
+    expect(copied, patch);
+  });
 
   testWidgets('empty historical patch has an informative message', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(body: MobileGitPatchView(patch: '', truncated: false)),
-      ),
-    );
+    await mountPatch(tester, '');
     expect(find.text('No printable patch for this file.'), findsOneWidget);
   });
 
+  testWidgets('intraline highlighting survives virtual rows', (tester) async {
+    await mountPatch(tester, '@@ -1 +1 @@\n-const n = 123;\n+const n = 456;\n');
+    final removed = tester.widget<Text>(patchLine('-const n = 123;'));
+    final added = tester.widget<Text>(patchLine('+const n = 456;'));
+    for (final (widget, change) in [(removed, '123'), (added, '456')]) {
+      final span = widget.textSpan as TextSpan;
+      final changed = span.children!.cast<TextSpan>().singleWhere(
+        (s) => s.text == change,
+      );
+      expect(changed.style?.backgroundColor, isNotNull);
+    }
+  });
+
   testWidgets(
-    'intraline Git changes are emphasized but copied text stays exact',
+    'literal search navigates occurrences and split mode counts shared context once',
     (tester) async {
-      const patch = '@@ -1 +1 @@\n-const n = 123;\n+const n = 456;\n';
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: MobileGitPatchView(patch: patch, truncated: false),
-          ),
-        ),
+      await mountPatch(
+        tester,
+        '@@ -10,2 +20,2 @@\n-Needle old\n+needle new\n needle context\n',
       );
-      final selectable = tester.widget<SelectableText>(
-        find.byType(SelectableText),
-      );
-      expect(selectable.textSpan?.toPlainText(), patch);
-      final rows = selectable.textSpan!.children!.cast<TextSpan>();
-      final removed = rows.elementAt(1);
-      final added = rows.elementAt(2);
-      expect((removed.children![1] as TextSpan).text, '123');
-      expect((added.children![1] as TextSpan).text, '456');
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pumpAndSettle();
+      expect(find.text('1/3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next match'));
+      await tester.pumpAndSettle();
+      expect(find.text('2/3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous match'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/3'), findsOneWidget);
+      await tester.tap(find.text('Side by side'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/3'), findsOneWidget);
+      expect(find.text('Before'), findsOneWidget);
+      expect(find.text('After'), findsOneWidget);
+      expect(patchLine(' needle context'), findsNWidgets(2));
+      await tester.tap(find.text('Changes only'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+      expect(patchLine(' needle context'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'not found');
+      await tester.pumpAndSettle();
+      expect(find.text('0/0'), findsOneWidget);
       expect(
-        (removed.children![1] as TextSpan).style?.backgroundColor,
-        isNotNull,
-      );
-      expect(
-        (added.children![1] as TextSpan).style?.backgroundColor,
-        isNotNull,
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is IconButton && widget.tooltip == 'Next match',
+              ),
+            )
+            .onPressed,
+        isNull,
       );
     },
   );
+
+  testWidgets(
+    'large patch builds only visible rows and can jump to a distant match',
+    (tester) async {
+      final patch =
+          '@@ -1,2000 +1,2000 @@\n${List.generate(2000, (i) => ' context line $i').join('\n')}';
+      await mountPatch(tester, patch);
+      expect(patchLine(' context line 0'), findsOneWidget);
+      expect(patchLine(' context line 1999'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'line 1999');
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+      expect(patchLine(' context line 1999'), findsOneWidget);
+    },
+  );
+
+  testWidgets('portrait split keeps both panes and scrolls them together', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final padding = 'a' * 80;
+    await mountPatch(tester, '@@ -1 +1 @@\n-$padding old\n+$padding new');
+    await tester.tap(find.text('Side by side'));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('Before')).dx, lessThan(180));
+    expect(tester.getCenter(find.text('After')).dx, greaterThan(180));
+    expect(tester.getCenter(find.text('After')).dx, lessThan(360));
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'new');
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.value, greaterThan(0));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('long lines remain available in full', (tester) async {
+    final content = 'x' * 3000;
+    await mountPatch(tester, '@@ -0,0 +1 @@\n+$content needle');
+    await tester.enterText(find.byType(TextField), 'needle');
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    await tester.tap(find.byTooltip('View selected match'));
+    await tester.pumpAndSettle();
+    final text = tester.widget<SelectableText>(find.byType(SelectableText));
+    expect(text.textSpan?.toPlainText(), '+$content needle');
+  });
 }
