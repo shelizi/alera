@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/prompt_image_upload.dart';
@@ -38,6 +39,19 @@ abstract interface class MobileProjectBranchFavoritesClient {
 const String mobileTabRenameCapability = 'mobileTabRenameV1';
 const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
+const String mobileAgentContextCapability = 'mobileAgentContextV1';
+
+abstract interface class MobileAgentContextClient {
+  bool get supportsAgentContext;
+  Future<MobileAgentContextSnapshot> loadAgentContext(
+    MobileAgentContextOwner owner,
+  );
+  Future<String> summarizeAgentContext(
+    MobileAgentContextSnapshot snapshot, {
+    required bool overall,
+    String? reportAt,
+  });
+}
 
 abstract interface class MobileObservedTabPinClient {
   bool get supportsTabPin;

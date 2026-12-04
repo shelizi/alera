@@ -295,6 +295,14 @@ impl ServerActor {
     }
 
     pub(super) async fn request_agent_context_summary(&mut self, payload: &Value) -> HostResult<Value> {
+        self.request_agent_context_summary_impl(payload, false).await
+    }
+
+    pub(super) async fn request_mobile_agent_context_summary(&mut self, payload: &Value) -> HostResult<Value> {
+        self.request_agent_context_summary_impl(payload, true).await
+    }
+
+    async fn request_agent_context_summary_impl(&mut self, payload: &Value, mobile: bool) -> HostResult<Value> {
         let workspace = super::requests::require_string(payload, "workspaceId")?;
         let tab_id = super::requests::require_string(payload, "tabId")?;
         let conversation = super::requests::require_string(payload, "conversationId")?;
@@ -302,6 +310,7 @@ impl ServerActor {
         if conversation.trim().is_empty() || _session.trim().is_empty() {
             return Err(HostError::state("Agent Context owner is required"));
         }
+        if mobile { self.validate_mobile_context_workspace(&workspace).await?; }
         let tab = self.runtime_store.find_workspace_tab(&tab_id).await.map_err(|_| HostError::state("Unable to read Agent Context owner"))?
             .ok_or_else(|| HostError::state("Agent Context Tab not found"))?;
         if tab.workspace_id != workspace || tab.kind != "terminal" {
@@ -309,6 +318,13 @@ impl ServerActor {
         }
         super::agent_context_checkpoint::validate_context_owner(&tab, payload)?;
         let owner = AgentTitleState::read(&tab).ok_or_else(|| HostError::state("Agent Context unavailable"))?;
+        if mobile {
+            super::agent_context_checkpoint::validate_mobile_context_owner(&tab, &owner, payload)?;
+            let guard = super::agent_context_checkpoint::mobile_context_summary_guard(&owner);
+            if guard.is_none() || guard.as_deref() != payload["summaryGuard"].as_str() || payload["overall"].as_bool().is_none() {
+                return Err(HostError::state("Agent Context changed. Refresh before generating a summary."));
+            }
+        }
         let overall = payload["overall"] == true;
         let at = if overall { None } else { Some(super::requests::require_string(payload, "reportAt")?) };
         let request = self.checkpoint_report_request(&tab, &owner, at.as_deref(), overall, true)

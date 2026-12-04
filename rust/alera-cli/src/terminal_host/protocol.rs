@@ -72,6 +72,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY: &str = "mobileWorkspa
 pub const RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY: &str = "mobileProjectGitFavoritesV1";
 pub const RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY: &str = "mobileTabPinV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY: &str = "mobileAgentInterruptV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY: &str = "mobileAgentContextV1";
 /// Retained name. Codex chat sessions are gone; older phones still feature-detect this string.
 #[allow(dead_code)]
 pub const RUNTIME_HOST_MOBILE_CODEX_SESSIONS_CAPABILITY: &str = "mobileCodexSessionsV1";

@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -32,7 +33,20 @@ class const AgentPresenceSummary({
   final String? toolInput,
   final String? lastAssistantMessage,
   final bool? interrupted,
+  final MobileAgentContextOverview? contextOverview,
 }) {
+  MobileAgentContextOwner? get contextOwner {
+    final conversation = contextOverview?.conversationId;
+    if (conversation == null) return null;
+    final owner = MobileAgentContextOwner(
+      workspaceId: workspaceId,
+      tabId: tabId,
+      sessionId: terminalSessionId,
+      conversationId: conversation,
+    );
+    return owner.valid ? owner : null;
+  }
+
   bool get canInterrupt =>
       interrupted != true &&
       const {'working', 'waiting', 'blocked'}.contains(state) &&
@@ -57,6 +71,11 @@ class const AgentPresenceSummary({
       toolInput: json.optionalString('toolInput'),
       lastAssistantMessage: json.optionalString('lastAssistantMessage'),
       interrupted: json['interrupted'] as bool?,
+      contextOverview: json['contextOverview'] is Map
+          ? MobileAgentContextOverview.fromJson(
+              json.mapValue('contextOverview'),
+            )
+          : null,
     );
   }
 }

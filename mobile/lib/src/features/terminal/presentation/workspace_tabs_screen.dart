@@ -15,6 +15,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_se
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -119,6 +120,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     }
   }
 
+  bool get _supportsContext {
+    final client = ref.read(workspaceClientProvider(widget.hostId)).value;
+    return client is MobileAgentContextClient &&
+        (client as MobileAgentContextClient).supportsAgentContext;
+  }
+
   Future<void> _showTabActions(
     WorkspaceTabSummary tab, {
     required bool canRename,
@@ -131,6 +138,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         child: Column(
           mainAxisSize: .min,
           children: <Widget>[
+            if (tab.contextOwner != null && _supportsContext)
+              ListTile(
+                leading: const Icon(Icons.summarize_outlined),
+                title: const Text('View Agent Context'),
+                onTap: () => Navigator.of(context).pop('context'),
+              ),
             if (canPin && tab.canPin)
               ListTile(
                 leading: Icon(
@@ -189,6 +202,18 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
           );
         }
       }
+    }
+    if (action == 'context' && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MobileAgentContextScreen(
+            hostId: widget.hostId,
+            title: tab.displayTitle,
+            workspaceName: widget.workspace.name,
+            owner: tab.contextOwner,
+          ),
+        ),
+      );
     }
     if (action == 'pin' && !_pinning) {
       // Preserve the currently visible Tab even when the pinned-first strip

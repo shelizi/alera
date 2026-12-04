@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 
 class const WorkspaceTabSummary({
   required final String id,
@@ -11,6 +12,24 @@ class const WorkspaceTabSummary({
 }) {
   bool get isTerminal => kind == 'terminal';
   bool get isPinned => payload['pinned'] == true;
+  MobileAgentContextOwner? get contextOwner {
+    final conversation = payload.optionalString('agentTitleConversationId');
+    final session = payload.optionalString('terminalSessionId');
+    if (!isTerminal ||
+        conversation == null ||
+        session == null ||
+        payload['automationOwned'] == true) {
+      return null;
+    }
+    final owner = MobileAgentContextOwner(
+      workspaceId: workspaceId,
+      tabId: id,
+      sessionId: session,
+      conversationId: conversation,
+    );
+    return owner.valid ? owner : null;
+  }
+
   bool get canPin =>
       isTerminal &&
       updatedAtRevision != null &&

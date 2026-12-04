@@ -35,6 +35,37 @@ pub(super) fn validate_context_owner(
     Ok(())
 }
 
+/// Only the exact current registered user-owned conversation can be read
+/// by a paired phone. No provider file paths, retired contexts or scans.
+pub(super) fn validate_mobile_context_owner(
+    tab: &alera_core::runtime::WorkspaceTabRecord,
+    owner: &AgentTitleState,
+    payload: &Value,
+) -> HostResult<()> {
+    validate_context_owner(tab, payload)?;
+    for key in ["workspaceId", "tabId", "sessionId", "conversationId"] {
+        if payload[key].as_str().is_none_or(|value| value.trim().is_empty() || value.len() > 256 || value.chars().any(char::is_control)) {
+            return Err(HostError::state("Exact Agent Context owner is required"));
+        }
+    }
+    if payload["workspaceId"].as_str() != Some(tab.workspace_id.as_str())
+        || payload["tabId"].as_str() != Some(tab.id.as_str())
+        || tab.kind != "terminal"
+        || tab.payload["terminalSessionId"].as_str() != payload["sessionId"].as_str()
+        || payload["conversationId"].as_str() != Some(owner.conversation_id.as_str())
+        || owner.agent.as_deref().is_none_or(str::is_empty)
+    {
+        return Err(HostError::state("Agent Context owner changed. Reopen the selected Agent."));
+    }
+    Ok(())
+}
+
+pub(super) fn mobile_context_summary_guard(owner: &AgentTitleState) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let context = owner.context_overview.as_ref()?;
+    Some(hex::encode(Sha256::digest(serde_json::to_vec(&(owner.conversation_id.as_str(), context)).ok()?)))
+}
+
 fn observe_checkpoint(
     title: &mut AgentTitleState,
     event: &AgentHookEvent,
@@ -156,11 +187,29 @@ impl ServerActor {
         }
     }
 
+    pub(super) async fn validate_mobile_context_workspace(&self, workspace: &str) -> HostResult<()> {
+        let registered = self.runtime_store.find_workspace(workspace).await
+            .map_err(|_| HostError::state("Agent Context workspace unavailable"))?;
+        if registered.is_none_or(|workspace| workspace.status != alera_core::runtime::WorkspaceStatus::Active) {
+            return Err(HostError::state("Agent Context workspace is not active"));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn read_mobile_agent_context(&self, payload: &Value) -> HostResult<Value> {
+        self.read_agent_context_checkpoint_impl(payload, true).await
+    }
+
     /// Local authenticated UI lookup, by exact registered tab owner only.
     /// No caller paths, file scan, model invocation, or terminal mutation.
     pub(super) async fn read_agent_context_checkpoint(&self, payload: &Value) -> HostResult<Value> {
+        self.read_agent_context_checkpoint_impl(payload, false).await
+    }
+
+    async fn read_agent_context_checkpoint_impl(&self, payload: &Value, mobile: bool) -> HostResult<Value> {
         let workspace = super::requests::require_string(payload, "workspaceId")?;
         let id = super::requests::require_string(payload, "tabId")?;
+        if mobile { self.validate_mobile_context_workspace(&workspace).await?; }
         let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
             .find(&id)
             .await?
@@ -170,8 +219,10 @@ impl ServerActor {
         }
         validate_context_owner(&tab, payload)?;
         let Some(title) = AgentTitleState::read(&tab) else {
+            if mobile { return Err(HostError::state("Agent Context checkpoint unavailable")); }
             return Ok(json!({"contextOverview":null,"readOnly":true}));
         };
+        if mobile { validate_mobile_context_owner(&tab, &title, payload)?; }
         let mut context = title.context_overview.clone().unwrap_or_default();
         // Older tabs already have a Host-owned initial prompt but no checkpoint.
         // Do not invent a report or timestamp for that prompt.
@@ -183,7 +234,7 @@ impl ServerActor {
         // state already pins their native UUID, so an unambiguous known CLI
         // history root can recover the last final reply without an AI call.
         let mut from_history = false;
-        if context.progress.is_empty()
+        if !mobile && context.progress.is_empty()
             && title.agent.as_deref() == Some("agy")
             && super::terminal_startup_commands::tab_agent_type(&tab) == Some("agy")
         {
@@ -206,15 +257,54 @@ impl ServerActor {
                 }
             }
         }
-        Ok(json!({"contextOverview":context,"readOnly":true,"fromHistory":from_history,
+        let mut response = json!({"contextOverview":context,"readOnly":true,"fromHistory":from_history,
             "summaryJobs":self.agent_context_pending_reports(&id, &title.conversation_id),
-            "summaryResults":self.agent_context_report_results(&id, &title.conversation_id)}))
+            "summaryResults":self.agent_context_report_results(&id, &title.conversation_id)});
+        if mobile {
+            response["owner"] = json!({"workspaceId":workspace,"tabId":id,"sessionId":payload["sessionId"],"conversationId":title.conversation_id});
+            response["summaryGuard"] = json!(mobile_context_summary_guard(&title));
+        }
+        Ok(response)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mobile_context_requires_exact_user_owned_tab_and_guards_report_revision() {
+        use alera_core::runtime::WorkspaceTabRecord;
+        let now = Utc::now();
+        let mut tab = WorkspaceTabRecord {
+            id: "tab".into(), workspace_id: "workspace".into(),
+            kind: "terminal".into(), title: "Agent".into(), created_at: now, updated_at: now,
+            payload: json!({"terminalSessionId":"session"}),
+        };
+        let mut owner = AgentTitleState::new(true);
+        owner.agent = Some("codex".into());
+        owner.native_id = Some("private-native".into());
+        owner.context_overview = Some(AgentContextOverview::observe(None, None, None, "Task", Some("Report"), now));
+        owner.write(&mut tab);
+        let request = json!({"workspaceId":"workspace","tabId":"tab","sessionId":"session","conversationId":owner.conversation_id});
+        assert!(validate_mobile_context_owner(&tab, &owner, &request).is_ok());
+        for key in ["workspaceId","tabId","sessionId","conversationId"] {
+            let mut wrong = request.clone();
+            wrong[key] = json!("other");
+            assert!(validate_mobile_context_owner(&tab, &owner, &wrong).is_err());
+            wrong[key] = Value::Null;
+            assert!(validate_mobile_context_owner(&tab, &owner, &wrong).is_err());
+        }
+        tab.payload["automationOwned"] = json!(true);
+        assert!(validate_mobile_context_owner(&tab, &owner, &request).is_err());
+        tab.payload.as_object_mut().unwrap().remove("automationOwned");
+        let original = mobile_context_summary_guard(&owner).unwrap();
+        owner.context_overview.as_mut().unwrap().progress = "New report".into();
+        assert_ne!(mobile_context_summary_guard(&owner).unwrap(), original);
+        owner.conversation_id = "new-conversation".into();
+        owner.write(&mut tab);
+        assert!(validate_mobile_context_owner(&tab, &owner, &request).is_err());
+    }
+
     #[tokio::test]
     async fn completed_hook_report_is_readable_after_reopening_runtime_database() {
         use crate::terminal_host::server::actor_test_harness::test_actor;

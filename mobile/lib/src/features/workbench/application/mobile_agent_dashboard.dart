@@ -25,6 +25,10 @@ class const MobileAgentDashboardEntry({
       if (presence.interrupted == true) 'interrupted',
       presence.prompt,
       presence.lastAssistantMessage ?? '',
+      presence.contextOverview?.goal ?? '',
+      presence.contextOverview?.currentFocus ?? '',
+      presence.contextOverview?.overallSummary ?? '',
+      presence.contextOverview?.reportSummary ?? '',
     ].join('\n').toLowerCase();
     return terms.every(searchable.contains);
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 
 import 'dart:convert';
 
@@ -23,7 +24,8 @@ mixin MobileRuntimeWorkspaceClient
     implements
         MobileObservedTabRemoval,
         MobileObservedViewLeaseTabRemoval,
-        MobileObservedTabPinClient {
+        MobileObservedTabPinClient,
+        MobileAgentContextClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -42,6 +44,60 @@ mixin MobileRuntimeWorkspaceClient
     String type, [
     Map<String, Object?> payload = const <String, Object?>{},
   ]);
+
+  @override
+  bool get supportsAgentContext =>
+      runtimeCapabilities.contains(mobileAgentContextCapability);
+
+  @override
+  Future<MobileAgentContextSnapshot> loadAgentContext(
+    MobileAgentContextOwner owner,
+  ) async {
+    if (!supportsAgentContext) {
+      throw UnsupportedError('Update the paired Host for Agent Context.');
+    }
+    if (!owner.valid) {
+      throw ArgumentError('An exact Agent Context owner is required.');
+    }
+    final result = MobileAgentContextSnapshot.fromJson(
+      await requestMap('mobile.agentContext.get', owner.toJson()),
+    );
+    if (!owner.matches(result.owner)) {
+      throw StateError('Agent Context owner changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<String> summarizeAgentContext(
+    MobileAgentContextSnapshot snapshot, {
+    required bool overall,
+    String? reportAt,
+  }) async {
+    if (!supportsAgentContext) {
+      throw UnsupportedError('Update the paired Host for Agent Context.');
+    }
+    final guard = snapshot.summaryGuard;
+    if (!snapshot.owner.valid ||
+        guard == null ||
+        !snapshot.overview.hasReport ||
+        (!overall &&
+            !snapshot.overview.timeline.any(
+              (item) => item.kind == 'report' && item.at == reportAt,
+            ))) {
+      throw StateError('Refresh the retained report before summarizing.');
+    }
+    final result = await requestMap('mobile.agentContext.summarize', {
+      ...snapshot.owner.toJson(),
+      'summaryGuard': guard,
+      'overall': overall,
+      if (!overall) 'reportAt': reportAt,
+    });
+    if (result['queued'] != true) {
+      throw StateError('Host did not confirm the summary request.');
+    }
+    return result.requiredString('requestId');
+  }
 
   bool get supportsAgentTitles =>
       runtimeCapabilities.contains(aiAssistAgentTitleCapability);

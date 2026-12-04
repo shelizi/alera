@@ -1324,6 +1324,16 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 self.resume_exact_agent_history(client_id, payload).await
             }
+            "mobile.agentContext.get" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.read_mobile_agent_context(payload).await
+            }
+            "mobile.agentContext.summarize" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.request_mobile_agent_context_summary(payload).await
+            }
             "agentContext.get" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;

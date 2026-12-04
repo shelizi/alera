@@ -306,7 +306,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspaceTag.remove"
         | "workspaceTag.setForWorkspace"
         | "mobile.gitFavorites.compareAndSet"
-        | "mobile.tab.pin.cas" => MOBILE_CONFLICT,
+        | "mobile.tab.pin.cas"
+        | "mobile.agentContext.summarize" => MOBILE_CONFLICT,
+        "mobile.agentContext.get" => MOBILE,
 
         // Private opt-in transcript metadata is never exposed to remote/mobile.
         "agentHistory.search" => local_deferred(DeferredReadRoute::AgentHistorySearch),

@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_agent_das
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
@@ -252,51 +253,15 @@ class _MobileAgentDashboardScreenState
   }
 
   Future<void> _showContext(MobileAgentDashboardEntry entry) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('${entry.agentName} · Context'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: .start,
-            mainAxisSize: .min,
-            children: [
-              Text('${entry.projectName} / ${entry.workspace.name}'),
-              const SizedBox(height: AleraTokens.space12),
-              Text(agentRunStateLabel(entry.presence)),
-              if (entry.presence.updatedAt case final updated?) ...[
-                const SizedBox(height: AleraTokens.space8),
-                Text('Updated: ${updated.toLocal()}'),
-              ],
-              for (final field in [
-                ('Current prompt', entry.presence.prompt),
-                ('Current tool', entry.presence.toolName ?? ''),
-                ('Tool input', entry.presence.toolInput ?? ''),
-                ('Latest response', entry.presence.lastAssistantMessage ?? ''),
-              ])
-                if (field.$2.trim().isNotEmpty) ...[
-                  const SizedBox(height: AleraTokens.space16),
-                  Text(field.$1, style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: AleraTokens.space4),
-                  SelectableText(field.$2),
-                ],
-              if (entry.presence.prompt.trim().isEmpty &&
-                  (entry.presence.toolName ?? '').trim().isEmpty &&
-                  (entry.presence.toolInput ?? '').trim().isEmpty &&
-                  (entry.presence.lastAssistantMessage ?? '').trim().isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: AleraTokens.space12),
-                  child: Text('No live context reported by this agent.'),
-                ),
-            ],
-          ),
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MobileAgentContextScreen(
+          hostId: widget.hostId,
+          title: entry.agentName,
+          workspaceName: '${entry.projectName} / ${entry.workspace.name}',
+          owner: entry.presence.contextOwner,
+          initialPresence: entry.presence,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }

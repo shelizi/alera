@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
@@ -17,7 +18,67 @@ class _DashboardClient extends FakeTerminalClient
     implements
         MobileObservedTerminalTermination,
         MobileObservedTabRemoval,
-        MobileVerifiedAgentInterruptClient {
+        MobileVerifiedAgentInterruptClient,
+        MobileAgentContextClient {
+  bool contextSupported = false;
+  bool contextReplaced = false;
+  bool summarySaved = false;
+  static const reportAt = '2026-12-04T01:00:00Z';
+
+  @override
+  bool get supportsAgentContext => contextSupported;
+
+  @override
+  Future<MobileAgentContextSnapshot> loadAgentContext(
+    MobileAgentContextOwner owner,
+  ) async {
+    calls.add('context ${owner.conversationId}');
+    return MobileAgentContextSnapshot(
+      owner: contextReplaced
+          ? const MobileAgentContextOwner(
+              workspaceId: 'workspace-1',
+              tabId: 'tab-1',
+              sessionId: 'session-tab-1',
+              conversationId: 'replacement',
+            )
+          : owner,
+      overview: MobileAgentContextOverview(
+        initialGoal: 'Original goal',
+        currentFocus: 'New focus',
+        progress: 'Raw report',
+        overallSummary: summarySaved ? 'Saved overview' : null,
+        timeline: const [
+          MobileAgentContextMilestone(
+            kind: 'report',
+            text: 'Retained report',
+            at: reportAt,
+          ),
+        ],
+      ),
+      summaryGuard: 'a' * 64,
+      results: summarySaved
+          ? const [
+              MobileAgentSummaryResult(
+                requestId: 'req',
+                status: 'succeeded',
+                message: 'Summary saved',
+              ),
+            ]
+          : const [],
+    );
+  }
+
+  @override
+  Future<String> summarizeAgentContext(
+    MobileAgentContextSnapshot snapshot, {
+    required bool overall,
+    String? reportAt,
+  }) async {
+    calls.add('summary ${snapshot.owner.conversationId} $overall $reportAt');
+    summarySaved = true;
+    return 'req';
+  }
+
   String agentState = 'done';
   @override
   bool supportsVerifiedAgentInterrupt = true;
@@ -57,6 +118,12 @@ class _DashboardClient extends FakeTerminalClient
             agentType: 'codex',
             state: agentState,
             stateStartedAtRevision: '2026-12-04T01:02:03.123456789Z',
+            contextOverview: contextSupported
+                ? const MobileAgentContextOverview(
+                    conversationId: 'activation',
+                    goal: 'Original goal',
+                  )
+                : null,
             prompt: 'Inspect runtime',
             toolName: 'read_file',
             toolInput: 'main.rs',
@@ -95,6 +162,49 @@ Future<void> _mount(WidgetTester tester, _DashboardClient client) async {
 }
 
 void main() {
+  testWidgets(
+    'scoped Context summarizes only after confirmation and hides rebound conversation',
+    (tester) async {
+      final client = _DashboardClient()..contextSupported = true;
+      await _mount(tester, client);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View Context'));
+      await tester.pumpAndSettle();
+      expect(find.text('Original goal'), findsOneWidget);
+      expect(find.text('New focus'), findsOneWidget);
+      expect(find.text('Recent milestones'), findsOneWidget);
+      expect(find.text('Original excerpt'), findsNothing);
+      expect(client.calls, contains('context activation'));
+      await tester.ensureVisible(find.text('Generate overall summary'));
+      await tester.tap(find.text('Generate overall summary'));
+      await tester.pumpAndSettle();
+      expect(
+        client.calls.where((call) => call.startsWith('summary ')),
+        isEmpty,
+      );
+      await tester.tap(find.text('Generate'));
+      await tester.pumpAndSettle();
+      expect(client.calls.where((call) => call.startsWith('summary ')), [
+        'summary activation true null',
+      ]);
+      expect(find.text('Summary saved.'), findsOneWidget);
+      expect(find.text('Saved overview'), findsOneWidget);
+      client.contextReplaced = true;
+      await tester.tap(find.byTooltip('Refresh Agent Context'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Could not confirm the selected Agent Context. Refresh or reopen the Agent.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Original goal'), findsNothing);
+      expect(find.text('Saved overview'), findsNothing);
+      expect(find.text('Regenerate overall summary'), findsNothing);
+    },
+  );
+
   testWidgets('interrupt confirms task only and preserves terminal', (
     tester,
   ) async {
