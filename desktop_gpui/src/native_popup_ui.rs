@@ -960,7 +960,7 @@ impl Workbench {
     /// snapshot. The popup is viewport-scrolled, not a large off-screen menu.
     pub(super) fn kit_git_center_merged_target_menu(
         owner: gpui::WeakEntity<Self>,
-        branches: Vec<GitBranchRow>,
+        source: Option<std::sync::Weak<GitHistorySnapshot>>,
         current: String,
         active: Option<String>,
         generation: u64,
@@ -970,7 +970,16 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, window, _| {
+        move |mut menu, window, cx| {
+            let history = source.as_ref().and_then(std::sync::Weak::upgrade).filter(|history| {
+                owner.upgrade().is_some_and(|entity| {
+                    let view = entity.read(cx);
+                    view.workspace_generation == generation && view.git_history.as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, history))
+                })
+            });
+            if source.is_some() && history.is_none() { return menu.label("References changed; reopen menu"); }
+            let branches = history.as_ref().map_or(&[][..], |h| h.branches.as_slice());
             menu = menu.label("Merged Into (read-only)");
             let owner_current = owner.clone();
             menu = menu.item(
@@ -1039,7 +1048,7 @@ impl Workbench {
     /// The center Graph supports both local and remote refs, in either direction.
     pub(super) fn kit_git_center_compare_menu(
         owner: gpui::WeakEntity<Self>,
-        branches: Vec<GitBranchRow>,
+        source: Option<std::sync::Weak<GitHistorySnapshot>>,
         selected_ref: Option<String>,
         generation: u64,
     ) -> impl Fn(
@@ -1048,7 +1057,16 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |mut menu, window, _| {
+        move |mut menu, window, cx| {
+            let history = source.as_ref().and_then(std::sync::Weak::upgrade).filter(|history| {
+                owner.upgrade().is_some_and(|entity| {
+                    let view = entity.read(cx);
+                    view.workspace_generation == generation && view.git_history.as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, history))
+                })
+            });
+            if source.is_some() && history.is_none() { return menu.label("References changed; reopen menu"); }
+            let branches = history.as_ref().map_or(&[][..], |h| h.branches.as_slice());
             let selected_branch = selected_ref.as_deref().and_then(|reference| {
                 branches.iter()
                     .find(|branch| {

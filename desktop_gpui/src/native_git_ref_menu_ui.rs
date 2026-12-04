@@ -3,6 +3,109 @@
 use super::*;
 use alera_gpui_desktop::git_actions::{GitGraphRefMutation, valid_graph_remote_name};
 
+use gpui_kit::component::menu::PopupMenu;
+use alera_gpui_desktop::git_graph_render::{graph_ref_overflow_ranges, GRAPH_REF_PAGE_SIZE};
+use std::{cell::Cell, ops::Range, rc::Rc};
+
+/// Kit 0.9 constructs submenus eagerly. A disabled placeholder is rendered
+/// only once the submenu is active. Rebuild outside render, preserving Kit's
+/// focus handle, parent/child linkage, dismissal and keyboard navigation.
+fn lazy_overflow_submenu(
+    menu: PopupMenu, cx: &mut Context<PopupMenu>,
+    build: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> PopupMenu {
+    let pending=Rc::new(Cell::new(false));
+    let build=Rc::new(build);
+    let weak=cx.entity().downgrade();
+    menu.item(PopupMenuItem::element(move |window,cx|{
+        if !pending.replace(true) {
+            let weak=weak.clone();
+            let build=Rc::clone(&build);
+            window.defer(cx,move |window,cx|{
+                let _=weak.update(cx,|menu,cx|{
+                    menu.rebuild(window,cx,|menu,window,cx|build(menu,window,cx));
+                });
+            });
+        }
+        div().child("Loading references…")
+    }).disabled(true)).scrollable(true).max_h(px(400.))
+}
+
+struct RefOverflowSource {
+    owner: gpui::WeakEntity<Workbench>,
+    commit_oid: String,
+    labels: Arc<[String]>,
+    start: usize,
+    generation: u64,
+    request: u64,
+}
+
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+thread_local! {
+    static OVERFLOW_BUILDS: Cell<(usize,usize)> = const { Cell::new((0,0)) };
+}
+
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+pub(super) fn reset_overflow_builds() { OVERFLOW_BUILDS.with(|count|count.set((0,0))); }
+#[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+pub(super) fn overflow_builds() -> (usize,usize) { OVERFLOW_BUILDS.with(Cell::get) }
+
+impl RefOverflowSource {
+    fn current_in(&self,view:&Workbench)->bool {
+        view.git_history_open && !view.git_history_loading
+            && view.workspace_generation==self.generation
+            && view.git_history_request==self.request
+            && view.installed_graph_request()==self.request
+    }
+
+    fn live(&self,cx:&App)->bool {
+        self.owner.upgrade().is_some_and(|entity|self.current_in(entity.read(cx)))
+    }
+
+    fn range_headers(self:&Rc<Self>,mut menu:PopupMenu,range:Range<usize>,window:&mut Window,cx:&mut Context<PopupMenu>)->PopupMenu{
+        for group in graph_ref_overflow_ranges(range) {
+            let title=format!("Refs {}–{}",group.start-self.start+1,group.end-self.start);
+            let source=Rc::clone(self);
+            menu=menu.submenu(title,window,cx,move |menu,_,cx|{
+                let source=Rc::clone(&source);
+                let group=group.clone();
+                lazy_overflow_submenu(menu,cx,move |menu,window,cx|source.build_range(menu,group.clone(),window,cx))
+            });
+        }
+        menu.scrollable(true).max_h(px(400.))
+    }
+
+    fn build_range(self:&Rc<Self>,mut menu:PopupMenu,range:Range<usize>,window:&mut Window,cx:&mut Context<PopupMenu>)->PopupMenu{
+        if !self.live(cx){return menu.label("Refs changed; refresh Graph");}
+        if range.len()>GRAPH_REF_PAGE_SIZE{return self.range_headers(menu,range,window,cx);}
+        #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+        OVERFLOW_BUILDS.with(|count|{let (pages,actions)=count.get();count.set((pages+1,actions));});
+        for index in range {
+            let Some(label)=self.labels.get(index)else{continue;};
+            let title=if let Some(name)=label.strip_prefix("refs/tags/"){format!("Tag: {name}")}
+                else if let Some(name)=label.strip_prefix("refs/remotes/"){format!("Remote: {name}")}
+                else{format!("Local: {}",label.strip_prefix("refs/heads/").unwrap_or(label))};
+            let source=Rc::clone(self);
+            menu=menu.submenu(title,window,cx,move |menu,_,cx|{
+                let source=Rc::clone(&source);
+                lazy_overflow_submenu(menu,cx,move |menu,window,cx|{
+                    let target=source.owner.upgrade().and_then(|entity|{
+                        let view=entity.read(cx);
+                        if !source.current_in(view){return None;}
+                        GraphRefTarget::from_label(view,source.labels.get(index)?,&source.commit_oid)
+                            .filter(|target|target.current_in(view))
+                    });
+                    let Some(target)=target else{return menu.label("Ref changed; refresh Graph");};
+                    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+                    OVERFLOW_BUILDS.with(|count|{let (pages,actions)=count.get();count.set((pages,actions+1));});
+                    (Workbench::kit_git_graph_ref_menu(source.owner.clone(),target))(menu,window,cx)
+                })
+            });
+        }
+        menu.scrollable(true).max_h(px(400.))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct GraphRefTarget {
     reference: String,
@@ -26,7 +129,7 @@ impl GraphRefTarget {
             scope: view.git_history_options.git_diff_root.clone(),
             current: false, has_worktree: false, favorite: false,
             remotes: Arc::new(view.git_history.as_ref().map(|history| history.remotes.clone()).unwrap_or_default()),
-            current_head: view.git_history.as_ref().and_then(|history| history.branches.iter().find(|row| row.current && !row.remote)).map(|row| (row.name.clone(), row.oid.clone())),
+            current_head: view.git_history.as_ref().and_then(|history| view.exact_git_ref_lookup(history).current_local(history)).map(|row| (row.name.clone(), row.oid.clone())),
         }
     }
 
@@ -47,13 +150,17 @@ impl GraphRefTarget {
     pub(super) fn from_label(view: &Workbench, label: &str, commit_oid: &str) -> Option<Self> {
         let history = view.git_history.as_ref()?;
         if let Some(name) = label.strip_prefix("refs/tags/") {
-            let row = history.tags.iter().find(|tag| tag.name == name && tag.oid == commit_oid)?;
+            let row = view.exact_git_ref_lookup(history).tag(history, name, commit_oid)?;
             return Some(Self::tag(view, row));
         }
         let (name, remote) = if let Some(name) = label.strip_prefix("refs/remotes/") { (name, true) }
             else { (label.strip_prefix("refs/heads/").unwrap_or(label), false) };
-        let row = history.branches.iter().find(|row| row.name == name && row.remote == remote && row.oid == commit_oid)?;
+        let row = view.exact_git_ref_lookup(history).branch(history, name, remote, commit_oid)?;
         Some(Self::branch(view, row))
+    }
+
+    pub(super) fn is_current_branch(&self) -> bool {
+        self.current && !self.is_remote() && !self.is_tag()
     }
 
     fn name(&self) -> &str {
@@ -344,16 +451,44 @@ impl Workbench {
 
 
 impl Workbench {
-    pub(super) fn render_graph_sidebar_branches(&self, rows: Vec<GitBranchRow>, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let count = rows.len();
+    fn exact_git_ref_lookup(&self, history: &Arc<GitHistorySnapshot>) -> std::cell::Ref<'_, GitRefLookup> {
+        if self.git_ref_lookup.borrow().as_ref().is_none_or(|lookup| !lookup.belongs_to(history)) {
+            *self.git_ref_lookup.borrow_mut() = Some(GitRefLookup::new(history));
+        }
+        std::cell::Ref::map(self.git_ref_lookup.borrow(), |lookup| lookup.as_ref().expect("ref lookup initialized"))
+    }
+
+    pub(super) fn sidebar_git_ref_projection(&mut self, tab: GitGraphRefTab, filter: &str) -> Option<Arc<GitRefProjection>> {
+        let Some(history) = self.git_history.as_ref().filter(|_| self.git_history_sidebar_open) else {
+            self.git_sidebar_ref_projection = None;
+            return None;
+        };
+        if self.git_sidebar_ref_projection.as_ref().is_none_or(|cache| !cache.matches(history, tab, filter)) {
+            self.git_sidebar_ref_projection = Some(Arc::new(GitRefProjection::new(history, tab, filter)));
+        }
+        self.git_sidebar_ref_projection.clone()
+    }
+
+    fn live_sidebar_ref_history(&self, projection: &Arc<GitRefProjection>, generation: u64, request: u64) -> Option<&GitHistorySnapshot> {
+        if !self.git_history_sidebar_open || self.workspace_generation != generation || self.git_history_request != request
+            || !self.git_sidebar_ref_projection.as_ref().is_some_and(|current| Arc::ptr_eq(current, projection)) {
+            return None;
+        }
+        self.git_history.as_ref().filter(|history| projection.belongs_to(history)).map(Arc::as_ref)
+    }
+
+    pub(super) fn render_graph_sidebar_branches(&self, projection: Arc<GitRefProjection>, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let count = projection.branch_indices().len();
         let generation = self.workspace_generation;
         let request = self.git_history_request;
-        let rows = Arc::new(rows);
         div().flex().flex_col().gap_1()
             .child(div().text_xs().text_color(rgb(TEXT)).child(format!("Branches · {count} · right-click for actions")))
             .child(gpui::uniform_list("git-graph-branches", count, cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                if view.workspace_generation != generation || view.git_history_request != request { return Vec::new(); }
-                range.filter_map(|index| rows.get(index).map(|row| (index, row))).map(|(index,row)| {
+                let Some(history) = view.live_sidebar_ref_history(&projection, generation, request) else {
+                    return range.map(|_| div().h(px(26.)).w_full().into_any_element()).collect();
+                };
+                range.filter_map(|index| projection.branch_indices().get(index)
+                    .and_then(|&source| history.branches.get(source)).map(|row| (index,row))).map(|(index,row)| {
                     let target = GraphRefTarget::branch(view, row);
                     let click_target = target.clone();
                     let star_target = target.clone();
@@ -392,16 +527,18 @@ impl Workbench {
             .into_any_element()
     }
 
-    pub(super) fn render_graph_sidebar_tags(&self, rows: Vec<GitTagRow>, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let count = rows.len();
+    pub(super) fn render_graph_sidebar_tags(&self, projection: Arc<GitRefProjection>, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let count = projection.tag_indices().len();
         let generation = self.workspace_generation;
         let request = self.git_history_request;
-        let rows = Arc::new(rows);
         div().flex().flex_col().gap_1()
             .child(div().text_xs().text_color(rgb(TEXT)).child(format!("Tags · {count} · right-click for actions")))
             .child(gpui::uniform_list("git-graph-tags", count, cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                if view.workspace_generation != generation || view.git_history_request != request { return Vec::new(); }
-                range.filter_map(|index| rows.get(index).map(|row| (index,row))).map(|(index,row)| {
+                let Some(history) = view.live_sidebar_ref_history(&projection, generation, request) else {
+                    return range.map(|_| div().h(px(26.)).w_full().into_any_element()).collect();
+                };
+                range.filter_map(|index| projection.tag_indices().get(index)
+                    .and_then(|&source| history.tags.get(source)).map(|row| (index,row))).map(|(index,row)| {
                     let target = GraphRefTarget::tag(view,row);
                     let click_target = target.clone();
                     let selected = view.git_history_options.selected_ref.as_deref() == Some(target.reference.as_str());
@@ -417,41 +554,20 @@ impl Workbench {
             .into_any_element()
     }
 
-    /// Ref overflow is populated only on opening its menu. A submenu for
-    /// each bounded page keeps thousands of refs accessible without an eager
-    /// menu per ref during normal Graph rendering.
+    /// Only range headers are allocated when the overflow opens. The Kit
+    /// eagerly invokes submenu builders, so their real contents are supplied
+    /// by a one-shot render callback when the submenu becomes visible.
     pub(super) fn kit_git_graph_ref_overflow_menu(
-        owner: gpui::WeakEntity<Self>, commit_oid: String, labels: Vec<String>, generation: u64, request: u64,
+        owner: gpui::WeakEntity<Self>, commit_oid: String, labels: Arc<[String]>, start: usize, generation: u64, request: u64,
     ) -> impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>)
         -> gpui_kit::component::menu::PopupMenu + 'static
     {
-        let labels = Arc::new(labels);
-        move |mut menu, window, cx| {
-            let targets = owner.upgrade().map(|entity| {
-                let view = entity.read(cx);
-                if view.workspace_generation != generation || view.git_history_request != request || view.git_history_loading {
-                    return Vec::new();
-                }
-                labels.iter().filter_map(|label| GraphRefTarget::from_label(view,label,&commit_oid)).collect::<Vec<_>>()
-            }).unwrap_or_default();
-            if targets.is_empty() { return menu.label("Refs changed; refresh Graph"); }
-            menu = menu.label(format!("{} references",targets.len()));
-            // Submenus group large collections into manageable, scrollable pages.
-            for (page, chunk) in targets.chunks(40).enumerate() {
-                let chunk = chunk.to_vec();
-                let page_owner = owner.clone();
-                menu = menu.submenu(format!("Refs {}–{}",page*40+1,page*40+chunk.len()),window,cx, move |mut menu,window,cx| {
-                    for target in &chunk {
-                        let title = if target.is_tag() { format!("Tag: {}",target.name()) }
-                            else if target.is_remote() { format!("Remote: {}",target.name()) }
-                            else { format!("Local: {}",target.name()) };
-                        let action = Self::kit_git_graph_ref_menu(page_owner.clone(),target.clone());
-                        menu = menu.submenu(title,window,cx,action);
-                    }
-                    menu.scrollable(true).max_h(px(400.))
-                });
-            }
-            menu.scrollable(true).max_h(px(400.))
+        let source=Rc::new(RefOverflowSource{owner,commit_oid,labels,start,generation,request});
+        move |menu,window,cx|{
+            if !source.live(cx){return menu.label("Refs changed; refresh Graph");}
+            let range=source.start.min(source.labels.len())..source.labels.len();
+            let menu=menu.label(format!("{} references",range.len()));
+            source.range_headers(menu,range,window,cx)
         }
     }
 }

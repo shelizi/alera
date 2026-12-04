@@ -1,6 +1,7 @@
 //! Bounded in-memory Git Graph search. Never modifies graph history,
 //! Git refs or source-control selections. Rows retain their original IDs.
-use crate::git_history::{GitBranchRow, GitCommitRow, GitTagRow};
+use crate::git_history::{GitBranchRow, GitCommitRow, GitHistorySnapshot, GitTagRow};
+use std::sync::{Arc, Weak};
 
 /// Ref navigation is a UI-only projection. It never alters the selected
 /// reference or the underlying Git History options, including favorites.
@@ -242,6 +243,113 @@ impl GitGraphSearch {
     }
 }
 
+/// Immutable sidebar match indices, shared by both virtual ref lists.
+/// A Weak source does not retain a second history page, and Arc::make_mut
+/// invalidates the identity even when only favorite sorting changes.
+#[derive(Debug)]
+pub struct GitRefProjection {
+    source: Weak<GitHistorySnapshot>,
+    tab: GitGraphRefTab,
+    filter: String,
+    branches: Vec<usize>,
+    tags: Vec<usize>,
+}
+
+impl GitRefProjection {
+    pub fn new(history: &Arc<GitHistorySnapshot>, tab: GitGraphRefTab, filter: &str) -> Self {
+        let filter = filter.trim();
+        let query = GitGraphSearch::parse(filter);
+        let branches = if tab == GitGraphRefTab::Tags {
+            Vec::new()
+        } else {
+            history.branches.iter().enumerate()
+                .filter_map(|(index, row)| (tab.shows_branch(row) && query.branch(row)).then_some(index))
+                .collect()
+        };
+        let tags = if tab.shows_tag() {
+            history.tags.iter().enumerate()
+                .filter_map(|(index, row)| query.tag(row).then_some(index))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self { source: Arc::downgrade(history), tab, filter: filter.to_owned(), branches, tags }
+    }
+
+    pub fn belongs_to(&self, history: &Arc<GitHistorySnapshot>) -> bool {
+        self.source.as_ptr() == Arc::as_ptr(history)
+    }
+
+    pub fn matches(&self, history: &Arc<GitHistorySnapshot>, tab: GitGraphRefTab, filter: &str) -> bool {
+        self.belongs_to(history) && self.tab == tab && self.filter == filter.trim()
+    }
+
+    pub fn branch_indices(&self) -> &[usize] { &self.branches }
+    pub fn tag_indices(&self) -> &[usize] { &self.tags }
+}
+
+/// Shared exact ref identity lookup for commit badges and overflow menus.
+/// Only row indices are retained; the source strings remain in the snapshot.
+/// A weak identity invalidates this index on snapshot replacement or
+/// Arc::make_mut favorite reordering, without keeping old history alive.
+#[derive(Debug)]
+pub struct GitRefLookup {
+    source: Weak<GitHistorySnapshot>,
+    branches: Vec<usize>,
+    tags: Vec<usize>,
+    current_local: Option<usize>,
+}
+
+impl GitRefLookup {
+    pub fn new(history: &Arc<GitHistorySnapshot>) -> Self {
+        let mut branches: Vec<_> = (0..history.branches.len()).collect();
+        let mut tags: Vec<_> = (0..history.tags.len()).collect();
+        let branch_key = |i: usize| {
+            let row = &history.branches[i];
+            (row.remote, row.name.as_str(), row.oid.as_str(), i)
+        };
+        let tag_key = |i: usize| {
+            let row = &history.tags[i];
+            (row.name.as_str(), row.oid.as_str(), i)
+        };
+        branches.sort_unstable_by(|&a, &b| branch_key(a).cmp(&branch_key(b)));
+        tags.sort_unstable_by(|&a, &b| tag_key(a).cmp(&tag_key(b)));
+        let current_local = history.branches.iter().position(|row| row.current && !row.remote);
+        Self { source: Arc::downgrade(history), branches, tags, current_local }
+    }
+
+    pub fn belongs_to(&self, history: &Arc<GitHistorySnapshot>) -> bool {
+        self.source.as_ptr() == Arc::as_ptr(history)
+    }
+
+    pub fn current_local<'a>(&self, history: &'a Arc<GitHistorySnapshot>) -> Option<&'a GitBranchRow> {
+        if !self.belongs_to(history) { return None; }
+        history.branches.get(self.current_local?)
+    }
+
+    pub fn branch<'a>(&self, history: &'a Arc<GitHistorySnapshot>, name: &str, remote: bool, oid: &str) -> Option<&'a GitBranchRow> {
+        if !self.belongs_to(history) { return None; }
+        let key = (remote, name, oid);
+        let position = self.branches.partition_point(|&index| {
+            let row = &history.branches[index];
+            (row.remote, row.name.as_str(), row.oid.as_str()) < key
+        });
+        let row = history.branches.get(*self.branches.get(position)?)?;
+        (row.remote == remote && row.name == name && row.oid == oid).then_some(row)
+    }
+
+    pub fn tag<'a>(&self, history: &'a Arc<GitHistorySnapshot>, name: &str, oid: &str) -> Option<&'a GitTagRow> {
+        if !self.belongs_to(history) { return None; }
+        let key = (name, oid);
+        let position = self.tags.partition_point(|&index| {
+            let row = &history.tags[index];
+            (row.name.as_str(), row.oid.as_str()) < key
+        });
+        let row = history.tags.get(*self.tags.get(position)?)?;
+        (row.name == name && row.oid == oid).then_some(row)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,6 +382,117 @@ mod tests {
             parent_ids: vec![],
             labels: vec!["refs/heads/main".into()],
         }
+    }
+
+    #[test]
+    fn ref_projection_reuses_indices_without_owning_history_and_invalidates_on_favorite_sort() {
+        let mut branches = Vec::new();
+        let mut tags = Vec::new();
+        for index in 0..4096 {
+            let mut row = branch();
+            row.name = format!("Feature/功能-{index:04}");
+            row.remote = index % 2 == 0;
+            row.current = index == 1;
+            branches.push(row);
+            let mut release = tag();
+            release.name = format!("Release/版本-{index:04}");
+            tags.push(release);
+        }
+        let mut history = Arc::new(GitHistorySnapshot {
+            current: branches[1].name.clone(),
+            repository_relative_root: Some(None),
+            branches, tags, remotes: vec![], commits: vec![],
+            truncated: false, scanned_commits: 0, scan_limit_reached: false,
+            merged_branch_refs: vec![], merged_target_oid: None, tracking: None,
+            revision_order: None, revision_order_reused: false,
+        });
+        for tab in [GitGraphRefTab::All, GitGraphRefTab::Local, GitGraphRefTab::Remote, GitGraphRefTab::Tags] {
+            for raw in ["", "功能-01", "remote", "BRANCH:FEATURE", "tag:版本", "message:feature", "sha:abcd", "branch:", "tag:"] {
+                let projection = GitRefProjection::new(&history, tab, raw);
+                let query = GitGraphSearch::parse(raw);
+                assert!(projection.matches(&history, tab, raw));
+                assert_eq!(projection.branch_indices(), history.branches.iter().enumerate()
+                    .filter_map(|(i,row)| (tab.shows_branch(row) && query.branch(row)).then_some(i)).collect::<Vec<_>>());
+                assert_eq!(projection.tag_indices(), history.tags.iter().enumerate()
+                    .filter_map(|(i,row)| (tab.shows_tag() && query.tag(row)).then_some(i)).collect::<Vec<_>>());
+            }
+        }
+        let projection = Arc::new(GitRefProjection::new(&history, GitGraphRefTab::All, ""));
+        let lookup = GitRefLookup::new(&history);
+        assert_eq!(Arc::strong_count(&history), 1);
+        // All rows retain their exact identities, including localized names.
+        for row in &history.branches {
+            assert!(std::ptr::eq(lookup.branch(&history, &row.name, row.remote, &row.oid).unwrap(), row));
+            assert!(lookup.branch(&history, &row.name, !row.remote, &row.oid).is_none());
+            assert!(lookup.branch(&history, &row.name, row.remote, "wrong").is_none());
+        }
+        for row in &history.tags {
+            assert!(std::ptr::eq(lookup.tag(&history, &row.name, &row.oid).unwrap(), row));
+            assert!(lookup.tag(&history, &row.name, "wrong").is_none());
+        }
+        let reused = Arc::clone(&projection);
+        assert!(Arc::ptr_eq(&projection, &reused));
+        assert_eq!(projection.branch_indices().len(), 4096);
+        assert_eq!(projection.tag_indices().len(), 4096);
+        assert!(!projection.matches(&history, GitGraphRefTab::Tags, ""));
+        assert!(!projection.matches(&history, GitGraphRefTab::All, "branch:"));
+
+        // Cosmetic favorites reorder the live inventory without a Git
+        // history reload. Weak identity must still retire the old indices.
+        let moved = history.branches[2049].name.clone();
+        let updated = Arc::make_mut(&mut history);
+        updated.branches[2049].favorite = true;
+        updated.branches.sort_by(|a,b| b.current.cmp(&a.current).then(b.favorite.cmp(&a.favorite)).then_with(|| a.name.cmp(&b.name)));
+        assert!(!projection.belongs_to(&history));
+        assert!(!lookup.belongs_to(&history));
+        assert!(lookup.branch(&history, &moved, false, "abcdef1234567890").is_none());
+        let fresh_lookup = GitRefLookup::new(&history);
+        let favorite = fresh_lookup.branch(&history, &moved, false, "abcdef1234567890").unwrap();
+        assert!(favorite.favorite);
+        let fresh = GitRefProjection::new(&history, GitGraphRefTab::All, "");
+        assert!(fresh.belongs_to(&history));
+        assert_eq!(history.branches[fresh.branch_indices()[1]].name, moved);
+        assert_eq!(Arc::strong_count(&history), 1);
+        let replaced = Arc::new((*history).clone());
+        assert!(!fresh.belongs_to(&replaced));
+        assert!(!fresh_lookup.belongs_to(&replaced));
+    }
+
+    #[test]
+    fn ref_lookup_distinguishes_same_name_types_and_annotated_tag_objects() {
+        let mut local = branch();
+        local.name = "origin/main".into();
+        local.current = true;
+        let mut remote = local.clone();
+        remote.remote = true;
+        remote.current = false;
+        remote.oid = "remote-oid".into();
+        let mut tagged = tag();
+        tagged.name = local.name.clone();
+        tagged.oid = local.oid.clone();
+        tagged.object_oid = "annotated-tag-object".into();
+        let mut duplicate = tagged.clone();
+        duplicate.object_oid = "second-object".into();
+        let history = Arc::new(GitHistorySnapshot {
+            current: local.name.clone(), repository_relative_root: Some(None),
+            branches: vec![remote.clone(), local.clone()], tags: vec![tagged.clone(), duplicate],
+            remotes: vec![], commits: vec![], truncated: false, scanned_commits: 0,
+            scan_limit_reached: false, merged_branch_refs: vec![], merged_target_oid: None,
+            tracking: None, revision_order: None, revision_order_reused: false,
+        });
+        let lookup = GitRefLookup::new(&history);
+        assert!(lookup.branch(&history, &local.name, false, &local.oid).unwrap().current);
+        assert!(std::ptr::eq(lookup.current_local(&history).unwrap(), &history.branches[1]));
+        assert!(lookup.branch(&history, &remote.name, true, &remote.oid).unwrap().remote);
+        assert!(lookup.branch(&history, &remote.name, true, &local.oid).is_none());
+        assert!(lookup.branch(&history, "ORIGIN/main", false, &local.oid).is_none());
+        assert_eq!(lookup.tag(&history, &tagged.name, &tagged.oid).unwrap().object_oid, tagged.object_oid);
+        assert!(lookup.tag(&history, &tagged.name, &tagged.object_oid).is_none());
+        let mut detached = Arc::new((*history).clone());
+        Arc::make_mut(&mut detached).branches.iter_mut().for_each(|row| row.current = false);
+        let detached_lookup = GitRefLookup::new(&detached);
+        assert!(detached_lookup.current_local(&detached).is_none());
+        assert!(lookup.current_local(&detached).is_none());
     }
 
     #[test]

@@ -17,7 +17,7 @@ impl GraphCommitView for GitCommitRow {
 #[derive(Debug, Clone)]
 pub struct PreparedGitGraphRow {
     pub commit: GitCommitRow,
-    pub labels: Vec<String>,
+    pub labels: Arc<[String]>,
     pub topology: Option<Arc<GraphLaneRow>>,
     pub is_head: bool,
 }
@@ -66,10 +66,47 @@ impl GraphViewportProjection {
     /// Map a real commit's identity (not its old display ordinal) through
     /// filtering and the optional two tracking insertions.
     pub fn commit_position(&self,graph:&PreparedGitGraph,oid:&str)->Option<usize>{
-        self.viewport(0..self.len()).position(|entry|match entry{
-            GraphViewportEntry::Commit(index)=>graph.rows.get(index).is_some_and(|row|row.commit.oid==oid),
-            GraphViewportEntry::Boundary{..}=>false,
-        })
+        let mut position=self.indices.iter().position(|&index|
+            graph.rows.get(index).is_some_and(|row|row.commit.oid==oid))?;
+        // Tracking entries are sorted in final display coordinates. A marker
+        // at the same position precedes its real commit.
+        for (inserted,_,_) in &self.insertions {
+            if *inserted>position {break;}
+            position+=1;
+        }
+        Some(position)
+    }
+
+    /// Common append-only expansion keeps the exact old ordinal; a refresh
+    /// with a few new commits or changed tracking markers moves it slightly.
+    /// Check at most 34 candidate positions, without allocating a page index.
+    /// A positional hint is never accepted without checking the real SHA.
+    fn hinted_commit_position(&self,graph:&PreparedGitGraph,oid:&str,
+        old_position:usize,previous_len:usize,
+    )->Option<usize>{
+        // Malformed topologies may contain duplicate IDs. Preserve the
+        // existing first-match behavior on that exceptional path.
+        if graph.topology_error.is_some(){return None;}
+        let shifted=if self.len()>=previous_len {
+            old_position.checked_add(self.len()-previous_len)
+        }else{
+            old_position.checked_sub(previous_len-self.len())
+        };
+        let matches=|position|matches!(self.entry(position),
+            Some(GraphViewportEntry::Commit(index)) if graph.rows.get(index).is_some_and(|row|row.commit.oid==oid));
+        if matches(old_position){return Some(old_position);}
+        if let Some(position)=shifted.filter(|&position|position!=old_position){
+            if matches(position){return Some(position);}
+        }
+        // The second base also covers inserted/removed boundary markers.
+        for distance in 1..=8{
+            for base in [Some(old_position),shifted].into_iter().flatten(){
+                for position in [base.checked_add(distance),base.checked_sub(distance)].into_iter().flatten(){
+                    if matches(position){return Some(position);}
+                }
+            }
+        }
+        None
     }
 
     fn real_oid<'a>(&self,graph:&'a PreparedGitGraph,position:usize)->Option<&'a str>{
@@ -89,6 +126,7 @@ impl GraphViewportProjection {
         &self,previous:&Self,previous_graph:&PreparedGitGraph,
         graph:&PreparedGitGraph,old_position:usize,
     )->Option<usize>{
+        if self.indices.is_empty(){return None;}
         let old_position=old_position.min(previous.len().checked_sub(1)?);
         let oid=previous.real_oid(previous_graph,old_position)?;
         if let Some(GraphViewportEntry::Boundary{boundary,..})=previous.entry(old_position){
@@ -96,6 +134,9 @@ impl GraphViewportProjection {
                 marker.kind==boundary.kind && marker.anchor_oid==oid){
                 return Some(*position);
             }
+        }
+        if let Some(position)=self.hinted_commit_position(graph,oid,old_position,previous.len()){
+            return Some(position);
         }
         if let Some(position)=self.commit_position(graph,oid){return Some(position);}
         // Build a borrowed lookup only on the uncommon missing-anchor path.
@@ -123,6 +164,46 @@ impl GraphViewportProjection {
         let end=range.end.min(self.len()).max(start);
         (start..end).filter_map(move |position|self.entry(position))
     }
+}
+
+/// Observe real multi-row virtual viewports, not the single-row sizing probe.
+/// Each installed page starts with a fresh baseline, so a refresh, clamped
+/// offset or passive repaint cannot recursively load the entire history.
+#[derive(Debug, Default)]
+pub struct GraphAutoPage {
+    last_start: Option<usize>,
+    last_end: usize,
+}
+
+impl GraphAutoPage {
+    pub fn observe(&mut self, range: &Range<usize>, count: usize, ahead: usize) -> bool {
+        if range.end.saturating_sub(range.start) < 2 || range.start >= count {
+            return false;
+        }
+        let end = range.end.min(count);
+        let advanced = self.last_start.replace(range.start).is_some_and(|old| range.start > old);
+        self.last_end = end;
+        advanced && count.saturating_sub(end) <= ahead
+    }
+
+    pub fn near_end(&self, count: usize, ahead: usize) -> bool {
+        self.last_start.is_some() && count.saturating_sub(self.last_end) <= ahead
+    }
+}
+
+/// Keep the number of instantiated native submenu entities bounded at
+/// every level, even for a commit with thousands of references. Ranges
+/// are half-open offsets into the shared prepared labels, never copies.
+pub const GRAPH_REF_PAGE_SIZE: usize = 40;
+const GRAPH_REF_GROUP_FANOUT: usize = 32;
+
+pub fn graph_ref_overflow_ranges(range: Range<usize>) -> Vec<Range<usize>> {
+    let pages = range.len().div_ceil(GRAPH_REF_PAGE_SIZE);
+    if pages == 0 { return Vec::new(); }
+    let step = pages.div_ceil(GRAPH_REF_GROUP_FANOUT).saturating_mul(GRAPH_REF_PAGE_SIZE);
+    (range.start..range.end).step_by(step)
+        .map(|start| start..start.saturating_add(step).min(range.end))
+        .collect()
 }
 
 /// Extra lowercase search data is capped independently of the topology.
@@ -288,6 +369,7 @@ impl PreparedGitGraph {
         let mut remaining=MAX_NORMALIZED_SEARCH_BYTES.saturating_sub(
             capacity.saturating_mul(std::mem::size_of::<Option<Arc<NormalizedCommitSearch>>>()));
         let search_source = previous.filter(|old| !sparse_search && old.rows.len() < capacity);
+        let empty_labels: Arc<[String]> = Arc::from([]);
         for (index, commit) in commits.into_iter().take(MAX_HISTORY_PAGE).enumerate() {
                 if cancelled() { return None; }
                 if !sparse_search {
@@ -318,6 +400,7 @@ impl PreparedGitGraph {
                         2
                     }
                 });
+                let labels = if labels.is_empty() { Arc::clone(&empty_labels) } else { Arc::from(labels) };
                 let is_head = head_tip.is_some_and(|tip| tip == commit.oid);
                 let topology = match reuse.and_then(|graph| graph.rows.get(index)) {
                     Some(old) => old.topology.clone(),
@@ -424,6 +507,53 @@ mod tests {
             revision_order: None,
             revision_order_reused: false,
         }
+    }
+
+    #[test]
+    fn overflow_groups_cover_every_ref_in_order_with_bounded_fanout() {
+        fn visit(range: Range<usize>, leaves: &mut Vec<usize>) {
+            if range.len() <= GRAPH_REF_PAGE_SIZE {
+                leaves.extend(range);
+                return;
+            }
+            let groups = graph_ref_overflow_ranges(range.clone());
+            assert!(groups.len() > 1 && groups.len() <= GRAPH_REF_GROUP_FANOUT);
+            assert!(groups.iter().all(|group| group.len() < range.len()));
+            for group in groups { visit(group, leaves); }
+        }
+        for count in [0, 1, 40, 41, 1280, 1281, 8192, 100000] {
+            let mut actual = Vec::new();
+            let range = 7..7+count;
+            let groups = graph_ref_overflow_ranges(range.clone());
+            assert!(groups.len() <= GRAPH_REF_GROUP_FANOUT);
+            for group in groups { visit(group, &mut actual); }
+            assert_eq!(actual, range.collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn automatic_history_page_requires_forward_viewport_motion() {
+        let mut page = GraphAutoPage::default();
+        assert!(!page.observe(&(0..1), 96, 12));
+        assert!(!page.observe(&(0..20), 96, 12));
+        assert!(!page.observe(&(20..40), 96, 12));
+        assert!(page.observe(&(65..85), 96, 12));
+        assert!(page.near_end(96, 12));
+        assert!(!page.observe(&(65..85), 96, 12));
+        assert!(!page.observe(&(0..1), 96, 12));
+        assert!(page.near_end(96, 12));
+        assert!(!page.observe(&(10..30), 96, 12));
+        assert!(!page.near_end(96, 12));
+        assert!(page.observe(&(88..96), 96, 4));
+
+        // A new page, shrink, resize or measurement never chains a request.
+        let mut next = GraphAutoPage::default();
+        assert!(!next.observe(&(88..96), 96, 4));
+        assert!(!next.observe(&(88..97), 96, 4));
+        assert!(!next.observe(&(0..1), 96, 4));
+        assert!(!next.observe(&(0..96), 96, 12));
+        assert!(!next.observe(&(0..20), 163, 12));
+        assert!(next.observe(&(150..163), 163, 12));
     }
 
     #[test]
@@ -745,6 +875,55 @@ mod tests {
         assert_eq!(no_markers.remap_reading_position(&old,&before,&after,old.len()),Some(34));
         let empty_old=GraphViewportProjection::new(Arc::new(vec![]),&before,vec![]);
         assert_eq!(new.remap_reading_position(&empty_old,&before,&after,0),None);
+    }
+
+    #[test]
+    fn reading_position_uses_exact_bounded_hints_on_large_pages(){
+        use crate::git_history::GitGraphBoundaryKind;
+        let history=fixture(MAX_HISTORY_PAGE);
+        let mut first=history.clone();
+        first.commits.truncate(MAX_HISTORY_PAGE-4096);
+        let old=PreparedGitGraph::new(&first,Visibility::ShowAll,false);
+        let new=PreparedGitGraph::new(&history,Visibility::ShowAll,false);
+        let all=|graph:&PreparedGitGraph|Arc::new((0..graph.rows.len()).collect());
+        let before=GraphViewportProjection::new(all(&old),&old,vec![]);
+        let after=GraphViewportProjection::new(all(&new),&new,vec![]);
+        let position=old.rows.len()-12;
+        let oid=&old.rows[position].commit.oid;
+        assert_eq!(after.hinted_commit_position(&new,oid,position,before.len()),Some(position));
+        assert_eq!(after.remap_reading_position(&before,&old,&new,position),Some(position));
+        // An actual tracking marker shifts the display ordinal but may not
+        // masquerade as a commit, even when it carries the same OID.
+        let marker=GitGraphBoundary{kind:GitGraphBoundaryKind::Incoming,anchor_oid:oid.clone(),count:1,reference:"origin/main".into()};
+        let marked=GraphViewportProjection::new(all(&new),&new,vec![marker]);
+        assert_eq!(marked.hinted_commit_position(&new,oid,position,before.len()),Some(position+1));
+        assert_eq!(marked.commit_position(&new,oid),Some(position+1));
+        assert_eq!(marked.remap_reading_position(&before,&old,&new,position),Some(position+1));
+        // Changing the filtered ordinal far outside the hint window must
+        // still find the same exact SHA through the general lookup.
+        let filtered=GraphViewportProjection::new(Arc::new(vec![0,position]),&new,vec![]);
+        assert_eq!(filtered.hinted_commit_position(&new,oid,position,before.len()),None);
+        assert_eq!(filtered.remap_reading_position(&before,&old,&new,position),Some(1));
+        let empty=GraphViewportProjection::new(Arc::new(vec![]),&new,vec![]);
+        assert_eq!(empty.remap_reading_position(&before,&old,&new,position),None);
+
+        // Compare the ordinary append fast path to the exact scan over the
+        // same large viewport, alternating order and consuming the result.
+        use std::{hint::black_box,time::Instant};
+        let mut scan=Vec::new();
+        let mut hints=Vec::new();
+        for sample in 0..9 {
+            let linear=||{let started=Instant::now();
+                for _ in 0..32 { assert_eq!(black_box(after.commit_position(black_box(&new),black_box(oid))),Some(position)); }
+                started.elapsed().as_secs_f64()*1000.};
+            let bounded=||{let started=Instant::now();
+                for _ in 0..32 { assert_eq!(black_box(after.remap_reading_position(black_box(&before),black_box(&old),black_box(&new),black_box(position))),Some(position)); }
+                started.elapsed().as_secs_f64()*1000.};
+            if sample%2==0 {scan.push(linear());hints.push(bounded());}
+            else {hints.push(bounded());scan.push(linear());}
+        }
+        scan.sort_by(f64::total_cmp);hints.sort_by(f64::total_cmp);
+        println!("GRAPH_ANCHOR_BENCH rows={} anchor={position} lookups=32 samples=9 scan_ms={:.6} hint_ms={:.6}",new.rows.len(),scan[4],hints[4]);
     }
 
     #[test]

@@ -32,14 +32,6 @@ fn ref_badge_colors(color: u32, current: bool, favorite: bool) -> (u32,u32) {
     (fill,outline)
 }
 
-fn ref_is_current(label:&str,oid:&str,branches:&[alera_gpui_desktop::git_history::GitBranchRow])->bool {
-    if label.starts_with("refs/tags/") || label.starts_with("refs/remotes/") {
-        return false;
-    }
-    let name=label.strip_prefix("refs/heads/").unwrap_or(label);
-    branches.iter().any(|row|row.current && !row.remote && row.name==name && row.oid==oid)
-}
-
 /// Keep the persistent selection distinct from transient hover. Classic
 /// compare anchors use surfaceVariant; the native selected commit also has
 /// its own visual state because its details can stay open.
@@ -105,6 +97,8 @@ pub(super) struct GitGraphViewCache {
     verified_repository: bool,
     display_filter:String,
     pending_filter:Option<PendingGraphFilter>,
+    auto_page: [alera_gpui_desktop::git_graph_render::GraphAutoPage; 2],
+    auto_page_pending: bool,
     pub prepared: Arc<PreparedGitGraph>,
     pub matching: alera_gpui_desktop::git_graph_render::GraphMatchCache,
     pub projection: Arc<GraphViewportProjection>,
@@ -135,6 +129,7 @@ impl GitGraphViewCache {
         Some(Self{workspace_generation,history_request,visibility,sparse_search,prepared,
             perspective:options.clone(),verified_repository:history.repository_relative_root.is_some(),
             display_filter:filter.to_owned(),pending_filter:None,matching,projection,unfiltered_projection,
+            auto_page: Default::default(),auto_page_pending:false,
             #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
             built_on:std::thread::current().id(),
         })
@@ -150,6 +145,9 @@ impl GitGraphViewCache {
 
     fn install_filter(&mut self,filter:&str,matching:alera_gpui_desktop::git_graph_render::GraphMatchCache){
         let previous=Arc::clone(self.matching.indices());
+        if self.display_filter.trim()!=filter.trim() {
+            self.auto_page=Default::default();
+        }
         self.display_filter=filter.to_owned();
         self.matching=matching;
         if self.sparse_search || filter.trim().is_empty(){
@@ -166,10 +164,13 @@ impl GitGraphViewCache {
             && self.perspective.same_history_perspective(options)
     }
 
+    fn is_page_expansion(&self,generation:u64,options:&GitHistoryOptions)->bool{
+        self.retains_perspective(generation,options)
+            && options.max_commits > self.perspective.max_commits
+    }
+
     pub(super) fn expansion_source(&self,generation:u64,options:&GitHistoryOptions)->Option<Arc<PreparedGitGraph>>{
-        (self.retains_perspective(generation,options)
-            && options.max_commits > self.perspective.max_commits)
-            .then(|| Arc::clone(&self.prepared))
+        self.is_page_expansion(generation,options).then(||Arc::clone(&self.prepared))
     }
 
     fn matches(&self,generation:u64,request:u64,visibility:GitMergedBranchVisibility,sparse:bool)->bool{
@@ -395,6 +396,21 @@ impl Workbench {
             cache.retains_perspective(self.workspace_generation,&self.git_history_options))
     }
 
+    pub(super) fn git_graph_more_available(&self)->bool{
+        !self.git_history_loading && self.git_history_open
+            && self.git_history.as_ref().is_some_and(|history|history.truncated && !history.scan_limit_reached)
+            && self.git_history_options.max_commits.max(HISTORY_PAGE_STEP)<MAX_HISTORY_PAGE
+    }
+
+    /// A retained page already had a trailing row before this request.
+    /// Keep that row even if the requested limit has reached the final cap.
+    pub(super) fn git_graph_loading_older(&self)->bool{
+        self.retains_git_graph_while_loading()
+            && self.git_history.as_ref().is_some_and(|history|history.truncated && !history.scan_limit_reached)
+            && self.git_graph_render_cache.as_ref().is_some_and(|cache|
+                cache.is_page_expansion(self.workspace_generation,&self.git_history_options))
+    }
+
     /// The installed request belongs to the snapshot, not to the worker
     /// currently in flight. Old menus must never acquire the new ticket.
     pub(super) fn installed_graph_request(&self)->u64{
@@ -477,6 +493,46 @@ impl Workbench {
         }
     }
 
+    /// Trigger one shared page request from either actual scrolling list.
+    /// Explicit full-history searches and local filters retain manual paging:
+    /// a short match list must not cause an unbounded repository-wide walk.
+    pub(super) fn observe_graph_auto_page(
+        &mut self, graph:&Arc<PreparedGitGraph>, projection:&Arc<GraphViewportProjection>,
+        range:&std::ops::Range<usize>, sidebar:bool, window:&mut Window, cx:&mut Context<Self>,
+    ) {
+        if self.git_history_options.search_query.is_some()
+            || !self.git_graph_search_input.read(cx).query().trim().is_empty()
+            || self.graph_viewport_interaction(graph,projection)!=Some(true)
+            || !self.git_graph_more_available() {
+            return;
+        }
+        let pane=usize::from(sidebar);
+        let ahead=if sidebar {4}else{12};
+        let Some(cache)=self.git_graph_render_cache.as_mut()else{return;};
+        let advanced=cache.auto_page[pane].observe(range,projection.len(),ahead);
+        if !advanced || cache.auto_page_pending {return;}
+        cache.auto_page_pending=true;
+        let owner=cx.entity().downgrade();
+        let graph=Arc::clone(graph);
+        let projection=Arc::clone(projection);
+        window.defer(cx,move |_,cx|{
+            let _=owner.update(cx,|view,cx|{
+                let Some(cache)=view.git_graph_render_cache.as_mut()else{return;};
+                if !Arc::ptr_eq(&cache.prepared,&graph){return;}
+                cache.auto_page_pending=false;
+                let near_end=cache.auto_page[pane].near_end(projection.len(),ahead);
+                if !near_end || view.graph_viewport_interaction(&graph,&projection)!=Some(true)
+                    || !view.git_graph_search_input.read(cx).query().trim().is_empty()
+                    || view.git_history_options.search_query.is_some()
+                    || (sidebar && !view.git_history_sidebar_open)
+                    || (!sidebar && (!view.git_history_tab_open || !view.git_graph_center_open)){
+                    return;
+                }
+                view.load_more_git_history(cx);
+            });
+        });
+    }
+
     /// Compact fixed-height commit rows, identical targets to central Graph.
     fn render_sidebar_git_commit(&mut self,index:usize,row:&PreparedGitGraphRow,lanes:usize,geometry:GraphRowGeometry,interactive:bool,cx:&mut Context<Self>)->gpui::AnyElement {
         #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
@@ -495,7 +551,7 @@ impl Workbench {
         let budget=geometry.refs(row.labels.len(),false);
         let badge_limit=budget.visible;
         let hidden=row.labels.len().saturating_sub(badge_limit);
-        let overflow=(interactive && hidden>0).then(||Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(),oid.clone(),row.labels[badge_limit..].to_vec(),generation,request));
+        let overflow=(interactive && hidden>0).then(||Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(),oid.clone(),Arc::clone(&row.labels),badge_limit,generation,request));
         let badges=self.render_graph_ref_badges(&oid,&row.labels,badge_limit,budget.max_width,true,true,interactive,cx);
         let (background,hover)=graph_row_colors(row.is_head,selected,anchor);
         let item=div().id(("git-graph-commit",index)).h(px(SIDEBAR_ROW_HEIGHT)).w_full().min_w_0().flex_shrink_0()
@@ -555,17 +611,20 @@ impl Workbench {
         let lanes=prepared.as_ref().map_or(1,|graph|graph.lane_count.max(1));
         let geometry=GraphRowGeometry::new(width,lanes,true);
         let working=self.render_graph_working_boundary(filter,geometry.rail,true,cx);
-        let note=if self.git_graph_local_filter_pending(){Some("Filtering loaded commits…".into())}else if sparse{Some("Search results omit parent rails".into())}else{
+        let note=if self.git_graph_local_filter_pending(){Some("Filtering loaded commits…".into())}
+            else if self.git_graph_loading_older(){Some("Loading older commits…".into())}
+            else if sparse{Some("Search results omit parent rails".into())}else{
             prepared.as_ref().and_then(|graph|graph.topology_error.as_ref().map(|error|format!("Topology unavailable: {error}")))
                 .or_else(|| (lanes>12).then(|| if geometry.pitch<2. {format!("{lanes} graph lanes · Open central Graph for more detail")}else{format!("{lanes} graph lanes")}))
         };
         let viewport=prepared.zip(projection).and_then(|(graph,projection)|{
             let count=projection.len();
             if count==0{return None;}
-            Some(gpui::uniform_list("git-sidebar-graph-virtual-commits",count,cx.processor(move |view,range:std::ops::Range<usize>,_,cx|{
+            Some(gpui::uniform_list("git-sidebar-graph-virtual-commits",count,cx.processor(move |view,range:std::ops::Range<usize>,window,cx|{
                 let Some(interactive)=view.graph_viewport_interaction(&graph,&projection)else{
                     return range.map(|_|div().h(px(SIDEBAR_ROW_HEIGHT)).w_full().into_any_element()).collect();
                 };
+                if interactive {view.observe_graph_auto_page(&graph,&projection,&range,true,window,cx);}
                 projection.viewport(range).filter_map(|entry|match entry{
                     GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|view.render_sidebar_git_commit(index,row,lanes,geometry,interactive,cx)),
                     GraphViewportEntry::Boundary{anchor,boundary}=>graph.rows.get(anchor).map(|row|view.render_graph_tracking_boundary(boundary,row.topology.clone(),geometry.rail,true,interactive,cx)),
@@ -633,7 +692,7 @@ impl Workbench {
             let ref_target = GraphRefTarget::from_label(self,label,oid);
             let can_star = self.git_history_options.supports_shared_favorites() && !label.starts_with("refs/tags/") && ref_target.is_some();
             let favorite=can_star && self.git_history_options.graph_favorites().contains(&key);
-            let current=self.git_history.as_ref().is_some_and(|history|ref_is_current(label,oid,&history.branches));
+            let current=ref_target.as_ref().is_some_and(GraphRefTarget::is_current_branch);
             let (fill,outline)=ref_badge_colors(color,current,favorite);
             let star_target=ref_target.clone();
             let star_enabled = interactive && self.can_edit_graph_git_favorites() && !self.git_history_loading;
@@ -704,7 +763,7 @@ impl Workbench {
         let budget=geometry.refs(row.labels.len(),is_anchor);
         let badge_limit=budget.visible;
         let hidden_labels = row.labels.len().saturating_sub(badge_limit);
-        let overflow_menu = (interactive && hidden_labels > 0).then(|| Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(), oid.clone(), row.labels[badge_limit..].to_vec(), generation, self.git_history_request));
+        let overflow_menu = (interactive && hidden_labels > 0).then(|| Self::kit_git_graph_ref_overflow_menu(cx.entity().downgrade(), oid.clone(), Arc::clone(&row.labels), badge_limit, generation, self.git_history_request));
         let badges=self.render_graph_ref_badges(&row.commit.oid,&row.labels,badge_limit,budget.max_width,geometry.compact,false,interactive,cx);
         let subject=div().id(("git-graph-subject",index)).flex_1().min_w_0().truncate()
             .text_size(px(GRAPH_SUBJECT_FONT)).line_height(px(GRAPH_SUBJECT_LINE)).font_weight(gpui::FontWeight::NORMAL).text_color(rgb(TEXT))
@@ -808,20 +867,13 @@ mod tests {
     }
 
     #[test]
-    fn ref_badge_colors_and_current_identity_match_classic() {
+    fn ref_badge_colors_match_classic() {
         let green=native_git_graph_ui::REF_LOCAL_COLOR;
         let yellow=native_git_graph_ui::REF_TAG_COLOR;
         assert_eq!(ref_badge_colors(green,false,false),((green<<8)|0x24,(green<<8)|0xb8));
         assert_eq!(ref_badge_colors(green,true,false),((green<<8)|0x47,(ACCENT<<8)|0xff));
         assert_eq!(ref_badge_colors(green,false,true),((yellow<<8)|0x29,(yellow<<8)|0xff));
         assert_eq!(ref_badge_colors(green,true,true),((yellow<<8)|0x29,(ACCENT<<8)|0xff));
-        let branches=vec![alera_gpui_desktop::git_history::GitBranchRow{name:"main".into(),current:true,tip:"same".into(),oid:"same".into(),remote:false,favorite:false}];
-        assert!(ref_is_current("main","same",&branches));
-        assert!(ref_is_current("refs/heads/main","same",&branches));
-        assert!(!ref_is_current("main","different",&branches));
-        assert!(!ref_is_current("refs/tags/main","same",&branches));
-        assert!(!ref_is_current("refs/remotes/main","same",&branches));
-        assert!(!ref_is_current("other","same",&branches));
         assert!(REF_STAR_HEIGHT<=ROW_HEIGHT && REF_TAG_HEIGHT<REF_STAR_HEIGHT);
     }
 
