@@ -90,7 +90,7 @@ async fn verified(root: &Path, expected: &Observed) -> HostResult<GitSyncState> 
     }).await
 }
 
-async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<()> {
+pub(super) async fn run(root: &Path, args: Vec<String>, label: &'static str) -> HostResult<()> {
     let mut command = alera_core::child_process::windowless_async_command("git");
     command.args(args).current_dir(root).stdin(Stdio::null()).stdout(Stdio::null())
         .stderr(Stdio::null()).env("GIT_TERMINAL_PROMPT","0").kill_on_drop(true);

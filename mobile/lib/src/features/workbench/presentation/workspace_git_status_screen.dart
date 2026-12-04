@@ -9,6 +9,8 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_screen.dart';
+import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -126,6 +128,79 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _setBatch(
+    List<MobileWorkspaceGitStatusEntry> items,
+    bool stage,
+  ) async {
+    if (_mutating || items.isEmpty) return;
+    final paths = items.map((item) => item.relativePath).toSet().toList();
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (_) => AleraConfirmDialog(
+        title: stage ? 'Stage visible changes?' : 'Unstage visible changes?',
+        message: stage
+            ? 'Stage the current Host versions of ${paths.length} selected visible files?'
+            : 'Remove ${paths.length} selected visible files from the index? Working files remain unchanged.',
+        confirmLabel: stage ? 'Stage' : 'Unstage',
+      ),
+    );
+    if (!mounted || approved != true || _mutating) return;
+    setState(() => _mutating = true);
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      await client.stageWorkspaceFiles(
+        workspaceId: widget.workspaceId,
+        relativePaths: paths,
+        stage: stage,
+      );
+    } on Object catch (error, trace) {
+      _logger.warning(
+        'Batch staging not confirmed (${error.runtimeType})',
+        null,
+        trace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Batch not confirmed. Review the refreshed Git status.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        try {
+          await _refresh();
+        } on Object {
+          /* FutureBuilder displays the error. */
+        }
+        if (mounted) setState(() => _mutating = false);
+      }
+    }
+  }
+
+  Future<void> _openStash() async {
+    if (_mutating) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkspaceGitStashScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+        ),
+      ),
+    );
+    if (mounted) {
+      try {
+        await _refresh();
+      } on Object {
+        /* FutureBuilder displays the error. */
+      }
+    }
+  }
+
   Future<void> _openSync() async {
     if (_mutating) return;
     await Navigator.of(context).push(
@@ -201,6 +276,18 @@ class _WorkspaceGitStatusScreenState
             .watch(hostConnectionControllerProvider(widget.hostId))
             .value
             ?.supportsWorkspaceGitStage ==
+        true;
+    final canBatch =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitBatch ==
+        true;
+    final canStash =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitStash ==
         true;
     final canSync =
         ref
@@ -278,6 +365,16 @@ class _WorkspaceGitStatusScreenState
             if (status == null) {
               return const Center(child: CircularProgressIndicator());
             }
+            final staged = status.items.where((item) => item.staged).toList();
+            final unstaged = status.items
+                .where((item) => item.unstaged || !item.staged)
+                .toList();
+            bool eligible(MobileWorkspaceGitStatusEntry item) =>
+                item.status != 'conflict' && item.status != 'renamed';
+            final batchStage = unstaged
+                .where((item) => item.unstaged && eligible(item))
+                .toList();
+            final batchUnstage = staged.where(eligible).toList();
             return RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
@@ -305,6 +402,14 @@ class _WorkspaceGitStatusScreenState
                       trailing: const Icon(Icons.chevron_right),
                       onTap: _mutating ? null : _openSync,
                     ),
+                  if (canStash)
+                    ListTile(
+                      leading: const Icon(Icons.inventory_2_outlined),
+                      title: const Text('Git Stash'),
+                      subtitle: const Text('Save and apply tracked changes'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _mutating ? null : _openStash,
+                    ),
                   if (_mutating) const LinearProgressIndicator(),
                   if (canCommit)
                     Padding(
@@ -331,42 +436,77 @@ class _WorkspaceGitStatusScreenState
                       title: Text('Working tree clean'),
                       subtitle: Text('No uncommitted changes.'),
                     ),
-                  for (final item in status.items)
-                    ListTile(
-                      leading: Icon(_statusIcon(item.status)),
-                      title: Text(
-                        item.relativePath,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${_statusLabel(item.status)}${item.staged ? ' · staged' : ''}${item.unstaged ? ' · unstaged' : ''}',
-                      ),
-                      trailing:
-                          canStage &&
-                              !_mutating &&
-                              (item.staged || item.unstaged) &&
-                              item.status != 'conflict' &&
-                              item.status != 'renamed'
-                          ? PopupMenuButton<bool>(
-                              tooltip: 'Git staging actions',
-                              onSelected: (value) => _setStaged(item, value),
-                              itemBuilder: (context) => <PopupMenuEntry<bool>>[
-                                if (item.unstaged)
-                                  const PopupMenuItem<bool>(
-                                    value: true,
-                                    child: Text('Stage current changes'),
-                                  ),
-                                if (item.staged)
-                                  const PopupMenuItem<bool>(
-                                    value: false,
-                                    child: Text('Unstage changes'),
-                                  ),
-                              ],
-                            )
-                          : const Icon(Icons.chevron_right),
-                      onTap: _mutating ? null : () => _openFile(item),
+                  for (final group in [
+                    (
+                      title: 'Staged Changes',
+                      items: staged,
+                      batch: batchUnstage,
+                      stage: false,
                     ),
+                    (
+                      title: 'Changes',
+                      items: unstaged,
+                      batch: batchStage,
+                      stage: true,
+                    ),
+                  ]) ...[
+                    if (group.items.isNotEmpty)
+                      ListTile(
+                        title: Text(
+                          '${group.title} (${group.items.length})',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        trailing: canBatch
+                            ? TextButton(
+                                onPressed: _mutating || group.batch.isEmpty
+                                    ? null
+                                    : () => _setBatch(group.batch, group.stage),
+                                child: Text(
+                                  group.stage
+                                      ? 'Stage visible'
+                                      : 'Unstage visible',
+                                ),
+                              )
+                            : null,
+                      ),
+                    for (final item in group.items)
+                      ListTile(
+                        leading: Icon(_statusIcon(item.status)),
+                        title: Text(
+                          item.relativePath,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${_statusLabel(item.status)}${item.staged ? ' · staged' : ''}${item.unstaged ? ' · unstaged' : ''}',
+                        ),
+                        trailing:
+                            canStage &&
+                                !_mutating &&
+                                (item.staged || item.unstaged) &&
+                                item.status != 'conflict' &&
+                                item.status != 'renamed'
+                            ? PopupMenuButton<bool>(
+                                tooltip: 'Git staging actions',
+                                onSelected: (value) => _setStaged(item, value),
+                                itemBuilder: (context) =>
+                                    <PopupMenuEntry<bool>>[
+                                      if (item.unstaged)
+                                        const PopupMenuItem<bool>(
+                                          value: true,
+                                          child: Text('Stage current changes'),
+                                        ),
+                                      if (item.staged)
+                                        const PopupMenuItem<bool>(
+                                          value: false,
+                                          child: Text('Unstage changes'),
+                                        ),
+                                    ],
+                              )
+                            : const Icon(Icons.chevron_right),
+                        onTap: _mutating ? null : () => _openFile(item),
+                      ),
+                  ],
                 ],
               ),
             );

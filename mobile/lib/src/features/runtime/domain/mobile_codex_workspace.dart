@@ -547,6 +547,69 @@ class const MobileGitSyncState({
   };
 }
 
+class const MobileGitStashItem({
+  required final String oid,
+  required final String message,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final oid = json.requiredString('oid');
+    if (!MobileGitCommitPreview.validOid(oid)) {
+      throw const FormatException('Invalid stash identity.');
+    }
+    return MobileGitStashItem(
+      oid: oid,
+      message: json.requiredString('message'),
+    );
+  }
+}
+
+class const MobileGitStashState({
+  required final String workspaceId,
+  required final String? branch,
+  required final String? headOid,
+  required final bool trackedChanges,
+  required final bool operationInProgress,
+  required final List<MobileGitStashItem> items,
+  required final bool truncated,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final id = json.requiredString('workspaceId');
+    final branch = json.optionalString('branch');
+    final head = json.optionalString('headOid');
+    final raw = json['items'];
+    if (id.isEmpty ||
+        (head != null && !MobileGitCommitPreview.validOid(head)) ||
+        raw is! List ||
+        raw.length > 100 ||
+        json['trackedChanges'] is! bool ||
+        json['operationInProgress'] is! bool ||
+        json['truncated'] is! bool) {
+      throw const FormatException('Invalid stash state.');
+    }
+    return MobileGitStashState(
+      workspaceId: id,
+      branch: branch,
+      headOid: head,
+      trackedChanges: json['trackedChanges'] as bool,
+      operationInProgress: json['operationInProgress'] as bool,
+      items: List.unmodifiable(
+        raw.map((item) => MobileGitStashItem.fromJson(asJsonMap(item))),
+      ),
+      truncated: json['truncated'] as bool,
+    );
+  }
+  bool get canMutate =>
+      branch != null &&
+      branch!.isNotEmpty &&
+      headOid != null &&
+      !operationInProgress;
+  Map<String, Object?> toExpectedJson() => {
+    'workspaceId': workspaceId,
+    'expectedBranch': branch,
+    'expectedHeadOid': headOid,
+  };
+}
+
 class const MobileWorkspaceGitStatus({
   required final List<MobileWorkspaceGitStatusEntry> items,
   required final bool truncated,

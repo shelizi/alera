@@ -28,6 +28,11 @@ use super::{ServerActor, ServerCommand};
 
 #[path = "mobile_workspace_git_sync.rs"]
 mod mobile_workspace_git_sync;
+#[path = "mobile_workspace_git_stash.rs"]
+mod mobile_workspace_git_stash;
+
+// Serialize mobile Git writes across devices, including linked worktrees.
+static MOBILE_GIT_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 impl ServerActor {
     pub(super) fn start_mobile_workspace_file_request(
@@ -101,6 +106,12 @@ async fn handle_mobile_workspace_file_request(
     operation: MobileWorkspaceFileOperation,
     payload: &Value,
 ) -> HostResult<Value> {
+    let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
+        MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
+        MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
+        MobileWorkspaceFileOperation::WorkspaceGitStashApply) {
+        Some(MOBILE_GIT_WRITE_LOCK.try_lock().map_err(|_| HostError::state("Another mobile Git operation is in progress; refresh before retrying"))?)
+    } else { None };
     match operation {
         MobileWorkspaceFileOperation::QuickOpenStart => {
             let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
@@ -161,6 +172,12 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitStage => {
             update_mobile_workspace_git_stage(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitStageBatch => {
+            update_mobile_workspace_git_stage_batch(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitStashList | MobileWorkspaceFileOperation::WorkspaceGitStashSave | MobileWorkspaceFileOperation::WorkspaceGitStashApply => {
+            mobile_workspace_git_stash::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCommitPreview | MobileWorkspaceFileOperation::WorkspaceGitCommitPatch | MobileWorkspaceFileOperation::WorkspaceGitCommitMessage | MobileWorkspaceFileOperation::WorkspaceGitCommit => {
             mobile_reviewed_git_commit(&runtime_store, operation, payload).await
@@ -767,7 +784,58 @@ async fn update_mobile_workspace_git_stage(
     .await
 }
 
+async fn update_mobile_workspace_git_stage_batch(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let stage = payload.get("stage").and_then(Value::as_bool).ok_or_else(|| HostError::format("Missing staging action"))?;
+    let raw = payload.get("relativePaths").and_then(Value::as_array).ok_or_else(|| HostError::format("Missing file selection"))?;
+    if raw.is_empty() || raw.len() > MAX_MOBILE_GIT_STATUS_ITEMS {
+        return Err(HostError::format("Select 1 to 200 visible changed files"));
+    }
+    let paths = raw.iter().map(|value| value.as_str().filter(|path| !path.is_empty() && path.len() <= 4096)
+        .map(str::to_owned).ok_or_else(|| HostError::format("Invalid file selection")))
+        .collect::<HostResult<Vec<_>>>()?;
+    let roots = known_workspace_paths(store).await?;
+    spawn_blocking_workspace("Batch Git staging", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        mutate_mobile_git_stage_batch(root.canonical_path(), &paths, stage)?;
+        Ok(json!({"workspaceId":workspace.id,"relativePaths":paths,"staged":stage}))
+    }).await
+}
+
 fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> HostResult<Value> {
+    mutate_mobile_git_stage_batch(root, &[relative_path.to_owned()], stage)?;
+    Ok(json!({"relativePath":relative_path,"staged":stage}))
+}
+
+fn mutate_mobile_git_stage_batch(root: &Path, paths: &[String], stage: bool) -> HostResult<()> {
+    let repo = open_mobile_git_repository(root)?;
+    let mut index = repo.index().map_err(|error| HostError::state(format!("Git index failed: {error}")))?;
+    index.read(true).map_err(|_| HostError::state("Git index unavailable"))?;
+    // Work in a single in-memory index and persist only after every file has
+    // been validated. Compare the original index entries against a fresh read
+    // before writing, to detect intervening external staging.
+    let original = index.iter().map(|entry| (entry.path,entry.id,entry.mode,entry.flags,entry.flags_extended)).collect::<Vec<_>>();
+    let head = repo.head().ok().map(|head| (head.name().ok().map(str::to_owned),head.target()));
+    let mut seen = std::collections::HashSet::new();
+    for relative_path in paths {
+        if !seen.insert(relative_path) { return Err(HostError::format("Duplicate staged file selection")); }
+        apply_mobile_git_stage(root, &repo, &mut index, relative_path, stage)?;
+    }
+    let fresh = open_mobile_git_repository(root)?;
+    let mut current = fresh.index().map_err(|_| HostError::state("Git index unavailable"))?;
+    current.read(true).map_err(|_| HostError::state("Git index unavailable"))?;
+    let entries = current.iter().map(|entry| (entry.path,entry.id,entry.mode,entry.flags,entry.flags_extended)).collect::<Vec<_>>();
+    if entries != original || fresh.head().ok().map(|head| (head.name().ok().map(str::to_owned),head.target())) != head {
+        return Err(HostError::state("HEAD or index changed; refresh before staging"));
+    }
+    index.write().map_err(|error| HostError::state(format!("Git index write failed: {error}")))?;
+    Ok(())
+}
+
+fn apply_mobile_git_stage(root: &Path, repo: &Repository, index: &mut Index, relative_path: &str, stage: bool) -> HostResult<()> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
         || path
@@ -777,17 +845,6 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
     {
         return Err(HostError::state(
             "Git stage path must be one workspace-relative file.",
-        ));
-    }
-    let repo = Repository::open(root)
-        .map_err(|_| HostError::state("Workspace is not a Git repository."))?;
-    let workdir = repo
-        .workdir()
-        .and_then(|directory| dunce::canonicalize(directory).ok())
-        .ok_or_else(|| HostError::state("Git worktree is unavailable."))?;
-    if workdir != root {
-        return Err(HostError::state(
-            "Git root does not match the selected workspace.",
         ));
     }
     let status = repo
@@ -800,9 +857,6 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
             "Conflicted or renamed paths need desktop Git review first.",
         ));
     }
-    let mut index = repo
-        .index()
-        .map_err(|error| HostError::state(format!("Git index failed: {error}")))?;
     if stage {
         let has_worktree_changes = status.intersects(
             Status::WT_NEW | Status::WT_MODIFIED | Status::WT_DELETED | Status::WT_TYPECHANGE,
@@ -855,10 +909,7 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
                 .map_err(|error| HostError::state(format!("Git unstage failed: {error}")))?;
         }
     }
-    index
-        .write()
-        .map_err(|error| HostError::state(format!("Git index write failed: {error}")))?;
-    Ok(json!({"relativePath": relative_path, "staged": stage}))
+    Ok(())
 }
 
 async fn mobile_reviewed_git_commit(
@@ -2360,6 +2411,35 @@ mod tests {
         assert!(mutate_mobile_git_stage(&root, "../outside.txt", true).is_err());
         assert!(mutate_mobile_git_stage(&root, ".git/config", true).is_err());
         assert!(mutate_mobile_git_stage(&root, "untracked-directory", true).is_err());
+    }
+
+    #[test]
+    fn batch_stage_writes_once_and_preserves_worktree_on_unstage() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let repo = git2::Repository::init(&root).unwrap();
+        for path in ["a.txt","b.txt"] {
+            std::fs::write(root.join(path), "initial\n").unwrap();
+        }
+        let mut index = repo.index().unwrap();
+        for path in ["a.txt","b.txt"] { index.add_path(Path::new(path)).unwrap(); }
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test","test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"),&sig,&sig,"initial",&tree,&[]).unwrap();
+        for path in ["a.txt","b.txt"] { std::fs::write(root.join(path),"edited\n").unwrap(); }
+        let original = repo.head().unwrap().peel_to_tree().unwrap().id();
+        let paths = vec!["a.txt".to_owned(),"b.txt".to_owned()];
+        assert!(super::mutate_mobile_git_stage_batch(&root,&["a.txt".into(),"../outside".into()],true).is_err());
+        let mut fresh = git2::Repository::open(&root).unwrap().index().unwrap();
+        assert_eq!(fresh.write_tree().unwrap(),original);
+        super::mutate_mobile_git_stage_batch(&root,&paths,true).unwrap();
+        let changed = alera_core::git::staged_commit_snapshot(&root).unwrap();
+        assert_eq!(changed.staged_files,2);
+        super::mutate_mobile_git_stage_batch(&root,&paths,false).unwrap();
+        assert_eq!(alera_core::git::staged_commit_snapshot(&root).unwrap().staged_files,0);
+        assert_eq!(std::fs::read_to_string(root.join("a.txt")).unwrap(),"edited\n");
+        assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(),"edited\n");
     }
 
     #[test]

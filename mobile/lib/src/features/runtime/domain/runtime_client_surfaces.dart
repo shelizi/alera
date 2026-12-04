@@ -204,6 +204,21 @@ const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
 const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';
 const String mobileWorkspaceGitSyncCapability = 'mobileWorkspaceGitSyncV1';
+const String mobileWorkspaceGitBatchCapability = 'mobileWorkspaceGitBatchV1';
+const String mobileWorkspaceGitStashCapability = 'mobileWorkspaceGitStashV1';
+
+abstract interface class MobileWorkspaceGitStashClient {
+  bool get supportsWorkspaceGitStash;
+  Future<MobileGitStashState> loadWorkspaceGitStashes(String workspaceId);
+  Future<MobileGitStashState> saveWorkspaceGitStash(
+    MobileGitStashState observed,
+    String message,
+  );
+  Future<MobileGitStashState> applyWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  );
+}
 
 abstract interface class MobileWorkspaceGitSyncClient {
   bool get supportsWorkspaceGitSync;
