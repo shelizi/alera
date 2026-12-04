@@ -32,6 +32,7 @@ impl Workbench {
             if self.git_history_options.favorites_only || self.git_history_loading{
                 if self.git_history_open{self.refresh_git_history(cx);}
             }else if let Some(history)=self.git_history.as_mut(){
+                let history=Arc::make_mut(history);
                 for row in &mut history.branches{
                     let key=if row.remote{format!("refs/remotes/{}",row.name)}else{row.name.clone()};
                     row.favorite=favorites.contains(&key);

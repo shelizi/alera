@@ -574,6 +574,7 @@ pub(super) struct Scenario {
     sidebar_graph:Option<Arc<PreparedGitGraph>>,
     sidebar_indices:Option<Arc<Vec<usize>>>,
     sidebar_projection:Option<Arc<GraphViewportProjection>>,
+    sidebar_filter_verified:bool,
     scroll_fixture:Option<GraphScrollFixture>,
     rail_navigation_probe:Option<(Arc<PreparedGitGraph>,u64,gpui::Bounds<gpui::Pixels>,gpui::Pixels,native_git_graph_ui::GraphRailViewport)>,
     retained_refresh:Option<(Arc<PreparedGitGraph>,Arc<GraphViewportProjection>,native_git_commit_ops_ui::GraphCommitTarget,native_git_ref_menu_ui::GraphRefTarget)>,
@@ -598,6 +599,7 @@ impl Scenario {
             sidebar_graph:None,
             sidebar_indices:None,
             sidebar_projection:None,
+            sidebar_filter_verified:false,
             scroll_fixture:None,
             rail_navigation_probe:None,
             retained_refresh:None,
@@ -3236,14 +3238,51 @@ impl Scenario {
                 require(history.commits.len()==603,"expected 603 actual commits in sidebar fixture")?;
                 let Some(cache)=view.git_graph_render_cache.as_ref()else{return Ok(false);};
                 let indices=cache.matching.indices();
-                require(indices.len()==603,"sidebar unexpectedly capped loaded history")?;
-                let constructed=sidebar_constructed_rows();
-                if constructed==0{return Ok(false);}
-                require(constructed<=12,&format!("sidebar eagerly constructed {constructed} rows"))?;
-                self.sidebar_graph=Some(cache.prepared.clone());
-                self.sidebar_indices=Some(indices.clone());
-                self.sidebar_projection=Some(cache.projection.clone());
-                println!("PASS sidebar initial viewport: {constructed} unique constructed commit rows / {} loaded",indices.len());
+                if self.sidebar_graph.is_none(){
+                    require(indices.len()==603,"sidebar unexpectedly capped loaded history")?;
+                    let constructed=sidebar_constructed_rows();
+                    if constructed==0{return Ok(false);}
+                    require(constructed<=12,&format!("sidebar eagerly constructed {constructed} rows"))?;
+                    self.sidebar_graph=Some(cache.prepared.clone());
+                    self.sidebar_indices=Some(indices.clone());
+                    self.sidebar_projection=Some(cache.projection.clone());
+                    println!("PASS sidebar initial viewport: {constructed} unique constructed commit rows / {} loaded",indices.len());
+                    let graph=cache.prepared.clone();
+                    let projection=cache.projection.clone();
+                    entity.update(cx,|view,cx|{
+                        view.git_graph_search_input.update(cx,|input,cx|input.set_query("message:virtual sidebar",cx));
+                        require(view.prepared_git_graph_for_filter("message:virtual sidebar",false,cx).0.is_none()
+                            && view.git_graph_local_filter_pending(),"603-row local filter did not go to background")?;
+                        require(view.graph_viewport_interaction(&graph,&projection).is_none(),"obsolete viewport still interactive during filtering")?;
+                        view.git_graph_search_input.update(cx,|input,cx|input.set_query("message:virtual sidebar fixture 599",cx));
+                        require(view.prepared_git_graph_for_filter("message:virtual sidebar fixture 599",false,cx).0.is_none()
+                            && view.git_graph_local_filter_pending(),"new local filter did not supersede background scan")?;
+                        require(view.prepared_git_graph_for_filter("message:virtual sidebar fixture 599",false,cx).0.is_none(),"pending query published before completion")?;
+                        Ok::<_,String>(())
+                    })?;
+                    return Ok(false);
+                }
+                if !self.sidebar_filter_verified{
+                    if view.git_graph_local_filter_pending(){return Ok(false);}
+                    let query=GitGraphSearch::parse("message:virtual sidebar fixture 599");
+                    let expected=cache.prepared.matching_indices(&query,false);
+                    require(expected.len()==1 && indices.as_ref()==&expected,"superseded local filter installed wrong results")?;
+                    require(self.sidebar_graph.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.prepared)),"local filter rebuilt topology")?;
+                    require(cache.matching.examined()==603,"latest background filter did not examine complete candidate source")?;
+                    let all=self.sidebar_indices.as_ref().unwrap().clone();
+                    let base=self.sidebar_projection.as_ref().unwrap().clone();
+                    entity.update(cx,|view,cx|{
+                        view.git_graph_search_input.update(cx,|input,cx|input.clear(cx));
+                        let (_,restored,projection)=view.prepared_git_graph_for_filter("",false,cx);
+                        require(Arc::ptr_eq(&restored,&all) && projection.as_ref().is_some_and(|p|Arc::ptr_eq(p,&base)) && !view.git_graph_local_filter_pending(),
+                            "clearing large local filter did not restore exact shared allocations")
+                    })?;
+                    self.sidebar_filter_verified=true;
+                    println!("PASS native 603-row background local filter cancels superseded query, installs one exact match, rejects old viewport, and clears by shared pointer");
+                    fixture.verify_untouched()?;
+                    return Ok(false);
+                }
+                require(indices.len()==603 && self.sidebar_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"cleared local filter lost original history")?;
                 entity.update(cx,|view,cx|{
                     view.git_sidebar_commit_scroll.scroll_to_item_strict(604,gpui::ScrollStrategy::Top);
                     cx.notify();
@@ -4096,13 +4135,13 @@ impl Scenario {
                     view.git_history_options.git_diff_root=Some("dense-lanes".into());
                     view.git_history_options.search_query=None;
                     view.refresh_git_history(cx);
-                    let old_hidden=view.prepared_git_graph_for_filter("",false).0.is_none();
+                    let old_hidden=view.prepared_git_graph_for_filter("",false,cx).0.is_none();
                     view.git_history_options.git_diff_root=Some("scoped-parity".into());
                     view.refresh_git_history(cx);
                     view.git_history_options.git_diff_root=Some("dense-lanes".into());
                     view.git_history_options.search_query=Some("message:dense".into());
                     view.refresh_git_history(cx);
-                    let sparse_hidden=view.prepared_git_graph_for_filter("",true).0.is_none();
+                    let sparse_hidden=view.prepared_git_graph_for_filter("",true,cx).0.is_none();
                     old_hidden && sparse_hidden
                 });
                 require(hidden,"history loading exposed stale or foreground-rebuilt rows")?;
@@ -4126,13 +4165,13 @@ impl Scenario {
                 let cache=view.git_graph_render_cache.as_ref().ok_or("normal projection absent after sparse search")?;
                 require(!cache.sparse_search && cache.prepared.lane_count==32 && cache.built_on!=std::thread::current().id() && cache.history_request==view.git_history_request,"return from sparse history did not restore exact background-built topology")?;
                 let prepared=cache.prepared.clone();
-                let reused=entity.update(cx,|view,_|{
-                    let (a,all,base)=view.prepared_git_graph_for_filter("",false);
-                    let (_,subset,filtered)=view.prepared_git_graph_for_filter("message:branch",false);
-                    let (_,narrowed,projection)=view.prepared_git_graph_for_filter("message:branch 0",false);
+                let reused=entity.update(cx,|view,cx|{
+                    let (a,all,base)=view.prepared_git_graph_for_filter("",false,cx);
+                    let (_,subset,filtered)=view.prepared_git_graph_for_filter("message:branch",false,cx);
+                    let (_,narrowed,projection)=view.prepared_git_graph_for_filter("message:branch 0",false,cx);
                     let examined=view.git_graph_render_cache.as_ref().unwrap().matching.examined();
-                    let (b,eq_indices,eq_projection)=view.prepared_git_graph_for_filter(" MESSAGE:BRANCH  0 ",false);
-                    let (_,restored,restored_projection)=view.prepared_git_graph_for_filter("",false);
+                    let (b,eq_indices,eq_projection)=view.prepared_git_graph_for_filter(" MESSAGE:BRANCH  0 ",false,cx);
+                    let (_,restored,restored_projection)=view.prepared_git_graph_for_filter("",false,cx);
                     let same=|left:&Option<Arc<GraphViewportProjection>>,right:&Option<Arc<GraphViewportProjection>>|
                         left.as_ref().zip(right.as_ref()).is_some_and(|(l,r)|Arc::ptr_eq(l,r));
                     // "0" is a substring, not a prefix: 00..09, 10, 20, 30.
@@ -4172,7 +4211,7 @@ impl Scenario {
                 let expected_indices=cache.matching.indices().clone();
                 let retained=entity.update(cx,|view,cx|{
                     view.refresh_git_history(cx);
-                    let (display,indices,projected)=view.prepared_git_graph_for_filter("",false);
+                    let (display,indices,projected)=view.prepared_git_graph_for_filter("",false,cx);
                     let cache=view.git_graph_render_cache.as_ref().ok_or("same perspective dropped previous cache")?;
                     require(view.git_history_loading && view.retains_git_graph_while_loading(),"same perspective refresh not retaining rows")?;
                     require(view.installed_graph_request()==expected_request && view.git_history_request!=expected_request,"refresh restamped installed snapshot")?;
@@ -4202,7 +4241,7 @@ impl Scenario {
                 let cleared=entity.update(cx,|view,cx|{
                     view.git_history_options.selected_ref=Some("refs/heads/fixture-base".into());
                     view.refresh_git_history(cx);
-                    let display=view.prepared_git_graph_for_filter("",false);
+                    let display=view.prepared_git_graph_for_filter("",false,cx);
                     !view.retains_git_graph_while_loading() && display.0.is_none() && view.git_graph_render_cache.is_none()
                 });
                 require(cleared,"changed branch perspective retained old rows")?;
@@ -4302,7 +4341,7 @@ impl Scenario {
                 if view.git_history_loading{return Ok(false);}
                 if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
                 let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
-                require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==163 && !history.truncated),"older history page did not grow to 163")?;
+                require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==163 && !history.truncated && history.revision_order_reused),"older history page did not grow to 163 using cached revision order")?;
                 probe.verify_reading(view,3)?;
                 probe.verify_untouched(&fixture.root)?;
                 let ready=entity.update(cx,|view,cx|{
@@ -4311,7 +4350,7 @@ impl Scenario {
                     ready
                 });
                 if !ready{return Ok(false);}
-                println!("PASS native Load Older expands 96->163 commits without moving either reading anchor");
+                println!("PASS native Load Older reuses revision order, expands 96->163 commits without moving either reading anchor");
             }
             165 => {
                 let Some(center)=graph_reading_probe(view,false)else{return Ok(false);};

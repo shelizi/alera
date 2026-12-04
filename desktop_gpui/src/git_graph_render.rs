@@ -2,12 +2,17 @@
 //! Build topology once per history snapshot, then draw only visible rows.
 //! Searching retains full-history lane positions to avoid fabricated edges.
 
-use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommit, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError};
+use crate::git_graph_layout::{layout_git_graph_for_render_incremental, GraphCommitView, GraphLaneRow, GraphLayoutContinuation, GraphLayoutError};
 use crate::git_graph_search::{GitGraphSearch,NormalizedCommitSearch};
 use crate::git_history::{
     GitCommitRow, GitHistorySnapshot, GitMergedBranchVisibility, GitGraphBoundary, MAX_HISTORY_PAGE,
 };
 use std::{ops::Range, sync::Arc};
+
+impl GraphCommitView for GitCommitRow {
+    fn oid(&self) -> &str { &self.oid }
+    fn parents(&self) -> &[String] { &self.parent_ids }
+}
 
 #[derive(Debug, Clone)]
 pub struct PreparedGitGraphRow {
@@ -128,14 +133,14 @@ pub struct PreparedGitGraph {
     pub rows: Vec<PreparedGitGraphRow>,
     pub lane_count: usize,
     pub topology_error: Option<String>,
-    normalized_search:Vec<Option<NormalizedCommitSearch>>,
+    normalized_search:Vec<Option<Arc<NormalizedCommitSearch>>>,
     continuation: Option<GraphLayoutContinuation>,
 }
 
 /// One page's filter state, shared by both viewports. Equivalent parsed
 /// queries reuse the same indices; only provably narrower queries may use
 /// a previous subset. Never reuse this object across history snapshots.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GraphMatchCache {
     key:String,
     query:GitGraphSearch,
@@ -155,23 +160,51 @@ impl GraphMatchCache {
         Self{key:key.to_owned(),indices,all_indices,query,sparse,examined}
     }
 
-    pub fn update(&mut self,graph:&PreparedGitGraph,filter:&str){
-        let key=if self.sparse{""}else{filter.trim()};
-        if self.key==key{return;}
-        let query=GitGraphSearch::parse(key);
-        self.key=key.to_owned();
-        if self.query==query{return;}
-        if !query.is_active(){
-            self.indices=Arc::clone(&self.all_indices);
-            self.examined=0;
-        }else if query.narrows(&self.query){
-            self.examined=self.indices.len();
-            self.indices=Arc::new(self.indices.iter().copied().filter(|index|graph.matches_index(*index,&query)).collect());
-        }else{
-            self.examined=graph.rows.len();
-            self.indices=Arc::new(graph.matching_indices(&query,false));
+    /// Number of rows a changed query would inspect. Equivalent queries
+    /// and clearing the filter are pointer-only operations.
+    pub fn candidate_count(&self, graph: &PreparedGitGraph, filter: &str) -> usize {
+        let key = if self.sparse { "" } else { filter.trim() };
+        if self.key == key { return 0; }
+        let query = GitGraphSearch::parse(key);
+        if self.query == query || !query.is_active() { return 0; }
+        if query.narrows(&self.query) { self.indices.len() }
+        else { graph.rows.len() }
+    }
+
+    pub fn update(&mut self, graph: &PreparedGitGraph, filter: &str) {
+        self.update_cancellable(graph, filter, || false);
+    }
+
+    /// No state is published until the complete result is ready. A cancelled
+    /// worker cannot turn a partial subset into a future narrowing source.
+    pub fn update_cancellable(&mut self, graph: &PreparedGitGraph, filter: &str,
+        cancelled: impl Fn() -> bool,
+    ) -> bool {
+        if cancelled() { return false; }
+        let key = if self.sparse { "" } else { filter.trim() };
+        if self.key == key { return true; }
+        let query = GitGraphSearch::parse(key);
+        if self.query == query {
+            self.key = key.to_owned();
+            return true;
         }
-        self.query=query;
+        let (indices, examined) = if !query.is_active() {
+            (Arc::clone(&self.all_indices), 0)
+        } else {
+            let candidates = if query.narrows(&self.query) { &self.indices } else { &self.all_indices };
+            let mut matches = Vec::new();
+            for index in candidates.iter().copied() {
+                if cancelled() { return false; }
+                if graph.matches_index(index, &query) { matches.push(index); }
+            }
+            (Arc::new(matches), candidates.len())
+        };
+        if cancelled() { return false; }
+        self.key = key.to_owned();
+        self.query = query;
+        self.indices = indices;
+        self.examined = examined;
+        true
     }
 
     pub fn indices(&self)->&Arc<Vec<usize>>{&self.indices}
@@ -228,16 +261,11 @@ impl PreparedGitGraph {
         let layout = if sparse_search {
             None
         } else {
-            let mut input=Vec::with_capacity(commits.len());
-            for row in &commits {
-                if cancelled() { return None; }
-                input.push(GraphCommit {oid:row.oid.clone(),parents:row.parent_ids.clone()});
-            }
             Some(layout_git_graph_for_render_incremental(
-                &input, reuse.and_then(|graph| graph.continuation.as_ref()), &cancelled,
+                &commits, reuse.and_then(|graph| graph.continuation.as_ref()), &cancelled,
             ))
         };
-        if cancelled() || matches!(layout,Some(Err(GraphLayoutError::Cancelled))) { return None; }
+        if matches!(layout,Some(Err(GraphLayoutError::Cancelled))) || cancelled() { return None; }
         let (rails, lane_count, topology_error, continuation) = match layout {
             Some(Ok((graph, checkpoint))) => (Some(graph.rows), graph.max_lanes, None, Some(checkpoint)),
             Some(Err(error)) => {
@@ -258,10 +286,26 @@ impl PreparedGitGraph {
         let mut rows=Vec::with_capacity(capacity);
         let mut normalized_search=if sparse_search{Vec::new()}else{Vec::with_capacity(capacity)};
         let mut remaining=MAX_NORMALIZED_SEARCH_BYTES.saturating_sub(
-            capacity.saturating_mul(std::mem::size_of::<Option<NormalizedCommitSearch>>()));
+            capacity.saturating_mul(std::mem::size_of::<Option<Arc<NormalizedCommitSearch>>>()));
+        let search_source = previous.filter(|old| !sparse_search && old.rows.len() < capacity);
         for (index, commit) in commits.into_iter().take(MAX_HISTORY_PAGE).enumerate() {
                 if cancelled() { return None; }
-                if !sparse_search{normalized_search.push(NormalizedCommitSearch::bounded(&commit,&mut remaining));}
+                if !sparse_search {
+                    let shared = search_source.and_then(|old| {
+                        let row = &old.rows.get(index)?.commit;
+                        if row.oid != commit.oid || row.subject != commit.subject ||
+                            row.author != commit.author || row.labels != commit.labels {
+                            return None;
+                        }
+                        old.normalized_search.get(index)?.as_ref()
+                    });
+                    let normalized = if let Some(cached) = shared {
+                        cached.charge(&mut remaining).then(|| Arc::clone(cached))
+                    } else {
+                        NormalizedCommitSearch::bounded(&commit, &mut remaining).map(Arc::new)
+                    };
+                    normalized_search.push(normalized);
+                }
                 let mut labels = commit.labels.clone();
                 labels.sort_by_key(|label| {
                     if label == &history.current {
@@ -377,6 +421,8 @@ mod tests {
             merged_branch_refs: vec![],
             merged_target_oid: None,
             tracking: None,
+            revision_order: None,
+            revision_order_reused: false,
         }
     }
 
@@ -408,6 +454,14 @@ mod tests {
         ).unwrap();
         let rebuilt = PreparedGitGraph::new(&history, Visibility::ShowAll, false);
         assert!(expanded.lane_count > old.lane_count);
+        // Fresh labels must not reuse the old normalized search buffer;
+        // unchanged rows share their exact allocations across expansions.
+        assert!(!Arc::ptr_eq(old.normalized_search[0].as_ref().unwrap(), expanded.normalized_search[0].as_ref().unwrap()));
+        assert!(Arc::ptr_eq(old.normalized_search[1].as_ref().unwrap(), expanded.normalized_search[1].as_ref().unwrap()));
+        assert!(Arc::ptr_eq(expanded.normalized_search[1].as_ref().unwrap(), complete.normalized_search[1].as_ref().unwrap()));
+        let label_query = GitGraphSearch::parse("new-label");
+        assert!(old.matching_indices(&label_query, false).is_empty());
+        assert_eq!(complete.matching_indices(&label_query, false), vec![0]);
         assert_eq!(complete.lane_count, rebuilt.lane_count);
         assert_eq!(complete.topology_error, None);
         assert_eq!(complete.rows.len(), rebuilt.rows.len());
@@ -493,6 +547,113 @@ mod tests {
         assert_eq!(cache.examined(),0);
         assert_eq!(cache.indices().len(),MAX_HISTORY_PAGE);
         println!("GRAPH_SEARCH_CANDIDATES rows={} narrow={} samples={:?}",MAX_HISTORY_PAGE,prior,samples);
+    }
+
+    #[test]
+    fn cancellable_local_filter_never_publishes_partial_indices() {
+        use std::cell::Cell;
+        let graph = PreparedGitGraph::new(&fixture(12_288), Visibility::ShowAll, false);
+        let mut cache = GraphMatchCache::new(&graph, "", false);
+        let all = cache.indices().clone();
+        assert_eq!(cache.candidate_count(&graph, "message:missing"), 12_288);
+        let calls = Cell::new(0);
+        assert!(!cache.update_cancellable(&graph, "message:missing", || {
+            calls.set(calls.get()+1); calls.get() >= 65
+        }));
+        assert_eq!(calls.get(), 65);
+        assert!(Arc::ptr_eq(cache.indices(), &all));
+        assert_eq!(cache.examined(), 0);
+        assert_eq!(cache.candidate_count(&graph, "message:missing"), 12_288);
+        assert!(cache.update_cancellable(&graph, "message:missing", || false));
+        let empty = cache.indices().clone();
+        assert!(empty.is_empty());
+        assert_eq!(cache.examined(), 12_288);
+        assert_eq!(cache.candidate_count(&graph, " MESSAGE:MISSING "), 0);
+        assert_eq!(cache.candidate_count(&graph, "message:missing more"), 0);
+        assert!(cache.update_cancellable(&graph, " MESSAGE:MISSING ", || false));
+        assert!(Arc::ptr_eq(cache.indices(), &empty));
+        cache.update(&graph, "");
+        assert!(Arc::ptr_eq(cache.indices(), &all));
+        assert_eq!(cache.examined(), 0);
+        let mut worker = cache.clone();
+        worker.update(&graph, "sha:commit-000");
+        assert_eq!(worker.indices().as_ref(), &graph.matching_indices(&GitGraphSearch::parse("sha:commit-000"), false));
+        assert!(Arc::ptr_eq(cache.indices(), &all));
+    }
+
+    #[test]
+    fn normalized_search_expansion_shares_exact_fields_with_bounded_budget() {
+        let mut history = fixture(12_288);
+        for (index, row) in history.commits.iter_mut().enumerate() {
+            row.subject = format!("Revision {index} 中文 ΟΣ");
+            row.author = "Élodie".into();
+            if index % 127 == 0 { row.labels.push("refs/tags/版本".into()); }
+        }
+        let mut old_history = history.clone();
+        old_history.commits.truncate(8192);
+        let old = PreparedGitGraph::new(&old_history, Visibility::ShowAll, false);
+        history.commits[0].labels.push("refs/tags/NEW".into());
+        history.commits[1].author = "Different author".into();
+        history.commits[2].subject = "Different subject".into();
+        let next = PreparedGitGraph::new_cancellable_reusing(
+            &history, Visibility::ShowAll, false, Some(&old), || false,
+        ).unwrap();
+        let fresh = PreparedGitGraph::new(&history, Visibility::ShowAll, false);
+        let shared = old.normalized_search.iter().zip(&next.normalized_search)
+            .filter(|(a, b)| a.as_ref().zip(b.as_ref()).is_some_and(|(a,b)| Arc::ptr_eq(a,b)))
+            .count();
+        assert_eq!(shared, 8192 - 3);
+        for index in 0..3 {
+            assert!(!Arc::ptr_eq(old.normalized_search[index].as_ref().unwrap(), next.normalized_search[index].as_ref().unwrap()));
+        }
+        let mut remaining = MAX_NORMALIZED_SEARCH_BYTES - next.normalized_search.capacity() * std::mem::size_of::<Option<Arc<NormalizedCommitSearch>>>();
+        for cached in next.normalized_search.iter().flatten() {
+            assert!(cached.charge(&mut remaining));
+        }
+        for raw in ["NEW", "author:Different", "message:Different", "中文", "ΟΣ", "版本", "sha:commit-", "author:ÉLODIE", "branch:", "tag:"] {
+            let q = GitGraphSearch::parse(raw);
+            assert_eq!(next.matching_indices(&q,false), fresh.matching_indices(&q,false));
+            assert_eq!(next.matching_indices(&q,false), history.commits.iter().enumerate()
+                .filter_map(|(i,row)| q.commit(row).then_some(i)).collect::<Vec<_>>());
+        }
+        println!("SEARCH_EXPANSION rows={} old_rows={} shared={} accounted_bytes={}",
+            next.rows.len(), old.rows.len(), shared, MAX_NORMALIZED_SEARCH_BYTES - remaining);
+    }
+
+    #[test]
+    #[ignore = "opt-in graph preparation benchmark"]
+    fn benchmark_large_graph_preparation_reuse() {
+        use std::time::Instant;
+        let mut history = fixture(12_288);
+        for (index,row) in history.commits.iter_mut().enumerate() {
+            row.subject = format!("Revision {index} 中文 ΟΣ");
+            row.author = "Élodie".into();
+            if index % 127 == 0 { row.labels.push("refs/tags/版本".into()); }
+        }
+        let mut prefix = history.clone();
+        prefix.commits.truncate(8192);
+        let old = PreparedGitGraph::new(&prefix, Visibility::ShowAll, false);
+        let measure = |reuse| {
+            let started = Instant::now();
+            let result = PreparedGitGraph::new_cancellable_reusing(
+                &history, Visibility::ShowAll, false, reuse, || false,
+            ).unwrap();
+            (result, started.elapsed().as_secs_f64() * 1000.)
+        };
+        let (a,_) = measure(None);
+        let (b,_) = measure(Some(&old));
+        let query = GitGraphSearch::parse("中文");
+        assert_eq!(a.matching_indices(&query,false),b.matching_indices(&query,false));
+        assert_eq!(a.rows.len(),b.rows.len());
+        assert!(Arc::ptr_eq(old.normalized_search[8191].as_ref().unwrap(), b.normalized_search[8191].as_ref().unwrap()));
+        drop(a);drop(b);
+        let (mut full,mut cached)=(Vec::new(),Vec::new());
+        for i in 0..9 {
+            if i%2==0 {full.push(measure(None).1);cached.push(measure(Some(&old)).1);}
+            else {cached.push(measure(Some(&old)).1);full.push(measure(None).1);}
+        }
+        full.sort_by(f64::total_cmp);cached.sort_by(f64::total_cmp);
+        println!("PREPARE_GRAPH_BENCH old=8192 new=12288 samples=9 full_median_ms={:.3} cached_median_ms={:.3}",full[4],cached[4]);
     }
 
     #[test]
@@ -724,6 +885,57 @@ mod tests {
         println!(
             "513 Git history page: initial load={load_time:?}, cached topology={prep_time:?}, visible rows=20/513"
         );
+    }
+
+    #[test]
+    #[ignore = "opt-in stress test with 9001 real Git commit objects"]
+    fn real_git_history_crosses_8192_page_boundary() {
+        use crate::git_history::{GitHistoryOptions, next_history_limit};
+        use git2::{Repository, Signature};
+        use std::time::Instant;
+
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let sig = Signature::now("Alera", "stress@example.invalid").unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let mut parent = None;
+        let setup = Instant::now();
+        for i in 0..9001 {
+            let parents = parent.iter().collect::<Vec<_>>();
+            let oid = repo.commit(None, &sig, &sig, &format!("large history {i}"), &tree, &parents).unwrap();
+            parent = Some(repo.find_commit(oid).unwrap());
+        }
+        let head = parent.unwrap().id();
+        repo.reference("refs/heads/main", head, false, "stress fixture").unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        let old_options = GitHistoryOptions { max_commits: 8192, ..Default::default() };
+        let initial = Instant::now();
+        let old = GitHistorySnapshot::load_filtered(dir.path(), &old_options).unwrap();
+        let graph = PreparedGitGraph::new(&old, Visibility::ShowAll, false);
+        let initial_ms = initial.elapsed().as_secs_f64()*1000.;
+        assert_eq!(old.commits.len(), 8192);
+        assert!(old.truncated);
+        assert!(graph.topology_error.is_none());
+        let options = GitHistoryOptions { max_commits: next_history_limit(8192).unwrap(), ..old_options };
+        let expand = Instant::now();
+        let next = GitHistorySnapshot::load_filtered_reusing_cancellable(dir.path(), &options, Some(&old), || false).unwrap();
+        let prepared = PreparedGitGraph::new_cancellable_reusing(&next, Visibility::ShowAll, false, Some(&graph), || false).unwrap();
+        let expand_ms = expand.elapsed().as_secs_f64()*1000.;
+        assert_eq!(next.commits.len(), 9001);
+        assert!(!next.truncated);
+        assert!(next.revision_order_reused);
+        assert!(prepared.topology_error.is_none());
+        assert_eq!(prepared.rows.len(), 9001);
+        assert!(Arc::ptr_eq(graph.rows[8191].topology.as_ref().unwrap(), prepared.rows[8191].topology.as_ref().unwrap()));
+        assert!(prepared.rows[9000].topology.as_ref().unwrap().edges.is_empty());
+        let all = GraphMatchCache::new(&prepared, "", false);
+        let projection = GraphViewportProjection::new(all.indices().clone(), &prepared, vec![]);
+        assert_eq!(projection.viewport(8991..9001).count(), 10);
+        assert_eq!(projection.entry(9000), Some(GraphViewportEntry::Commit(9000)));
+        assert_eq!(repo.head().unwrap().target(), Some(head));
+        assert_eq!(next.commits, GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap().commits);
+        println!("REAL_HISTORY_STRESS rows={} setup_ms={:.2} initial_ms={:.2} expand_ms={:.2}",
+            next.commits.len(), setup.elapsed().as_secs_f64()*1000.-initial_ms-expand_ms, initial_ms, expand_ms);
     }
 
     #[test]

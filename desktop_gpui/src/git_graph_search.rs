@@ -64,39 +64,73 @@ pub struct GitGraphSearch {
 /// Unicode lowercasing and terms that can match different fields.
 #[derive(Clone, Debug)]
 pub(crate) struct NormalizedCommitSearch {
-    fields: Box<[Box<str>]>,
+    text: Box<str>,
+    // End offsets of SHA, subject, author, then each label. Fields must
+    // remain separate: a term cannot match across adjacent fields.
+    ends: Box<[u32]>,
 }
 
 impl NormalizedCommitSearch {
-    pub(crate) fn bounded(row:&GitCommitRow,remaining:&mut usize)->Option<Self>{
-        let count=row.labels.len().checked_add(3)?;
-        let mut cost=count.checked_mul(std::mem::size_of::<Box<str>>())?;
-        if cost>*remaining{return None;}
-        let mut fields=Vec::with_capacity(count);
-        for raw in [row.oid.as_str(),row.subject.as_str(),row.author.as_str()].into_iter()
+    fn storage_cost(count: usize, text_len: usize) -> Option<usize> {
+        // Account for the Arc allocation (including its two counters) and
+        // both boxed buffers. The page separately charges its Arc slots.
+        std::mem::size_of::<Self>()
+            .checked_add(2 * std::mem::size_of::<usize>())?
+            .checked_add(count.checked_mul(std::mem::size_of::<u32>())?)?
+            .checked_add(text_len)
+    }
+
+    pub(crate) fn charge(&self, remaining: &mut usize) -> bool {
+        let Some(cost) = Self::storage_cost(self.ends.len(), self.text.len()) else {
+            return false;
+        };
+        if cost > *remaining { return false; }
+        *remaining -= cost;
+        true
+    }
+
+    pub(crate) fn bounded(row: &GitCommitRow, remaining: &mut usize) -> Option<Self> {
+        let count = row.labels.len().checked_add(3)?;
+        let fixed = Self::storage_cost(count, 0)?;
+        let available = remaining.checked_sub(fixed)?;
+        let mut text = String::new();
+        let mut ends = Vec::with_capacity(count);
+        for raw in [row.oid.as_str(), row.subject.as_str(), row.author.as_str()].into_iter()
             .chain(row.labels.iter().map(String::as_str))
         {
             // Conservatively skip pathological fields before allocating.
-            // A row that does not fit uses the original exact predicate.
-            if raw.len()>remaining.saturating_sub(cost){return None;}
-            let lower=raw.to_lowercase().into_boxed_str();
-            cost=cost.checked_add(lower.len())?;
-            if cost>*remaining{return None;}
-            fields.push(lower);
+            if raw.len() > available.saturating_sub(text.len()) { return None; }
+            if raw.is_ascii() {
+                if raw.bytes().any(|b| b.is_ascii_uppercase()) {
+                    text.extend(raw.bytes().map(|b| char::from(b.to_ascii_lowercase())));
+                } else {
+                    text.push_str(raw);
+                }
+            } else {
+                // Whole-field Unicode conversion preserves contextual casing
+                // (e.g. Greek final sigma), unlike per-character lowering.
+                let lower = raw.to_lowercase();
+                if lower.len() > available.saturating_sub(text.len()) { return None; }
+                text.push_str(&lower);
+            }
+            ends.push(u32::try_from(text.len()).ok()?);
         }
-        *remaining-=cost;
-        Some(Self{fields:fields.into_boxed_slice()})
+        let result = Self { text: text.into_boxed_str(), ends: ends.into_boxed_slice() };
+        result.charge(remaining).then_some(result)
     }
 
-    pub(crate) fn matches(&self,query:&GitGraphSearch)->bool{
-        let fields=match query.scope {
-            GitGraphSearchScope::Branch | GitGraphSearchScope::Tag=>return false,
-            GitGraphSearchScope::Sha=>&self.fields[0..1],
-            GitGraphSearchScope::Message=>&self.fields[1..2],
-            GitGraphSearchScope::Author=>&self.fields[2..3],
-            GitGraphSearchScope::All | GitGraphSearchScope::Commit=>&self.fields[..],
+    pub(crate) fn matches(&self, query: &GitGraphSearch) -> bool {
+        let fields = match query.scope {
+            GitGraphSearchScope::Branch | GitGraphSearchScope::Tag => return false,
+            GitGraphSearchScope::Sha => 0..1,
+            GitGraphSearchScope::Message => 1..2,
+            GitGraphSearchScope::Author => 2..3,
+            GitGraphSearchScope::All | GitGraphSearchScope::Commit => 0..self.ends.len(),
         };
-        query.terms.iter().all(|term|fields.iter().any(|field|field.contains(term)))
+        query.terms.iter().all(|term| fields.clone().any(|i| {
+            let start = if i == 0 { 0 } else { self.ends[i - 1] as usize };
+            self.text[start..self.ends[i] as usize].contains(term)
+        }))
     }
 }
 
@@ -147,12 +181,16 @@ impl GitGraphSearch {
             )
     }
 
-    fn contains_all(&self, fields: &[&str]) -> bool {
-        self.terms.iter().all(|term| {
-            fields
-                .iter()
-                .any(|field| field.to_lowercase().contains(term))
-        })
+    fn contains_all<'a>(&self, fields: impl Iterator<Item = &'a str> + Clone) -> bool {
+        self.terms.iter().all(|term| fields.clone().any(|field| {
+            // Lowercase ASCII fields (especially SHAs) need no allocation.
+            // Unicode fields still use Rust's exact whole-field lowercase.
+            if field.is_ascii() && !field.bytes().any(|b| b.is_ascii_uppercase()) {
+                field.contains(term)
+            } else {
+                field.to_lowercase().contains(term)
+            }
+        }))
     }
 
     pub fn branch(&self, row: &GitBranchRow) -> bool {
@@ -162,11 +200,11 @@ impl GitGraphSearch {
         ) {
             return false;
         }
-        self.contains_all(&[
-            &row.name,
-            &row.tip,
+        self.contains_all([
+            row.name.as_str(),
+            row.tip.as_str(),
             if row.remote { "remote" } else { "local" },
-        ])
+        ].into_iter())
     }
 
     pub fn tag(&self, row: &GitTagRow) -> bool {
@@ -176,26 +214,29 @@ impl GitGraphSearch {
         ) {
             return false;
         }
-        self.contains_all(&[&row.name, &row.tip, &row.oid])
+        self.contains_all([row.name.as_str(), row.tip.as_str(), row.oid.as_str()].into_iter())
     }
 
     pub fn commit(&self, row: &GitCommitRow) -> bool {
-        let labels = row.labels.iter().map(String::as_str).collect::<Vec<_>>();
-        self.commit_fields(&row.oid, &row.subject, &row.author, &labels)
+        self.commit_fields_iter(&row.oid, &row.subject, &row.author, row.labels.iter().map(String::as_str))
     }
 
     /// Search the original Git message/author before shorter display strings
     /// are built. This also finds terms in commit message bodies.
     pub fn commit_fields(&self, oid: &str, message: &str, author: &str, labels: &[&str]) -> bool {
+        self.commit_fields_iter(oid, message, author, labels.iter().copied())
+    }
+
+    fn commit_fields_iter<'a>(&self, oid: &'a str, message: &'a str, author: &'a str,
+        labels: impl Iterator<Item = &'a str> + Clone,
+    ) -> bool {
         match self.scope {
             GitGraphSearchScope::Branch | GitGraphSearchScope::Tag => false,
-            GitGraphSearchScope::Author => self.contains_all(&[author]),
-            GitGraphSearchScope::Sha => self.contains_all(&[oid]),
-            GitGraphSearchScope::Message => self.contains_all(&[message]),
+            GitGraphSearchScope::Author => self.contains_all(std::iter::once(author)),
+            GitGraphSearchScope::Sha => self.contains_all(std::iter::once(oid)),
+            GitGraphSearchScope::Message => self.contains_all(std::iter::once(message)),
             GitGraphSearchScope::All | GitGraphSearchScope::Commit => {
-                let mut fields = vec![oid, message, author];
-                fields.extend_from_slice(labels);
-                self.contains_all(&fields)
+                self.contains_all([oid, message, author].into_iter().chain(labels))
             }
         }
     }
@@ -255,6 +296,23 @@ mod tests {
         let mut too_small=1;
         assert!(NormalizedCommitSearch::bounded(&row,&mut too_small).is_none());
         assert_eq!(too_small,1);
+        let mut charged=4096;
+        assert!(normalized.charge(&mut charged));
+        assert_eq!(charged,remaining);
+        let mut unavailable=0;
+        assert!(!normalized.charge(&mut unavailable));
+        assert_eq!(unavailable,0);
+        let mut boundary=commit();
+        boundary.oid="tail".into();
+        boundary.subject="HEAD".into();
+        boundary.author=String::new();
+        boundary.labels=vec!["ΟΣ".into(),"中文".into()];
+        let mut budget=4096;
+        let packed=NormalizedCommitSearch::bounded(&boundary,&mut budget).unwrap();
+        for raw in ["tailhead","headος","ος中文","tail head","ΟΣ 中文","sha:tail","message:HEAD","author:","message:ος","commit:中文"] {
+            let query=GitGraphSearch::parse(raw);
+            assert_eq!(packed.matches(&query),query.commit(&boundary),"{raw}");
+        }
     }
 
     #[test]
