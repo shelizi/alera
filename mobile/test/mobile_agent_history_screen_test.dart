@@ -16,8 +16,8 @@ import 'support/fake_terminal_client.dart';
 
 class _HistoryClient extends FakeTerminalClient
     implements MobileAgentHistoryClient, MobileAgentHistoryRecoveryClient {
-  bool allowed = false;
-  bool resumeAllowed = false;
+  bool allowed = true;
+  bool resumeAllowed = true;
   bool found = false;
   bool failFirst = false;
   final resumeRequests = <MobileHistoryResumeRequest>[];
@@ -89,20 +89,18 @@ class _HistoryClient extends FakeTerminalClient
       );
 
   @override
-  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId) async =>
+  Future<MobileHistoryAccess> loadHistoryAccess(String? workspaceId) async =>
       MobileHistoryAccess(
         workspaceId: workspaceId,
         deviceId: 'phone',
         enabled: allowed,
         resumeEnabled: resumeAllowed,
-        expiresAt: allowed
-            ? DateTime.now().add(const Duration(hours: 1))
-            : null,
+        pairedDevice: true,
       );
 
   @override
   Future<MobileHistorySearchResult> searchAgentHistory({
-    required String workspaceId,
+    String? workspaceId,
     required String text,
     String? provider,
   }) async {
@@ -140,7 +138,7 @@ class _HistoryClient extends FakeTerminalClient
 
 void main() {
   testWidgets(
-    'recovery separately authorizes resume and retries identical mutation after lookup',
+    'paired device can resume and retries identical mutation after lookup',
     (tester) async {
       final client = _HistoryClient()
         ..allowed = true
@@ -160,10 +158,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Resume exact session'), findsNothing);
-      client.resumeAllowed = true;
-      await tester.tap(find.byTooltip('Locate existing Tab'));
-      await tester.pumpAndSettle();
+      expect(find.text('Resume exact session'), findsOneWidget);
       await tester.tap(find.text('Resume exact session'));
       await tester.pumpAndSettle();
       expect(client.resumeRequests, isEmpty);
@@ -190,7 +185,7 @@ void main() {
   );
 
   testWidgets(
-    'history requires local grant and explicit consent, then opens read-only pages',
+    'paired history searches all workspaces and directly opens read-only pages',
     (tester) async {
       final client = _HistoryClient();
       addTearDown(client.dispose);
@@ -205,31 +200,19 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Select Workspace'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Project / Main').last);
-      await tester.pumpAndSettle();
-      expect(find.text('Search history'), findsNothing);
-      expect(find.text('Device ID: phone\nWorkspace ID: ws'), findsOneWidget);
-      client.allowed = true;
-      await tester.tap(find.byTooltip('Refresh history access'));
-      await tester.pumpAndSettle();
+      expect(find.text('All workspaces'), findsOneWidget);
+      expect(find.text('Search history'), findsOneWidget);
       await tester.enterText(find.byType(TextField).last, 'repair');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Search history'));
       await tester.pumpAndSettle();
-      expect(client.calls.where((call) => call.startsWith('search ')), isEmpty);
-      await tester.tap(find.text('Search').last);
-      await tester.pumpAndSettle();
-      expect(client.calls, contains('search ws repair null'));
+      expect(client.calls, contains('search null repair null'));
       await tester.tap(find.text('Runtime fix'));
       await tester.pumpAndSettle();
       expect(
         client.calls.where((call) => call.startsWith('preview ')),
-        isEmpty,
+        hasLength(1),
       );
-      await tester.tap(find.text('Preview').last);
-      await tester.pumpAndSettle();
       expect(find.text('Latest answer'), findsOneWidget);
       await tester.tap(find.text('Load older messages'));
       await tester.pumpAndSettle();

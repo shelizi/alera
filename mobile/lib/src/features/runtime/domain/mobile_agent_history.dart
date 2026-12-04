@@ -3,27 +3,31 @@ import 'dart:math';
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
 class const MobileHistoryAccess({
-  required final String workspaceId,
+  final String? workspaceId,
   required final String deviceId,
   required final bool enabled,
   final DateTime? expiresAt,
   final bool resumeEnabled = false,
+  final bool pairedDevice = false,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final enabled = json['enabled'];
     final expiresAt = DateTime.tryParse(json.optionalString('expiresAt') ?? '');
-    if (enabled is! bool || (enabled && expiresAt == null)) {
+    final pairedDevice = json['authorization'] == 'pairedDevice';
+    if (enabled is! bool || (enabled && !pairedDevice && expiresAt == null)) {
       throw const FormatException('Invalid mobile history access response.');
     }
     return MobileHistoryAccess(
-      workspaceId: json.requiredString('workspaceId'),
+      workspaceId: json.optionalString('workspaceId'),
+      pairedDevice: pairedDevice,
       deviceId: json.requiredString('deviceId'),
       enabled: enabled,
       expiresAt: expiresAt,
       resumeEnabled: enabled && json['resumeEnabled'] == true,
     );
   }
-  bool get usable => enabled && expiresAt?.isAfter(DateTime.now()) == true;
+  bool get usable =>
+      enabled && (pairedDevice || expiresAt?.isAfter(DateTime.now()) == true);
 }
 
 class const MobileHistorySource({
@@ -165,7 +169,7 @@ class const MobileHistoryHit({
 }
 
 class const MobileHistorySearchResult({
-  required final String workspaceId,
+  final String? workspaceId,
   required final List<MobileHistoryHit> items,
   final bool scanTruncated = false,
 }) {
@@ -175,12 +179,13 @@ class const MobileHistorySearchResult({
         json.objectList('items').length > 100) {
       throw const FormatException('Invalid read-only history result.');
     }
-    final workspaceId = json.requiredString('workspaceId');
+    final workspaceId = json.optionalString('workspaceId');
     final items = <MobileHistoryHit>[
       for (final item in json.objectList('items'))
         MobileHistoryHit.fromJson(asJsonMap(item)),
     ];
-    if (items.any((item) => item.source.workspaceId != workspaceId)) {
+    if (workspaceId != null &&
+        items.any((item) => item.source.workspaceId != workspaceId)) {
       throw StateError('History result escaped its workspace scope.');
     }
     return MobileHistorySearchResult(

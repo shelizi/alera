@@ -158,12 +158,16 @@ async fn verify_native_source(
     store: &RuntimeStore,
     target: &ExactResumeRequest,
 ) -> HostResult<VerifiedHistoryResume> {
+    verify_native_source_impl(store, target, true).await
+}
+
+async fn verify_native_source_impl(store: &RuntimeStore, target: &ExactResumeRequest, require_active: bool) -> HostResult<VerifiedHistoryResume> {
     let workspace = store
         .find_workspace(&target.workspace)
         .await
         .map_err(|error| HostError::state(error.to_string()))?
         .ok_or_else(|| HostError::state("Original registered Worktree is missing"))?;
-    if workspace.status != WorkspaceStatus::Active
+    if (require_active && workspace.status != WorkspaceStatus::Active)
         || workspace.project_id != target.project
         || workspace.instance_id.is_empty()
     {
@@ -505,16 +509,13 @@ fn mobile_history_owner(target: &ExactResumeRequest, opaque_account: &str) -> Va
 }
 
 pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
-    if payload["consentToReadMessages"] != true {
-        return Err(HostError::state("Explicit consent to preview historical messages is required"));
-    }
     let (target, opaque_account) = resolve_mobile_history_account(store, ExactResumeRequest::parse_source(payload)?).await?;
     let mut page_payload = payload.clone();
     // The existing bounded cursor parser requires a Tab id for resumed Tabs.
     // Preview instead uses the independently verified native source identity.
     page_payload["tabId"] = json!("preview-only");
     let (_, _, before, limit) = parse_messages_request(&page_payload)?;
-    let verified = verify_native_source(store, &target).await?;
+    let verified = verify_native_source_impl(store, &target, false).await?;
     let path = verified.source_file;
     let provider = target.provider.clone();
     let native = target.native_id.clone();
@@ -551,14 +552,13 @@ pub(super) async fn locate_mobile_history(store: &RuntimeStore, payload: &Value)
 
 impl ServerActor {
     pub(super) async fn resume_mobile_history(&mut self, client_id: u64, payload: &Value) -> HostResult<Value> {
-        use super::agent_session_history_requests::require_mobile_history_resume_grant;
-        let device = self.mobile_history_device(client_id)?;
+        let connection = self.mobile_history_connection(client_id, "mobile.agentHistory.resume")?;
         let target = ExactResumeRequest::parse(payload)?;
-        let grant = require_mobile_history_resume_grant(&self.runtime_store, &device, &target.workspace).await?;
+        let identity = connection.current_identity(&self.runtime_store).await?;
         let (target, opaque_account) = resolve_mobile_history_account(&self.runtime_store, target).await?;
         let verified = verify_native_source(&self.runtime_store, &target).await?;
-        if require_mobile_history_resume_grant(&self.runtime_store, &device, &target.workspace).await? != grant {
-            return Err(HostError::unauthorized("Mobile history resume authorization changed"));
+        if connection.current_identity(&self.runtime_store).await? != identity {
+            return Err(HostError::unauthorized("Mobile device authorization changed"));
         }
         let result = self.launch_agent_profile_with_verified_history(client_id, &json!({
             "workspaceId":target.workspace,"profileId":target.profile,
@@ -1017,8 +1017,8 @@ mod tests {
         wrong["accountId"]=json!(account_id);
         assert!(preview_mobile_history(&store,&wrong).await.is_err());
         wrong=preview.clone();
-        wrong["consentToReadMessages"]=json!(false);
-        assert!(preview_mobile_history(&store,&wrong).await.is_err());
+        wrong.as_object_mut().unwrap().remove("consentToReadMessages");
+        assert!(preview_mobile_history(&store,&wrong).await.is_ok());
         assert_eq!(proof.account_id, account_id);
         assert_eq!(
             proof.config_directory,

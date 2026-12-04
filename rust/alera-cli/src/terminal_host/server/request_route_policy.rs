@@ -310,9 +310,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.agentContext.summarize"
         | "mobile.agentHistory.resume" => MOBILE_CONFLICT,
         "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
-        "agentHistory.mobileAccess.set" => LOCAL,
 
-        // Private opt-in transcript metadata is never exposed to remote/mobile.
+        // Desktop-local routes remain local; authenticated mobile uses its
+        // dedicated, redacted history projection.
         "agentHistory.search" => local_deferred(DeferredReadRoute::AgentHistorySearch),
         "agentHistory.clear" => local_deferred(DeferredReadRoute::AgentHistoryClear),
         "agentHistory.locateExact" => LOCAL,

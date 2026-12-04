@@ -50,7 +50,8 @@ mixin MobileRuntimeWorkspaceClient
 
   @override
   bool get supportsAgentHistory =>
-      runtimeCapabilities.contains(mobileAgentHistoryCapability);
+      runtimeCapabilities.contains(mobileAgentHistoryCapability) &&
+      runtimeCapabilities.contains(mobileAgentHistoryGlobalCapability);
 
   @override
   bool get supportsAgentHistoryRecovery =>
@@ -115,11 +116,11 @@ mixin MobileRuntimeWorkspaceClient
   }
 
   @override
-  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId) async {
+  Future<MobileHistoryAccess> loadHistoryAccess(String? workspaceId) async {
     _requireHistorySupport();
     final result = MobileHistoryAccess.fromJson(
       await requestMap('mobile.agentHistory.access', {
-        'workspaceId': workspaceId,
+        'workspaceId': ?workspaceId,
       }),
     );
     if (result.workspaceId != workspaceId) {
@@ -130,12 +131,12 @@ mixin MobileRuntimeWorkspaceClient
 
   @override
   Future<MobileHistorySearchResult> searchAgentHistory({
-    required String workspaceId,
+    String? workspaceId,
     required String text,
     String? provider,
   }) async {
     _requireHistorySupport();
-    if (workspaceId.trim().isEmpty ||
+    if ((workspaceId != null && workspaceId.trim().isEmpty) ||
         text.trim().isEmpty ||
         text.runes.length > 256 ||
         (provider != null && !const {'claude', 'codex'}.contains(provider))) {
@@ -143,11 +144,10 @@ mixin MobileRuntimeWorkspaceClient
     }
     final result = MobileHistorySearchResult.fromJson(
       await requestMap('mobile.agentHistory.search', {
-        'workspaceId': workspaceId,
+        'workspaceId': ?workspaceId,
         'text': text,
         'provider': ?provider,
-        'consentToIndexUserText': true,
-        'maxResults': 30,
+        'maxResults': 100,
       }, const Duration(seconds: 45)),
     );
     if (result.workspaceId != workspaceId ||
@@ -171,7 +171,6 @@ mixin MobileRuntimeWorkspaceClient
       await requestMap('mobile.agentHistory.preview', {
         ...source.toJson(),
         'before': ?before,
-        'consentToReadMessages': true,
         'maxMessages': 30,
       }, const Duration(seconds: 45)),
     );

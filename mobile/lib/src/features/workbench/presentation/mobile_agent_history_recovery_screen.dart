@@ -32,32 +32,11 @@ class _MobileAgentHistoryRecoveryScreenState
   String? _profileId;
   String? _notice;
   bool _busy = true;
-  Timer? _expiry;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
-  }
-
-  @override
-  void dispose() {
-    _expiry?.cancel();
-    super.dispose();
-  }
-
-  void _scheduleExpiry(MobileHistoryAccess access) {
-    _expiry?.cancel();
-    if (!access.usable) return;
-    _expiry = Timer(access.expiresAt!.difference(DateTime.now()), () {
-      if (!mounted) return;
-      setState(() {
-        _access = null;
-        _location = null;
-        _profiles = [];
-        _notice = 'Authorization expired. Renew it on the Host.';
-      });
-    });
   }
 
   Future<void> _refresh() async {
@@ -81,7 +60,6 @@ class _MobileAgentHistoryRecoveryScreenState
           .loadHistoryAccess(widget.source.workspaceId);
       if (!mounted) return;
       setState(() => _access = access);
-      _scheduleExpiry(access);
       if (!access.usable) return;
       final location = await (client as MobileAgentHistoryRecoveryClient)
           .locateAgentHistory(widget.source);
@@ -242,7 +220,7 @@ class _MobileAgentHistoryRecoveryScreenState
               const Text('No verified existing Tab found.'),
               if (!allowed)
                 const Text(
-                  'Resume is disabled. The Host must explicitly grant --enable --allow-resume for this device and workspace.',
+                  'Resume is unavailable for the current Host connection.',
                 ),
               if (allowed && _pending == null) ...[
                 AleraDropdownField<String>(
@@ -275,7 +253,9 @@ class _MobileAgentHistoryRecoveryScreenState
                 ),
             ],
             if (access != null && !access.usable)
-              const Text('History access disabled or expired.'),
+              const Text(
+                'History access unavailable. Check the Host connection.',
+              ),
           ],
         ),
       ),

@@ -75,19 +75,20 @@ void main() {
               if (type == 'mobile.hello')
                 'runtimeCapabilities': [
                   if (advertised) mobileAgentHistoryCapability,
+                  if (advertised) mobileAgentHistoryGlobalCapability,
                   if (advertised) mobileAgentHistoryRecoveryCapability,
                 ]
               else if (type == 'mobile.agentHistory.access') ...{
-                'workspaceId': wrongScope ? 'other' : 'ws',
+                'workspaceId': wrongScope
+                    ? 'other'
+                    : (msg['payload'] as Map)['workspaceId'],
                 'deviceId': 'phone',
                 'enabled': true,
                 'resumeEnabled': true,
-                'expiresAt': DateTime.now()
-                    .add(const Duration(hours: 1))
-                    .toUtc()
-                    .toIso8601String(),
+                'expiresAt': null,
+                'authorization': 'pairedDevice',
               } else if (type == 'mobile.agentHistory.search') ...{
-                'workspaceId': 'ws',
+                'workspaceId': (msg['payload'] as Map)['workspaceId'],
                 'readOnly': true,
                 'scanTruncated': true,
                 'items': [
@@ -176,6 +177,15 @@ void main() {
         wrongScope = false;
         expect((await client.loadHistoryAccess('ws')).usable, true);
         expect(requests.last['payload'], {'workspaceId': 'ws'});
+        final globalAccess = await client.loadHistoryAccess(null);
+        expect(globalAccess.usable, true);
+        expect(globalAccess.expiresAt, isNull);
+        expect(globalAccess.resumeEnabled, true);
+        expect(requests.last['payload'], isEmpty);
+        final global = await client.searchAgentHistory(text: 'repair');
+        expect(global.workspaceId, isNull);
+        expect(global.items.single.source.workspaceId, 'ws');
+        expect(requests.last['payload'], {'text': 'repair', 'maxResults': 100});
         wrongScope = true;
         await expectLater(
           client.searchAgentHistory(
@@ -197,8 +207,7 @@ void main() {
           'workspaceId': 'ws',
           'text': 'repair',
           'provider': 'codex',
-          'consentToIndexUserText': true,
-          'maxResults': 30,
+          'maxResults': 100,
         });
         wrongScope = true;
         await expectLater(
@@ -218,7 +227,6 @@ void main() {
         expect(requests.last['payload'], {
           ..._source.toJson(),
           'before': 100,
-          'consentToReadMessages': true,
           'maxMessages': 30,
         });
       },

@@ -42,6 +42,7 @@ const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
 const String mobileAgentContextCapability = 'mobileAgentContextV1';
 const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
+const String mobileAgentHistoryGlobalCapability = 'mobileAgentHistoryGlobalV1';
 const String mobileAgentHistoryRecoveryCapability =
     'mobileAgentHistoryRecoveryV1';
 
@@ -55,9 +56,9 @@ abstract interface class MobileAgentHistoryRecoveryClient {
 
 abstract interface class MobileAgentHistoryClient {
   bool get supportsAgentHistory;
-  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId);
+  Future<MobileHistoryAccess> loadHistoryAccess(String? workspaceId);
   Future<MobileHistorySearchResult> searchAgentHistory({
-    required String workspaceId,
+    String? workspaceId,
     required String text,
     String? provider,
   });

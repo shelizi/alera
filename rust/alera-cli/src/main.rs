@@ -211,7 +211,6 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
             | TerminalAction::Resize(_)
             | TerminalAction::ControlAgentVerified(_)
             | TerminalAction::CloseVerified(_)
-            | TerminalAction::HistoryMobileAccess(_)
             | TerminalAction::HistorySearch(_)
             | TerminalAction::HistoryResume(_)
             | TerminalAction::HistoryLocate(_)
@@ -488,15 +487,6 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
                     print_value(&json!({"closed": true}), command.output.json, "Host tab closed");
                     0
                 }
-                Err(error) => print_error(error),
-            }
-        }
-        TerminalAction::HistoryMobileAccess(args) => {
-            let mut payload = json!({"deviceId":args.device_id,"workspaceId":args.workspace_id});
-            if args.enable || args.disable { payload["enabled"] = json!(args.enable); }
-            if args.allow_resume { payload["allowResume"] = json!(true); }
-            match client.request_value("agentHistory.mobileAccess.set", &payload).await {
-                Ok(value) => { print_value(&value, command.output.json, "Mobile history access"); 0 }
                 Err(error) => print_error(error),
             }
         }
