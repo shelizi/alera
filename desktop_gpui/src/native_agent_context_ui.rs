@@ -92,37 +92,51 @@ pub(super) fn panel(
     feedback: Option<&str>,
     cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
-    let body =
-        div()
-            .id("agent-context-overview-scroll")
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_y_scroll()
-            .px_3()
-            .py_3()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Agent Context"),
-            )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(
-                "AI summaries take precedence. Original replies are shown when no summary is available. Reports are not independently verified.",
-            ));
+    // Feedback belongs to the panel rather than a scrolled-away report card.
+    let panel = div()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .pt_3()
+                .pb_2()
+                .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Agent Context"))
+                .when_some(feedback.filter(|_| context.is_some()).map(str::to_owned), |header, message| {
+                    header.child(
+                        div().id("agent-context-feedback")
+                            .min_w_0().max_h(px(72.)).overflow_y_scroll()
+                            .rounded_sm().bg(rgb(ELEVATED)).px_2().py_1()
+                            .text_xs().text_color(rgb(MUTED)).child(message),
+                    )
+                }),
+        );
+    let body = div()
+        .id("agent-context-overview-scroll")
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .overflow_y_scroll()
+        .px_3()
+        .pb_3()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(div().text_xs().text_color(rgb(MUTED)).child(
+            "AI summaries are preferred when available. Reports are not independently verified.",
+        ));
 
     let Some(context) = context else {
-        return body
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(MUTED))
-                    .child("Select a running Agent tab to see its overall task and timeline."),
-            )
-            .into_any_element();
+        return panel.child(body.child(
+            div().text_sm().text_color(rgb(MUTED))
+                .child("Select a running Agent tab to see its overall task and timeline."),
+        )).into_any_element();
     };
 
     let goal = if context.goal.is_empty() {
@@ -137,52 +151,49 @@ pub(super) fn panel(
     };
     let latest = context.timeline.iter().find(|event| event.kind == "report");
     let overall = if context.overall_summary.is_empty() {
-        div().text_xs().text_color(rgb(MUTED)).child("No cumulative summary yet. Generate from retained reports.").into_any_element()
+        div().text_xs().text_color(rgb(MUTED)).child("Generate a cumulative summary from retained reports.").into_any_element()
     } else {
         summary_text("overall".to_owned(), context.overall_summary.clone(), "summary", expanded, cx)
     };
-    let mut overall_body = div().flex().flex_col().gap_1().child(overall);
-    if latest.is_some() {
-        overall_body = overall_body.child(summary_action("overall", selection, None, !context.overall_summary.is_empty(), pending, cx));
-    }
+    let overall_action = latest.and_then(|_| summary_action(
+        "overall", selection, None, !context.overall_summary.is_empty(), pending, cx,
+    ));
     let latest_body = if context.progress.is_empty() {
         div().text_sm().child(progress).into_any_element()
     } else {
         summary_text("latest".to_owned(), progress, if context.is_summary { "summary" } else { "reply" }, expanded, cx)
     };
-    let mut latest_body = div().flex().flex_col().gap_1().child(latest_body);
-    if let Some(event) = latest {
-        latest_body = latest_body.child(summary_action("latest", selection, Some(&event.at), context.is_summary, pending, cx));
-    }
+    let latest_action = latest.and_then(|event| summary_action(
+        "latest", selection, Some(&event.at), context.is_summary, pending, cx,
+    ));
     let mut body = body
-        .child(section("OVERALL OBJECTIVE", summary_text("goal".to_owned(), goal, "objective", expanded, cx)))
-        .when(latest.is_some() || !context.overall_summary.is_empty(), |body| body.child(section("CUMULATIVE PROGRESS SUMMARY", overall_body.into_any_element())))
-        .child(section(if context.is_summary { "LATEST AGENT REPORT · AI SUMMARY" } else if context.has_report { "LATEST AGENT REPORT · ORIGINAL REPLY" } else { "LATEST AGENT REPORT" }, latest_body.into_any_element()))
-        .when_some(feedback.map(str::to_owned), |body, message| body.child(div().text_xs().text_color(rgb(MUTED)).child(message)))
-        .when(!context.is_summary || context.timeline.iter().any(|event| event.kind == "report" && !event.is_summary), |body| body.child(
-            div().text_xs().text_color(rgb(MUTED)).child("Enable automatic summaries in Settings → AI Assist → Agent Work Report → Auto-Summarize Agent Work Reports. Generated summaries appear automatically."),
+        .child(section("Overall objective", summary_text("goal".to_owned(), goal, "objective", expanded, cx), None))
+        .when(latest.is_some() || !context.overall_summary.is_empty(), |body| body.child(
+            section("Cumulative progress summary", overall, overall_action),
         ))
-        .child(
-            div()
-                .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("TIMELINE · NEWEST FIRST"),
-        );
+        .child(section(
+            if context.is_summary { "Latest report · AI summary" } else if context.has_report { "Latest report · Original reply" } else { "Latest report" },
+            latest_body, latest_action,
+        ))
+        .when(!context.is_summary || context.timeline.iter().any(|event| event.kind == "report" && !event.is_summary), |body| body.child(
+            div().text_xs().text_color(rgb(MUTED)).child("Auto-summarize: Settings → AI Assist → Agent Work Report."),
+        ))
+        .child(div().pt_1().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child("Timeline · Newest first"));
     if context.timeline.is_empty() {
-        body = body.child(
-            div()
-                .text_xs()
-                .text_color(rgb(MUTED))
-                .child("No meaningful updates yet."),
-        );
+        body = body.child(div().text_xs().text_color(rgb(MUTED)).child("No meaningful updates yet."));
     } else {
         for (index, event) in context.timeline.iter().enumerate() {
             let label = match event.kind.as_str() {
                 "goal" => "Goal",
                 "instruction" => "Follow-up instruction",
                 "report" if event.is_summary => "Agent report · AI summary",
-                "report" => "Agent report · original reply",
+                "report" => "Agent report · Original reply",
                 _ => "Update",
+            };
+            let action = if event.kind == "report" {
+                summary_action(&format!("event-{index}"), selection, Some(&event.at), event.is_summary, pending, cx)
+            } else {
+                None
             };
             body = body.child(
                 div()
@@ -195,24 +206,7 @@ pub(super) fn panel(
                     .bg(rgb(ELEVATED))
                     .px_2()
                     .py_2()
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(event.at.clone()),
-                            ),
-                    )
+                    .child(summary_header(label, Some(event.at.clone()), action))
                     .child(if event.kind == "report" {
                         if event.text.is_empty() {
                             div().text_xs().text_color(rgb(MUTED)).child("Report received · no summary").into_any_element()
@@ -221,12 +215,11 @@ pub(super) fn panel(
                         }
                     } else {
                         div().min_w_0().text_sm().child(event.text.clone()).into_any_element()
-                    })
-                    .when(event.kind == "report", |row| row.child(summary_action(&format!("event-{index}"), selection, Some(&event.at), event.is_summary, pending, cx))),
+                    }),
             );
         }
     }
-    body.into_any_element()
+    panel.child(body).into_any_element()
 }
 
 fn summary_action(
@@ -236,23 +229,23 @@ fn summary_action(
     exists: bool,
     pending: &HashSet<String>,
     cx: &mut Context<Workbench>,
-) -> gpui::AnyElement {
-    let Some(selection) = selection.filter(|identity| !identity.3.is_empty()).cloned() else {
-        return div().into_any_element();
-    };
+) -> Option<gpui::AnyElement> {
+    let selection = selection.filter(|identity| !identity.3.is_empty()).cloned()?;
     let report_at = report_at.map(str::to_owned);
     let key = report_at.clone().unwrap_or_else(|| "overall".into());
     let busy = pending.contains(&key);
-    native_components::compact_action(
-        format!("agent-context-generate-{id}"),
-        if exists { "Regenerate summary" } else { "Generate summary" },
-        !busy,
-    )
-        .loading(busy)
+    let label = if busy { "Submitting summary request…" } else if exists { "Regenerate summary" } else { "Generate summary" };
+    let action_icon = if exists { UiIcon::Refresh } else { UiIcon::Sparkles };
+    Some(Button::new(format!("agent-context-generate-{id}"))
+        .ghost().compact()
+        .w(px(28.)).h(px(28.)).p_0().flex_shrink_0()
+        .accessibility_label(label).tooltip(label)
+        .disabled(busy).loading(busy)
+        .child(icon(action_icon, 15., if busy || exists { MUTED } else { ACCENT }))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.generate_context_summary(selection.clone(), report_at.clone(), cx);
         }))
-        .into_any_element()
+        .into_any_element())
 }
 
 impl Workbench {
@@ -291,22 +284,34 @@ impl Workbench {
     }
 }
 
-fn section(title: &'static str, value: gpui::AnyElement) -> gpui::AnyElement {
+/// A compact header gives text the remaining width and reserves a fixed
+/// action target. The timestamp wraps independently of the report title.
+fn summary_header(
+    title: &str,
+    detail: Option<String>,
+    action: Option<gpui::AnyElement>,
+) -> gpui::AnyElement {
+    div().min_w_0().w_full().flex().items_center().gap_1()
+        .child(div().flex_1().min_w_0().flex().flex_col().gap_1()
+            .child(div().min_w_0().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(title.to_owned()))
+            .when_some(detail, |heading, value| heading.child(
+                div().min_w_0().text_xs().text_color(rgb(MUTED)).child(value),
+            )))
+        .when_some(action, |row, action| row.child(action))
+        .into_any_element()
+}
+
+fn section(title: &str, value: gpui::AnyElement, action: Option<gpui::AnyElement>) -> gpui::AnyElement {
     div()
         .min_w_0()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap_1()
         .rounded_md()
         .bg(rgb(ELEVATED))
-        .px_3()
+        .px_2()
         .py_2()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(title),
-        )
+        .child(summary_header(title, None, action))
         .child(value)
         .into_any_element()
 }
@@ -332,7 +337,7 @@ fn summary_text(
         .child(div().min_w_0().text_sm().child(text));
     if long {
         body = body.child(
-            native_components::compact_action(
+            div().flex().items_center().child(native_components::compact_action(
                 format!("agent-context-toggle-{id}"),
                 format!("{} {label}", if open { "Collapse" } else { "Expand" }),
                 true,
@@ -346,7 +351,7 @@ fn summary_text(
                         this.agent_context_expanded.insert(key.clone());
                     }
                     cx.notify();
-                })),
+                }))),
         );
     }
     body.into_any_element()
