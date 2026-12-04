@@ -251,6 +251,9 @@ impl ServerActor {
                     TerminalDeferredOperation::InterruptVerified => {
                         self.queue_verified_agent_interrupt(client_id, request_id, payload)?
                     }
+                    TerminalDeferredOperation::MobileInterruptVerified => {
+                        self.queue_mobile_verified_agent_interrupt(client_id, request_id, payload)?
+                    }
                     TerminalDeferredOperation::WriteObserved => {
                         self.queue_observed_terminal_input(client_id, request_id, payload)?
                     }

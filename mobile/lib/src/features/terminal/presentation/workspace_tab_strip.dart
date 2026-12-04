@@ -25,7 +25,10 @@ class const _TabStrip({
                 bottom: AleraTokens.spaceXs,
               ),
               children: <Widget>[
-                for (final tab in tabs) ...<Widget>[
+                for (final tab in [
+                  ...tabs.where((tab) => tab.isPinned),
+                  ...tabs.where((tab) => !tab.isPinned),
+                ]) ...<Widget>[
                   _TabChip(
                     tab: tab,
                     selected: tab.id == selectedTabId,
@@ -134,6 +137,13 @@ class const _TabChip({
           child: Row(
             mainAxisSize: .min,
             children: [
+              if (tab.isPinned) ...[
+                const Tooltip(
+                  message: 'Pinned Tab',
+                  child: Icon(Icons.push_pin, size: AleraTokens.iconSm),
+                ),
+                const SizedBox(width: AleraTokens.space4),
+              ],
               Flexible(
                 child: Text(
                   tab.displayTitle,

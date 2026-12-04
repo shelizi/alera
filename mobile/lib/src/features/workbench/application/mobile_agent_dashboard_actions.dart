@@ -48,6 +48,34 @@ Future<void> closeDashboardAgent({
   await (workspaceClient as MobileObservedTabRemoval).removeObservedTab(tab);
 }
 
+/// Do not attach a view, send arbitrary bytes, or close the Terminal.
+Future<void> interruptDashboardAgent({
+  required MobileTerminalClient terminalClient,
+  required AgentPresenceSummary presence,
+}) async {
+  if (terminalClient is! MobileVerifiedAgentInterruptClient ||
+      !(terminalClient as MobileVerifiedAgentInterruptClient)
+          .supportsVerifiedAgentInterrupt) {
+    throw UnsupportedError(
+      'Update the paired Host for verified Agent interrupts.',
+    );
+  }
+  if (!presence.canInterrupt) {
+    throw StateError('Refresh the active Agent before interrupting.');
+  }
+  final tab = requireDashboardAgentTab(
+    await terminalClient.listTabs(presence.workspaceId),
+    presence,
+  );
+  if (tab.hasTransferEvidence) {
+    throw StateError(
+      'Open the moved Terminal to interrupt it from its original view.',
+    );
+  }
+  await (terminalClient as MobileVerifiedAgentInterruptClient)
+      .interruptObservedAgent(presence);
+}
+
 /// An immutable launch request owns a single idempotency identity. Retries
 /// must use this exact request rather than minting a second Agent.
 class const DashboardAgentLaunchRequest({

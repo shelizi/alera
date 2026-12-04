@@ -20,7 +20,10 @@ const Duration _managedWorkspaceCreateTimeout = Duration(minutes: 30);
 const Duration _managedWorkspaceRemoveTimeout = Duration(minutes: 10);
 
 mixin MobileRuntimeWorkspaceClient
-    implements MobileObservedTabRemoval, MobileObservedViewLeaseTabRemoval {
+    implements
+        MobileObservedTabRemoval,
+        MobileObservedViewLeaseTabRemoval,
+        MobileObservedTabPinClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -66,6 +69,41 @@ mixin MobileRuntimeWorkspaceClient
 
   bool get supportsSpeechMessageProcessing =>
       runtimeCapabilities.contains(aiAssistSpeechMessageCapability);
+
+  @override
+  bool get supportsTabPin =>
+      runtimeCapabilities.contains(mobileTabPinCapability);
+
+  @override
+  Future<void> setObservedTabPinned(
+    WorkspaceTabSummary tab,
+    bool pinned,
+  ) async {
+    if (!supportsTabPin) {
+      throw UnsupportedError('Update the Host for shared Terminal pins.');
+    }
+    if (!tab.canPin) {
+      throw StateError('Refresh the observed Terminal before pinning.');
+    }
+    final result = WorkspaceTabSummary.fromJson(
+      await requestMap('mobile.tab.pin.cas', {
+        'workspaceId': tab.workspaceId,
+        'id': tab.id,
+        'expectedUpdatedAt': tab.updatedAtRevision,
+        'expectedPinned': tab.isPinned,
+        'expectedTerminalSessionId': tab.payload['terminalSessionId'],
+        'pinned': pinned,
+      }),
+    );
+    if (result.id != tab.id ||
+        result.workspaceId != tab.workspaceId ||
+        !result.isTerminal ||
+        result.terminalSessionId != tab.terminalSessionId ||
+        !result.canPin ||
+        result.isPinned != pinned) {
+      throw StateError('Host did not confirm the observed Terminal pin.');
+    }
+  }
 
   Future<void> setWorkspacePinned(String workspaceId, bool isPinned) async {
     await request('workspace.setPinned', <String, Object?>{

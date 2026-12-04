@@ -42,6 +42,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   String? _selectedTabId;
   String? _requiredInitialSessionId;
   bool _creating = false;
+  bool _pinning = false;
 
   @override
   void initState() {
@@ -122,6 +123,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     WorkspaceTabSummary tab, {
     required bool canRename,
     required bool canGenerateTitle,
+    required bool canPin,
   }) async {
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -129,6 +131,15 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         child: Column(
           mainAxisSize: .min,
           children: <Widget>[
+            if (canPin && tab.canPin)
+              ListTile(
+                leading: Icon(
+                  tab.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                ),
+                title: Text(tab.isPinned ? 'Unpin Tab' : 'Pin Tab'),
+                enabled: !_pinning,
+                onTap: () => Navigator.of(context).pop('pin'),
+              ),
             if (canRename)
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
@@ -177,6 +188,37 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
             SnackBar(content: Text('Could not generate title: $error')),
           );
         }
+      }
+    }
+    if (action == 'pin' && !_pinning) {
+      // Preserve the currently visible Tab even when the pinned-first strip
+      // changes ordering. No PTY detach or replacement is required.
+      final currentTabs = ref
+          .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
+          .value;
+      final currentTab = currentTabs == null ? null : _selectedTab(currentTabs);
+      setState(() {
+        _pinning = true;
+        if (currentTab != null) _selectedTabId = currentTab.id;
+      });
+      try {
+        await ref
+            .read(
+              tabsControllerProvider(
+                widget.hostId,
+                widget.workspace.id,
+              ).notifier,
+            )
+            .setPinned(tab, !tab.isPinned);
+      } on Object catch (error, stackTrace) {
+        _logger.warning('Could not change Terminal pin.', error, stackTrace);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not confirm pin: $error')),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _pinning = false);
       }
     }
     if (action == 'rename') await _renameTab(tab);
@@ -230,6 +272,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     final canGenerateTitle =
         titleClient is MobileAgentTitleClient &&
         (titleClient as MobileAgentTitleClient).supportsAgentTitles;
+    final canPin =
+        titleClient is MobileObservedTabPinClient &&
+        (titleClient as MobileObservedTabPinClient).supportsTabPin;
     final canRename =
         ref
             .watch(workspaceClientProvider(widget.hostId))
@@ -300,6 +345,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
                     tab,
                     canRename: canRename,
                     canGenerateTitle: canGenerateTitle,
+                    canPin: canPin,
                   ),
                   onNewTab: (action) => unawaited(_createTabOfKind(action)),
                 ),

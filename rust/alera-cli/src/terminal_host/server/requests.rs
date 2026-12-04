@@ -402,6 +402,7 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 Ok(json!({}))
             }
+            "mobile.agent.interruptVerified" => Err(HostError::state("Mobile interrupt was not queued.")),
             "terminal.externalAttach.inspect" => self.inspect_external_attach(payload).await,
             "terminal.read" | "terminal.externalAttach.read" => {
                 self.require_auth(client_id)?;
@@ -1152,7 +1153,7 @@ impl ServerActor {
                 self.broadcast_workspace_tabs_changed(Some(&tab.workspace_id));
                 Ok(tab_title_summary(&tab))
             }
-            "tab.pin.cas" => {
+            "tab.pin.cas" | "mobile.tab.pin.cas" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
                 // Require an explicit session guard, including null for
@@ -1162,6 +1163,14 @@ impl ServerActor {
                 }
                 let request: TabPinCasRequest = parse_payload(payload)?;
                 let workspace_id = request.workspace_id.clone();
+                if request_type == "mobile.tab.pin.cas" {
+                    let observed = WorkspaceTabStoreHandler::new(&self.runtime_store)
+                        .find(&request.id).await?;
+                    if !observed.is_some_and(|tab| tab.kind == "terminal" && tab.workspace_id == workspace_id)
+                        || !request.expected_terminal_session_id.as_deref().is_some_and(|id| !id.is_empty()) {
+                        return Err(HostError::state("Mobile pin requires the observed Terminal Tab and session."));
+                    }
+                }
                 let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
                     .set_pin(request)
                     .await?;

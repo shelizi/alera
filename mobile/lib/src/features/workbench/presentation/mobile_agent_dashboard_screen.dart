@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard_actions.dart';
@@ -123,6 +124,55 @@ class _MobileAgentDashboardScreenState
       }
     } finally {
       if (mounted) setState(() => _mutating = false);
+    }
+  }
+
+  Future<void> _interruptAgent(MobileAgentDashboardEntry entry) async {
+    if (_mutating || _opening) return;
+    setState(() => _mutating = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => AleraConfirmDialog(
+          title: 'Interrupt Agent',
+          message:
+              'Interrupt the current task of ${entry.agentName} in ${entry.workspace.name}? The Terminal stays open.',
+          confirmLabel: 'Interrupt',
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final terminal = await ref.read(
+        terminalClientProvider(widget.hostId).future,
+      );
+      if (!mounted) return;
+      await interruptDashboardAgent(
+        terminalClient: terminal,
+        presence: entry.presence,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Interrupt sent. Waiting for Agent status.'),
+          ),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Could not interrupt dashboard agent.',
+        error,
+        stackTrace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Interrupt not confirmed: $error')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(widget.hostId));
+        setState(() => _mutating = false);
+      }
     }
   }
 
@@ -260,6 +310,14 @@ class _MobileAgentDashboardScreenState
         .watch(workspaceClientProvider(widget.hostId))
         .asData
         ?.value;
+    final terminal = ref
+        .watch(terminalClientProvider(widget.hostId))
+        .asData
+        ?.value;
+    final canInterrupt =
+        terminal is MobileVerifiedAgentInterruptClient &&
+        (terminal as MobileVerifiedAgentInterruptClient)
+            .supportsVerifiedAgentInterrupt;
     final canLaunch =
         client?.supportsWorkspaceMutations == true &&
         client?.supportsIdempotentAgentProfileLaunch == true &&
@@ -394,6 +452,12 @@ class _MobileAgentDashboardScreenState
                                 entry: entry,
                                 onTap: () => _openAgent(entry),
                                 onContext: () => _showContext(entry),
+                                onInterrupt:
+                                    canInterrupt &&
+                                        entry.presence.canInterrupt &&
+                                        !_mutating
+                                    ? () => _interruptAgent(entry)
+                                    : null,
                                 onClose: value.supportsMutations && !_mutating
                                     ? () => _closeAgent(entry)
                                     : null,
@@ -429,6 +493,7 @@ class const _AgentDashboardTile({
   required final VoidCallback onTap,
   required final VoidCallback onContext,
   final VoidCallback? onClose,
+  final VoidCallback? onInterrupt,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -480,6 +545,8 @@ class const _AgentDashboardTile({
                 onTap();
               case 'context':
                 onContext();
+              case 'interrupt':
+                onInterrupt?.call();
               case 'close':
                 onClose?.call();
             }
@@ -487,6 +554,11 @@ class const _AgentDashboardTile({
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'open', child: Text('Open Terminal')),
             const PopupMenuItem(value: 'context', child: Text('View Context')),
+            if (onInterrupt != null)
+              const PopupMenuItem(
+                value: 'interrupt',
+                child: Text('Interrupt Agent'),
+              ),
             PopupMenuItem(
               value: 'close',
               enabled: onClose != null,

@@ -12,6 +12,7 @@ use crate::terminal_host::ai_assist_capabilities::{
 };
 use crate::terminal_host::ai_dictation_capabilities::RUNTIME_HOST_REMOTE_AI_DICTATION_CAPABILITY;
 use crate::terminal_host::protocol::{
+    RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY, RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY,
     RUNTIME_HOST_AGENT_PROFILE_PROMPT_LAUNCH_CAPABILITY, RUNTIME_HOST_AGENT_PROFILES_CAPABILITY,
     RUNTIME_HOST_AGENT_QUOTA_CLAUDE_TUI_CAPABILITY, RUNTIME_HOST_AGENT_STATUS_CAPABILITY,
     RUNTIME_HOST_AI_DICTATION_BACKENDS_CAPABILITY, RUNTIME_HOST_AI_DICTATION_CAPABILITY,
@@ -95,6 +96,8 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY,
+    RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY,
+    RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY,
     RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY,
@@ -209,6 +212,18 @@ mod mobile_codex_file_surface_tests {
             "gitFavorites.casForDirectory", "gitFavorites.seedClassic", "gitFavorites.seedNative",
             "workspace.switchBranch"] {
             assert!(!mobile_request_allowed(local), "{local}");
+        }
+    }
+
+    #[test]
+    fn mobile_tab_pin_and_interrupt_have_narrow_dedicated_routes() {
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.tab.pin.cas"));
+        assert!(mobile_request_allowed("mobile.agent.interruptVerified"));
+        for verb in ["tab.pin.cas", "tab.upsert", "agent.interruptVerified",
+            "agent.writeVerified", "agent.terminateVerified"] {
+            assert!(!mobile_request_allowed(verb), "{verb}");
         }
     }
 

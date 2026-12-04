@@ -81,6 +81,34 @@ impl ServerActor {
         Ok(true)
     }
 
+    /// A paired phone can only send the Host-selected interrupt to the exact
+    /// observed active Agent. Keep the desktop write/terminate verbs private.
+    pub(super) fn queue_mobile_verified_agent_interrupt(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<bool> {
+        let session_id = self.require_session(payload)?;
+        let provider = self.verify_global_agent_control_target(&session_id, payload)?;
+        let presence = self.agent_presence.get(&session_id).ok_or_else(|| {
+            HostError::state("Agent presence changed. Refresh before interrupting.")
+        })?;
+        let expected_revision = payload.get("expectedStateStartedAt")
+            .and_then(Value::as_str)
+            .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+            .map(|value| value.with_timezone(&chrono::Utc));
+        if payload.get("expectedAgentType").and_then(Value::as_str) != Some(provider)
+            || payload.get("expectedState").and_then(Value::as_str) != Some(presence.state.as_str())
+            || expected_revision != Some(presence.state_started_at)
+            || presence.state.accepts_injection()
+            || presence.interrupted == Some(true)
+        {
+            return Err(HostError::state("Agent state changed. Refresh before interrupting."));
+        }
+        self.queue_verified_agent_interrupt(client_id, request_id, payload)
+    }
+
     /// Native stream operations are bound to the original live view lease,
     /// including when the tab has moved between worktrees.
     pub(super) fn require_observed_terminal_owner(

@@ -15,7 +15,18 @@ const presence = AgentPresenceSummary(
 );
 
 class _ObservedClient extends FakeTerminalClient
-    implements MobileObservedTerminalTermination, MobileObservedTabRemoval {
+    implements
+        MobileObservedTerminalTermination,
+        MobileObservedTabRemoval,
+        MobileVerifiedAgentInterruptClient {
+  @override
+  bool supportsVerifiedAgentInterrupt = true;
+
+  @override
+  Future<void> interruptObservedAgent(AgentPresenceSummary status) async {
+    calls.add('interrupt-observed ${status.tabId}');
+  }
+
   bool failTermination = false;
 
   @override
@@ -30,7 +41,73 @@ class _ObservedClient extends FakeTerminalClient
   }
 }
 
+const activePresence = AgentPresenceSummary(
+  terminalSessionId: 'session-tab-1',
+  workspaceId: 'workspace-1',
+  tabId: 'tab-1',
+  agentType: 'codex',
+  state: 'working',
+  stateStartedAtRevision: '2026-12-04T01:02:03.123456789Z',
+);
+
 void main() {
+  test(
+    'interrupt verifies owner and does not close or attach Terminal',
+    () async {
+      final client = _ObservedClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Codex')];
+      addTearDown(client.dispose);
+      await interruptDashboardAgent(
+        terminalClient: client,
+        presence: activePresence,
+      );
+      expect(client.calls, [
+        'listTabs workspace-1',
+        'interrupt-observed tab-1',
+      ]);
+      expect(client.writes, isEmpty);
+      expect(client.attachments, isEmpty);
+    },
+  );
+
+  test('interrupt rejects missing revision, wrong owner, moved tab and legacy host', () async {
+    final client = _ObservedClient();
+    addTearDown(client.dispose);
+    await expectLater(
+      interruptDashboardAgent(terminalClient: client, presence: presence),
+      throwsStateError,
+    );
+    expect(client.calls, isEmpty);
+    client.tabs = [fakeTab(id: 'tab-1', title: 'Codex', workspaceId: 'other')];
+    await expectLater(
+      interruptDashboardAgent(terminalClient: client, presence: activePresence),
+      throwsStateError,
+    );
+    client.tabs = [
+      const WorkspaceTabSummary(
+        id: 'tab-1',
+        workspaceId: 'workspace-1',
+        kind: 'terminal',
+        title: 'Codex',
+        payload: {
+          'terminalSessionId': 'session-tab-1',
+          'lastTerminalTabTransfer': null,
+        },
+      ),
+    ];
+    await expectLater(
+      interruptDashboardAgent(terminalClient: client, presence: activePresence),
+      throwsStateError,
+    );
+    expect(client.calls, ['listTabs workspace-1', 'listTabs workspace-1']);
+    client.supportsVerifiedAgentInterrupt = false;
+    await expectLater(
+      interruptDashboardAgent(terminalClient: client, presence: activePresence),
+      throwsUnsupportedError,
+    );
+    expect(client.calls, hasLength(2));
+  });
+
   test('exact identity required and duplicate candidates rejected', () {
     final target = fakeTab(id: 'tab-1', title: 'Codex');
     final moved = fakeTab(id: 'tab-1', title: 'Codex', workspaceId: 'other');

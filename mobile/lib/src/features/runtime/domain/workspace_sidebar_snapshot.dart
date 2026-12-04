@@ -25,6 +25,7 @@ class const AgentPresenceSummary({
   required final String agentType,
   required final String state,
   final DateTime? stateStartedAt,
+  final String? stateStartedAtRevision,
   final DateTime? updatedAt,
   final String prompt = '',
   final String? toolName,
@@ -32,6 +33,12 @@ class const AgentPresenceSummary({
   final String? lastAssistantMessage,
   final bool? interrupted,
 }) {
+  bool get canInterrupt =>
+      interrupted != true &&
+      const {'working', 'waiting', 'blocked'}.contains(state) &&
+      stateStartedAtRevision != null &&
+      DateTime.tryParse(stateStartedAtRevision!) != null;
+
   factory fromJson(Map<String, Object?> json) {
     return AgentPresenceSummary(
       terminalSessionId: json.requiredString('handle'),
@@ -42,6 +49,7 @@ class const AgentPresenceSummary({
       stateStartedAt: DateTime.tryParse(
         json.optionalString('stateStartedAt') ?? '',
       )?.toUtc(),
+      stateStartedAtRevision: json.optionalString('stateStartedAt'),
       updatedAt: DateTime.tryParse(json.optionalString('updatedAt') ?? '')
           ?.toUtc(),
       prompt: json.optionalString('prompt') ?? '',

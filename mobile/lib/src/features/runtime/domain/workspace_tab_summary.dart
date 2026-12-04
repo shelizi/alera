@@ -7,8 +7,17 @@ class const WorkspaceTabSummary({
   required final String title,
   required final Map<String, Object?> payload,
   final String? runtimeTitle,
+  final String? updatedAtRevision,
 }) {
   bool get isTerminal => kind == 'terminal';
+  bool get isPinned => payload['pinned'] == true;
+  bool get canPin =>
+      isTerminal &&
+      updatedAtRevision != null &&
+      DateTime.tryParse(updatedAtRevision!) != null &&
+      payload['terminalSessionId'] is String &&
+      (payload['terminalSessionId'] as String).isNotEmpty &&
+      (!payload.containsKey('pinned') || payload['pinned'] is bool);
 
   /// A present but null/wrongly typed transfer record is unresolved evidence,
   /// not a never-transferred Tab. Do not fall back to legacy PTY termination.
@@ -74,6 +83,7 @@ class const WorkspaceTabSummary({
       title: json.requiredString('title'),
       payload: json.mapValue('payload'),
       runtimeTitle: json.optionalString('runtimeTitle'),
+      updatedAtRevision: json.optionalString('updatedAt'),
     );
   }
 
@@ -85,6 +95,7 @@ class const WorkspaceTabSummary({
       title: title,
       payload: payload,
       runtimeTitle: value,
+      updatedAtRevision: updatedAtRevision,
     );
   }
 }

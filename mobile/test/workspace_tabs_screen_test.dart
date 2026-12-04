@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
@@ -14,7 +15,100 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_terminal_client.dart';
 
+class _PinClient extends FakeTerminalClient
+    implements MobileObservedTabPinClient {
+  @override
+  bool supportsTabPin = true;
+
+  @override
+  Future<void> setObservedTabPinned(
+    WorkspaceTabSummary tab,
+    bool pinned,
+  ) async {
+    calls.add('pin ${tab.id} $pinned ${tab.updatedAtRevision}');
+    final old = tabs.singleWhere((item) => item.id == tab.id);
+    expect(old.updatedAtRevision, tab.updatedAtRevision);
+    final payload = {...old.payload};
+    if (pinned) {
+      payload['pinned'] = true;
+    } else {
+      payload.remove('pinned');
+    }
+    final updated = WorkspaceTabSummary(
+      id: old.id,
+      workspaceId: old.workspaceId,
+      kind: old.kind,
+      title: old.title,
+      payload: payload,
+      runtimeTitle: old.runtimeTitle,
+      updatedAtRevision: '2026-12-04T01:02:04.000Z',
+    );
+    // Emulate a host listing that moves the updated Tab to the front.
+    tabs = [updated, ...tabs.where((item) => item.id != tab.id)];
+  }
+}
+
 void main() {
+  testWidgets('shared pin updates order without changing the active terminal', (
+    tester,
+  ) async {
+    const revision = '2026-12-04T01:02:03.123456789Z';
+    final client = _PinClient()
+      ..tabs = [
+        fakeTab(id: 'tab-1', title: 'Active', updatedAtRevision: revision),
+        fakeTab(id: 'tab-2', title: 'Other', updatedAtRevision: revision),
+      ];
+    addTearDown(client.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceTabsScreen(
+            hostId: 'host-1',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project-1',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'tab-1',
+    );
+    await tester.longPress(find.text('Other'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin Tab'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('pin tab-2 true $revision'));
+    expect(find.byTooltip('Pinned Tab'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('Other')).dx,
+      lessThan(tester.getCenter(find.text('Active')).dx),
+    );
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'tab-1',
+    );
+    await tester.longPress(find.text('Other'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unpin Tab'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('pin tab-2 false 2026-12-04T01:02:04.000Z'));
+    expect(find.byTooltip('Pinned Tab'), findsNothing);
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'tab-1',
+    );
+  });
+
   testWidgets('Shows automatic titles in the tab chip and tab dialogs', (
     tester,
   ) async {

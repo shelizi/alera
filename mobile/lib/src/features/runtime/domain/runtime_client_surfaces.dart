@@ -36,6 +36,18 @@ abstract interface class MobileProjectBranchFavoritesClient {
 }
 
 const String mobileTabRenameCapability = 'mobileTabRenameV1';
+const String mobileTabPinCapability = 'mobileTabPinV1';
+const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
+
+abstract interface class MobileObservedTabPinClient {
+  bool get supportsTabPin;
+  Future<void> setObservedTabPinned(WorkspaceTabSummary tab, bool pinned);
+}
+
+abstract interface class MobileVerifiedAgentInterruptClient {
+  bool get supportsVerifiedAgentInterrupt;
+  Future<void> interruptObservedAgent(AgentPresenceSummary presence);
+}
 
 /// Optional V2 close operations use the tab observed by the caller rather
 /// than looking up the newest owner just before deleting a moved PTY.

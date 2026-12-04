@@ -14,7 +14,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/fake_terminal_client.dart';
 
 class _DashboardClient extends FakeTerminalClient
-    implements MobileObservedTerminalTermination, MobileObservedTabRemoval {
+    implements
+        MobileObservedTerminalTermination,
+        MobileObservedTabRemoval,
+        MobileVerifiedAgentInterruptClient {
+  String agentState = 'done';
+  @override
+  bool supportsVerifiedAgentInterrupt = true;
+
+  @override
+  Future<void> interruptObservedAgent(AgentPresenceSummary presence) async {
+    calls.add('interrupt-observed ${presence.tabId}');
+    agentState = 'done';
+  }
+
   bool closed = false;
 
   @override
@@ -37,12 +50,13 @@ class _DashboardClient extends FakeTerminalClient
       confirmWorkspaceRemoval: true,
       agentPresence: [
         if (!closed)
-          const AgentPresenceSummary(
+          AgentPresenceSummary(
             terminalSessionId: 'session-tab-1',
             workspaceId: 'workspace-1',
             tabId: 'tab-1',
             agentType: 'codex',
-            state: 'done',
+            state: agentState,
+            stateStartedAtRevision: '2026-12-04T01:02:03.123456789Z',
             prompt: 'Inspect runtime',
             toolName: 'read_file',
             toolInput: 'main.rs',
@@ -81,6 +95,42 @@ Future<void> _mount(WidgetTester tester, _DashboardClient client) async {
 }
 
 void main() {
+  testWidgets('interrupt confirms task only and preserves terminal', (
+    tester,
+  ) async {
+    final client = _DashboardClient()
+      ..agentState = 'waiting'
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Codex')];
+    await _mount(tester, client);
+    await tester.tap(find.byTooltip('Agent actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Interrupt Agent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      client.calls.where((call) => call.startsWith('interrupt-observed')),
+      isEmpty,
+    );
+    await tester.tap(find.text('Interrupt'));
+    await tester.pumpAndSettle();
+    expect(
+      client.calls.where((call) => call.startsWith('interrupt-observed')),
+      ['interrupt-observed tab-1'],
+    );
+    expect(client.closed, isFalse);
+    expect(
+      client.calls.where(
+        (call) =>
+            call.startsWith('terminate-observed') ||
+            call.startsWith('remove-observed'),
+      ),
+      isEmpty,
+    );
+    await tester.tap(find.byTooltip('Agent actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Interrupt Agent'), findsNothing);
+  });
+
   testWidgets('Context details and confirmed close work from the dashboard', (
     tester,
   ) async {
