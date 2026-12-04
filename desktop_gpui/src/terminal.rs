@@ -2277,10 +2277,22 @@ impl TerminalAutoResizeGate {
     }
 
     pub fn take_ready(&mut self, now: std::time::Instant) -> Vec<TerminalViewportProposal> {
+        self.take_ready_excluding(now, &[])
+    }
+
+    /// Serialize automatic resize RPCs for each PTY; retain the newest
+    /// pending dimensions while the previous request is in flight.
+    pub fn take_ready_excluding(
+        &mut self,
+        now: std::time::Instant,
+        inflight: &[String],
+    ) -> Vec<TerminalViewportProposal> {
         const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
         let mut ready = Vec::new();
         self.pending.retain(|(change, since)| {
-            if now.saturating_duration_since(*since) >= DEBOUNCE {
+            if now.saturating_duration_since(*since) >= DEBOUNCE
+                && !inflight.contains(&change.target.handle)
+            {
                 ready.push(change.clone());
                 false
             } else {
@@ -3806,6 +3818,34 @@ mod tests {
         assert_eq!(dock.active().unwrap().screen.dimensions(), (24, 80));
         assert!(dock.apply_host_accepted_viewport(&current, 320, 64));
         assert_eq!(dock.active().unwrap().screen.dimensions(), (64, 320));
+    }
+
+    #[test]
+    fn auto_resize_waits_for_inflight_pty_and_keeps_latest_geometry() {
+        let start = std::time::Instant::now();
+        let ms = |n| start + std::time::Duration::from_millis(n);
+        let target = TerminalTabContextTarget {
+            handle: "term-a".into(),
+            workspace_id: "ws".into(),
+            tab_id: "tab".into(),
+            generation: 4,
+            workspace_generation: 7,
+        };
+        let proposal = |cols, rows| TerminalViewportProposal {
+            target: target.clone(), cols, rows,
+        };
+        let mut gate = TerminalAutoResizeGate::default();
+        gate.observe(vec![proposal(80, 24)], start);
+        assert_eq!(gate.take_ready(ms(300)), vec![proposal(80, 24)]);
+        let inflight = vec![target.handle.clone()];
+        gate.observe(vec![proposal(100, 30)], ms(310));
+        assert!(gate.take_ready_excluding(ms(650), &inflight).is_empty());
+        gate.observe(vec![proposal(140, 45)], ms(660));
+        assert!(gate.take_ready_excluding(ms(1000), &inflight).is_empty());
+        assert!(!gate.can_apply_response(&proposal(80, 24)));
+        assert_eq!(gate.take_ready_excluding(ms(1001), &[]), vec![proposal(140, 45)]);
+        assert!(gate.can_apply_response(&proposal(140, 45)));
+        assert!(gate.take_ready(ms(1500)).is_empty());
     }
 
     #[test]

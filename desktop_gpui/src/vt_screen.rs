@@ -66,6 +66,17 @@ pub struct StyleSpan {
 pub struct StyledRow {
     pub text: String,
     pub spans: Vec<StyleSpan>,
+    /// Physical VT columns, independent of fallback font metrics.
+    pub columns: u16,
+    pub cells: Vec<GridCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridCell {
+    pub column: u16,
+    pub width: u16,
+    /// UTF-8 byte range, including all combining marks of this cell.
+    pub range: Range<usize>,
 }
 
 fn indexed_rgb(index: u8) -> u32 {
@@ -544,7 +555,7 @@ impl VtScreen {
     /// Visible text snapshot only. Escape and OSC control sequences cannot
     /// become text; OSC52 is disabled at the engine configuration boundary.
     pub fn contents(&self) -> String {
-        let rows = self.styled_rows();
+        let rows = self.styled_rows_inner(None, false);
         let mut lines: Vec<&str> = rows
             .iter()
             .map(|row| row.text.trim_end_matches(' '))
@@ -559,16 +570,16 @@ impl VtScreen {
     /// Skip wide continuation cells, retaining any combining marks in the
     /// leading cell. Row/span work is bounded by the local 200 x 512 preview.
     pub fn styled_rows(&self) -> Vec<StyledRow> {
-        self.styled_rows_inner(None)
+        self.styled_rows_inner(None, true)
     }
 
     /// Reproject the same VT grid with a Classic theme. The PTY output and
     /// scrollback stay untouched, so selecting a theme is immediate and safe.
     pub fn styled_rows_themed(&self, theme: &TerminalTheme) -> Vec<StyledRow> {
-        self.styled_rows_inner(Some(theme))
+        self.styled_rows_inner(Some(theme), true)
     }
 
-    fn styled_rows_inner(&self, theme: Option<&TerminalTheme>) -> Vec<StyledRow> {
+    fn styled_rows_inner(&self, theme: Option<&TerminalTheme>, include_cells: bool) -> Vec<StyledRow> {
         let grid = self.terminal.grid();
         let colors = self.terminal.colors();
         let cursor = grid.cursor.point;
@@ -578,6 +589,11 @@ impl VtScreen {
             .map(|row| {
                 let mut text = String::with_capacity(usize::from(self.cols) * 2);
                 let mut spans: Vec<StyleSpan> = Vec::new();
+                let mut cells = if include_cells {
+                    Vec::with_capacity(usize::from(self.cols))
+                } else {
+                    Vec::new()
+                };
                 for col in 0..self.cols {
                     let cell = &grid[Line(i32::from(row) - offset)][Column(usize::from(col))];
                     if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
@@ -599,6 +615,17 @@ impl VtScreen {
                         }
                     }
                     let end = text.len();
+                    if include_cells {
+                        cells.push(GridCell {
+                            column: col,
+                            width: if cell.flags.contains(Flags::WIDE_CHAR) {
+                                2.min(self.cols - col)
+                            } else {
+                                1
+                            },
+                            range: start..end,
+                        });
+                    }
                     if let Some(last) = spans.last_mut() {
                         if last.style == style {
                             last.range.end = end;
@@ -610,7 +637,7 @@ impl VtScreen {
                         style,
                     });
                 }
-                StyledRow { text, spans }
+                StyledRow { text, spans, columns: self.cols, cells }
             })
             .collect()
     }
@@ -863,6 +890,13 @@ mod tests {
         assert!(row.text.starts_with("你😀e\u{301}"));
         assert!(!row.text.starts_with("你 😀"));
         assert_eq!(screen.cursor(), (0, 5));
+        assert_eq!(row.columns, 20);
+        assert_eq!(
+            row.cells.iter().take(4).map(|cell| (
+                cell.column, cell.width, &row.text[cell.range.clone()]
+            )).collect::<Vec<_>>(),
+            vec![(0, 2, "你"), (2, 2, "😀"), (4, 1, "e\u{301}"), (5, 1, " ")]
+        );
         assert_eq!(row.text.chars().filter(|ch| *ch == '你').count(), 1);
         assert!(row.spans.iter().all(|span| {
             row.text.is_char_boundary(span.range.start) && row.text.is_char_boundary(span.range.end)
@@ -874,6 +908,20 @@ mod tests {
         }
         assert_eq!(next, row.text.len());
         assert!(row.spans.len() <= 20);
+    }
+
+    #[test]
+    fn mixed_width_tui_borders_share_physical_columns() {
+        let mut screen = VtScreen::new(5, 20);
+        screen.feed("│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│");
+        for row in screen.styled_rows().iter().take(3) {
+            let borders: Vec<_> = row.cells.iter()
+                .filter(|cell| &row.text[cell.range.clone()] == "│")
+                .map(|cell| cell.column)
+                .collect();
+            assert_eq!(borders, vec![0, 7]);
+            assert_eq!(row.cells.last().unwrap().column, 19);
+        }
     }
 
     #[test]

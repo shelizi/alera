@@ -881,10 +881,13 @@ mod tests {
             view.contains(".child(if let Some(rows) = styled_rows"),
             "legacy inner Terminal must render colored rows in Screen mode"
         );
-        assert!(view.contains("gpui::StyledText::new(row.text)"));
-        assert!(view.contains(".with_highlights(row.spans.into_iter()"));
-        assert!(view.contains("background_color: Some(rgb(style.bg).into())"));
-        assert!(view.contains("font_weight: style.bold.then_some(gpui::FontWeight::BOLD)"));
+        assert!(view.contains("native_terminal_grid_ui::row("));
+        assert!(!view.contains("gpui::StyledText::new(row.text)"));
+        let renderer = include_str!("native_terminal_grid_ui.rs");
+        assert!(renderer.contains("for span in &row.spans"));
+        assert!(renderer.contains("style.bg"));
+        assert!(renderer.contains("cell_style.bold.then_some(FontWeight::BOLD)"));
+        assert!(renderer.contains("cell.column"));
         assert!(
             view.contains(".child(output)"),
             "legacy inner Terminal must retain plain Transcript mode"
@@ -1072,15 +1075,13 @@ mod tests {
             anchor.contains("primary_terminal_height,"),
             "primary IME must not use unsplit height"
         );
-        let resize = source
-            .split_once("let mut proposed_viewports =")
-            .unwrap()
-            .1
-            .split_once("if terminal_split_exists {")
-            .unwrap()
-            .0;
-        assert!(resize.contains("let width = primary_terminal_width;"));
-        assert!(resize.contains("let height = primary_terminal_height;"));
+        // PTY sizing must now observe the actual scroll viewport, not use
+        // the shell-chrome estimate used as the first-frame IME fallback.
+        assert!(source.contains("native_terminal_grid_ui::probe(primary_fit_target.clone()"));
+        assert!(source.contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
+        let probe = include_str!("native_terminal_grid_ui.rs");
+        assert!(probe.contains("window.content_mask().bounds"));
+        assert!(probe.contains("estimate_terminal_viewport_with_cell_metrics(width, height, cell_width, row_height)"));
     }
 
     #[test]
@@ -1164,7 +1165,10 @@ mod tests {
         );
         let source = include_str!("main.rs");
         assert!(source.contains(".h(px(TERMINAL_INNER_SPLIT_HEADER_HEIGHT))"));
-        assert!(source.contains("let height = inner_secondary_terminal_render_height("));
+        let secondary = source.split_once(r#".id("terminal-secondary-focus")"#).unwrap().1;
+        let viewport = secondary.split_once(r#".id("terminal-secondary-scroll")"#).unwrap().1;
+        assert!(viewport.contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
+        assert!(!source.contains("let height = inner_secondary_terminal_render_height("));
     }
 
     #[test]
