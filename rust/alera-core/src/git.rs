@@ -23,6 +23,7 @@ mod merge_operations;
 #[path = "git_parity_tests.rs"]
 mod parity_tests;
 mod remote_operations;
+mod remote_sync;
 mod repository_metadata;
 mod tag_operations;
 pub use archive_operations::{create_archive, GitArchiveFormat};
@@ -44,6 +45,7 @@ pub use merge_operations::{
     merge_ref, resolve_merge_conflict, GitMergeConflictPreview,
 };
 pub use remote_operations::{delete_remote_branch, push_tag};
+pub use remote_sync::{git_sync_state, verify_git_sync_state, git_sync_fetch_args, git_sync_push_args, git_sync_pull_args, git_sync_upstream_args, GitSyncState, GitSyncTarget};
 pub use repository_metadata::{current_branch, is_worktree_clean, repository_remote_url};
 pub use tag_operations::{create_tag, delete_tag};
 

@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -125,6 +126,25 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _openSync() async {
+    if (_mutating) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkspaceGitSyncScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+        ),
+      ),
+    );
+    if (mounted) {
+      try {
+        await _refresh();
+      } on Object {
+        /* FutureBuilder displays the error. */
+      }
+    }
+  }
+
   Future<void> _openCommit() async {
     if (_mutating) return;
     await Navigator.of(context).push(
@@ -181,6 +201,12 @@ class _WorkspaceGitStatusScreenState
             .watch(hostConnectionControllerProvider(widget.hostId))
             .value
             ?.supportsWorkspaceGitStage ==
+        true;
+    final canSync =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitSync ==
         true;
     final canCommit =
         ref
@@ -270,6 +296,14 @@ class _WorkspaceGitStatusScreenState
                               child: const Text('Switch'),
                             )
                           : null,
+                    ),
+                  if (canSync)
+                    ListTile(
+                      leading: const Icon(Icons.sync),
+                      title: const Text('Remote Sync'),
+                      subtitle: const Text('Fetch · Pull · Push · Upstream'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _mutating ? null : _openSync,
                     ),
                   if (_mutating) const LinearProgressIndicator(),
                   if (canCommit)

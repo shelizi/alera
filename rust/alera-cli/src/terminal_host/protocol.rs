@@ -65,6 +65,7 @@ pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceText
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitCommitV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY: &str = "mobileWorkspaceGitSyncV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY: &str =
     "mobileWorkspaceGitBranchHistoryV1";

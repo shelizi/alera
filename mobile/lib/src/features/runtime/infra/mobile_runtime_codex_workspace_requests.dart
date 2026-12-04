@@ -3,7 +3,7 @@ part of 'mobile_runtime_client.dart';
 const Duration _workspaceQuickOpenIndexTimeout = Duration(minutes: 5);
 
 mixin MobileRuntimeCodexWorkspaceRequests
-    implements MobileWorkspaceGitCommitClient {
+    implements MobileWorkspaceGitCommitClient, MobileWorkspaceGitSyncClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -205,6 +205,98 @@ mixin MobileRuntimeCodexWorkspaceRequests
 
   bool get supportsWorkspaceGitStatus =>
       runtimeCapabilities.contains(mobileWorkspaceGitStatusCapability);
+
+  @override
+  bool get supportsWorkspaceGitSync =>
+      runtimeCapabilities.contains(mobileWorkspaceGitSyncCapability);
+
+  void _requireSyncCapability() {
+    if (!supportsWorkspaceGitSync) {
+      throw UnsupportedError('Update the Host for remote Git synchronization.');
+    }
+  }
+
+  @override
+  Future<MobileGitSyncState> loadWorkspaceGitSyncState(
+    String workspaceId,
+  ) async {
+    _requireSyncCapability();
+    final state = MobileGitSyncState.fromJson(
+      await requestMap('mobile.workspaceGit.syncState', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (state.workspaceId != workspaceId) {
+      throw StateError('Git state belongs to a different workspace.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitSyncState> syncWorkspaceGit(
+    MobileGitSyncState observed,
+    MobileGitSyncAction action, {
+    required String remote,
+    String? remoteBranch,
+  }) async {
+    _requireSyncCapability();
+    if (!observed.remotes.contains(remote)) {
+      throw ArgumentError('Select a configured remote.');
+    }
+    if (action != .fetch && !observed.canSyncBranch) {
+      throw StateError('Select an active local branch.');
+    }
+    final upstream = observed.upstream;
+    switch (action) {
+      case .fetch:
+        break;
+      case .pull:
+        if (upstream?.remote != remote || !observed.clean) {
+          throw StateError(
+            'Pull requires a clean working tree and configured upstream.',
+          );
+        }
+      case .push:
+        if (remoteBranch == null ||
+            remoteBranch.isEmpty ||
+            (upstream == null
+                ? remoteBranch != observed.branch
+                : !upstream.matches(
+                    MobileGitSyncTarget(remote: remote, branch: remoteBranch),
+                  ))) {
+          throw ArgumentError('Select the exact push destination.');
+        }
+      case .setUpstream:
+        if (!observed.remoteBranches.any(
+          (target) => target.remote == remote && target.branch == remoteBranch,
+        )) {
+          throw ArgumentError('Select a fetched remote-tracking branch.');
+        }
+    }
+    final json = await requestMap('mobile.workspaceGit.sync', {
+      ...observed.toExpectedJson(),
+      'action': action.wireName,
+      'remote': remote,
+      'remoteBranch': ?remoteBranch,
+    }, const Duration(minutes: 5));
+    final state = MobileGitSyncState.fromJson(json);
+    final expectedTarget =
+        action == .setUpstream || (action == .push && upstream == null)
+        ? MobileGitSyncTarget(remote: remote, branch: remoteBranch!)
+        : upstream;
+    if (json['action'] != action.wireName ||
+        state.workspaceId != observed.workspaceId ||
+        state.branch != observed.branch ||
+        (action != .pull && state.headOid != observed.headOid) ||
+        (expectedTarget == null
+            ? state.upstream != null
+            : !expectedTarget.matches(state.upstream))) {
+      throw StateError(
+        'Git synchronization result did not match the selected workspace and branch.',
+      );
+    }
+    return state;
+  }
 
   @override
   bool get supportsWorkspaceGitCommit =>

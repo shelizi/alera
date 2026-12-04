@@ -180,6 +180,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitCommitPatch,
     WorkspaceGitCommitMessage,
     WorkspaceGitCommit,
+    WorkspaceGitSyncState,
+    WorkspaceGitSync,
     WorkspaceGitHistory,
     WorkspaceGitCompare,
     WorkspaceGitRevisionPatch,
@@ -411,6 +413,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.commit" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCommit),
+        ),
+        "mobile.workspaceGit.syncState" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitSyncState),
+        ),
+        "mobile.workspaceGit.sync" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitSync),
         ),
         "mobile.workspaceGit.history" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHistory),

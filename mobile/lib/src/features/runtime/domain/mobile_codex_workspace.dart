@@ -448,6 +448,105 @@ class const MobileGitStagedPatch({
   );
 }
 
+enum MobileGitSyncAction {
+  fetch('fetch'),
+  pull('pull'),
+  push('push'),
+  setUpstream('setUpstream');
+
+  MobileGitSyncAction(this.wireName);
+  final String wireName;
+}
+
+class const MobileGitSyncTarget({
+  required final String remote,
+  required final String branch,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final remote = json.requiredString('remote');
+    final branch = json.requiredString('branch');
+    if (remote.isEmpty || branch.isEmpty) {
+      throw const FormatException('Invalid Git remote target.');
+    }
+    return MobileGitSyncTarget(remote: remote, branch: branch);
+  }
+  String get label => '$remote/$branch';
+  bool matches(MobileGitSyncTarget? other) =>
+      other?.remote == remote && other?.branch == branch;
+}
+
+class const MobileGitSyncState({
+  required final String workspaceId,
+  required final String? branch,
+  required final String? headOid,
+  required final MobileGitSyncTarget? upstream,
+  required final int? ahead,
+  required final int? behind,
+  required final bool clean,
+  required final bool operationInProgress,
+  required final List<String> remotes,
+  required final List<MobileGitSyncTarget> remoteBranches,
+  required final bool remoteBranchesTruncated,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final workspace = json.requiredString('workspaceId');
+    final branch = json.optionalString('branch');
+    final head = json.optionalString('headOid');
+    final rawRemotes = json['remotes'];
+    final rawBranches = json['remoteBranches'];
+    final ahead = json['ahead'];
+    final behind = json['behind'];
+    if (workspace.isEmpty ||
+        (branch != null && branch.isEmpty) ||
+        (head != null && !MobileGitCommitPreview.validOid(head)) ||
+        rawRemotes is! List ||
+        rawRemotes.any((item) => item is! String || item.isEmpty) ||
+        rawBranches is! List ||
+        rawBranches.length > 512 ||
+        (ahead != null && (ahead is! int || ahead < 0)) ||
+        (behind != null && (behind is! int || behind < 0)) ||
+        json['clean'] is! bool ||
+        json['operationInProgress'] is! bool ||
+        json['remoteBranchesTruncated'] is! bool) {
+      throw const FormatException('Invalid Git synchronization state.');
+    }
+    final remotes = List<String>.unmodifiable(rawRemotes.cast<String>());
+    final targets = rawBranches
+        .map((item) => MobileGitSyncTarget.fromJson(asJsonMap(item)))
+        .toList();
+    final upstream = json['upstream'] == null
+        ? null
+        : MobileGitSyncTarget.fromJson(asJsonMap(json['upstream']));
+    if (targets.any((target) => !remotes.contains(target.remote)) ||
+        (upstream != null && !remotes.contains(upstream.remote))) {
+      throw const FormatException('Git target refers to an unknown remote.');
+    }
+    return MobileGitSyncState(
+      workspaceId: workspace,
+      branch: branch,
+      headOid: head,
+      upstream: upstream,
+      ahead: ahead as int?,
+      behind: behind as int?,
+      clean: json['clean'] as bool,
+      operationInProgress: json['operationInProgress'] as bool,
+      remotes: remotes,
+      remoteBranches: List.unmodifiable(targets),
+      remoteBranchesTruncated: json['remoteBranchesTruncated'] as bool,
+    );
+  }
+
+  bool get canSyncBranch =>
+      branch != null && headOid != null && !operationInProgress;
+  Map<String, Object?> toExpectedJson() => {
+    'workspaceId': workspaceId,
+    'expectedBranch': branch,
+    'expectedHeadOid': headOid,
+    'expectedRemote': upstream?.remote,
+    'expectedRemoteBranch': upstream?.branch,
+  };
+}
+
 class const MobileWorkspaceGitStatus({
   required final List<MobileWorkspaceGitStatusEntry> items,
   required final bool truncated,

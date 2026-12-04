@@ -26,6 +26,9 @@ use super::request_route_policy::MobileWorkspaceFileOperation;
 use super::requests::{optional_string_key, require_string_key};
 use super::{ServerActor, ServerCommand};
 
+#[path = "mobile_workspace_git_sync.rs"]
+mod mobile_workspace_git_sync;
+
 impl ServerActor {
     pub(super) fn start_mobile_workspace_file_request(
         &self,
@@ -161,6 +164,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitCommitPreview | MobileWorkspaceFileOperation::WorkspaceGitCommitPatch | MobileWorkspaceFileOperation::WorkspaceGitCommitMessage | MobileWorkspaceFileOperation::WorkspaceGitCommit => {
             mobile_reviewed_git_commit(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitSyncState | MobileWorkspaceFileOperation::WorkspaceGitSync => {
+            mobile_workspace_git_sync::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitHistory => {
             read_mobile_workspace_git_history(&runtime_store, payload).await

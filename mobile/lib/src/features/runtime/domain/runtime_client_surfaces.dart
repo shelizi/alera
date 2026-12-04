@@ -203,6 +203,18 @@ const String mobileWorkspaceFileDiffCapability = 'mobileWorkspaceFileDiffV1';
 const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
 const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';
+const String mobileWorkspaceGitSyncCapability = 'mobileWorkspaceGitSyncV1';
+
+abstract interface class MobileWorkspaceGitSyncClient {
+  bool get supportsWorkspaceGitSync;
+  Future<MobileGitSyncState> loadWorkspaceGitSyncState(String workspaceId);
+  Future<MobileGitSyncState> syncWorkspaceGit(
+    MobileGitSyncState observed,
+    MobileGitSyncAction action, {
+    required String remote,
+    String? remoteBranch,
+  });
+}
 
 abstract interface class MobileWorkspaceGitCommitClient {
   bool get supportsWorkspaceGitCommit;

@@ -165,7 +165,7 @@ fn clean_message(raw: &str) -> Result<String> {
 // Windows Agent binaries are commonly .cmd launchers. Killing only cmd.exe
 // can orphan the real Node/Agent process. Mirror Alera's process-session
 // descendant termination before reaping the CLI-controlled child.
-async fn terminate_agent_process_tree(child: &mut tokio::process::Child) {
+pub(crate) async fn terminate_agent_process_tree(child: &mut tokio::process::Child) {
     #[cfg(windows)]
     if let Some(pid) = child.id() {
         let mut command = windowless_async_command("taskkill.exe");
