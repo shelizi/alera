@@ -22,6 +22,21 @@ Set<(int, int)> boundary(MobileGitGraphRow row, {required bool bottom}) => {
 
 void main() {
   test(
+    'large graph falls back safely instead of allocating unbounded lanes',
+    () {
+      final graph = layoutMobileGitGraph([
+        for (var index = 0; index < 20; index++)
+          commit('merge$index', [
+            for (var parent = 0; parent < 64; parent++) 'p$index-$parent',
+          ]),
+      ]);
+      expect(graph.valid, false);
+      expect(graph.tooWide, true);
+      expect(graph.rows, isEmpty);
+    },
+  );
+
+  test(
     'diamond merge preserves child-parent lanes and exact row boundaries',
     () {
       final graph = layoutMobileGitGraph([

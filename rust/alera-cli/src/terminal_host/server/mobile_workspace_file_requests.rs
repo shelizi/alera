@@ -16,6 +16,7 @@ use alera_core::workspace_files::{
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, ok_response};
@@ -852,6 +853,7 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
 }
 
 const MAX_MOBILE_GIT_HISTORY_COMMITS: usize = 100;
+const MAX_MOBILE_GIT_HISTORY_TOTAL: usize = 1000;
 const MAX_MOBILE_GIT_BRANCH_REFS: usize = 512;
 const MAX_MOBILE_GIT_GRAPH_PARENTS: usize = 64;
 
@@ -887,6 +889,80 @@ impl MobileGitBranchScope {
             Self::Remote => "remote",
             Self::Favorites => "favorites",
         }
+    }
+}
+
+/// A mobile cursor is a consistency check, not an authorization token.
+/// Every page is reconstructed from the current registered repository refs.
+/// Its digest binds the requested traversal and the exact already-read prefix.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MobileGitHistoryCursor {
+    offset: usize,
+    fingerprint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MobileGitSelectedBranch {
+    name: String,
+    remote: bool,
+}
+
+#[derive(Default)]
+struct MobileGitHistoryPage {
+    enabled: bool,
+    cursor: Option<MobileGitHistoryCursor>,
+    selected_branch: Option<MobileGitSelectedBranch>,
+}
+
+impl MobileGitHistoryPage {
+    fn from_payload(payload: &Value, scope: MobileGitBranchScope) -> HostResult<Self> {
+        let enabled = match payload.get("paged") {
+            None => false,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err(HostError::format("paged must be a boolean.")),
+        };
+        if !enabled && (payload.get("cursor").is_some() || payload.get("selectedBranch").is_some())
+        {
+            return Err(HostError::format(
+                "Git history pagination must be explicitly enabled.",
+            ));
+        }
+        let cursor: Option<MobileGitHistoryCursor> = payload
+            .get("cursor")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .map_err(|_| HostError::format("Invalid Git history cursor."))?;
+        if cursor.as_ref().is_some_and(|cursor| {
+            cursor.offset == 0
+                || cursor.offset >= MAX_MOBILE_GIT_HISTORY_TOTAL
+                || cursor.fingerprint.len() != 64
+                || !cursor
+                    .fingerprint
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+        }) {
+            return Err(HostError::format("Invalid Git history cursor."));
+        }
+        let selected_branch: Option<MobileGitSelectedBranch> = payload
+            .get("selectedBranch")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .map_err(|_| HostError::format("Invalid selected Git branch."))?;
+        if selected_branch.as_ref().is_some_and(|branch| {
+            scope != MobileGitBranchScope::All
+                || branch.name.is_empty()
+                || branch.name.len() > 1024
+                || branch.name.chars().any(char::is_control)
+        }) {
+            return Err(HostError::format("Invalid selected Git branch."));
+        }
+        Ok(Self {
+            enabled,
+            cursor,
+            selected_branch,
+        })
     }
 }
 
@@ -965,6 +1041,7 @@ async fn read_mobile_workspace_git_history(
         ));
     }
     let scope = MobileGitBranchScope::from_payload(payload)?;
+    let page = MobileGitHistoryPage::from_payload(payload, scope)?;
     let favorites: Vec<String> = if scope == MobileGitBranchScope::Favorites {
         let snapshot = runtime_store
             .git_favorites_for_workspace(&workspace.path)
@@ -974,13 +1051,21 @@ async fn read_mobile_workspace_git_history(
             })?;
         serde_json::from_value(snapshot["branches"].clone())
             .map_err(|_| HostError::state("Invalid shared Git favorites."))?
+    } else if page.enabled && scope != MobileGitBranchScope::Head {
+        // Favorites are optional decorations outside the strict Favorites view.
+        runtime_store
+            .git_favorites_for_workspace(&workspace.path)
+            .await
+            .ok()
+            .and_then(|snapshot| serde_json::from_value(snapshot["branches"].clone()).ok())
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_history_scoped(root.canonical_path(), limit, scope, &favorites)
+        workspace_git_history_page(root.canonical_path(), limit, scope, &favorites, &page)
     })
     .await
 }
@@ -990,11 +1075,28 @@ fn workspace_git_history(root: &Path, limit: usize) -> HostResult<Value> {
     workspace_git_history_scoped(root, limit, MobileGitBranchScope::Head, &[])
 }
 
+#[cfg(test)]
 fn workspace_git_history_scoped(
     root: &Path,
     limit: usize,
     scope: MobileGitBranchScope,
     favorites: &[String],
+) -> HostResult<Value> {
+    workspace_git_history_page(
+        root,
+        limit,
+        scope,
+        favorites,
+        &MobileGitHistoryPage::default(),
+    )
+}
+
+fn workspace_git_history_page(
+    root: &Path,
+    limit: usize,
+    scope: MobileGitBranchScope,
+    favorites: &[String],
+    page: &MobileGitHistoryPage,
 ) -> HostResult<Value> {
     let repo = open_mobile_git_repository(root)?;
     let reference = repo
@@ -1022,14 +1124,33 @@ fn workspace_git_history_scoped(
                 !reference.remote && favorites.contains(&reference.name)
             }
         })
+        .filter(|reference| {
+            page.selected_branch.as_ref().is_none_or(|branch| {
+                branch.name == reference.name && branch.remote == reference.remote
+            })
+        })
         .collect::<Vec<_>>();
-    if matches!(
-        scope,
-        MobileGitBranchScope::Head | MobileGitBranchScope::All
-    ) {
-        walk.push_head()
-            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    if page.selected_branch.is_some() && selected.len() != 1 {
+        return Err(HostError::state(
+            "Selected Git branch no longer exists. Refresh branch selection.",
+        ));
     }
+    let include_head = page.selected_branch.is_none()
+        && matches!(
+            scope,
+            MobileGitBranchScope::Head | MobileGitBranchScope::All
+        );
+    let head_oid = if include_head {
+        let oid = reference
+            .peel_to_commit()
+            .map_err(|error| HostError::state(format!("Git HEAD failed: {error}")))?
+            .id();
+        walk.push(oid)
+            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        Some(oid)
+    } else {
+        None
+    };
     let mut tips = std::collections::HashSet::new();
     for reference in &selected {
         if tips.insert(reference.oid) {
@@ -1047,26 +1168,68 @@ fn workspace_git_history_scoped(
             })
         })
         .collect::<Vec<_>>();
-    if selected.is_empty()
-        && !matches!(
-            scope,
-            MobileGitBranchScope::Head | MobileGitBranchScope::All
-        )
-    {
-        return Ok(
-            json!({"branch":branch, "branchScope":scope.as_str(), "refs":refs_json,
-            "commits":[], "truncated":false}),
+    let mut response = json!({"branch":branch, "branchScope":scope.as_str(), "refs":refs_json,
+        "commits":[], "truncated":false});
+    let mut fingerprint = Sha256::new();
+    if page.enabled {
+        // Canonically bind the digest to the exact worktree and traversal roots.
+        let head = head_oid.map(|oid| oid.to_string());
+        let identity = json!({"root":root.to_string_lossy(), "scope":scope.as_str(), "head":head,
+            "selectedBranch": page.selected_branch.as_ref().map(|branch| json!({"name":branch.name,"remote":branch.remote})),
+            "refs": selected.iter().map(|reference| json!([reference.remote, reference.name, reference.oid.to_string()])).collect::<Vec<_>>()});
+        fingerprint.update(
+            serde_json::to_vec(&identity).map_err(|error| HostError::state(error.to_string()))?,
         );
+        response["paged"] = json!(true);
+        response["selectedBranch"] = identity["selectedBranch"].clone();
+        response["nextCursor"] = Value::Null;
+    }
+    if selected.is_empty() && !include_head {
+        if page.cursor.is_some() {
+            return Err(HostError::state(
+                "Git history changed. Refresh before loading more.",
+            ));
+        }
+        return Ok(response);
     }
     walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    let offset = page.cursor.as_ref().map_or(0, |cursor| cursor.offset);
+    let limit = if page.enabled {
+        limit.min(MAX_MOBILE_GIT_HISTORY_TOTAL - offset)
+    } else {
+        limit
+    };
+    for _ in 0..offset {
+        let id = walk
+            .next()
+            .transpose()
+            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?
+            .ok_or_else(|| HostError::state("Git history changed. Refresh before loading more."))?;
+        fingerprint.update(id.as_bytes());
+    }
+    if let Some(cursor) = &page.cursor {
+        if hex::encode(fingerprint.clone().finalize()) != cursor.fingerprint {
+            return Err(HostError::state(
+                "Git history changed. Refresh before loading more.",
+            ));
+        }
+    }
     let mut commits = Vec::new();
+    let mut truncated = false;
     for id in walk.take(limit + 1) {
         let id = id.map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        if commits.len() == limit {
+            truncated = true;
+            break;
+        }
+        if page.enabled {
+            fingerprint.update(id.as_bytes());
+        }
         let commit = repo
             .find_commit(id)
             .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-        if scope != MobileGitBranchScope::Head
+        if (page.enabled || scope != MobileGitBranchScope::Head)
             && commit.parent_count() > MAX_MOBILE_GIT_GRAPH_PARENTS
         {
             return Err(HostError::state(
@@ -1079,14 +1242,17 @@ fn workspace_git_history_scoped(
             "message": commit.message().unwrap_or("").chars().take(8192).collect::<String>(),
             "author": commit.author().name().unwrap_or("").chars().take(180).collect::<String>(),
             "timestamp": commit.time().seconds(),
-            "parents": commit.parent_ids().map(|parent| parent.to_string()).take(if scope == MobileGitBranchScope::Head {8} else {MAX_MOBILE_GIT_GRAPH_PARENTS}).collect::<Vec<_>>(),
+            "parents": commit.parent_ids().map(|parent| parent.to_string()).take(if scope == MobileGitBranchScope::Head && !page.enabled {8} else {MAX_MOBILE_GIT_GRAPH_PARENTS}).collect::<Vec<_>>(),
         }));
     }
-    let truncated = commits.len() > limit;
-    commits.truncate(limit);
-    Ok(
-        json!({"branch": branch, "commits": commits, "branchScope": scope.as_str(), "refs": refs_json, "truncated": truncated}),
-    )
+    let loaded = offset + commits.len();
+    response["commits"] = json!(commits);
+    response["truncated"] = json!(truncated);
+    if page.enabled && truncated && loaded < MAX_MOBILE_GIT_HISTORY_TOTAL {
+        response["nextCursor"] =
+            json!({"offset":loaded, "fingerprint":hex::encode(fingerprint.finalize())});
+    }
+    Ok(response)
 }
 
 const MAX_MOBILE_GIT_COMPARE_ITEMS: usize = 200;
@@ -1904,6 +2070,88 @@ mod tests {
         );
         assert!(
             MobileGitBranchScope::from_payload(&json!({"branchScope":"refs/heads/main"})).is_err()
+        );
+    }
+
+    #[test]
+    fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
+        use super::{MobileGitBranchScope, MobileGitHistoryPage, workspace_git_history_page};
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let sig = git2::Signature::now("Mobile Test", "mobile@test.invalid").unwrap();
+        let tree_id = repo.treebuilder(None).unwrap().write().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let mut tip = repo
+            .commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        for n in 1..105 {
+            let parent = repo.find_commit(tip).unwrap();
+            tip = repo
+                .commit(
+                    Some("HEAD"),
+                    &sig,
+                    &sig,
+                    &format!("commit {n}"),
+                    &tree,
+                    &[&parent],
+                )
+                .unwrap();
+        }
+        repo.reference("refs/remotes/origin/topic", tip, true, "test")
+            .unwrap();
+        let scope = MobileGitBranchScope::All;
+        let selection = json!({"name":"origin/topic","remote":true});
+        let initial = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":selection}),
+            scope,
+        )
+        .unwrap();
+        let first = workspace_git_history_page(&root, 60, scope, &[], &initial).unwrap();
+        assert_eq!(first["paged"], true);
+        assert_eq!(first["selectedBranch"], selection);
+        assert_eq!(first["refs"].as_array().unwrap().len(), 1);
+        assert_eq!(first["commits"].as_array().unwrap().len(), 60);
+        assert_eq!(first["nextCursor"]["offset"], 60);
+        let next = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":selection,"cursor":first["nextCursor"]}),
+            scope,
+        )
+        .unwrap();
+        let last = workspace_git_history_page(&root, 100, scope, &[], &next).unwrap();
+        assert_eq!(last["commits"].as_array().unwrap().len(), 45);
+        assert_eq!(last["truncated"], false);
+        assert!(last["nextCursor"].is_null());
+        assert_eq!(first["commits"][59]["parents"][0], last["commits"][0]["id"]);
+        let changed = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "new tip",
+                &tree,
+                &[&repo.find_commit(tip).unwrap()],
+            )
+            .unwrap();
+        repo.reference("refs/remotes/origin/topic", changed, true, "test")
+            .unwrap();
+        assert!(workspace_git_history_page(&root, 100, scope, &[], &next).is_err());
+        let wrong = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":{"name":"origin/topic","remote":false}}),
+            scope,
+        )
+        .unwrap();
+        assert!(workspace_git_history_page(&root, 60, scope, &[], &wrong).is_err());
+        assert!(
+            MobileGitHistoryPage::from_payload(
+                &json!({"paged":true,"cursor":{"offset":1000,"fingerprint":"a".repeat(64)}}),
+                scope
+            )
+            .is_err()
+        );
+        assert!(
+            MobileGitHistoryPage::from_payload(&json!({"selectedBranch":selection}), scope)
+                .is_err()
         );
     }
 

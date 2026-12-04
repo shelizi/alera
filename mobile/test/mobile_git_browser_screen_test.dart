@@ -32,6 +32,10 @@ class _GitClient implements MobileRuntimeClient {
   bool deferPatches = false;
   bool fullContextSupported = false;
   bool branchHistorySupported = false;
+  bool pagingSupported = false;
+  bool deferNextPage = false;
+  Completer<MobileWorkspaceGitHistory>? pendingPage;
+  final pageRequests = <(MobileGitBranchScope, String?, bool?, int?, int)>[];
   bool deferBranchHistory = false;
   final branchScopes = <MobileGitBranchScope>[];
   final pendingHistories =
@@ -44,6 +48,82 @@ class _GitClient implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitBranchHistory => branchHistorySupported;
+
+  @override
+  bool get supportsWorkspaceGitHistoryPaging => pagingSupported;
+
+  MobileWorkspaceGitHistory pagedHistory(
+    MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selected,
+    int offset,
+    int limit,
+  ) {
+    const total = 165;
+    final end = (offset + limit).clamp(0, total);
+    return MobileWorkspaceGitHistory(
+      branch: 'main',
+      branchScope: scope.wireName,
+      selectedBranch: selected,
+      paged: true,
+      truncated: end < total,
+      nextCursor: end < total
+          ? MobileGitHistoryCursor(offset: end, fingerprint: 'a' * 64)
+          : null,
+      refs: selected == null
+          ? const [
+              MobileWorkspaceGitRef(
+                name: 'feature/topic',
+                commitId: 'c0',
+                remote: false,
+                favorite: true,
+              ),
+              MobileWorkspaceGitRef(
+                name: 'origin/topic',
+                commitId: 'c0',
+                remote: true,
+              ),
+            ]
+          : [
+              MobileWorkspaceGitRef(
+                name: selected.name,
+                commitId: 'c0',
+                remote: selected.remote,
+              ),
+            ],
+      commits: [
+        for (var index = offset; index < end; index++)
+          MobileWorkspaceGitCommit(
+            id: 'c$index',
+            summary: 'Commit $index',
+            message: 'Commit $index',
+            author: 'Test',
+            timestamp: total - index,
+            parents: index + 1 < total ? ['c${index + 1}'] : [],
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    pageRequests.add((
+      scope,
+      selectedBranch?.name,
+      selectedBranch?.remote,
+      cursor?.offset,
+      limit,
+    ));
+    if (cursor != null && deferNextPage) {
+      return (pendingPage = Completer<MobileWorkspaceGitHistory>()).future;
+    }
+    return pagedHistory(scope, selectedBranch, cursor?.offset ?? 0, limit);
+  }
 
   MobileWorkspaceGitHistory scopedHistory(MobileGitBranchScope scope) =>
       MobileWorkspaceGitHistory(
@@ -281,6 +361,130 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets(
+    'paged history appends rows lazily without replacing current scope',
+    (tester) async {
+      final client = _GitClient()
+        ..branchHistorySupported = true
+        ..pagingSupported = true;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitHistoryScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          workspaceName: 'Main',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Branch: main · latest 60 commits'), findsOneWidget);
+      expect(find.byType(MobileGitGraphGutter).evaluate().length, lessThan(60));
+      await tester.scrollUntilVisible(
+        find.text('Load next 100 commits').hitTestable(),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
+      await tester.tap(find.text('Load next 100 commits').hitTestable());
+      await tester.pumpAndSettle();
+      expect(client.pageRequests.last, (
+        MobileGitBranchScope.head,
+        null,
+        null,
+        60,
+        100,
+      ));
+      await tester.scrollUntilVisible(
+        find.text('Commit 100').hitTestable(),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
+      expect(find.text('Commit 100'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Load next 100 commits').hitTestable(),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
+      await tester.tap(find.text('Load next 100 commits').hitTestable());
+      await tester.pumpAndSettle();
+      expect(client.pageRequests.last, (
+        MobileGitBranchScope.head,
+        null,
+        null,
+        160,
+        100,
+      ));
+      await tester.scrollUntilVisible(
+        find.text('Commit 164').hitTestable(),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
+      expect(find.text('Commit 164'), findsOneWidget);
+      expect(find.text('Load next 100 commits'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'branch picker searches exact remote identity and late page cannot replace it',
+    (tester) async {
+      final client = _GitClient()
+        ..branchHistorySupported = true
+        ..pagingSupported = true
+        ..deferNextPage = true;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitHistoryScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          workspaceName: 'Main',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Load next 100 commits').hitTestable(),
+        500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
+      await tester.tap(find.text('Load next 100 commits').hitTestable());
+      await tester.pump();
+      expect(client.pendingPage, isNotNull);
+      await tester.tap(find.byTooltip('Browse a branch'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.enterText(find.byType(TextField).last, 'origin/');
+      await tester.pump();
+      expect(find.text('origin/topic'), findsOneWidget);
+      expect(find.text('feature/topic'), findsNothing);
+      await tester.tap(find.text('origin/topic'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(client.pageRequests.last, (
+        MobileGitBranchScope.all,
+        'origin/topic',
+        true,
+        null,
+        60,
+      ));
+      client.pendingPage!.complete(
+        client.pagedHistory(MobileGitBranchScope.head, null, 60, 100),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('origin/topic · 1 refs · 60 commits').hitTestable(),
+        -500,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 100,
+      );
+      expect(find.text('origin/topic · 1 refs · 60 commits'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'branch scopes and ref labels preserve comparison and full-file context',
     (tester) async {

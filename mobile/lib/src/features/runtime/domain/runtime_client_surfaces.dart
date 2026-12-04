@@ -146,6 +146,8 @@ const String mobileWorkspaceGitHistoryCapability =
     'mobileWorkspaceGitHistoryV1';
 const String mobileWorkspaceGitBranchHistoryCapability =
     'mobileWorkspaceGitBranchHistoryV1';
+const String mobileWorkspaceGitHistoryPagingCapability =
+    'mobileWorkspaceGitHistoryPagingV1';
 const String mobileWorkspaceGitCompareCapability =
     'mobileWorkspaceGitCompareV1';
 

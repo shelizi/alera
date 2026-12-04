@@ -40,6 +40,12 @@ class _WorkspaceGitHistoryScreenState
   late Future<MobileWorkspaceGitHistory> _history;
   int _limit = 60;
   MobileGitBranchScope _scope = MobileGitBranchScope.head;
+  MobileGitSelectedBranch? _selectedBranch;
+  MobileWorkspaceGitHistory? _extendedHistory;
+  int _generation = 0;
+  bool _loadingMore = false;
+  bool _choosingBranch = false;
+  String? _loadMoreError;
   final _search = TextEditingController();
   String? _comparisonBase;
   bool _showGraph = true;
@@ -100,11 +106,19 @@ class _WorkspaceGitHistoryScreenState
   Future<MobileWorkspaceGitHistory> _fetch() async {
     final scope = _scope;
     final limit = _limit;
+    final selectedBranch = _selectedBranch;
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = scope == MobileGitBranchScope.head
+      final result = client.supportsWorkspaceGitHistoryPaging
+          ? await client.loadWorkspaceGitHistoryPage(
+              widget.workspaceId,
+              scope: scope,
+              selectedBranch: selectedBranch,
+              limit: limit,
+            )
+          : scope == MobileGitBranchScope.head
           ? await client.loadWorkspaceGitHistory(
               widget.workspaceId,
               limit: limit,
@@ -114,7 +128,8 @@ class _WorkspaceGitHistoryScreenState
               scope: scope,
               limit: limit,
             );
-      if (result.branchScope != scope.wireName) {
+      if (result.branchScope != scope.wireName ||
+          !sameMobileGitBranch(selectedBranch, result.selectedBranch)) {
         throw StateError('Git history scope changed.');
       }
       return result;
@@ -126,7 +141,13 @@ class _WorkspaceGitHistoryScreenState
 
   Future<void> _refresh() async {
     final next = _fetch();
-    setState(() => _history = next);
+    setState(() {
+      _generation++;
+      _extendedHistory = null;
+      _loadingMore = false;
+      _loadMoreError = null;
+      _history = next;
+    });
     try {
       await next;
     } on Object {
@@ -135,14 +156,106 @@ class _WorkspaceGitHistoryScreenState
   }
 
   void _selectScope(MobileGitBranchScope scope) {
-    if (scope == _scope) return;
+    if (scope == _scope && _selectedBranch == null) return;
     setState(() {
       _scope = scope;
+      _selectedBranch = null;
+      _extendedHistory = null;
+      _generation++;
+      _loadingMore = false;
+      _loadMoreError = null;
       _comparisonBase = null;
       _firstLane = 0;
       _limit = 60;
       _history = _fetch();
     });
+  }
+
+  String get _scopeLabel => _selectedBranch?.name ?? _scope.label;
+
+  Future<void> _loadMore(MobileWorkspaceGitHistory history) async {
+    final cursor = history.nextCursor;
+    if (cursor == null || _loadingMore) return;
+    final generation = _generation;
+    final scope = _scope;
+    final selectedBranch = _selectedBranch;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreError = null;
+    });
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      final page = await client.loadWorkspaceGitHistoryPage(
+        widget.workspaceId,
+        scope: scope,
+        selectedBranch: selectedBranch,
+        cursor: cursor,
+        limit: 100,
+      );
+      final combined = appendMobileGitHistoryPage(history, page);
+      if (!mounted || _generation != generation) return;
+      setState(() => _extendedHistory = combined);
+    } on Object catch (error, trace) {
+      _logger.warning('Could not extend Git history', error, trace);
+      if (mounted && _generation == generation) {
+        setState(() => _loadMoreError = 'Could not load more: $error');
+      }
+    } finally {
+      if (mounted && _generation == generation) {
+        setState(() => _loadingMore = false);
+      }
+    }
+  }
+
+  Future<void> _chooseBranch() async {
+    if (_choosingBranch) return;
+    final generation = _generation;
+    setState(() => _choosingBranch = true);
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      // Fetch the branch inventory with at most one commit of history.
+      final catalog = await client.loadWorkspaceGitHistoryPage(
+        widget.workspaceId,
+        scope: MobileGitBranchScope.all,
+        limit: 1,
+      );
+      if (!mounted || _generation != generation) return;
+      final selected = await showModalBottomSheet<MobileGitSelectedBranch>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => _GitHistoryBranchPicker(
+          refs: catalog.refs,
+          selected: _selectedBranch,
+        ),
+      );
+      if (!mounted || _generation != generation || selected == null) return;
+      setState(() {
+        _scope = MobileGitBranchScope.all;
+        _selectedBranch = selected;
+        _comparisonBase = null;
+        _firstLane = 0;
+        _limit = 60;
+        _generation++;
+        _extendedHistory = null;
+        _loadingMore = false;
+        _loadMoreError = null;
+        _history = _fetch();
+      });
+    } on Object catch (error, trace) {
+      _logger.warning('Could not list Git branches', error, trace);
+      if (mounted && _generation == generation) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not list branches: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _choosingBranch = false);
+    }
   }
 
   void _showDetails(MobileWorkspaceGitCommit commit) {
@@ -242,6 +355,7 @@ class _WorkspaceGitHistoryScreenState
         .watch(hostConnectionControllerProvider(widget.hostId))
         .value;
     final supportsBranches = client?.supportsWorkspaceGitBranchHistory == true;
+    final supportsPaging = client?.supportsWorkspaceGitHistoryPaging == true;
     final canCompare =
         client?.supportsWorkspaceGitCompare == true &&
         (_scope == MobileGitBranchScope.head || supportsBranches);
@@ -252,6 +366,12 @@ class _WorkspaceGitHistoryScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          if (supportsPaging)
+            IconButton(
+              tooltip: 'Browse a branch',
+              icon: const Icon(Icons.manage_search),
+              onPressed: _choosingBranch ? null : _chooseBranch,
+            ),
           if (supportsBranches)
             PopupMenuButton<MobileGitBranchScope>(
               tooltip: 'Git branch scope',
@@ -261,7 +381,7 @@ class _WorkspaceGitHistoryScreenState
                 for (final scope in MobileGitBranchScope.values)
                   CheckedPopupMenuItem(
                     value: scope,
-                    checked: scope == _scope,
+                    checked: scope == _scope && _selectedBranch == null,
                     child: Text(scope.label),
                   ),
               ],
@@ -297,7 +417,7 @@ class _WorkspaceGitHistoryScreenState
                 ),
               );
             }
-            final history = snapshot.data;
+            final history = _extendedHistory ?? snapshot.data;
             if (history == null) {
               return const Center(child: CircularProgressIndicator());
             }
@@ -339,237 +459,273 @@ class _WorkspaceGitHistoryScreenState
             final graphByCommit = showGraph
                 ? {for (final row in graph.rows) row.commitId: row}
                 : const <String, MobileGitGraphRow>{};
+            final header = <Widget>[
+              Padding(
+                padding: AleraTokens.contentPadding,
+                child: Text(
+                  _scope == MobileGitBranchScope.head
+                      ? 'Branch: ${history.branch} · latest ${history.commits.length} commits'
+                      : '$_scopeLabel · ${history.refs.length} refs · ${history.commits.length} commits',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              if (_scope != MobileGitBranchScope.head &&
+                  history.refs.isNotEmpty)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    'Branch tips outside loaded history: $unloadedRefs. Remote refs are local snapshots, not fetched live.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.space12,
+                ),
+                child: AleraSearchField(
+                  controller: _search,
+                  hintText: 'Search commits, author, SHA',
+                  dense: true,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              if (_search.text.trim().isNotEmpty)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    '${commits.length} / ${history.commits.length} loaded commits',
+                  ),
+                ),
+              if (_showGraph && searching)
+                const Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    'Search results use list view to preserve graph topology.',
+                  ),
+                )
+              else if (_showGraph && !graph.valid)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    graph.tooWide
+                        ? 'Graph exceeds the mobile rendering budget. Commit list is still available.'
+                        : 'Graph unavailable: history is not in topological order.',
+                  ),
+                )
+              else if (showGraph)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AleraTokens.space12,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_scope == MobileGitBranchScope.head ? 'HEAD' : _scopeLabel} graph · ${graph.laneCount} lanes',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      if (maxOffset > 0) ...[
+                        IconButton(
+                          tooltip: 'Previous graph lanes',
+                          icon: const Icon(Icons.chevron_left),
+                          onPressed: firstLane == 0
+                              ? null
+                              : () => setState(
+                                  () => _firstLane = math.max(
+                                    0,
+                                    firstLane - visibleLanes,
+                                  ),
+                                ),
+                        ),
+                        Text('${firstLane + 1}-${firstLane + visibleLanes}'),
+                        IconButton(
+                          tooltip: 'Next graph lanes',
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: firstLane == maxOffset
+                              ? null
+                              : () => setState(
+                                  () => _firstLane = math.min(
+                                    maxOffset,
+                                    firstLane + visibleLanes,
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (canCompare && _comparisonBase != null)
+                ListTile(
+                  leading: const Icon(Icons.compare_arrows),
+                  title: Text('Compare from ${_shortSha(_comparisonBase!)}'),
+                  subtitle: const Text(
+                    'Choose another commit and select Compare.',
+                  ),
+                  trailing: TextButton(
+                    onPressed: () => setState(() => _comparisonBase = null),
+                    child: const Text('Clear'),
+                  ),
+                ),
+              if (history.commits.isEmpty)
+                const ListTile(
+                  leading: Icon(Icons.history),
+                  title: Text('No commits'),
+                ),
+              if (history.commits.isNotEmpty && commits.isEmpty)
+                const ListTile(title: Text('No matching loaded commits')),
+            ];
+            final footer = <Widget>[
+              if (showGraph && graph.continuingLanes > 0)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    '${graph.continuingLanes} graph lanes continue beyond loaded history.',
+                  ),
+                ),
+              if (history.paged && history.nextCursor != null)
+                ListTile(
+                  leading: _loadingMore
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  title: Text(
+                    _loadingMore
+                        ? 'Loading more commits…'
+                        : 'Load next 100 commits',
+                  ),
+                  onTap: _loadingMore ? null : () => _loadMore(history),
+                ),
+              if (_loadMoreError != null)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    _loadMoreError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              if (history.paged && history.nextCursor == null && hasMore)
+                const Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text('Reached the mobile limit of 1,000 commits.'),
+                ),
+              if (!history.paged && _limit < 100 && hasMore)
+                ListTile(
+                  leading: const Icon(Icons.expand_more),
+                  title: const Text('Show up to 100 commits'),
+                  onTap: () {
+                    _limit = 100;
+                    _refresh();
+                  },
+                ),
+              if (!history.paged && _limit == 100 && hasMore)
+                const Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text('Showing the latest 100 commits.'),
+                ),
+            ];
             return RefreshIndicator(
               onRefresh: _refresh,
-              child: ListView(
+              child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
-                children: <Widget>[
-                  Padding(
-                    padding: AleraTokens.contentPadding,
-                    child: Text(
-                      _scope == MobileGitBranchScope.head
-                          ? 'Branch: ${history.branch} · latest ${history.commits.length} commits'
-                          : '${_scope.label} · ${history.refs.length} refs · ${history.commits.length} commits',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  if (_scope != MobileGitBranchScope.head &&
-                      history.refs.isNotEmpty)
-                    Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        'Branch tips outside loaded history: $unloadedRefs. Remote refs are local snapshots, not fetched live.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AleraTokens.space12,
-                    ),
-                    child: AleraSearchField(
-                      controller: _search,
-                      hintText: 'Search commits, author, SHA',
-                      dense: true,
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  if (_search.text.trim().isNotEmpty)
-                    Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        '${commits.length} / ${history.commits.length} loaded commits',
-                      ),
-                    ),
-                  if (_showGraph && searching)
-                    const Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        'Search results use list view to preserve graph topology.',
-                      ),
-                    )
-                  else if (_showGraph && !graph.valid)
-                    const Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        'Graph unavailable: history is not in topological order.',
-                      ),
-                    )
-                  else if (showGraph)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AleraTokens.space12,
-                      ),
-                      child: Row(
+                itemCount: header.length + commits.length + footer.length,
+                itemBuilder: (context, index) {
+                  if (index < header.length) return header[index];
+                  final rowIndex = index - header.length;
+                  if (rowIndex >= commits.length) {
+                    return footer[rowIndex - commits.length];
+                  }
+                  final commit = commits[rowIndex];
+                  return _graphTile(
+                    row: graphByCommit[commit.id],
+                    firstLane: firstLane,
+                    visibleLanes: visibleLanes,
+                    child: ListTile(
+                      key: ValueKey<String>(commit.id),
+                      leading: showGraph ? null : const Icon(Icons.commit),
+                      title: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              '${_scope == MobileGitBranchScope.head ? 'HEAD' : _scope.label} graph · ${graph.laneCount} lanes',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                          if (maxOffset > 0) ...[
-                            IconButton(
-                              tooltip: 'Previous graph lanes',
-                              icon: const Icon(Icons.chevron_left),
-                              onPressed: firstLane == 0
-                                  ? null
-                                  : () => setState(
-                                      () => _firstLane = math.max(
-                                        0,
-                                        firstLane - visibleLanes,
-                                      ),
-                                    ),
-                            ),
-                            Text(
-                              '${firstLane + 1}-${firstLane + visibleLanes}',
-                            ),
-                            IconButton(
-                              tooltip: 'Next graph lanes',
-                              icon: const Icon(Icons.chevron_right),
-                              onPressed: firstLane == maxOffset
-                                  ? null
-                                  : () => setState(
-                                      () => _firstLane = math.min(
-                                        maxOffset,
-                                        firstLane + visibleLanes,
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  if (canCompare && _comparisonBase != null)
-                    ListTile(
-                      leading: const Icon(Icons.compare_arrows),
-                      title: Text(
-                        'Compare from ${_shortSha(_comparisonBase!)}',
-                      ),
-                      subtitle: const Text(
-                        'Choose another commit and select Compare.',
-                      ),
-                      trailing: TextButton(
-                        onPressed: () => setState(() => _comparisonBase = null),
-                        child: const Text('Clear'),
-                      ),
-                    ),
-                  if (history.commits.isEmpty)
-                    const ListTile(
-                      leading: Icon(Icons.history),
-                      title: Text('No commits'),
-                    ),
-                  if (history.commits.isNotEmpty && commits.isEmpty)
-                    const ListTile(title: Text('No matching loaded commits')),
-                  for (final commit in commits)
-                    _graphTile(
-                      row: graphByCommit[commit.id],
-                      firstLane: firstLane,
-                      visibleLanes: visibleLanes,
-                      child: ListTile(
-                        key: ValueKey<String>(commit.id),
-                        leading: showGraph ? null : const Icon(Icons.commit),
-                        title: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (refsByCommit[commit.id] case final references?)
-                              Tooltip(
-                                message: references
+                          if (refsByCommit[commit.id] case final references?)
+                            Tooltip(
+                              message: references
+                                  .map(
+                                    (r) =>
+                                        '${r.remote ? 'Remote' : 'Local'}: ${r.name}',
+                                  )
+                                  .join('\n'),
+                              child: Text(
+                                references
                                     .map(
                                       (r) =>
-                                          '${r.remote ? 'Remote' : 'Local'}: ${r.name}',
+                                          '${r.favorite ? '★ ' : ''}${r.name}',
                                     )
-                                    .join('\n'),
-                                child: Text(
-                                  references
-                                      .map(
-                                        (r) =>
-                                            '${r.favorite ? '★ ' : ''}${r.name}',
-                                      )
-                                      .join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelMedium
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                      ),
-                                ),
+                                    .join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
+                                    ),
                               ),
-                            Text(
-                              commit.summary.isEmpty
-                                  ? '(no subject)'
-                                  : commit.summary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                             ),
-                          ],
-                        ),
-                        subtitle: Text(
-                          '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
-                        ),
-                        isThreeLine: true,
-                        trailing: canCompare
-                            ? PopupMenuButton<_GitHistoryAction>(
-                                tooltip: 'Git commit actions',
-                                onSelected: (action) =>
-                                    _handleHistoryAction(action, commit),
-                                itemBuilder: (_) =>
-                                    <PopupMenuEntry<_GitHistoryAction>>[
+                          Text(
+                            commit.summary.isEmpty
+                                ? '(no subject)'
+                                : commit.summary,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                      subtitle: Text(
+                        '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
+                      ),
+                      isThreeLine: true,
+                      trailing: canCompare
+                          ? PopupMenuButton<_GitHistoryAction>(
+                              tooltip: 'Git commit actions',
+                              onSelected: (action) =>
+                                  _handleHistoryAction(action, commit),
+                              itemBuilder: (_) =>
+                                  <PopupMenuEntry<_GitHistoryAction>>[
+                                    const PopupMenuItem(
+                                      value: _GitHistoryAction.details,
+                                      child: Text('Commit details'),
+                                    ),
+                                    const PopupMenuItem(
+                                      value: _GitHistoryAction.changes,
+                                      child: Text('Changes in this commit'),
+                                    ),
+                                    const PopupMenuItem(
+                                      value: _GitHistoryAction.selectBase,
+                                      child: Text('Select as comparison base'),
+                                    ),
+                                    if (_comparisonBase != null &&
+                                        _comparisonBase != commit.id)
                                       const PopupMenuItem(
-                                        value: _GitHistoryAction.details,
-                                        child: Text('Commit details'),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: _GitHistoryAction.changes,
-                                        child: Text('Changes in this commit'),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: _GitHistoryAction.selectBase,
+                                        value:
+                                            _GitHistoryAction.compareWithBase,
                                         child: Text(
-                                          'Select as comparison base',
+                                          'Compare with selected base',
                                         ),
                                       ),
-                                      if (_comparisonBase != null &&
-                                          _comparisonBase != commit.id)
-                                        const PopupMenuItem(
-                                          value:
-                                              _GitHistoryAction.compareWithBase,
-                                          child: Text(
-                                            'Compare with selected base',
-                                          ),
-                                        ),
-                                    ],
-                              )
-                            : const Icon(Icons.chevron_right),
-                        onTap: () => _showDetails(commit),
-                        onLongPress: canCompare
-                            ? () => setState(() => _comparisonBase = commit.id)
-                            : null,
-                      ),
+                                  ],
+                            )
+                          : const Icon(Icons.chevron_right),
+                      onTap: () => _showDetails(commit),
+                      onLongPress: canCompare
+                          ? () => setState(() => _comparisonBase = commit.id)
+                          : null,
                     ),
-                  if (showGraph && graph.continuingLanes > 0)
-                    Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        '${graph.continuingLanes} graph lanes continue beyond loaded history.',
-                      ),
-                    ),
-                  if (_limit < 100 && hasMore)
-                    ListTile(
-                      leading: const Icon(Icons.expand_more),
-                      title: const Text('Show up to 100 commits'),
-                      onTap: () {
-                        _limit = 100;
-                        _refresh();
-                      },
-                    ),
-                  if (_limit == 100 && hasMore)
-                    const Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text('Showing the latest 100 commits.'),
-                    ),
-                ],
+                  );
+                },
               ),
             );
           },
@@ -582,4 +738,83 @@ class _WorkspaceGitHistoryScreenState
 
   String _commitDate(int seconds) =>
       DateTime.fromMillisecondsSinceEpoch(seconds * 1000).toLocal().toString();
+}
+
+class _GitHistoryBranchPicker extends StatefulWidget {
+  const _GitHistoryBranchPicker({required this.refs, required this.selected});
+  final List<MobileWorkspaceGitRef> refs;
+  final MobileGitSelectedBranch? selected;
+
+  @override
+  State<_GitHistoryBranchPicker> createState() =>
+      _GitHistoryBranchPickerState();
+}
+
+class _GitHistoryBranchPickerState extends State<_GitHistoryBranchPicker> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final matches =
+        widget.refs
+            .where((reference) => reference.name.toLowerCase().contains(query))
+            .toList()
+          ..sort((a, b) {
+            final favorite = (b.favorite ? 1 : 0).compareTo(a.favorite ? 1 : 0);
+            if (favorite != 0) return favorite;
+            final kind = (a.remote ? 1 : 0).compareTo(b.remote ? 1 : 0);
+            return kind != 0 ? kind : a.name.compareTo(b.name);
+          });
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.78,
+      child: Column(
+        children: [
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: AleraSearchField(
+              hintText: 'Find local or remote branch',
+              dense: true,
+              onChanged: (value) => setState(() => _query = value),
+            ),
+          ),
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: Text('${matches.length} branches'),
+          ),
+          Expanded(
+            child: matches.isEmpty
+                ? const Center(child: Text('No matching branches'))
+                : ListView.builder(
+                    itemCount: matches.length,
+                    itemBuilder: (context, index) {
+                      final reference = matches[index];
+                      final branch = MobileGitSelectedBranch(
+                        name: reference.name,
+                        remote: reference.remote,
+                      );
+                      return ListTile(
+                        leading: Icon(
+                          reference.favorite
+                              ? Icons.star
+                              : reference.remote
+                              ? Icons.cloud_outlined
+                              : Icons.account_tree_outlined,
+                        ),
+                        title: Text(reference.name),
+                        subtitle: Text(
+                          reference.remote
+                              ? 'Remote tracking branch'
+                              : 'Local branch',
+                        ),
+                        selected: branch.matches(widget.selected),
+                        onTap: () => Navigator.of(context).pop(branch),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }

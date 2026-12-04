@@ -25,6 +25,7 @@ class const MobileGitGraphLayout({
   required final int laneCount,
   required final int continuingLanes,
   final bool valid = true,
+  final bool tooWide = false,
 });
 
 class const _Lane({
@@ -44,6 +45,17 @@ MobileGitGraphLayout layoutMobileGitGraph(
     continuingLanes: 0,
     valid: false,
   );
+  const tooWide = MobileGitGraphLayout(
+    rows: [],
+    laneCount: 0,
+    continuingLanes: 0,
+    valid: false,
+    tooWide: true,
+  );
+  // Keep dense merge histories from materializing an unbounded row × lane matrix.
+  const maxLanesBudget = 1024;
+  const maxSegmentsBudget = 200000;
+  var segmentCount = 0;
   final seen = <String>{};
   for (final commit in commits) {
     if (commit.id.isEmpty ||
@@ -74,6 +86,11 @@ MobileGitGraphLayout layoutMobileGitGraph(
   }
 
   for (final commit in commits) {
+    if (lanes.length > maxLanesBudget ||
+        segmentCount + lanes.length + commit.parents.length + 1 >
+            maxSegmentsBudget) {
+      return tooWide;
+    }
     final existing = find(commit.id);
     final lane = existing < 0 ? allocate(commit.id, nextColor++) : existing;
     final color = lanes[lane]!.colorIndex;
@@ -120,6 +137,8 @@ MobileGitGraphLayout layoutMobileGitGraph(
         ),
       );
     }
+    if (lanes.length > maxLanesBudget) return tooWide;
+    segmentCount += segments.length;
     maxLanes = math.max(maxLanes, lanes.length);
     rows.add(
       MobileGitGraphRow(

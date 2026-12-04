@@ -220,6 +220,56 @@ mixin MobileRuntimeCodexWorkspaceRequests {
   bool get supportsWorkspaceGitBranchHistory =>
       runtimeCapabilities.contains(mobileWorkspaceGitBranchHistoryCapability);
 
+  bool get supportsWorkspaceGitHistoryPaging =>
+      runtimeCapabilities.contains(mobileWorkspaceGitHistoryPagingCapability);
+
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitHistoryPaging ||
+        !supportsWorkspaceGitBranchHistory ||
+        !supportsWorkspaceGitHistory) {
+      throw UnsupportedError('Update the paired Host for paged Git history.');
+    }
+    if (limit < 1 || limit > 100) throw ArgumentError.value(limit, 'limit');
+    if (selectedBranch != null && scope != MobileGitBranchScope.all) {
+      throw ArgumentError('A selected branch requires the all-branches scope.');
+    }
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': scope.wireName,
+        'paged': true,
+        if (selectedBranch != null) 'selectedBranch': selectedBranch.toJson(),
+        if (cursor != null) 'cursor': cursor.toJson(),
+      }),
+    );
+    final offset = cursor?.offset ?? 0;
+    final loaded = offset + result.commits.length;
+    if (!result.paged ||
+        result.branchScope != scope.wireName ||
+        !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
+        result.commits.length > limit ||
+        loaded > 1000 ||
+        result.commits.map((commit) => commit.id).toSet().length !=
+            result.commits.length ||
+        (result.nextCursor != null &&
+            (result.truncated != true ||
+                result.nextCursor!.offset != loaded ||
+                loaded <= offset)) ||
+        (result.truncated == true &&
+            result.nextCursor == null &&
+            loaded < 1000)) {
+      throw StateError('Host did not confirm the requested Git history page.');
+    }
+    return result;
+  }
+
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitBranchHistory(
     String workspaceId, {
     required MobileGitBranchScope scope,
