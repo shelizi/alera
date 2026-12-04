@@ -27,6 +27,10 @@ Build with Flutter 3.47.2 / Dart 3.13.2 using Dart language 3.13. The minimum iO
 
 The text preview includes Find in file for the raw downloaded UTF-8 preview, including Markdown source. Literal search runs entirely on the phone, supports case matching and wrapping previous/next result navigation, and displays matching line/column numbers and highlighted excerpts. Results are virtualized; very long lines are clipped around each match, with selectable expanded context and an exact Copy line action. Search covers only the downloaded preview (at most 512 KiB), never requests additional data, and clearly indicates truncated previews and the 5,000-result limit. Binary previews do not expose this action. No Host update or additional authorization is required.
 
+## Find and Replace in Editor
+
+The text editor offers a local Find and replace toolbar with literal search, case matching, line-aware previous/next navigation, individual replacement, and confirmed Replace all. Replacements affect only the draft, preserve text outside the original matches, and reject output larger than 256 KiB in UTF-8. Replace all is disabled when the 5,000-result cap is exceeded rather than silently replacing a subset. Confirmation is invalidated if the draft or query changes. Save still uses the original SHA-256 precondition and explicit confirmation; no new Host RPC or authorization is needed.
+
 ## Batch staging and Git Stash
 
 Source Control groups staged and unstaged changes separately. With `mobileWorkspaceGitBatchV1`, Stage visible / Unstage visible operate on the displayed eligible paths only (up to 200), not on hidden files. Every path is validated before one index write; conflicts, unsupported renames and paths outside the workspace are excluded or rejected. Unstage leaves working files intact. Mobile Git writes are serialized and the batch rechecks the disk index and HEAD before writing; independent external Git clients do not share that mutex.

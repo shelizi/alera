@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -35,6 +36,9 @@ class _WorkspaceTextEditorScreenState
     extends ConsumerState<WorkspaceTextEditorScreen> {
   static final Logger _logger = Logger('WorkspaceTextEditor');
   late final TextEditingController _editor;
+  late String _observedDraft;
+  final _editorFocus = FocusNode();
+  bool _findOpen = false;
   bool _saving = false;
   bool _discarding = false;
 
@@ -44,11 +48,26 @@ class _WorkspaceTextEditorScreenState
   void initState() {
     super.initState();
     _editor = TextEditingController(text: widget.originalText);
+    _observedDraft = _editor.text;
+    _editor.addListener(_draftChanged);
+  }
+
+  void _draftChanged() {
+    if (!mounted || _observedDraft == _editor.text) return;
+    setState(() => _observedDraft = _editor.text);
+  }
+
+  void _toggleFind() {
+    if (_saving) return;
+    setState(() => _findOpen = !_findOpen);
+    if (!_findOpen) _editorFocus.requestFocus();
   }
 
   @override
   void dispose() {
+    _editor.removeListener(_draftChanged);
     _editor.dispose();
+    _editorFocus.dispose();
     super.dispose();
   }
 
@@ -150,6 +169,12 @@ class _WorkspaceTextEditorScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Find and replace',
+            isSelected: _findOpen,
+            icon: const Icon(Icons.search),
+            onPressed: _saving ? null : _toggleFind,
+          ),
           if (_saving)
             const Padding(
               padding: AleraTokens.contentPadding,
@@ -166,32 +191,54 @@ class _WorkspaceTextEditorScreenState
       body: SafeArea(
         child: Padding(
           padding: AleraTokens.contentPadding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                'Existing UTF-8 file · 256 KiB maximum · conflict protected',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: TextField(
-                  controller: _editor,
-                  expands: true,
-                  maxLines: null,
-                  minLines: null,
-                  readOnly: _saving,
-                  keyboardType: TextInputType.multiline,
-                  textAlignVertical: TextAlignVertical.top,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (!_findOpen || constraints.maxHeight > 180) ...[
+                  Text(
+                    'Existing UTF-8 file · 256 KiB maximum · conflict protected',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  onChanged: (_) => setState(() {}),
+                  const SizedBox(height: 8),
+                ],
+                if (_findOpen)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: (constraints.maxHeight * .65).clamp(
+                        0.0,
+                        240.0,
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      child: MobileWorkspaceEditorFindBar(
+                        editor: _editor,
+                        editorFocus: _editorFocus,
+                        enabled: !_saving,
+                        onClose: _toggleFind,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('workspace-text-editor'),
+                    controller: _editor,
+                    focusNode: _editorFocus,
+                    expands: true,
+                    maxLines: null,
+                    minLines: null,
+                    readOnly: _saving,
+                    keyboardType: TextInputType.multiline,
+                    textAlignVertical: TextAlignVertical.top,
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
