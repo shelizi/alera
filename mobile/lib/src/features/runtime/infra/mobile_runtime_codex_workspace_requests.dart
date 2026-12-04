@@ -8,6 +8,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitSyncClient,
         MobileWorkspaceGitStashClient,
         MobileWorkspaceGitStashPreviewClient,
+        MobileWorkspaceGitStashManageClient,
         MobileWorkspaceGitDiscardClient {
   Set<String> get runtimeCapabilities;
 
@@ -251,6 +252,85 @@ mixin MobileRuntimeCodexWorkspaceRequests
   @override
   bool get supportsWorkspaceGitStashPreview =>
       runtimeCapabilities.contains(mobileWorkspaceGitStashPreviewCapability);
+
+  @override
+  bool get supportsWorkspaceGitStashManage =>
+      supportsWorkspaceGitStash &&
+      runtimeCapabilities.contains(mobileWorkspaceGitStashManageCapability);
+
+  void _requireStashManagement(
+    MobileGitStashState observed,
+    String oid, {
+    required bool pop,
+  }) {
+    if (!supportsWorkspaceGitStashManage) {
+      throw UnsupportedError('Update the Host for stash Pop and Drop.');
+    }
+    if (!observed.canMutate ||
+        (pop && observed.trackedChanges) ||
+        !MobileGitCommitPreview.validOid(oid) ||
+        observed.items.where((item) => item.oid == oid).length != 1) {
+      throw ArgumentError(
+        'Select one unique stash and a valid workspace state.',
+      );
+    }
+  }
+
+  MobileGitStashState _checkedStashManagementState(
+    MobileGitStashState observed,
+    Map<String, Object?> response,
+  ) {
+    final state = MobileGitStashState.fromJson(response);
+    if (state.workspaceId != observed.workspaceId ||
+        state.branch != observed.branch ||
+        state.headOid != observed.headOid) {
+      throw StateError('Host did not confirm the selected workspace.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitStashState> dropWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  ) async {
+    _requireStashManagement(observed, oid, pop: false);
+    final response = await requestMap('mobile.workspaceGit.stashDrop', {
+      ...observed.toExpectedJson(),
+      'stashOid': oid,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    final state = _checkedStashManagementState(observed, response);
+    if (response['removedOid'] != oid ||
+        state.items.any((item) => item.oid == oid)) {
+      throw StateError('Host did not confirm removal of the selected stash.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitStashPopResult> popWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  ) async {
+    _requireStashManagement(observed, oid, pop: true);
+    final response = await requestMap('mobile.workspaceGit.stashPop', {
+      ...observed.toExpectedJson(),
+      'stashOid': oid,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    final state = _checkedStashManagementState(observed, response);
+    final confirmed = response['dropConfirmed'];
+    if (response['appliedOid'] != oid ||
+        confirmed is! bool ||
+        (confirmed &&
+            (response['removedOid'] != oid ||
+                state.items.any((item) => item.oid == oid))) ||
+        (!confirmed && response['removedOid'] != null)) {
+      throw StateError('Host did not confirm the selected stash pop result.');
+    }
+    return MobileGitStashPopResult(state: state, dropConfirmed: confirmed);
+  }
 
   @override
   bool get supportsWorkspaceGitDiscard =>

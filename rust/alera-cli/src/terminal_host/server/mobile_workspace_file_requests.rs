@@ -111,7 +111,8 @@ async fn handle_mobile_workspace_file_request(
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
-        MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard) {
+        MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard |
+        MobileWorkspaceFileOperation::WorkspaceGitStashDrop | MobileWorkspaceFileOperation::WorkspaceGitStashPop) {
         Some(MOBILE_GIT_WRITE_LOCK.try_lock().map_err(|_| HostError::state("Another mobile Git operation is in progress; refresh before retrying"))?)
     } else { None };
     match operation {
@@ -181,7 +182,8 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitDiscardReview | MobileWorkspaceFileOperation::WorkspaceGitDiscard => {
             mobile_workspace_git_discard::handle(&runtime_store, operation, payload).await
         }
-        MobileWorkspaceFileOperation::WorkspaceGitStashList | MobileWorkspaceFileOperation::WorkspaceGitStashPreview | MobileWorkspaceFileOperation::WorkspaceGitStashSave | MobileWorkspaceFileOperation::WorkspaceGitStashApply => {
+        MobileWorkspaceFileOperation::WorkspaceGitStashList | MobileWorkspaceFileOperation::WorkspaceGitStashPreview | MobileWorkspaceFileOperation::WorkspaceGitStashSave | MobileWorkspaceFileOperation::WorkspaceGitStashApply |
+        MobileWorkspaceFileOperation::WorkspaceGitStashDrop | MobileWorkspaceFileOperation::WorkspaceGitStashPop => {
             mobile_workspace_git_stash::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCommitPreview | MobileWorkspaceFileOperation::WorkspaceGitCommitPatch | MobileWorkspaceFileOperation::WorkspaceGitCommitMessage | MobileWorkspaceFileOperation::WorkspaceGitCommit => {

@@ -183,6 +183,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitDiscard,
     WorkspaceGitStashSave,
     WorkspaceGitStashApply,
+    WorkspaceGitStashDrop,
+    WorkspaceGitStashPop,
     WorkspaceGitCommitPreview,
     WorkspaceGitCommitPatch,
     WorkspaceGitCommitMessage,
@@ -429,6 +431,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.stashApply" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashApply),
+        ),
+        "mobile.workspaceGit.stashDrop" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashDrop),
+        ),
+        "mobile.workspaceGit.stashPop" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashPop),
         ),
         "mobile.workspaceGit.commitPreview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCommitPreview),

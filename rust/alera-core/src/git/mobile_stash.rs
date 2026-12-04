@@ -4,6 +4,10 @@ use git2::{Diff, DiffFormat, Oid, Repository, RepositoryState, Status, StatusOpt
 use serde::Serialize;
 use std::path::Path;
 
+#[path = "mobile_stash_drop.rs"]
+mod mobile_stash_drop;
+pub use mobile_stash_drop::{git_stash_check_drop, git_stash_drop_exact};
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitStashItem {

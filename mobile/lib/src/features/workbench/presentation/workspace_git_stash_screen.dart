@@ -29,6 +29,7 @@ class _WorkspaceGitStashScreenState
   bool _busy = true;
   bool _confirming = false;
   bool _previewSupported = false;
+  bool _manageSupported = false;
   @override
   void initState() {
     super.initState();
@@ -58,6 +59,7 @@ class _WorkspaceGitStashScreenState
       _state = null;
       _notice = null;
       _previewSupported = false;
+      _manageSupported = false;
     });
     try {
       final client = await _client();
@@ -69,6 +71,10 @@ class _WorkspaceGitStashScreenState
               client is MobileWorkspaceGitStashPreviewClient &&
               (client as MobileWorkspaceGitStashPreviewClient)
                   .supportsWorkspaceGitStashPreview;
+          _manageSupported =
+              client is MobileWorkspaceGitStashManageClient &&
+              (client as MobileWorkspaceGitStashManageClient)
+                  .supportsWorkspaceGitStashManage;
         });
       }
     } on Object {
@@ -146,6 +152,69 @@ class _WorkspaceGitStashScreenState
               ? 'Tracked changes saved'
               : 'Stash applied; original retained';
           if (save) _message.clear();
+        });
+      }
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _state = null;
+          _notice = 'Operation not confirmed. Review Git status and refresh stash list before retrying.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _manage(MobileGitStashItem item, {required bool pop}) async {
+    final state = _state;
+    if (_busy ||
+        _confirming ||
+        !_manageSupported ||
+        state == null ||
+        !state.canMutate ||
+        (pop && state.trackedChanges) ||
+        state.items.where((entry) => entry.oid == item.oid).length != 1) {
+      return;
+    }
+    setState(() => _confirming = true);
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (_) => AleraConfirmDialog(
+        title: pop ? 'Pop selected stash?' : 'Drop selected stash?',
+        message: pop
+            ? 'Restore stash ${item.oid.substring(0, 8)} and its staged state, then remove the saved stash only if applying succeeds. Conflicts may require Git review.'
+            : 'Permanently remove stash ${item.oid.substring(0, 8)} from the shared stash list? Working files and the index will not be changed.',
+        confirmLabel: pop ? 'Pop' : 'Drop',
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _confirming = false);
+    if (approved != true) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    try {
+      final client = await _client();
+      if (client is! MobileWorkspaceGitStashManageClient) {
+        throw UnsupportedError('Update the Host for stash management.');
+      }
+      final manager = client as MobileWorkspaceGitStashManageClient;
+      final result = pop
+          ? await manager.popWorkspaceGitStash(state, item.oid)
+          : MobileGitStashPopResult(
+              state: await manager.dropWorkspaceGitStash(state, item.oid),
+              dropConfirmed: true,
+            );
+      if (mounted) {
+        setState(() {
+          _state = result.state;
+          _notice = !result.dropConfirmed
+              ? 'Stash applied, but removal not confirmed. Review the refreshed list and Git status before retrying.'
+              : pop
+              ? 'Stash popped'
+              : 'Stash dropped';
         });
       }
     } on Object {
@@ -251,6 +320,30 @@ class _WorkspaceGitStashScreenState
                                   : null,
                               child: const Text('Apply'),
                             ),
+                            if (_manageSupported)
+                              PopupMenuButton<bool>(
+                                tooltip: 'More stash actions',
+                                enabled:
+                                    ready &&
+                                    state.items
+                                            .where(
+                                              (entry) => entry.oid == item.oid,
+                                            )
+                                            .length ==
+                                        1,
+                                onSelected: (pop) => _manage(item, pop: pop),
+                                itemBuilder: (_) => [
+                                  PopupMenuItem<bool>(
+                                    value: true,
+                                    enabled: !state.trackedChanges,
+                                    child: const Text('Pop'),
+                                  ),
+                                  const PopupMenuItem<bool>(
+                                    value: false,
+                                    child: Text('Drop'),
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                       ),

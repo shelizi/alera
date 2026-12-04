@@ -614,6 +614,12 @@ class const MobileGitStashPreview({
   }
 }
 
+/// Pop can apply successfully but fail to confirm removal of the stash.
+class const MobileGitStashPopResult({
+  required final MobileGitStashState state,
+  required final bool dropConfirmed,
+}) {}
+
 class const MobileGitStashState({
   required final String workspaceId,
   required final String? branch,

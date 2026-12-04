@@ -228,6 +228,21 @@ abstract interface class MobileWorkspaceGitStashPreviewClient {
   );
 }
 
+const String mobileWorkspaceGitStashManageCapability =
+    'mobileWorkspaceGitStashManageV1';
+
+abstract interface class MobileWorkspaceGitStashManageClient {
+  bool get supportsWorkspaceGitStashManage;
+  Future<MobileGitStashState> dropWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  );
+  Future<MobileGitStashPopResult> popWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  );
+}
+
 abstract interface class MobileWorkspaceGitStashClient {
   bool get supportsWorkspaceGitStash;
   Future<MobileGitStashState> loadWorkspaceGitStashes(String workspaceId);
