@@ -13675,7 +13675,6 @@ impl Render for Workbench {
             self.git_commit_input.read(cx).query(),
             git_action_busy || self.git_loading,
         );
-        let git_ai_prompt_preview = self.git_ai_prompt_preview.clone();
         let git_ai_prompt_loading = self.git_ai_prompt_loading;
         let git_ai_generate_loading = self.git_ai_generate_loading;
         let git_menu_has_snapshot = self.git_snapshot.is_some();
@@ -13694,6 +13693,22 @@ impl Render for Workbench {
 
         let git_menu_has_staged = git_all_changes.iter().any(|row| row.area == GitChangeArea::Staged);
         let git_menu_has_conflicts = git_all_changes.iter().any(|row| row.area == GitChangeArea::Conflicts);
+        let git_ai_active = git_ai_generate_loading || git_ai_prompt_loading;
+        let git_ai_can_start = git_menu_has_snapshot && git_menu_has_staged
+            && !git_menu_has_conflicts && !self.git_loading && !git_action_busy;
+        let git_ai_tooltip = tr(self.settings_menu_locale, if git_ai_active {
+            "Stop generating commit message"
+        } else if self.git_loading || !git_menu_has_snapshot {
+            "Git status loading"
+        } else if git_action_busy {
+            "Finish the current Git operation first"
+        } else if git_menu_has_conflicts {
+            "Resolve merge conflicts before generating a commit message"
+        } else if !git_menu_has_staged {
+            "Stage changes before generating a commit message"
+        } else {
+            "Generate commit message with AI"
+        });
         let git_menu_can_stage = git_all_changes.iter().any(|row| row.area.can_stage());
         let git_menu_can_discard = git_all_changes.iter().any(|row| row.area == GitChangeArea::Changes);
         let git_menu_can_stash = git_all_changes.iter().any(|row| {
@@ -14976,26 +14991,6 @@ impl Render for Workbench {
                                                     this.refresh_git(cx);
                                                     if this.git_history_open { this.refresh_git_history(cx); }
                                                 })))
-                                            .when(git_menu_has_staged || git_ai_generate_loading
-                                                || git_ai_prompt_loading || git_ai_prompt_preview.is_some(),
-                                                |toolbar| toolbar.child(sidebar_icon_button(
-                                                    "git-ai-commit-shortcut",
-                                                    if git_ai_generate_loading { UiIcon::Close } else { UiIcon::Sparkles },
-                                                    if git_ai_generate_loading {
-                                                        "Cancel AI Commit generation"
-                                                    } else if git_ai_prompt_preview.is_some() {
-                                                        "Generate AI Commit using Classic Host settings"
-                                                    } else if git_ai_prompt_loading {
-                                                        "Cancel staged AI prompt preview"
-                                                    } else {
-                                                        "Prepare staged AI Commit prompt (review before generating)"
-                                                    },
-                                                    git_ai_generate_loading,
-                                                ).on_click(cx.listener(|this, _, _, cx| {
-                                                    this.run_git_source_control_menu_action(
-                                                        GitSourceControlMenuAction::AiCommitMessage, cx,
-                                                    );
-                                                }))))
 
                                     ),
                             )
@@ -15041,10 +15036,28 @@ impl Render for Workbench {
                                              .flex()
                                              .flex_col()
                                              .gap_1()
+                                             // Keep AI generation beside its editable destination, not inside
+                                             // the horizontally clipped Source Control action toolbar.
                                              .child(div()
-                                                 .text_xs()
-                                                 .text_color(rgb(MUTED))
-                                                 .child(tr(self.settings_menu_locale, "Message")))
+                                                 .flex().items_center().gap_1().min_w_0()
+                                                 .child(div().flex_1().min_w_0().truncate()
+                                                     .text_xs().text_color(rgb(MUTED))
+                                                     .child(tr(self.settings_menu_locale, "Message")))
+                                                 .child(Button::new("git-ai-commit-shortcut")
+                                                     .ghost().compact().h(px(26.)).px_2().flex_shrink_0()
+                                                     .label(if git_ai_active { tr(self.settings_menu_locale, "Stop") } else { "AI".into() })
+                                                     .child(icon(
+                                                         if git_ai_active { UiIcon::Close } else { UiIcon::Sparkles },
+                                                         15., if git_ai_active || git_ai_can_start { TEXT } else { MUTED },
+                                                     ))
+                                                     .accessibility_label(git_ai_tooltip.clone())
+                                                     .tooltip(git_ai_tooltip.clone())
+                                                     .disabled(!git_ai_active && !git_ai_can_start)
+                                                     .on_click(cx.listener(|this, _, _, cx| {
+                                                         this.run_git_source_control_menu_action(
+                                                             GitSourceControlMenuAction::AiCommitMessage, cx,
+                                                         );
+                                                     }))))
                                              .child(div()
                                                  .id("git-commit-message-editor")
                                                  .w_full()

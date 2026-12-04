@@ -131,6 +131,36 @@ _version: 2
   zh-TW: "更多提交選項"
   zh-CN: "更多提交选项"
   ja: "その他のコミット操作"
+"Generate commit message with AI":
+  en: "Generate commit message with AI"
+  zh-TW: "使用 AI 產生 Commit 訊息"
+  zh-CN: "使用 AI 生成 Commit 消息"
+  ja: "AI でコミットメッセージを生成"
+"Stop":
+  en: "Stop"
+  zh-TW: "停止"
+  zh-CN: "停止"
+  ja: "停止"
+"Stop generating commit message":
+  en: "Stop generating commit message"
+  zh-TW: "停止產生 Commit 訊息"
+  zh-CN: "停止生成 Commit 消息"
+  ja: "コミットメッセージの生成を停止"
+"Finish the current Git operation first":
+  en: "Finish the current Git operation first"
+  zh-TW: "請先完成目前的 Git 操作"
+  zh-CN: "请先完成当前的 Git 操作"
+  ja: "現在の Git 操作を先に完了してください"
+"Resolve merge conflicts before generating a commit message":
+  en: "Resolve merge conflicts before generating a commit message"
+  zh-TW: "請先解決合併衝突，再產生提交訊息"
+  zh-CN: "请先解决合并冲突，再生成提交消息"
+  ja: "コミットメッセージを生成する前にマージ競合を解消してください"
+"Stage changes before generating a commit message":
+  en: "Stage changes before generating a commit message"
+  zh-TW: "請先暫存變更，再產生提交訊息"
+  zh-CN: "请先暂存更改，再生成提交消息"
+  ja: "コミットメッセージを生成する前に変更をステージしてください"
 "Draft message from staged files (offline)":
   en: "Draft message from staged files (offline)"
   zh-TW: "依已暫存檔案產生提交訊息（離線）"

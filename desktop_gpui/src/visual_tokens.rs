@@ -625,6 +625,14 @@ mod tests {
         assert!(source.contains("git-commit-message-editor"));
         assert!(source.contains("QuickOpenInput::git_commit_message(cx)"));
         assert!(source.contains(".child(git_commit_input)"));
+        let message_field = source.split_once("\"git-commit-message-field\"")
+            .expect("commit message field").1
+            .split_once("\"git-commit-message-editor\"")
+            .expect("commit editor").0;
+        assert!(message_field.contains("\"git-ai-commit-shortcut\""));
+        assert!(message_field.contains(".disabled(!git_ai_active && !git_ai_can_start)"));
+        assert!(message_field.contains("GitSourceControlMenuAction::AiCommitMessage"));
+        assert_eq!(source.matches("\"git-ai-commit-shortcut\"").count(), 1);
 
         let inputs = include_str!("quick_open_ui.rs");
         let commit_input = inputs
