@@ -19,6 +19,16 @@ import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dar
 /// mutations (pin, link/unlink, create/remove managed, tab removal).
 const String mobileWorkspaceMutationsCapability = 'mobileWorkspaceMutations';
 const String mobileWorkspaceArchiveCapability = 'mobileWorkspaceArchiveV1';
+const String mobileWorkspaceBranchSwitchCapability =
+    'mobileWorkspaceBranchSwitchV1';
+
+abstract interface class MobileWorkspaceBranchSwitchClient {
+  bool get supportsWorkspaceBranchSwitch;
+  Future<WorkspaceSummary> switchWorkspaceBranch(
+    WorkspaceSummary observed,
+    String branch,
+  );
+}
 
 /// Existing mobile authentication; capability only describes protocol support.
 abstract interface class MobileWorkspaceArchiveClient {

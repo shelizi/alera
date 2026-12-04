@@ -8,7 +8,7 @@ use alera_core::runtime::{
 use chrono::Utc;
 
 use crate::managed_workspace::{
-    create_managed_workspace, slugify, switch_managed_workspace_branch,
+    create_managed_workspace, slugify, switch_managed_workspace_branch, switch_observed_managed_workspace_branch, ObservedWorkspaceBranch,
     ManagedWorkspaceCreateRequest, ManagedWorkspaceSwitchBranchRequest,
 };
 #[test]
@@ -313,16 +313,43 @@ async fn switch_managed_workspace_branch_updates_checkout_and_runtime_metadata()
     .await
     .unwrap();
     assert!(!created.workspace.reuses_existing_branch);
+    let observed = ObservedWorkspaceBranch {
+        expected_project_id: created.workspace.project_id.clone(),
+        expected_path: created.workspace.path.clone(),
+        expected_branch: "feature/current".into(),
+    };
+    let request = || ManagedWorkspaceSwitchBranchRequest {
+        id:created.workspace.id.clone(), branch:"feature/existing".into(),
+    };
+    let mut stale = observed.clone();
+    stale.expected_branch = "main".into();
+    assert!(switch_observed_managed_workspace_branch(&store, request(), Some(&stale)).await.is_err());
+    stale = observed.clone();
+    stale.expected_project_id = "other".into();
+    assert!(switch_observed_managed_workspace_branch(&store, request(), Some(&stale)).await.is_err());
+    stale = observed.clone();
+    stale.expected_path = repo.to_string_lossy().into_owned();
+    assert!(switch_observed_managed_workspace_branch(&store, request(), Some(&stale)).await.is_err());
+    assert_eq!(core_git::current_branch(&created.workspace.path).unwrap(), "feature/current");
+    store.set_workspace_archived(&created.workspace.id,true).await.unwrap();
+    assert!(switch_observed_managed_workspace_branch(&store, request(), Some(&observed)).await.is_err());
+    store.set_workspace_archived(&created.workspace.id,false).await.unwrap();
+    run_git(&worktree_path,&["checkout","feature/existing"]);
+    assert!(switch_observed_managed_workspace_branch(&store, request(), Some(&observed)).await.is_err());
+    run_git(&worktree_path,&["checkout","feature/current"]);
 
-    let switched = switch_managed_workspace_branch(
+    let switched = switch_observed_managed_workspace_branch(
         &store,
         ManagedWorkspaceSwitchBranchRequest {
             id: created.workspace.id.clone(),
             branch: "feature/existing".to_string(),
         },
+        Some(&observed),
     )
     .await
     .unwrap();
+    assert!(switch_observed_managed_workspace_branch(&store, request(), Some(&observed)).await.is_err());
+    assert_eq!(switch_managed_workspace_branch(&store,request()).await.unwrap().id, switched.id);
 
     assert_eq!(switched.branch.as_deref(), Some("feature/existing"));
     assert!(switched.source_branch.is_none());

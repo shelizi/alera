@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::managed_workspace::{
-    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest,
+    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest, ObservedWorkspaceBranch,
 };
 use crate::terminal_host::host_error::HostResult;
 
@@ -54,6 +54,9 @@ impl ServerActor {
             SerializedRuntimeMutation::SwitchWorkspaceBranch => {
                 RuntimeMutationRequest::SwitchWorkspaceBranch {
                     request: parse_payload::<ManagedWorkspaceSwitchBranchRequest>(payload)?,
+                    observed: if request_type == "mobile.workspace.switchBranch" {
+                        Some(parse_payload::<ObservedWorkspaceBranch>(payload)?)
+                    } else { None },
                 }
             }
             SerializedRuntimeMutation::RemoveTab => {
@@ -119,6 +122,7 @@ mod tests {
                 "workspace.switchBranch",
                 SerializedRuntimeMutation::SwitchWorkspaceBranch,
             ),
+            ("mobile.workspace.switchBranch", SerializedRuntimeMutation::SwitchWorkspaceBranch),
             ("tab.remove", SerializedRuntimeMutation::RemoveTab),
             (
                 "tab.removeForWorkspace",

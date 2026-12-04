@@ -549,6 +549,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "workspace.switchBranch" => {
             serialized_local(SerializedRuntimeMutation::SwitchWorkspaceBranch)
         }
+        "mobile.workspace.switchBranch" => {
+            serialized_mobile(SerializedRuntimeMutation::SwitchWorkspaceBranch)
+        }
 
         "agentPresence.list"
         | "agentProfile.launch"

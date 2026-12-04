@@ -29,7 +29,8 @@ mixin MobileRuntimeWorkspaceClient
         MobileAgentContextClient,
         MobileAgentHistoryClient,
         MobileAgentHistoryRecoveryClient,
-        MobileWorkspaceArchiveClient {
+        MobileWorkspaceArchiveClient,
+        MobileWorkspaceBranchSwitchClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -48,6 +49,51 @@ mixin MobileRuntimeWorkspaceClient
     String type, [
     Map<String, Object?> payload = const <String, Object?>{},
   ]);
+
+  @override
+  bool get supportsWorkspaceBranchSwitch =>
+      runtimeCapabilities.contains(mobileWorkspaceBranchSwitchCapability);
+
+  @override
+  Future<WorkspaceSummary> switchWorkspaceBranch(
+    WorkspaceSummary observed,
+    String branch,
+  ) async {
+    if (!supportsWorkspaceBranchSwitch) {
+      throw UnsupportedError('Update the Host for in-place branch switching.');
+    }
+    if (observed.isArchived ||
+        observed.status != 'active' ||
+        observed.branch == null ||
+        observed.branch!.isEmpty ||
+        observed.id.isEmpty ||
+        observed.projectId.isEmpty ||
+        observed.path.isEmpty ||
+        branch.trim().isEmpty ||
+        branch != branch.trim()) {
+      throw ArgumentError(
+        'An active workspace and exact branch names are required.',
+      );
+    }
+    final switched = WorkspaceSummary.fromJson(
+      await requestMap('mobile.workspace.switchBranch', {
+        'id': observed.id,
+        'branch': branch,
+        'expectedProjectId': observed.projectId,
+        'expectedPath': observed.path,
+        'expectedBranch': observed.branch,
+      }, const Duration(minutes: 2)),
+    );
+    if (switched.id != observed.id ||
+        switched.projectId != observed.projectId ||
+        switched.path != observed.path ||
+        switched.branch != branch ||
+        switched.isArchived ||
+        switched.status != 'active') {
+      throw StateError('Host did not confirm the exact workspace and branch.');
+    }
+    return switched;
+  }
 
   @override
   bool get supportsWorkspaceArchive =>

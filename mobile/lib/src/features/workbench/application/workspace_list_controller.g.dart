@@ -52,7 +52,7 @@ final class WorkspaceListControllerProvider
 }
 
 String _$workspaceListControllerHash() =>
-    r'6f6a1d690b38d988a1f22a4ce109ca09d25b7f9d';
+    r'9b612e2502abed804eea321be4016d03c9f040b8';
 
 final class WorkspaceListControllerFamily extends $Family
     with

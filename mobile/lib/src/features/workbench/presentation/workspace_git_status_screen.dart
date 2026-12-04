@@ -1,6 +1,9 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
@@ -121,6 +124,36 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _switchBranch(WorkspaceSummary workspace) async {
+    if (_mutating) return;
+    setState(() => _mutating = true);
+    try {
+      final switched = await showSwitchWorkspaceBranch(
+        context,
+        ref,
+        hostId: widget.hostId,
+        workspace: workspace,
+      );
+      if (mounted && switched != null) await _refresh();
+    } on Object catch (error, trace) {
+      _logger.warning('Branch switch not confirmed', error, trace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Branch switch not confirmed: $error')),
+        );
+        // A timeout may hide a successful checkout. Never retry automatically.
+        ref.invalidate(workspaceListControllerProvider(widget.hostId));
+        try {
+          await _refresh();
+        } on Object {
+          /* FutureBuilder displays the error. */
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canStage =
@@ -135,6 +168,20 @@ class _WorkspaceGitStatusScreenState
             .value
             ?.supportsWorkspaceGitHistory ==
         true;
+    final catalog = ref
+        .watch(workspaceListControllerProvider(widget.hostId))
+        .value;
+    final workspace = catalog?.workspaceById(widget.workspaceId);
+    final canSwitch =
+        catalog?.supportsWorkspaceBranchSwitch == true &&
+        workspace != null &&
+        !workspace.isArchived &&
+        workspace.branch != null &&
+        catalog!.projects.any(
+          (project) =>
+              project.id == workspace.projectId &&
+              project.supportsLinkedWorkspaces,
+        );
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -184,6 +231,21 @@ class _WorkspaceGitStatusScreenState
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: <Widget>[
+                  if (workspace?.branch != null)
+                    ListTile(
+                      leading: const Icon(Icons.account_tree_outlined),
+                      title: Text(workspace!.branch!),
+                      subtitle: const Text('Current branch'),
+                      trailing: canSwitch
+                          ? TextButton(
+                              onPressed: _mutating
+                                  ? null
+                                  : () => _switchBranch(workspace),
+                              child: const Text('Switch'),
+                            )
+                          : null,
+                    ),
+                  if (_mutating) const LinearProgressIndicator(),
                   if (status.truncated)
                     const Padding(
                       padding: AleraTokens.contentPadding,
@@ -229,7 +291,7 @@ class _WorkspaceGitStatusScreenState
                               ],
                             )
                           : const Icon(Icons.chevron_right),
-                      onTap: () => _openFile(item),
+                      onTap: _mutating ? null : () => _openFile(item),
                     ),
                 ],
               ),

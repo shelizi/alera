@@ -112,6 +112,7 @@ Future<String?> chooseWorkspaceBranch(
   required List<WorkspaceSummary> workspaces,
   String? currentBranch,
   MobileProjectBranchFavoritesClient? favoritesClient,
+  bool switchInPlace = false,
 }) {
   return Navigator.of(context).push<String>(
     MaterialPageRoute(
@@ -121,6 +122,7 @@ Future<String?> chooseWorkspaceBranch(
         workspaces: workspaces,
         currentBranch: currentBranch,
         favoritesClient: favoritesClient,
+        switchInPlace: switchInPlace,
       ),
     ),
   );
@@ -133,6 +135,7 @@ class const WorkspaceBranchPickerScreen({
   required final List<WorkspaceSummary> workspaces,
   final String? currentBranch,
   final MobileProjectBranchFavoritesClient? favoritesClient,
+  final bool switchInPlace = false,
 }) extends StatefulWidget {
   @override
   State<WorkspaceBranchPickerScreen> createState() =>
@@ -236,6 +239,7 @@ class _WorkspaceBranchPickerScreenState
     final workspace = existing[branch];
     final current = widget.currentBranch == branch;
     final favorite = favorites.contains(branch);
+    final blocked = widget.switchInPlace && (current || workspace != null);
     return ListTile(
       key: ValueKey('${shortcut ? 'favorite' : 'branch'}-$branch'),
       contentPadding: EdgeInsets.only(
@@ -249,6 +253,10 @@ class _WorkspaceBranchPickerScreenState
       subtitle: Text(
         current
             ? 'Current branch'
+            : widget.switchInPlace
+            ? workspace == null
+                  ? 'Switch current workspace'
+                  : 'In use: ${workspace.name}${workspace.isArchived ? ' (archived)' : ''}'
             : workspace == null
             ? 'Open in a new workspace'
             : 'Open existing workspace: ${workspace.name}',
@@ -266,7 +274,9 @@ class _WorkspaceBranchPickerScreenState
                   ? null
                   : () => _toggleFavorite(branch),
             ),
-      onTap: _saving ? null : () => Navigator.of(context).pop(branch),
+      onTap: _saving || blocked
+          ? null
+          : () => Navigator.of(context).pop(branch),
     );
   }
 
@@ -283,7 +293,7 @@ class _WorkspaceBranchPickerScreenState
     final existing = <String, WorkspaceSummary>{};
     for (final workspace in widget.workspaces) {
       if (workspace.projectId == widget.projectId &&
-          !workspace.isArchived &&
+          (widget.switchInPlace || !workspace.isArchived) &&
           workspace.status == 'active' &&
           workspace.branch != null) {
         existing.putIfAbsent(workspace.branch!, () => workspace);
@@ -300,7 +310,11 @@ class _WorkspaceBranchPickerScreenState
     ];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Open Another Branch'),
+        title: Text(
+          widget.switchInPlace
+              ? 'Switch Branch in Place'
+              : 'Open Another Branch',
+        ),
         actions: [
           if (_client != null)
             IconButton(

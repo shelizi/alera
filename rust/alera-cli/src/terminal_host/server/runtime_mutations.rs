@@ -3,8 +3,8 @@ use serde_json::{json, Value};
 
 use crate::hosted_review_retention;
 use crate::managed_workspace::{
-    remove_managed_workspace, switch_managed_workspace_branch, validate_managed_workspace_removal,
-    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest,
+    remove_managed_workspace, switch_observed_managed_workspace_branch, validate_managed_workspace_removal,
+    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest, ObservedWorkspaceBranch,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
 
@@ -32,6 +32,7 @@ pub(crate) enum RuntimeMutationRequest {
     },
     SwitchWorkspaceBranch {
         request: ManagedWorkspaceSwitchBranchRequest,
+        observed: Option<ObservedWorkspaceBranch>,
     },
     RemoveTab {
         tab_id: String,
@@ -195,9 +196,9 @@ pub(super) async fn run_runtime_mutation(
                     closed_tab_ids: Vec::new(),
                 })
             }
-            RuntimeMutationRequest::SwitchWorkspaceBranch { request } => {
+            RuntimeMutationRequest::SwitchWorkspaceBranch { request, observed } => {
                 let workspace_id = request.id.clone();
-                let workspace = switch_managed_workspace_branch(&runtime_store, request)
+                let workspace = switch_observed_managed_workspace_branch(&runtime_store, request, observed.as_ref())
                     .await
                     .map_err(runtime_store_error)?;
                 let project_id = workspace.project_id.clone();

@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/parent_picker_s
 import 'package:alera_mobile/src/features/workbench/presentation/sleep_workspace_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_tags_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_picker.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_browser_screen.dart';
@@ -38,6 +39,7 @@ enum _WorkspaceAction {
   openRepository,
   copyPath,
   openBranch,
+  switchBranch,
   browseFiles,
   sourceControl,
   sleep,
@@ -166,6 +168,21 @@ Future<void> showWorkspaceActionsSheet(
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.openBranch),
                   ),
+                  if (data.supportsWorkspaceBranchSwitch &&
+                      !workspace.isArchived &&
+                      workspace.branch != null &&
+                      data.projects.any(
+                        (project) =>
+                            project.id == workspace.projectId &&
+                            project.supportsLinkedWorkspaces,
+                      ))
+                    ListTile(
+                      leading: const Icon(Icons.swap_horiz, size: 20),
+                      title: const Text('Switch Branch in Place'),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .pop(_WorkspaceAction.switchBranch),
+                    ),
                   if (data.supportsWorkspaceFiles)
                     ListTile(
                       leading: const Icon(AleraIcons.folderOpen, size: 20),
@@ -315,6 +332,13 @@ Future<void> showWorkspaceActionsSheet(
             builder: (_) =>
                 WorkspaceTabsScreen(hostId: hostId, workspace: destination),
           ),
+        );
+      case _WorkspaceAction.switchBranch:
+        await showSwitchWorkspaceBranch(
+          context,
+          ref,
+          hostId: hostId,
+          workspace: workspace,
         );
       case _WorkspaceAction.browseFiles:
         final client = await ref.read(
