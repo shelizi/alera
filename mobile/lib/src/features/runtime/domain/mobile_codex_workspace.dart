@@ -138,11 +138,13 @@ class const MobileWorkspaceFileDiff({
   required final String relativePath,
   required final String patch,
   required final bool truncated,
+  final bool fullContext = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceFileDiff(
     relativePath: json.requiredString('relativePath'),
     patch: json['patch'] as String? ?? '',
     truncated: json['truncated'] == true,
+    fullContext: json['fullContext'] == true,
   );
 }
 
@@ -233,6 +235,7 @@ class const MobileWorkspaceGitRevisionPatch({
   required final String relativePath,
   required final String patch,
   required final bool truncated,
+  final bool fullContext = false,
 }) {
   factory fromJson(Map<String, Object?> json) =>
       MobileWorkspaceGitRevisionPatch(
@@ -241,6 +244,7 @@ class const MobileWorkspaceGitRevisionPatch({
         relativePath: json.requiredString('relativePath'),
         patch: json['patch'] as String? ?? '',
         truncated: json['truncated'] == true,
+        fullContext: json['fullContext'] == true,
       );
 }
 

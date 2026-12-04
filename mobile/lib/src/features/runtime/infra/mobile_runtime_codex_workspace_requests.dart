@@ -214,6 +214,9 @@ mixin MobileRuntimeCodexWorkspaceRequests {
   bool get supportsWorkspaceGitCompare =>
       runtimeCapabilities.contains(mobileWorkspaceGitCompareCapability);
 
+  bool get supportsWorkspaceGitFullContext =>
+      runtimeCapabilities.contains(mobileWorkspaceGitFullContextCapability);
+
   Future<MobileWorkspaceGitComparison> compareWorkspaceGitCommits({
     required String workspaceId,
     String? baseCommit,
@@ -252,6 +255,32 @@ mixin MobileRuntimeCodexWorkspaceRequests {
         'relativePath': relativePath,
       }),
     );
+  }
+
+  /// Older Hosts may ignore unknown request fields. Require both the
+  /// advertised capability and the returned mode acknowledgement.
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitRevisionFullContext({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceGitCompare || !supportsWorkspaceGitFullContext) {
+      throw UnsupportedError('Update the paired runtime for full-file diffs.');
+    }
+    final result = MobileWorkspaceGitRevisionPatch.fromJson(
+      await requestMap('mobile.workspaceGit.revisionPatch', <String, Object?>{
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'relativePath': relativePath,
+        'fullContext': true,
+      }),
+    );
+    if (!result.fullContext) {
+      throw StateError('Host did not acknowledge full-file context.');
+    }
+    return result;
   }
 
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistory(
@@ -388,6 +417,26 @@ mixin MobileRuntimeCodexWorkspaceRequests {
       },
     );
     return MobileWorkspaceFileDiff.fromJson(payload);
+  }
+
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFileFullContext({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceFileDiff || !supportsWorkspaceGitFullContext) {
+      throw UnsupportedError('Update the paired runtime for full-file diffs.');
+    }
+    final result = MobileWorkspaceFileDiff.fromJson(
+      await requestMap('mobile.workspaceFile.diff', <String, Object?>{
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'fullContext': true,
+      }),
+    );
+    if (!result.fullContext) {
+      throw StateError('Host did not acknowledge full-file context.');
+    }
+    return result;
   }
 
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(

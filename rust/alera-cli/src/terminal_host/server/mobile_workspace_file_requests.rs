@@ -4,18 +4,18 @@ use git2::{Delta, DiffFormat, DiffOptions, Index, Oid, Repository, Status, Statu
 
 use alera_core::runtime::{RuntimeStore, Workspace};
 use alera_core::workspace_files::{
-    create_workspace_text_from_root, is_protected_workspace_path,
-    list_workspace_directory_from_root, list_workspace_text_trash, move_workspace_text_from_root,
-    move_workspace_text_to_trash, open_workspace_file_root, open_workspace_text_trash,
-    read_workspace_file_range_from_root, rename_workspace_text_from_root,
-    restore_workspace_text_from_trash, search_workspace_quick_open_session,
-    start_workspace_quick_open_session_without_symlinks, stop_workspace_quick_open_session,
-    write_workspace_text_from_root, WorkspaceFileErrorKind, WorkspaceFileRoot,
-    WorkspaceQuickOpenSession, DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES,
+    DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
+    WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_text_from_root,
+    is_protected_workspace_path, list_workspace_directory_from_root, list_workspace_text_trash,
+    move_workspace_text_from_root, move_workspace_text_to_trash, open_workspace_file_root,
+    open_workspace_text_trash, read_workspace_file_range_from_root,
+    rename_workspace_text_from_root, restore_workspace_text_from_trash,
+    search_workspace_quick_open_session, start_workspace_quick_open_session_without_symlinks,
+    stop_workspace_quick_open_session, write_workspace_text_from_root,
 };
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, ok_response};
@@ -520,21 +520,72 @@ async fn read_mobile_workspace_file(
 
 const MAX_MOBILE_GIT_DIFF_BYTES: usize = 512 * 1024;
 
+// A non-truncated textual patch can never fit this many context lines and
+// still omit more source: each context line costs at least its patch prefix.
+// Do not accept an arbitrary context size from the phone.
+const MOBILE_GIT_FULL_CONTEXT_LINES: u32 = MAX_MOBILE_GIT_DIFF_BYTES as u32;
+
+fn mobile_git_full_context(payload: &Value) -> HostResult<bool> {
+    match payload.get("fullContext") {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(HostError::format("fullContext must be a boolean.")),
+    }
+}
+
+fn mobile_git_diff_options(relative_path: &str, full_context: bool) -> DiffOptions {
+    let mut options = DiffOptions::new();
+    options.pathspec(relative_path).disable_pathspec_match(true);
+    if full_context {
+        options.context_lines(MOBILE_GIT_FULL_CONTEXT_LINES);
+    }
+    options
+}
+
+// The full-context request is still scoped to a single exact changed path.
+// A directory/pathspec must not expand into other files' contents.
+fn validate_mobile_full_context_deltas(
+    diff: &git2::Diff<'_>,
+    path: &Path,
+    full_context: bool,
+) -> HostResult<()> {
+    if full_context
+        && diff.deltas().any(|delta| {
+            delta.old_file().path() != Some(path) && delta.new_file().path() != Some(path)
+        })
+    {
+        return Err(HostError::state(
+            "Full-file context requires one exact file path.",
+        ));
+    }
+    Ok(())
+}
+
 async fn read_mobile_workspace_diff(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let requested_path = require_string_key(payload, "relativePath")?;
+    let full_context = mobile_git_full_context(payload)?;
     let known_roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git diff", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
-        workspace_git_patch(root.canonical_path(), &requested_path)
+        workspace_git_patch_with_context(root.canonical_path(), &requested_path, full_context)
     })
     .await
 }
 
+#[cfg(test)]
 fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
+    workspace_git_patch_with_context(root, relative_path, false)
+}
+
+fn workspace_git_patch_with_context(
+    root: &Path,
+    relative_path: &str,
+    full_context: bool,
+) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
         || path
@@ -569,11 +620,11 @@ fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
         .head()
         .and_then(|head| head.peel_to_tree())
         .map_err(|_| HostError::state("Workspace has no Git HEAD to compare."))?;
-    let mut options = DiffOptions::new();
-    options.pathspec(relative_path).disable_pathspec_match(true);
+    let mut options = mobile_git_diff_options(relative_path, full_context);
     let diff = repo
         .diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))
         .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
+    validate_mobile_full_context_deltas(&diff, path, full_context)?;
     let mut patch = Vec::new();
     let mut truncated = false;
     diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
@@ -600,6 +651,7 @@ fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
         "relativePath": relative_path,
         "patch": String::from_utf8_lossy(&patch),
         "truncated": truncated,
+        "fullContext": full_context,
     }))
 }
 
@@ -892,14 +944,16 @@ async fn read_mobile_workspace_git_revision_patch(
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
     let relative_path = require_string_key(payload, "relativePath")?;
+    let full_context = mobile_git_full_context(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git revision patch", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_revision_patch(
+        workspace_git_revision_patch_with_context(
             root.canonical_path(),
             base_commit.as_deref(),
             &target_commit,
             &relative_path,
+            full_context,
         )
     })
     .await
@@ -946,11 +1000,28 @@ fn checked_mobile_git_commit<'repo>(
         .map_err(|_| HostError::state("Commit is unavailable in the selected workspace."))
 }
 
+#[cfg(test)]
 fn workspace_git_revision_patch(
     root: &Path,
     base_commit: Option<&str>,
     target_commit: &str,
     relative_path: &str,
+) -> HostResult<Value> {
+    workspace_git_revision_patch_with_context(
+        root,
+        base_commit,
+        target_commit,
+        relative_path,
+        false,
+    )
+}
+
+fn workspace_git_revision_patch_with_context(
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    relative_path: &str,
+    full_context: bool,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
@@ -974,11 +1045,11 @@ fn workspace_git_revision_patch(
     let target_tree = target
         .tree()
         .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
-    let mut options = DiffOptions::new();
-    options.pathspec(relative_path).disable_pathspec_match(true);
+    let mut options = mobile_git_diff_options(relative_path, full_context);
     let diff = repo
         .diff_tree_to_tree(base_tree.as_ref(), Some(&target_tree), Some(&mut options))
         .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
+    validate_mobile_full_context_deltas(&diff, path, full_context)?;
     if !diff
         .deltas()
         .any(|delta| delta.old_file().path() == Some(path) || delta.new_file().path() == Some(path))
@@ -1013,6 +1084,7 @@ fn workspace_git_revision_patch(
         "relativePath": relative_path,
         "patch": String::from_utf8_lossy(&patch),
         "truncated": truncated,
+        "fullContext": full_context,
     }))
 }
 
@@ -1253,13 +1325,92 @@ mod tests {
     use super::super::actor_test_harness::test_actor;
     use super::super::request_route_policy::MobileWorkspaceFileOperation;
     use super::{
-        absolute_workspace_file_target, mutate_mobile_git_stage, prompt_attachment_root,
-        validated_mobile_workspace_root, workspace_git_compare, workspace_git_history,
-        workspace_git_patch, workspace_git_revision_patch, workspace_git_status,
+        MAX_MOBILE_GIT_DIFF_BYTES, absolute_workspace_file_target, mobile_git_full_context,
+        mutate_mobile_git_stage, prompt_attachment_root, validated_mobile_workspace_root,
+        workspace_git_compare, workspace_git_history, workspace_git_patch,
+        workspace_git_patch_with_context, workspace_git_revision_patch,
+        workspace_git_revision_patch_with_context, workspace_git_status,
     };
     use serde_json::json;
     use std::collections::HashMap;
     use std::path::Path;
+
+    #[test]
+    fn mobile_git_full_context_is_opt_in_bounded_and_exact_path_scoped() {
+        assert!(!mobile_git_full_context(&json!({})).unwrap());
+        assert!(mobile_git_full_context(&json!({"fullContext": true})).unwrap());
+        assert!(mobile_git_full_context(&json!({"fullContext": 1000000})).is_err());
+
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let signature = git2::Signature::now("Mobile Test", "mobile@test.invalid").unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let path = Path::new("notes.txt");
+        let before = format!(
+            "FIRST\n{}before\n{}LAST\n",
+            "context\n".repeat(12),
+            "tail\n".repeat(12)
+        );
+        let after = before.replace("before", "after");
+        std::fs::write(root.join(path), &before).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let first = repo
+            .commit(Some("HEAD"), &signature, &signature, "first", &tree, &[])
+            .unwrap();
+        drop(tree);
+        std::fs::write(root.join(path), &after).unwrap();
+
+        let normal = workspace_git_patch(&root, "notes.txt").unwrap();
+        assert_eq!(normal["fullContext"], false);
+        assert!(!normal["patch"].as_str().unwrap().contains(" FIRST"));
+        let full = workspace_git_patch_with_context(&root, "notes.txt", true).unwrap();
+        assert_eq!(full["fullContext"], true);
+        assert_eq!(full["truncated"], false);
+        let text = full["patch"].as_str().unwrap();
+        assert!(text.contains(" FIRST") && text.contains(" LAST"));
+        assert!(text.contains("-before") && text.contains("+after"));
+        assert!(workspace_git_patch_with_context(&root, "../outside.txt", true).is_err());
+        assert!(workspace_git_patch_with_context(&root, ".git/config", true).is_err());
+
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let parent = repo.find_commit(first).unwrap();
+        let second = repo
+            .commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                "second",
+                &tree,
+                &[&parent],
+            )
+            .unwrap();
+        let revision = workspace_git_revision_patch_with_context(
+            &root,
+            Some(&first.to_string()),
+            &second.to_string(),
+            "notes.txt",
+            true,
+        )
+        .unwrap();
+        assert_eq!(revision["fullContext"], true);
+        assert!(revision["patch"].as_str().unwrap().contains(" FIRST"));
+        assert!(revision["patch"].as_str().unwrap().contains(" LAST"));
+
+        // Expanding the context never increases the existing output budget.
+        std::fs::write(
+            root.join(path),
+            format!("{}changed\n", "large context line\n".repeat(40000)),
+        )
+        .unwrap();
+        let bounded = workspace_git_patch_with_context(&root, "notes.txt", true).unwrap();
+        assert_eq!(bounded["truncated"], true);
+        assert!(bounded["patch"].as_str().unwrap().len() <= MAX_MOBILE_GIT_DIFF_BYTES);
+    }
 
     #[test]
     fn mobile_git_compare_returns_changed_files_and_rejects_unreachable_commits() {
@@ -1298,22 +1449,28 @@ mod tests {
             workspace_git_compare(&root, Some(&first.to_string()), &second.to_string()).unwrap();
         let files = changed["items"].as_array().unwrap();
         assert_eq!(files.len(), 2);
-        assert!(files
-            .iter()
-            .any(|file| file["relativePath"] == "notes.txt" && file["status"] == "modified"));
-        assert!(files
-            .iter()
-            .any(|file| file["relativePath"] == "extra.txt" && file["status"] == "added"));
+        assert!(
+            files
+                .iter()
+                .any(|file| file["relativePath"] == "notes.txt" && file["status"] == "modified")
+        );
+        assert!(
+            files
+                .iter()
+                .any(|file| file["relativePath"] == "extra.txt" && file["status"] == "added")
+        );
         assert_eq!(changed["truncated"], false);
         let first_changes = workspace_git_compare(&root, None, &first.to_string()).unwrap();
         assert_eq!(first_changes["items"][0]["status"], "added");
         let reversed =
             workspace_git_compare(&root, Some(&second.to_string()), &first.to_string()).unwrap();
-        assert!(reversed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|file| file["status"] == "deleted"));
+        assert!(
+            reversed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|file| file["status"] == "deleted")
+        );
 
         let patch = workspace_git_revision_patch(
             &root,
@@ -1328,27 +1485,33 @@ mod tests {
         let root_patch =
             workspace_git_revision_patch(&root, None, &first.to_string(), "notes.txt").unwrap();
         assert!(root_patch["patch"].as_str().unwrap().contains("+before"));
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            "../notes.txt"
-        )
-        .is_err());
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            ".git/config"
-        )
-        .is_err());
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            "notes*.txt"
-        )
-        .is_err());
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&first.to_string()),
+                &second.to_string(),
+                "../notes.txt"
+            )
+            .is_err()
+        );
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&first.to_string()),
+                &second.to_string(),
+                ".git/config"
+            )
+            .is_err()
+        );
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&first.to_string()),
+                &second.to_string(),
+                "notes*.txt"
+            )
+            .is_err()
+        );
 
         let unattached = repo
             .commit(None, &signature, &signature, "unreachable", &tree, &[])
@@ -1361,13 +1524,15 @@ mod tests {
             workspace_git_compare(&root, Some("refs/heads/main"), &second.to_string()).is_err()
         );
         assert!(workspace_git_compare(&root, Some(&first.to_string()), "deadbeef").is_err());
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&unattached.to_string()),
-            &second.to_string(),
-            "notes.txt"
-        )
-        .is_err());
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&unattached.to_string()),
+                &second.to_string(),
+                "notes.txt"
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -1430,10 +1595,12 @@ mod tests {
 
         mutate_mobile_git_stage(&root, "tracked.txt", true).unwrap();
         let staged = git2::Repository::open(&root).unwrap();
-        assert!(staged
-            .status_file(path)
-            .unwrap()
-            .contains(git2::Status::INDEX_MODIFIED));
+        assert!(
+            staged
+                .status_file(path)
+                .unwrap()
+                .contains(git2::Status::INDEX_MODIFIED)
+        );
         mutate_mobile_git_stage(&root, "tracked.txt", false).unwrap();
         let unstaged = git2::Repository::open(&root).unwrap();
         let status = unstaged.status_file(path).unwrap();
@@ -1448,12 +1615,14 @@ mod tests {
         mutate_mobile_git_stage(&root, "new.txt", true).unwrap();
         mutate_mobile_git_stage(&root, "new.txt", false).unwrap();
         assert!(directory.path().join("new.txt").exists());
-        assert!(git2::Repository::open(&root)
-            .unwrap()
-            .index()
-            .unwrap()
-            .get_path(Path::new("new.txt"), 0)
-            .is_none());
+        assert!(
+            git2::Repository::open(&root)
+                .unwrap()
+                .index()
+                .unwrap()
+                .get_path(Path::new("new.txt"), 0)
+                .is_none()
+        );
 
         assert!(mutate_mobile_git_stage(&root, "../outside.txt", true).is_err());
         assert!(mutate_mobile_git_stage(&root, ".git/config", true).is_err());
@@ -1478,12 +1647,16 @@ mod tests {
         let root = dunce::canonicalize(directory.path()).unwrap();
         let result = workspace_git_status(&root).unwrap();
         let items = result["items"].as_array().unwrap();
-        assert!(items
-            .iter()
-            .any(|item| { item["relativePath"] == "tracked.txt" && item["status"] == "modified" }));
-        assert!(items
-            .iter()
-            .any(|item| { item["relativePath"] == "added.txt" && item["status"] == "added" }));
+        assert!(
+            items.iter().any(|item| {
+                item["relativePath"] == "tracked.txt" && item["status"] == "modified"
+            })
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| { item["relativePath"] == "added.txt" && item["status"] == "added" })
+        );
         assert_eq!(result["truncated"], false);
     }
 
@@ -1539,9 +1712,11 @@ mod tests {
             validated_mobile_workspace_root(&metadata, vec![workspace.path().to_path_buf()])
                 .unwrap_err();
 
-        assert!(error
-            .wire_message()
-            .contains("protected workspace metadata"));
+        assert!(
+            error
+                .wire_message()
+                .contains("protected workspace metadata")
+        );
     }
 
     #[test]

@@ -42,6 +42,7 @@ class _WorkspaceGitRevisionPatchScreenState
   late final List<MobileWorkspaceGitChangedFile> _files;
   late int _selected;
   late Future<MobileWorkspaceGitRevisionPatch> _patch;
+  bool _fullContext = false;
 
   MobileWorkspaceGitChangedFile get _file => _files[_selected];
   String get _path => _file.relativePath;
@@ -63,21 +64,32 @@ class _WorkspaceGitRevisionPatchScreenState
     _selected = _files.indexWhere(
       (file) => file.relativePath == widget.relativePath,
     );
-    _patch = _fetch(_path);
+    _patch = _fetch(_path, fullContext: _fullContext);
   }
 
-  Future<MobileWorkspaceGitRevisionPatch> _fetch(String path) async {
+  Future<MobileWorkspaceGitRevisionPatch> _fetch(
+    String path, {
+    required bool fullContext,
+  }) async {
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = await client.loadWorkspaceGitRevisionPatch(
-        workspaceId: widget.workspaceId,
-        baseCommit: widget.baseCommit,
-        targetCommit: widget.targetCommit,
-        relativePath: path,
-      );
-      if (result.relativePath != path ||
+      final result = fullContext
+          ? await client.loadWorkspaceGitRevisionFullContext(
+              workspaceId: widget.workspaceId,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+              relativePath: path,
+            )
+          : await client.loadWorkspaceGitRevisionPatch(
+              workspaceId: widget.workspaceId,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+              relativePath: path,
+            );
+      if (result.fullContext != fullContext ||
+          result.relativePath != path ||
           result.baseCommit != widget.baseCommit ||
           result.targetCommit.toLowerCase() !=
               widget.targetCommit.toLowerCase()) {
@@ -92,13 +104,21 @@ class _WorkspaceGitRevisionPatchScreenState
     }
   }
 
-  void _refresh() => setState(() => _patch = _fetch(_path));
+  void _refresh() =>
+      setState(() => _patch = _fetch(_path, fullContext: _fullContext));
+
+  void _selectContext(bool fullContext) {
+    setState(() {
+      _fullContext = fullContext;
+      _patch = _fetch(_path, fullContext: fullContext);
+    });
+  }
 
   void _select(int index) {
     if (index < 0 || index >= _files.length || index == _selected) return;
     setState(() {
       _selected = index;
-      _patch = _fetch(_path);
+      _patch = _fetch(_path, fullContext: _fullContext);
     });
   }
 
@@ -125,6 +145,16 @@ class _WorkspaceGitRevisionPatchScreenState
         overflow: TextOverflow.ellipsis,
       ),
       actions: <Widget>[
+        if (ref
+                .watch(hostConnectionControllerProvider(widget.hostId))
+                .value
+                ?.supportsWorkspaceGitFullContext ==
+            true)
+          IconButton(
+            tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+            icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
+            onPressed: () => _selectContext(!_fullContext),
+          ),
         IconButton(
           tooltip: 'Refresh historical diff',
           icon: const Icon(Icons.refresh),
@@ -221,6 +251,7 @@ class _WorkspaceGitRevisionPatchScreenState
                   key: ValueKey(_path),
                   patch: revision.patch,
                   truncated: revision.truncated,
+                  fullContext: revision.fullContext,
                 );
               },
             ),

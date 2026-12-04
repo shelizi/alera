@@ -118,6 +118,10 @@ const String mobileWorkspaceGitHistoryCapability =
     'mobileWorkspaceGitHistoryV1';
 const String mobileWorkspaceGitCompareCapability =
     'mobileWorkspaceGitCompareV1';
+
+/// Full context is opt-in and advertised by the authenticated Host.
+const String mobileWorkspaceGitFullContextCapability =
+    'mobileWorkspaceGitFullContextV1';
 const String mobileWorkspaceDirectoryBrowseCapability =
     'mobileWorkspaceDirectoryBrowseV1';
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';

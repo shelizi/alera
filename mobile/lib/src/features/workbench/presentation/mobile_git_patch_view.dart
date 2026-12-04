@@ -14,11 +14,13 @@ class MobileGitPatchView extends StatefulWidget {
     super.key,
     required this.patch,
     required this.truncated,
+    this.fullContext = false,
     this.emptyMessage = 'No printable patch for this file.',
   });
 
   final String patch;
   final bool truncated;
+  final bool fullContext;
   final String emptyMessage;
 
   @override
@@ -456,11 +458,32 @@ class _MobileGitPatchViewState extends State<MobileGitPatchView> {
   @override
   Widget build(BuildContext context) {
     if (widget.patch.isEmpty) {
-      return Center(child: Text(widget.emptyMessage));
+      return Center(
+        child: Text(
+          widget.fullContext
+              ? 'No textual changes to display as a full-file diff.'
+              : widget.emptyMessage,
+        ),
+      );
     }
     final hit = _activeHit;
     return Column(
       children: [
+        if (widget.fullContext)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space8,
+              vertical: AleraTokens.space4,
+            ),
+            child: Text(
+              widget.truncated
+                  ? 'Full-file context requested · incomplete patch'
+                  : _lines.any((line) => line.kind == .hunk)
+                  ? 'Full-file context'
+                  : 'No textual hunks · full file unavailable',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         if (widget.truncated)
           const Padding(
             padding: AleraTokens.contentPadding,

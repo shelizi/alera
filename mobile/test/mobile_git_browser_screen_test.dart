@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
 import 'package:flutter/material.dart';
@@ -27,10 +28,58 @@ class _GitClient implements MobileRuntimeClient {
   final patchRequests = <(String, String?, String, String)>[];
   final pending = <String, Completer<MobileWorkspaceGitRevisionPatch>>{};
   bool deferPatches = false;
+  bool fullContextSupported = false;
+  bool truncateFullContext = false;
+  final fullRequests = <(String, String?, String?, String)>[];
   int compareCalls = 0;
 
   @override
   bool get supportsWorkspaceGitCompare => true;
+
+  @override
+  bool get supportsWorkspaceGitFullContext => fullContextSupported;
+
+  @override
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFile({
+    required String workspaceId,
+    required String relativePath,
+  }) async => MobileWorkspaceFileDiff(
+    relativePath: relativePath,
+    patch: '@@ -2 +2 @@\n-old\n+new',
+    truncated: false,
+  );
+
+  @override
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFileFullContext({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    fullRequests.add((workspaceId, null, null, relativePath));
+    return MobileWorkspaceFileDiff(
+      relativePath: relativePath,
+      patch: '@@ -1,3 +1,3 @@\n first\n-old\n+new\n last',
+      truncated: truncateFullContext,
+      fullContext: true,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitRevisionFullContext({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+  }) async {
+    fullRequests.add((workspaceId, baseCommit, targetCommit, relativePath));
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      relativePath: relativePath,
+      patch: '@@ -1,3 +1,3 @@\n first\n-old\n+new\n last',
+      truncated: truncateFullContext,
+      fullContext: true,
+    );
+  }
 
   @override
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistory(
@@ -254,6 +303,91 @@ void main() {
       expect(
         find.textContaining('patch for src/a.dart', findRichText: true),
         findsNothing,
+      );
+    },
+  );
+  testWidgets('old Host keeps normal diff and no full-context control', (
+    tester,
+  ) async {
+    final client = _GitClient();
+    await _mount(
+      tester,
+      client,
+      const WorkspaceFileDiffScreen(
+        hostId: 'host',
+        workspaceId: 'ws',
+        relativePath: 'src/a.dart',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Show full file'), findsNothing);
+    expect(client.fullRequests, isEmpty);
+    expect(find.textContaining('+new', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets(
+    'working file full context is explicit, searchable and reversible',
+    (tester) async {
+      final client = _GitClient()..fullContextSupported = true;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceFileDiffScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          relativePath: 'src/a.dart',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Show full file'));
+      await tester.pumpAndSettle();
+      expect(find.text('Full-file context'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'first');
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+      expect(client.fullRequests, [('ws', null, null, 'src/a.dart')]);
+      await tester.tap(find.byTooltip('Show patch context'));
+      await tester.pumpAndSettle();
+      expect(find.text('Full-file context'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'revision navigation keeps full mode and warns of truncated context',
+    (tester) async {
+      final client = _GitClient()
+        ..fullContextSupported = true
+        ..truncateFullContext = true;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitRevisionPatchScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          baseCommit: _base,
+          targetCommit: _target,
+          relativePath: 'src/a.dart',
+          changedFiles: _files,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Show full file'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Full-file context requested · incomplete patch'),
+        findsOneWidget,
+      );
+      expect(find.text('Patch truncated at 512 KiB.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next changed file'));
+      await tester.pumpAndSettle();
+      expect(find.text('Diff: b.dart'), findsOneWidget);
+      expect(client.fullRequests, [
+        ('ws', _base, _target, 'src/a.dart'),
+        ('ws', _base, _target, 'src/b.dart'),
+      ]);
+      expect(
+        find.text('Full-file context requested · incomplete patch'),
+        findsOneWidget,
       );
     },
   );
