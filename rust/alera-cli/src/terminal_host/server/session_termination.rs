@@ -157,7 +157,8 @@ impl ServerActor {
         let affected_workspace_ids = match request {
             RuntimeMutationRequest::RemoveWorkspace { workspace_id, .. }
             | RuntimeMutationRequest::RemoveWorkspaceTabs { workspace_id }
-            | RuntimeMutationRequest::SleepWorkspace { workspace_id } => {
+            | RuntimeMutationRequest::SleepWorkspace { workspace_id }
+            | RuntimeMutationRequest::ArchiveWorkspace { workspace_id } => {
                 vec![workspace_id.clone()]
             }
             RuntimeMutationRequest::RemoveProject { project_id }
@@ -182,7 +183,8 @@ impl ServerActor {
                 RuntimeMutationRequest::RemoveWorkspace {
                     workspace_id: target,
                     ..
-                } => target == workspace_id,
+                }
+                | RuntimeMutationRequest::ArchiveWorkspace { workspace_id: target } => target == workspace_id,
                 RuntimeMutationRequest::RemoveProject { project_id }
                 | RuntimeMutationRequest::RemoveProjectWorkspaces { project_id } => {
                     let workspace = self
@@ -402,7 +404,14 @@ impl ServerActor {
                 self.broadcast_workspace_tabs_changed(Some(&workspace_id));
                 self.broadcast_authenticated(event("workbenchLayoutsChanged", json!({})));
             }
-            RuntimeMutationEffect::WorkspaceSlept { workspace_id } => {
+            RuntimeMutationEffect::WorkspaceArchived { workspace_id, changed: false } => {
+                // An already-archived retry is a metadata acknowledgement only.
+                self.broadcast_workspaces_changed(None);
+                let _ = workspace_id;
+            }
+            RuntimeMutationEffect::WorkspaceArchived { workspace_id, changed: true }
+            | RuntimeMutationEffect::WorkspaceSlept { workspace_id } => {
+                self.broadcast_workspaces_changed(None);
                 if let Some(server) = self.codex.as_ref() {
                     server.clear_thread_hydrations().await;
                 }

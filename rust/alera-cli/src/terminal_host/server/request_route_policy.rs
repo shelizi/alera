@@ -15,6 +15,7 @@ pub(super) enum SerializedRuntimeMutation {
     RemoveTab,
     RemoveWorkspaceTabs,
     SleepWorkspace,
+    ArchiveWorkspace,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -502,6 +503,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
             serialized_mobile(SerializedRuntimeMutation::RemoveManagedWorkspace)
         }
         "workspace.sleep" => serialized_mobile(SerializedRuntimeMutation::SleepWorkspace),
+        "workspace.archive" => serialized_mobile(SerializedRuntimeMutation::ArchiveWorkspace),
 
         "projectConfig.effective" => mobile_deferred(DeferredReadRoute::ProjectConfigEffective),
         "project.branches.list" => mobile_deferred(DeferredReadRoute::ProjectBranchesList),

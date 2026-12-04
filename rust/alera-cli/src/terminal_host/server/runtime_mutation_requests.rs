@@ -82,6 +82,9 @@ impl ServerActor {
                     workspace_id: require_string_key(payload, "workspaceId")?,
                 }
             }
+            SerializedRuntimeMutation::ArchiveWorkspace => RuntimeMutationRequest::ArchiveWorkspace {
+                workspace_id: require_string_key(payload, "workspaceId")?,
+            },
             SerializedRuntimeMutation::SleepWorkspace => RuntimeMutationRequest::SleepWorkspace {
                 workspace_id: require_string_key(payload, "workspaceId")?,
             },
@@ -122,6 +125,7 @@ mod tests {
                 SerializedRuntimeMutation::RemoveWorkspaceTabs,
             ),
             ("workspace.sleep", SerializedRuntimeMutation::SleepWorkspace),
+            ("workspace.archive", SerializedRuntimeMutation::ArchiveWorkspace),
         ];
 
         for (request_type, expected_kind) in expected {

@@ -46,6 +46,9 @@ pub(crate) enum RuntimeMutationRequest {
     SleepWorkspace {
         workspace_id: String,
     },
+    ArchiveWorkspace {
+        workspace_id: String,
+    },
 }
 
 pub(crate) struct RuntimeMutationCompletion {
@@ -104,6 +107,10 @@ pub(super) enum RuntimeMutationEffect {
     },
     WorkspaceSlept {
         workspace_id: String,
+    },
+    WorkspaceArchived {
+        workspace_id: String,
+        changed: bool,
     },
 }
 
@@ -351,6 +358,14 @@ pub(super) async fn run_runtime_mutation(
                     closed_tab_ids: Vec::new(),
                 })
             }
+            RuntimeMutationRequest::ArchiveWorkspace { workspace_id } => {
+                let changed = runtime_store.archive_workspace(&workspace_id).await.map_err(runtime_store_error)?;
+                Ok(RuntimeMutationCompletion {
+                    response: json!({"workspaceId": workspace_id, "archived": true}),
+                    effect: RuntimeMutationEffect::WorkspaceArchived { workspace_id, changed },
+                    closed_tab_ids: Vec::new(),
+                })
+            }
             RuntimeMutationRequest::SleepWorkspace { workspace_id } => {
                 runtime_store
                     .sleep_workspace(&workspace_id)
@@ -369,7 +384,12 @@ pub(super) async fn run_runtime_mutation(
         }
     }
     .await;
-    if result.is_ok() || effect_on_error.is_some() {
+    // An already archived replay retains any tabs created since the original
+    // archive, including their hosted-review references.
+    let committed_cleanup = result.as_ref().is_ok_and(|completion| {
+        !matches!(&completion.effect, RuntimeMutationEffect::WorkspaceArchived { changed: false, .. })
+    });
+    if committed_cleanup || effect_on_error.is_some() {
         hosted_review_retention::release(hosted_review_retentions);
     }
     RuntimeMutationOutcome {

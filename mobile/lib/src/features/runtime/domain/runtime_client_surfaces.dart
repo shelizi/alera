@@ -18,6 +18,15 @@ import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dar
 /// Capability advertised by runtimes whose mobile gateway accepts workspace
 /// mutations (pin, link/unlink, create/remove managed, tab removal).
 const String mobileWorkspaceMutationsCapability = 'mobileWorkspaceMutations';
+const String mobileWorkspaceArchiveCapability = 'mobileWorkspaceArchiveV1';
+
+/// Existing mobile authentication; capability only describes protocol support.
+abstract interface class MobileWorkspaceArchiveClient {
+  bool get supportsWorkspaceArchive;
+  Future<void> archiveWorkspace(String workspaceId);
+  Future<WorkspaceSummary> restoreWorkspace(String workspaceId);
+}
+
 const String mobileWorkspaceSidebarParityCapability =
     'mobileWorkspaceSidebarParityV1';
 const String mobileProjectManagementCapability = 'mobileProjectManagementV1';

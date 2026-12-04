@@ -1455,6 +1455,41 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Archive a linked workspace and retire its saved tabs/layout atomically.
+    /// The Host serializes this operation with terminal attachment and applies
+    /// the ordinary sleep effect after commit. A replay does not delete tabs.
+    pub async fn archive_workspace(&self, workspace_id: &str) -> Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let timestamp = format_timestamp(Utc::now());
+        let changed = sqlx::query(
+            "UPDATE workspaces SET archivedAt = ?, updatedAt = ? WHERE id = ? AND kind = 'linked' AND status = 'active' AND archivedAt IS NULL",
+        )
+        .bind(&timestamp)
+        .bind(&timestamp)
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected() != 0;
+        if !changed {
+            let already_archived: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM workspaces WHERE id = ? AND kind = 'linked' AND status = 'active' AND archivedAt IS NOT NULL",
+            )
+            .bind(workspace_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            ensure!(already_archived == 1, "Only an active linked workspace can be archived");
+            tx.commit().await?;
+            return Ok(false);
+        }
+        Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
+            .bind(workspace_id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM workbenchLayouts WHERE workspaceId = ?")
+            .bind(workspace_id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     pub async fn find_workbench_layout(
         &self,
         workspace_id: &str,

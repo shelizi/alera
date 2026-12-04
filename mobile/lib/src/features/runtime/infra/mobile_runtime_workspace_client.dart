@@ -28,7 +28,8 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedTabPinClient,
         MobileAgentContextClient,
         MobileAgentHistoryClient,
-        MobileAgentHistoryRecoveryClient {
+        MobileAgentHistoryRecoveryClient,
+        MobileWorkspaceArchiveClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -47,6 +48,49 @@ mixin MobileRuntimeWorkspaceClient
     String type, [
     Map<String, Object?> payload = const <String, Object?>{},
   ]);
+
+  @override
+  bool get supportsWorkspaceArchive =>
+      runtimeCapabilities.contains(mobileWorkspaceArchiveCapability);
+
+  @override
+  Future<void> archiveWorkspace(String workspaceId) async {
+    if (!supportsWorkspaceArchive) {
+      throw UnsupportedError('Update the Host for workspace archive.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace identity is required.');
+    }
+    final response = await requestMap('workspace.archive', {
+      'workspaceId': workspaceId,
+    }, _managedWorkspaceRemoveTimeout);
+    if (response['workspaceId'] != workspaceId ||
+        response['archived'] != true) {
+      throw StateError('Host did not confirm the selected workspace archive.');
+    }
+  }
+
+  @override
+  Future<WorkspaceSummary> restoreWorkspace(String workspaceId) async {
+    if (!supportsWorkspaceArchive) {
+      throw UnsupportedError('Update the Host for workspace restore.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace identity is required.');
+    }
+    final restored = WorkspaceSummary.fromJson(
+      await requestMap('workspace.setArchived', {
+        'id': workspaceId,
+        'archived': false,
+      }),
+    );
+    if (restored.id != workspaceId ||
+        restored.isArchived ||
+        restored.status != 'active') {
+      throw StateError('Host did not confirm the selected workspace restore.');
+    }
+    return restored;
+  }
 
   @override
   bool get supportsAgentHistory =>

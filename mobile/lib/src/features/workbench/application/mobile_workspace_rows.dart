@@ -300,8 +300,8 @@ bool _matchesFilters(
   MobileViewPrefs prefs, {
   required bool hasActivity,
 }) {
-  // Archived workspaces stay registered on the host but are hidden here;
-  // restoring happens on the desktop sidebar.
+  // Keep archived workspaces out of the active sidebar, even if pinned.
+  // Mobile exposes them in the dedicated searchable archive list.
   if (workspace.isArchived) {
     return false;
   }
