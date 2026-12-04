@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -361,10 +362,30 @@ class _WorkspaceFileViewerScreenState
               children: <Widget>[
                 Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text(
-                    '${preview.relativePath} (${preview.totalBytes} bytes)',
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: AleraTokens.foregroundMuted),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${preview.relativePath} (${preview.totalBytes} bytes)',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: AleraTokens.foregroundMuted),
+                        ),
+                      ),
+                      if (preview.isText)
+                        IconButton(
+                          tooltip: 'Find in file',
+                          icon: const Icon(Icons.search),
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MobileWorkspaceTextFindScreen(
+                                relativePath: preview.relativePath,
+                                text: preview.text,
+                                truncated: preview.truncated,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 if (canEdit && preview.originalSha256 != null)
