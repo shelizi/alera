@@ -628,8 +628,7 @@ impl Workbench {
         label: String,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let mode = if id == "status-branch-picker" { GitGraphBranchPickerMode::StatusSwitch }
-            else { GitGraphBranchPickerMode::SourceControl };
+        let mode = GitGraphBranchPickerMode::SourceControl;
         let generation = self.workspace_generation;
         let short = if label.chars().count() > 36 {
             format!("{}…", label.chars().take(35).collect::<String>())

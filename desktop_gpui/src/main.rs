@@ -1161,6 +1161,7 @@ struct Workbench {
     git_branch_picker_input: Entity<QuickOpenInput>,
     git_branch_picker_mode: Option<GitGraphBranchPickerMode>,
     git_branch_picker_ticket: u64,
+    git_status_branch_picker_viewport: Option<std::rc::Rc<native_branch_picker_ui::BranchPickerViewport>>,
     git_commit_input: Entity<QuickOpenInput>,
     git_commit_draft_loading: bool,
     git_commit_draft_request: u64,
@@ -7158,6 +7159,9 @@ impl Workbench {
         self.pinned_conflict_tabs.reset();
         self.active_pinned_conflict = None;
         self.git_branch_picker_mode = None;
+        if let Some(viewport) = self.git_status_branch_picker_viewport.take() {
+            viewport.close();
+        }
         self.git_branch_picker_input
             .update(cx, |input, cx| input.clear(cx));
         self.mixed_tabs
@@ -18260,9 +18264,9 @@ impl Render for Workbench {
                         )
                     })
                     .child(self.render_native_quota_status(cx))
-                    .child(self.render_kit_branch_dropdown(
-                        "status-branch-picker",
+                    .child(self.render_status_branch_popover(
                         format!("{} · {}", branch, NATIVE_APP_NAME),
+                        window,
                         cx,
                     )),
             )
@@ -18911,6 +18915,7 @@ fn main() {
                             git_branch_picker_input,
                             git_branch_picker_mode: None,
                             git_branch_picker_ticket: 0,
+                            git_status_branch_picker_viewport: None,
                             git_amend_preview: None,
                             git_amend_loading: false,
                             git_amend_request: 0,

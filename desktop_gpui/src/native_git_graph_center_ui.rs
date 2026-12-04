@@ -225,6 +225,61 @@ impl Workbench {
 
     /// Open a modal over exact enumerated Git refs, without shrinking the
     /// Graph or accepting a typed revspec. Popup callers defer dismissal first.
+    /// One viewport per status-bar Popover session.
+    pub(super) fn render_status_branch_popover(
+        &self, label: String, window: &Window, cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use gpui_kit::component::popover::Popover;
+        let mode = GitGraphBranchPickerMode::StatusSwitch;
+        let generation = self.workspace_generation;
+        let ticket = self.git_branch_picker_ticket;
+        let viewport = self.git_status_branch_picker_viewport.clone();
+        let open = self.git_branch_picker_mode == Some(mode)
+            && viewport.as_ref().is_some_and(|viewport| viewport.is_active());
+        let width = (f32::from(window.viewport_size().width) - 24.).clamp(240., 420.);
+        let height = (f32::from(window.viewport_size().height) - 64.).clamp(120., 400.);
+        let trigger = native_components::select_trigger(
+            "status-branch-picker", compact_graph_label(&label, 36), open,
+        ).compact().tooltip(label);
+        let mut popup = Popover::new("status-branch-anchored-popover")
+            .anchor(gpui::Anchor::BottomRight)
+            .offset(px(0.))
+            .open(open)
+            .trigger(trigger)
+            .w(px(width)).p_0().overflow_hidden()
+            .on_open_change(cx.listener(move |view, next: &bool, window, cx| {
+                if *next {
+                    if generation != view.workspace_generation
+                        || window.has_active_dialog(cx)
+                        || view.git_branch_picker_mode.is_some()
+                    { return; }
+                    view.refresh_git(cx);
+                    view.refresh_shared_git_favorites(cx);
+                    view.git_branch_picker_input.update(cx, |input, cx| input.clear(cx));
+                    view.git_branch_picker_mode = Some(mode);
+                    view.git_branch_picker_ticket = view.git_branch_picker_ticket.wrapping_add(1);
+                    view.git_status_branch_picker_viewport = Some(Rc::new(BranchPickerViewport::new()));
+                    let ticket = view.git_branch_picker_ticket;
+                    cx.defer_in(window, move |view, window, cx| {
+                        if view.git_center_branch_picker_current(mode, generation, ticket) {
+                            window.focus(&view.git_branch_picker_input.read(cx).focus_handle(cx), cx);
+                        }
+                    });
+                } else if view.git_branch_picker_mode == Some(mode) {
+                    view.dismiss_git_center_branch_picker(ticket, cx);
+                }
+                cx.notify();
+            }));
+        if open {
+            if let Some(viewport) = viewport.as_ref() {
+                popup = popup.child(self.render_git_center_branch_picker(
+                    mode, generation, ticket, viewport, height, cx,
+                ));
+            }
+        }
+        popup.into_any_element()
+    }
+
     pub(super) fn open_git_center_branch_picker(
         &mut self,
         mode: GitGraphBranchPickerMode,
@@ -236,6 +291,9 @@ impl Workbench {
             || window.has_active_dialog(cx)
         {
             return;
+        }
+        if self.git_branch_picker_mode == Some(GitGraphBranchPickerMode::StatusSwitch) {
+            self.dismiss_git_center_branch_picker(self.git_branch_picker_ticket, cx);
         }
         if mode.local_inventory() { self.refresh_git(cx); }
         if mode.allows_favorites() { self.refresh_shared_git_favorites(cx); }
@@ -294,6 +352,9 @@ impl Workbench {
 
     fn dismiss_git_center_branch_picker(&mut self, ticket: u64, cx: &mut Context<Self>) {
         if self.git_branch_picker_ticket == ticket && self.git_branch_picker_mode.is_some() {
+            if let Some(viewport) = self.git_status_branch_picker_viewport.take() {
+                viewport.close();
+            }
             self.git_branch_picker_mode = None;
             self.git_branch_picker_input.update(cx, |input, cx| input.clear(cx));
             cx.notify();
@@ -376,7 +437,9 @@ impl Workbench {
                     }).unwrap_or(false);
                     if selected {
                         select_viewport.close();
-                        window.close_dialog(cx);
+                        if mode != GitGraphBranchPickerMode::StatusSwitch {
+                            window.close_dialog(cx);
+                        }
                     }
                 },
                 move |row, window, cx| {
@@ -471,6 +534,9 @@ impl Workbench {
             return false;
         }
         self.git_branch_picker_mode = None;
+        if let Some(viewport) = self.git_status_branch_picker_viewport.take() {
+            viewport.close();
+        }
         self.git_branch_picker_input.update(cx, |input, cx| input.clear(cx));
         match mode {
             GitGraphBranchPickerMode::StatusSwitch => {
