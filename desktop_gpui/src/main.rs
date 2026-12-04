@@ -43,6 +43,8 @@ mod native_review_links;
 mod native_settings_catalog_ui;
 mod native_settings_ui;
 mod native_shared_settings_ui;
+#[cfg(windows)]
+mod native_tray;
 mod native_text_references;
 mod native_tab_file_actions;
 mod native_ui_icons;
@@ -215,7 +217,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     button::ButtonGroup,
     resizable::{resize_handle, HandleEdge},
-    tab::{Tab, TabBar},
     Disableable as _, Selectable as _, Sizable as _,
 };
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
@@ -12876,7 +12877,7 @@ impl Render for Workbench {
             Some(WorkbenchTabIdentity::GitConflictCompare(instance)) => Some(*instance),
             _ => None,
         };
-        let graph_surface_visible = graph_in_primary || graph_in_secondary;
+
         let mixed_has_secondary = self.mixed_panes.has_secondary();
         // Classic shows one independent mixed Tab strip per visible pane.
         // The old single shared strip remains the unsplit fallback only.
@@ -13734,88 +13735,19 @@ impl Render for Workbench {
 
         let git_branch_input = self.git_branch_input.clone();
         let git_graph_open = self.git_history_sidebar_open;
-        let git_graph_ref_tab = self.git_graph_ref_tab;
-        let git_graph_all_branches = self.git_history_options.all_branches;
-        let git_graph_favorites_only = self.git_history_options.favorites_only;
-        let git_graph_favorites_supported=self.git_history_options.supports_shared_favorites();
-        let git_graph_selected_ref = self.git_history_options.selected_ref.clone();
-        let git_graph_hide_merged_lanes = git_graph_all_branches
-            && !git_graph_favorites_only
-            && git_graph_selected_ref.is_none()
-            && self.git_history_options.merged_visibility
-                == GitMergedBranchVisibility::HideMergedGraph;
-        let git_graph_file = self.git_history_options.file_path.clone();
-        let git_graph_scope = self.git_history_options.git_diff_root.clone();
-        let git_graph_full_search = self.git_history_options.search_query.clone();
-        let git_graph_full_search_active = git_graph_full_search.is_some();
-        let git_graph_search_input = self.git_graph_search_input.clone();
-        let git_graph_current_query = self
-            .git_graph_search_input
-            .read(cx)
-            .query()
-            .trim()
-            .to_owned();
-        let git_graph_search_pending = git_graph_full_search
-            .as_ref()
-            .is_some_and(|query| query != &git_graph_current_query);
+        let git_graph_current_query = self.git_graph_search_input.read(cx).query().trim().to_owned();
+        let git_graph_full_search_active = self.git_history_options.search_query.is_some();
+        // Branch comparison remains an explicit action, not part of the
+        // Classic-style commit history footer.
         let git_branch_compare = self.git_branch_comparison.clone().filter(|_| !self.git_graph_compare_center);
         let git_branch_compare_loading = self.git_branch_compare_loading && !self.git_graph_compare_center;
-        let git_history_more_available = self.git_graph_more_available();
-        let git_history_status = if self.git_graph_loading_older() {
-            "Loading older commits…".to_owned()
-        } else if self.git_history_loading {
-            if self.retains_git_graph_while_loading(){
-                "Refreshing history · previous snapshot (read-only)".to_owned()
-            } else if git_graph_full_search_active {
-                "Searching reachable Git history in background…".to_owned()
-            } else {
-                "Loading commit graph…".to_owned()
-            }
-        } else if let Some(history) = &self.git_history {
-            if git_graph_full_search_active {
-                format!(
-                    "{} result(s) · {} commits scanned{}{}",
-                    history.commits.len(),
-                    history.scanned_commits,
-                    if history.scan_limit_reached {
-                        " (scan limit reached)"
-                    } else if history.truncated {
-                        " (more matches available)"
-                    } else {
-                        ""
-                    },
-                    if git_graph_search_pending {
-                        " · query changed, search again"
-                    } else {
-                        ""
-                    },
-                )
-            } else {
-                format!(
-                    "{} branch(es), {} commit(s){}",
-                    history.branches.len(),
-                    history.commits.len(),
-                    if history.truncated { " (limited)" } else { "" }
-                )
-            }
+        let git_history_status = if self.git_history_loading {
+            "Loading commits…".to_owned()
         } else {
-            self.git_history_error
-                .clone()
-                .unwrap_or_else(|| "Open Git Graph to load history".into())
+            self.git_history_error.clone().unwrap_or_else(|| "No commits yet".into())
         };
-        let ref_filter = git_graph_full_search.as_deref().unwrap_or(&git_graph_current_query);
-        let filter_key = (git_graph_ref_tab, ref_filter.to_owned());
-        if self.git_sidebar_ref_filter.as_ref() != Some(&filter_key) {
-            self.git_sidebar_ref_filter = Some(filter_key);
-            self.git_sidebar_branch_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-            self.git_sidebar_tag_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
-        }
-        let ref_projection = self.sidebar_git_ref_projection(git_graph_ref_tab, ref_filter);
-        let git_branch_rows = ref_projection.as_ref().filter(|p| !p.branch_indices().is_empty()).cloned();
-        let git_tag_rows = ref_projection.filter(|p| !p.tag_indices().is_empty());
-        let git_ref_results_empty =
-            self.git_history.is_some() && git_branch_rows.is_none() && git_tag_rows.is_none();
-        let (sidebar_history_view,git_graph_topology_note)=self.render_sidebar_git_history(&git_graph_current_query,git_graph_full_search_active,(context_width-24.).max(0.),cx);
+        let (sidebar_history_view, _) = self.render_sidebar_git_history(
+            &git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx);
         let git_conflict_armed = self.git_conflict_confirm_armed;
         let git_conflict_count = self
             .git_conflict_preview
@@ -15713,159 +15645,9 @@ impl Render for Workbench {
                                     }),
                             )
                                     )
-                            // Classic docks Git History after the changed-file list.
-                            .child(
-                                gpui_kit::component::list::ListItem::new("git-history-footer-toggle")
-                                    .w_full().min_w_0().h(px(SECTION_HEADER_HEIGHT))
-                                    .mt_2().px_2().py_0()
-                                    .accessibility_label(tr(self.settings_menu_locale, "Commits"))
-                                    .border_t_1().border_color(rgb(BORDER))
-                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                    .child(icon(if git_graph_open { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
-                                    .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child(tr(self.settings_menu_locale, "Commits")))
-                                    .child(div().flex_1())
-                                    .child(icon_button("git-graph-expand-center", UiIcon::Maximize,
-                                        tr(self.settings_menu_locale, "Open Commit Graph"), self.git_graph_center_open)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.open_center_git_graph(cx);
-                                        })))
-                                    .child(icon_button("git-history-refresh", UiIcon::Refresh,
-                                        tr(self.settings_menu_locale, "Refresh commits"), false)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.refresh_git_history(cx);
-                                        }))))
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_git_history(cx))),
-                            )
-                            .child(if git_graph_open {
-                                div()
-                                    .id("git-graph-panel")
-                                    .flex()
-                                    .flex_col()
-                                    // The inspector must not extend beyond the old
-                                    // fixed 330px history footer. Keep the changed-file
-                                    // list flexible and make the enlarged footer
-                                    // independently scrollable in short windows.
-                                    .max_h(px(if self.git_sidebar_commit_inspector.has_open() {
-                                        (f32::from(window.viewport_size().height)*0.65).clamp(220.,510.)
-                                    } else {330.}))
-                                    .min_h_0().flex_shrink_0().w_full()
-                                    .when(self.git_sidebar_commit_inspector.has_open(), |panel| panel.overflow_y_scroll())
-                                    .child(div().id("git-graph-controls").max_h(px(108.)).min_h_0().w_full()
-                                    .overflow_y_scroll().track_scroll(&self.git_sidebar_graph_scroll)
-                                    .child(div().flex().flex_col().flex_shrink_0().w_full().min_w_0().gap_1()
-                                    .child(div().text_xs().text_color(rgb(MUTED)).child(git_history_status))
-                                    .child(div().flex().items_center().gap_1()
-                                        .child(if graph_surface_visible {
-                                            div().flex_1().text_xs().text_color(rgb(MUTED))
-                                                .child("Search in full-height Git Graph").into_any_element()
-                                        } else {
-                                            div().flex_1().min_w_0()
-                                                .child(git_graph_search_input).into_any_element()
-                                        })
-                                        .child(icon_button("git-graph-search-all", UiIcon::Search,
-                                            "Search reachable Git history in background (up to 50,000 commits; path scopes remain limited)", false)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.search_all_git_history(cx);
-                                            })))
-                                        .when(git_graph_full_search_active, |row| row.child(
-                                            icon_button("git-graph-exit-full-search", UiIcon::History,
-                                                if self.git_history_loading {
-                                                    "Stop active full-history scan and return to paged Git Graph"
-                                                } else {
-                                                    "Return to paged Git Graph"
-                                                }, false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.exit_git_history_search(cx);
-                                                }))
-                                        ))
-                                        .child(icon_button("git-graph-clear-search", UiIcon::Close,
-                                            "Clear Git Graph search", false)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.git_graph_search_input.update(cx, |input, cx| input.clear(cx));
-                                                if this.git_history_options.search_query.is_some() {
-                                                    this.exit_git_history_search(cx);
-                                                } else {
-                                                    cx.notify();
-                                                }
-                                            }))))
-                                    .child(if git_graph_file.is_some() || git_graph_scope.is_some() {
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_3()
-                                            .child(div()
-                                                .text_xs()
-                                                .text_color(rgb(TEXT))
-                                                .child(format!(
-                                                    "History scope: {} · File: {}",
-                                                    git_graph_scope.as_deref().unwrap_or("Workspace"),
-                                                    git_graph_file.as_deref().unwrap_or("All files"),
-                                                )))
-                                            .child(native_components::compact_action("git-graph-clear-path-scope", "Clear path filter", true)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.git_history_options.file_path = None;
-                                                    this.git_history_options.git_diff_root = None;
-                                                    this.refresh_git_history(cx);
-                                                })))
-                                            .into_any_element()
-                                    } else {
-                                        div().h(px(0.0)).into_any_element()
-                                    })
-                                    .child(div().flex().items_center().gap_1().min_w_0()
-                                        .child(div().id("git-sidebar-perspective-controls").flex_1().min_w_0().overflow_x_scroll()
-                                        .child(div().flex().items_center().flex_shrink_0().gap_1()
-                                        .child(native_components::choice_button("git-graph-toggle-remotes", if git_graph_all_branches { "All branches" } else { "HEAD" }, git_graph_all_branches, true).compact().flex_shrink_0().tooltip("Switch current branch / all local and remote branches")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.git_history_options.all_branches = !this.git_history_options.all_branches;
-                                                if !this.git_history_options.all_branches {
-                                                    this.git_history_options.favorites_only = false;
-                                                    if matches!(this.git_graph_ref_tab, GitGraphRefTab::All | GitGraphRefTab::Remote) {
-                                                        this.git_graph_ref_tab = GitGraphRefTab::Local;
-                                                    }
-                                                }
-                                                if this.git_history_tab_open { this.save_mixed_pane_layout(cx); }
-                                                this.refresh_git_history(cx);
-                                            })))
-                                        .child(native_components::choice_button("git-graph-toggle-favorites", if git_graph_favorites_only { "★ Favorites" } else { "☆ Favorites" }, git_graph_favorites_only, git_graph_favorites_supported).compact().flex_shrink_0()
-                                            .tooltip(if git_graph_favorites_supported {"Filter by shared favorites"}else{"Waiting for the scoped Git favorites snapshot"})
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if !this.git_history_options.supports_shared_favorites(){return;}
-                                                this.git_history_options.favorites_only = !this.git_history_options.favorites_only;
-                                                if this.git_history_options.favorites_only {
-                                                    this.git_history_options.all_branches = true;
-                                                }
-                                                if this.git_history_tab_open { this.save_mixed_pane_layout(cx); }
-                                                this.refresh_git_history(cx);
-                                            })))
-                                        ))
-                                        .child(icon_button("git-graph-clear-ref",UiIcon::Close,"Clear selected ref / show all commits",false).flex_shrink_0().disabled(git_graph_selected_ref.is_none())
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.set_git_history_ref(None, cx);
-                                            }))))
-                                    .child(TabBar::new("git-graph-ref-tabs")
-                                        .segmented().small().min_w_0().w_full()
-                                        .selected_index(match git_graph_ref_tab {
-                                            GitGraphRefTab::All => 0,
-                                            GitGraphRefTab::Local => 1,
-                                            GitGraphRefTab::Remote => 2,
-                                            GitGraphRefTab::Tags => 3,
-                                        })
-                                        .children([GitGraphRefTab::All, GitGraphRefTab::Local, GitGraphRefTab::Remote, GitGraphRefTab::Tags]
-                                            .into_iter().map(|tab| Tab::new().label(tab.label())))
-                                        .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                            if let Some(tab) = [GitGraphRefTab::All, GitGraphRefTab::Local, GitGraphRefTab::Remote, GitGraphRefTab::Tags].get(*index) {
-                                                this.select_git_graph_ref_tab(*tab, cx);
-                                            }
-                                        })))
-                                    .when(git_ref_results_empty, |panel| panel.child(
-                                        div().text_xs().text_color(rgb(MUTED))
-                                            .child("No matching refs in this tab. Try another tab or clear search.")
-                                    ))
-                                    .when_some(git_branch_rows, |panel, projection| panel.child(self.render_graph_sidebar_branches(projection, cx)))
-                                    .when_some(git_tag_rows, |panel, projection| panel.child(self.render_graph_sidebar_tags(projection, cx)))
+                            // A requested comparison has its own section above history.
+                            .when(git_branch_compare_loading || git_branch_compare.is_some(), |sidebar| {
+                                sidebar.child(div().id("git-sidebar-explicit-comparison").flex().flex_col().max_h(px(180.)).overflow_y_scroll()
                                     .when(git_branch_compare_loading, |panel| panel.child(
                                         div().text_xs().text_color(rgb(MUTED)).child("Comparing branch files…")
                                     ))
@@ -15897,25 +15679,53 @@ impl Render for Workbench {
                                                 .h(px((comparison.files.len() as f32 * native_compared_file_ui::COMPARED_FILE_ROW_HEIGHT).min(150.)))
                                                 .min_h_0().flex_shrink_0().w_full().child(list)))
                                     })
-                                    ))
-                                    .child(div().flex().items_center().gap_2()
-                                        .child(div().flex_1().text_xs().text_color(rgb(TEXT))
-                                            .child(if git_graph_full_search_active {
-                                                "Commit matches · parent rails hidden across skipped history"
-                                            } else if git_graph_hide_merged_lanes {
-                                                "Commits · merged lanes collapsed for display only"
-                                            } else {
-                                                "Commits · graph lanes represent actual parent commits"
-                                            }))
-                                        .when(git_history_more_available, |row| row.child(
-                                            icon_button("git-graph-load-more", UiIcon::Add,
-                                                "Load older commits in Git Graph", false)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.load_more_git_history(cx);
-                                                }))
-                                        )))
-                                    .when_some(git_graph_topology_note, |panel, note| {
-                                        panel.child(div().text_xs().text_color(rgb(MUTED)).child(note))
+                                )
+                            })
+                            // Classic docks Git History after the changed-file list.
+                            .child(
+                                gpui_kit::component::list::ListItem::new("git-history-footer-toggle")
+                                    .w_full().min_w_0().h(px(SECTION_HEADER_HEIGHT))
+                                    .mt_2().px_2().py_0()
+                                    .accessibility_label(tr(self.settings_menu_locale, "Commits"))
+                                    .border_t_1().border_color(rgb(BORDER))
+                                    .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                                    .child(icon(if git_graph_open { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
+                                    .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .child(tr(self.settings_menu_locale, "Commits")))
+                                    .when_some(self.git_history.as_ref().map(|history| {
+                                        format!("{}{}", history.commits.len(), if history.truncated { "+" } else { "" })
+                                    }), |row, count| row.child(div().text_xs().text_color(rgb(MUTED)).child(count)))
+                                    .child(div().flex_1())
+                                    .child(icon_button("git-graph-expand-center", UiIcon::Maximize,
+                                        tr(self.settings_menu_locale, "Open Commit Graph"), self.git_graph_center_open)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.open_center_git_graph(cx);
+                                        })))
+                                    .child(icon_button("git-history-refresh", UiIcon::Refresh,
+                                        tr(self.settings_menu_locale, "Refresh commits"), false)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.refresh_git_history(cx);
+                                        }))))
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_git_history(cx))),
+                            )
+                            .child(if git_graph_open {
+                                div()
+                                    .id("git-graph-panel")
+                                    .flex()
+                                    .flex_col()
+                                    // The inspector must not extend beyond the old
+                                    // fixed 330px history footer. Keep the changed-file
+                                    // list flexible and make the enlarged footer
+                                    // independently scrollable in short windows.
+                                    .max_h(px(if self.git_sidebar_commit_inspector.has_open() {
+                                        (f32::from(window.viewport_size().height)*0.65).clamp(220.,510.)
+                                    } else {256.}))
+                                    .min_h_0().flex_shrink_0().w_full()
+                                    .when(self.git_sidebar_commit_inspector.has_open(), |panel| panel.overflow_y_scroll())
+                                    .when(self.git_history.is_none() || self.git_history.as_ref().is_some_and(|history| history.commits.is_empty()), |panel| {
+                                        panel.child(div().px_2().py_1().text_xs().text_color(rgb(MUTED)).child(git_history_status))
                                     })
                                     .when_some(sidebar_history_view,|panel,list|panel.child(list))
                                     .into_any_element()
@@ -19288,6 +19098,39 @@ fn main() {
             )
             .expect("create native GPUI desktop window");
             trace_native_startup(startup_started, "native_window_created");
+            #[cfg(windows)]
+            if !graph_smoke {
+                let owner = _view.downgrade();
+                if let Err(error) = _handle.update(cx, |_, window, cx| {
+                    if let Err(error) = native_tray::install(window) {
+                        eprintln!("Alera Native: system tray unavailable: {error}");
+                    }
+                    window.on_window_should_close(cx, move |_, cx| {
+                        let hide = native_tray::request_hide_on_close();
+                        if let Some(owner) = owner.upgrade() {
+                            owner.update(cx, |view, cx| {
+                                view.persist_session();
+                                view.save_mixed_pane_layout(cx);
+                            });
+                        }
+                        if hide {
+                            false
+                        } else {
+                            native_tray::shutdown();
+                            // Explicit Quit (or closing without a tray) exits
+                            // the application, including detached windows.
+                            cx.quit();
+                            true
+                        }
+                    });
+                }) {
+                    eprintln!("Alera Native: could not bind tray lifecycle: {error}");
+                }
+                cx.on_app_quit(|_| {
+                    native_tray::shutdown();
+                    async {}
+                }).detach();
+            }
             #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
             if let Some(fixture) = smoke_fixture {
                 _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))

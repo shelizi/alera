@@ -196,6 +196,10 @@ impl Workbench {
         self.install_shared_keyboard_snapshot(&extended, cx)?;
         self.settings_menu_language = language;
         self.settings_extra_values = extended;
+        #[cfg(windows)]
+        if let Some(visible) = values.get("general.showTrayIcon").and_then(serde_json::Value::as_bool) {
+            crate::native_tray::set_visible(visible);
+        }
         if let Some(diagnostics) = snapshot
             .get("builtinMcpDiagnostics")
             .filter(|value| value.is_object())

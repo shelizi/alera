@@ -189,6 +189,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre-platform",
  "notify",
+ "raw-window-handle",
  "rust-i18n",
  "serde",
  "serde_json",

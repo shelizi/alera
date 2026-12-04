@@ -629,7 +629,7 @@ impl Workbench {
                     GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|view.render_sidebar_git_commit(index,row,lanes,geometry,interactive,cx)),
                     GraphViewportEntry::Boundary{anchor,boundary}=>graph.rows.get(anchor).map(|row|view.render_graph_tracking_boundary(boundary,row.topology.clone(),geometry.rail,true,interactive,cx)),
                 }).collect::<Vec<_>>()
-            })).track_scroll(&self.git_sidebar_commit_scroll).h(px(SIDEBAR_ROW_HEIGHT*count.min(4) as f32)).w_full().flex_shrink_0().into_any_element())
+            })).track_scroll(&self.git_sidebar_commit_scroll).h(px(SIDEBAR_ROW_HEIGHT*count.min(5) as f32)).w_full().flex_shrink_0().into_any_element())
         });
         (Some(div().id("git-graph-commits").flex().flex_col().flex_shrink_0().w_full().min_w_0()
             .when_some(working,|body,row|body.child(row))
