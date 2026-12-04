@@ -579,7 +579,8 @@ impl Workbench {
             self.git_center_graph_scroll
                 .scroll_to_item(0, gpui::ScrollStrategy::Top);
         }
-        let (prepared,graph_indices,projection)=self.prepared_git_graph_for_filter(&filter_text,full_search);
+        let (prepared,graph_indices,projection)=self.prepared_git_graph_for_filter(&filter_text,full_search,cx);
+        let filtering=self.git_graph_local_filter_pending();
         let topology_error = prepared
             .as_ref()
             .and_then(|graph| graph.topology_error.clone());
@@ -675,7 +676,9 @@ impl Workbench {
         // The title owns the count and the perspective trigger owns the
         // scope. Only show a status message here when it adds information.
         // A narrow/merged toolbar must not hide loading and limit warnings.
-        let status = if loading {
+        let status = if filtering {
+            "Filtering loaded commits…".into()
+        } else if loading {
             if prepared.is_some(){"Refreshing Git history · previous snapshot (read-only)".into()}
             else{"Loading Git history…".into()}
         } else if let Some(history)=self.git_history.as_ref(){
@@ -974,7 +977,7 @@ impl Workbench {
                     .when_some(range_hint,|pane,hint|pane.child(hint))
                     .when_some(working_boundary,|pane,boundary|pane.child(boundary))
                     .when_some(graph_view, |pane, viewport| pane.child(viewport))
-                    .when(count == 0 && !loading, |pane| {
+                    .when(count == 0 && !loading && !filtering, |pane| {
                         pane.child(div().px_3().py_2().text_xs().text_color(rgb(MUTED))
                             .child("No matching commits in this Git Graph view"))
                     }),

@@ -5,9 +5,10 @@ use git2::{BranchType, Delta, DiffFindOptions, DiffFormat, DiffOptions, Oid, Rep
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 const MAX_HISTORY: usize = 96;
-pub const MAX_HISTORY_PAGE: usize = 8192;
+pub const MAX_HISTORY_PAGE: usize = 32_768;
 pub const HISTORY_PAGE_STEP: usize = 96;
 /// The virtualized central Graph expands its bounded history progressively.
 pub fn next_history_limit(current: usize) -> Option<usize> {
@@ -116,7 +117,7 @@ pub fn filter_git_branch_picker(
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitCommitRow {
     pub oid: String,
     pub short: String,
@@ -205,6 +206,9 @@ pub struct GitHistorySnapshot {
     /// target was deleted or this history perspective is not all branches.
     pub merged_target_oid: Option<String>,
     pub tracking: Option<GitGraphTracking>,
+    pub(crate) revision_order: Option<Arc<HistoryRevisionOrder>>,
+    /// True when the background page expansion reused an exact validated walk order.
+    pub revision_order_reused: bool,
 }
 
 /// A Host-confirmed snapshot bound to both the requested directory and the
@@ -510,6 +514,108 @@ fn subject(line: &str, count: usize) -> String {
     line.chars().take(count).collect()
 }
 
+/// Multiple branches/tags can point at the same immutable object. Share
+/// successful peels within a single scan, not across repository refreshes.
+fn history_ref_commit(
+    reference: &git2::Reference<'_>,
+    resolved: &mut HashMap<Oid, Oid>,
+) -> Option<Oid> {
+    let Some(object) = reference.target() else {
+        return reference.peel_to_commit().ok().map(|commit| commit.id());
+    };
+    if let Some(commit) = resolved.get(&object) {
+        return Some(*commit);
+    }
+    let commit = reference.peel_to_commit().ok()?.id();
+    resolved.insert(object, commit);
+    Some(commit)
+}
+
+/// A bounded revision order is independent of mutable branch labels. A
+/// fresh ref inventory must still resolve the identical ordered walk roots.
+#[derive(Debug, PartialEq, Eq)]
+struct HistoryRevisionKey {
+    git_dir: PathBuf,
+    common_dir: PathBuf,
+    roots: Vec<Oid>,
+}
+
+#[derive(Debug)]
+pub(crate) struct HistoryRevisionOrder {
+    key: HistoryRevisionKey,
+    oids: Vec<Oid>,
+}
+
+impl HistoryRevisionKey {
+    fn from_repository(repo: &Repository, roots: &[Oid]) -> Option<Self> {
+        if repo.is_shallow() || roots.is_empty() {
+            return None;
+        }
+        let git_dir = dunce::canonicalize(repo.path()).ok()?;
+        let common_dir = dunce::canonicalize(repo.commondir()).ok()?;
+        // Grafts, shallow boundaries, replacements and alternate object
+        // stores can change the meaning or availability of immutable IDs.
+        for directory in [&git_dir, &common_dir] {
+            for name in ["info/grafts", "shallow", "objects/info/alternates"] {
+                if directory.join(name).try_exists().ok()? {
+                    return None;
+                }
+            }
+        }
+        if ["GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE",
+            "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+            .iter().any(|name| std::env::var_os(name).is_some())
+            || repo.references_glob("refs/replace/*").ok()?.next().is_some()
+        {
+            return None;
+        }
+        Some(Self { git_dir, common_dir, roots: roots.to_vec() })
+    }
+}
+
+fn history_revwalk<'repo>(
+    repo: &'repo Repository,
+    roots: &[Oid],
+) -> Result<git2::Revwalk<'repo>, String> {
+    let mut walk = repo.revwalk().map_err(|e| e.to_string())?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME).map_err(|e| e.to_string())?;
+    for root in roots {
+        walk.push(*root).map_err(|e| e.to_string())?;
+    }
+    Ok(walk)
+}
+
+impl HistoryRevisionOrder {
+    fn objects_available(
+        &self,
+        repo: &Repository,
+        requested: usize,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<bool, String> {
+        let Ok(odb) = repo.odb() else { return Ok(false); };
+        for oid in self.oids.iter().take(requested.saturating_add(1)) {
+            if cancelled() { return Err("Git Graph history scan cancelled".into()); }
+            if !odb.exists(*oid) { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    fn collect(
+        repo: &Repository,
+        key: HistoryRevisionKey,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Self, String> {
+        // The sorted libgit2 walk already visits its reachable DAG before
+        // the first item. Retain only the bounded page IDs plus lookahead.
+        let mut oids = Vec::new();
+        for oid in history_revwalk(repo, &key.roots)?.take(MAX_HISTORY_PAGE + 1) {
+            if cancelled() { return Err("Git Graph history scan cancelled".into()); }
+            oids.push(oid.map_err(|e| e.to_string())?);
+        }
+        Ok(Self { key, oids })
+    }
+}
+
 impl GitHistorySnapshot {
     pub fn load(workspace: &Path) -> Result<Self, String> {
         Self::load_filtered(workspace, &GitHistoryOptions::default())
@@ -527,6 +633,27 @@ impl GitHistorySnapshot {
         options: &GitHistoryOptions,
         cancelled: impl Fn() -> bool,
     ) -> Result<Self, String> {
+        Self::load_filtered_reusing_cancellable(workspace, options, None, cancelled)
+    }
+
+    /// Reuse only immutable metadata from an expanding page. A fresh walk
+    /// still establishes reachability/order, and ref labels are never cached.
+    pub fn load_filtered_reusing_cancellable(
+        workspace: &Path,
+        options: &GitHistoryOptions,
+        previous: Option<&Self>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self, String> {
+        Self::load_filtered_with_reuse(workspace, options, previous, cancelled)
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    fn load_filtered_with_reuse(
+        workspace: &Path,
+        options: &GitHistoryOptions,
+        previous: Option<&Self>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<(Self, usize), String> {
         fn check_cancelled(cancelled: &impl Fn() -> bool) -> Result<(), String> {
             if cancelled() {
                 Err("Git Graph history scan cancelled".into())
@@ -553,11 +680,14 @@ impl GitHistorySnapshot {
         });
         let favorites=options.favorites_for_repository(&repository_relative_root);
         check_cancelled(&cancelled)?;
-        let current = repo
-            .head()
-            .ok()
-            .and_then(|head| head.shorthand().ok().map(str::to_owned))
+        // git_branch_is_head resolves repository HEAD for each branch.
+        // Use one resolved HEAD for a consistent inventory snapshot.
+        let head = repo.head().ok();
+        let head_name = head.as_ref().and_then(|reference| reference.name().ok());
+        let current = head.as_ref()
+            .and_then(|reference| reference.shorthand().ok().map(str::to_owned))
             .unwrap_or_else(|| "(detached/unborn)".into());
+        let mut resolved_refs = HashMap::new();
         let mut branches = Vec::new();
         let mut tips = Vec::new();
         let mut truncated = false;
@@ -581,16 +711,16 @@ impl GitHistorySnapshot {
                 name.clone()
             };
             let favorite = favorites.contains(&favorite_key);
-            let Ok(commit) = branch.get().peel_to_commit() else {
+            let Some(tip) = history_ref_commit(branch.get(), &mut resolved_refs) else {
                 continue;
             };
-            let tip = commit.id();
             if !options.favorites_only || favorite { tips.push((tip, name.clone(), remote)); }
+            let oid = tip.to_string();
             branches.push(GitBranchRow {
-                current: branch.is_head(),
+                current: !remote && branch.get().name().ok().is_some_and(|name| Some(name) == head_name),
                 name,
-                tip: tip.to_string()[..8].to_owned(),
-                oid: tip.to_string(),
+                tip: oid[..8].to_owned(),
+                oid,
                 remote,
                 favorite,
             });
@@ -619,13 +749,16 @@ impl GitHistorySnapshot {
             else {
                 continue;
             };
-            let (Some(object_oid), Ok(commit)) = (reference.target(), reference.peel_to_commit()) else {
+            let (Some(object_oid), Some(commit)) =
+                (reference.target(), history_ref_commit(&reference, &mut resolved_refs))
+            else {
                 continue;
             };
+            let oid = commit.to_string();
             tags.push(GitTagRow {
                 name: name.to_owned(),
-                tip: commit.id().to_string()[..8].to_owned(),
-                oid: commit.id().to_string(),
+                tip: oid[..8].to_owned(),
+                oid,
                 object_oid: object_oid.to_string(),
             });
         }
@@ -651,10 +784,9 @@ impl GitHistorySnapshot {
                         .then_some((*oid, exact))
                 })
             } else {
-                repo.head()
-                    .ok()
-                    .and_then(|head| head.peel_to_commit().ok())
-                    .map(|commit| (commit.id(), current.clone()))
+                head.as_ref()
+                    .and_then(|head| history_ref_commit(head, &mut resolved_refs))
+                    .map(|oid| (oid, current.clone()))
             };
             if let Some((target_oid, target_name)) = target {
                 let mut merged = Vec::new();
@@ -734,13 +866,11 @@ impl GitHistorySnapshot {
                 tips.push(tip);
             }
         }
-        let mut walk = repo.revwalk().map_err(|e| e.to_string())?;
-        walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
-            .map_err(|e| e.to_string())?;
+        let mut walk_roots = Vec::new();
         let mut pushed = HashSet::new();
         for (oid, _, _) in &tips {
             if pushed.insert(*oid) {
-                walk.push(*oid).map_err(|e| e.to_string())?;
+                walk_roots.push(*oid);
             }
         }
         let mut file_history_paths: HashMap<Oid, Vec<PathBuf>> = HashMap::new();
@@ -755,11 +885,11 @@ impl GitHistorySnapshot {
             }
         }
         if !options.favorites_only && options.selected_ref.is_none() {
-            if let Ok(head) = repo.head().and_then(|head| head.peel_to_commit()) {
-                walk.push(head.id()).map_err(|e| e.to_string())?;
+            if let Some(head_oid) = head.as_ref().and_then(|head| history_ref_commit(head, &mut resolved_refs)) {
+                walk_roots.push(head_oid);
                 if filter.as_ref().is_some_and(|filter| !filter.directory) {
                     file_history_paths
-                        .entry(head.id())
+                        .entry(head_oid)
                         .or_default()
                         .push(filter.as_ref().unwrap().relative_to_repo.clone());
                 }
@@ -782,7 +912,55 @@ impl GitHistorySnapshot {
             let oid = Oid::from_str(&tag.oid).map_err(|e| e.to_string())?;
             labels_by_tip.entry(oid).or_default().push(format!("refs/tags/{}", tag.name));
         }
-        let mut commits = Vec::new();
+        let requested = if options.max_commits == 0 {
+            MAX_HISTORY
+        } else {
+            options.max_commits.clamp(MAX_HISTORY, MAX_HISTORY_PAGE)
+        };
+        let unfiltered = filter.is_none() && search.is_none();
+        // File renames and full-message searches need the original objects.
+        // Shallow boundaries also stay on the original read path.
+        let revision_key = if unfiltered && repository_relative_root.is_some() {
+            HistoryRevisionKey::from_repository(&repo, &walk_roots)
+        } else {
+            None
+        };
+        let previous_page = previous.filter(|old| {
+            revision_key.as_ref().is_some_and(|key| {
+                old.revision_order.as_ref().is_some_and(|order| {
+                    order.key.git_dir == key.git_dir && order.key.common_dir == key.common_dir
+                })
+            })
+                && old.repository_relative_root == repository_relative_root
+                && old.truncated && !old.scan_limit_reached
+                && old.commits.len() < requested
+        });
+        let mut reusable_prefix = previous_page.map(|old| old.commits.as_slice()).unwrap_or_default();
+        let mut revision_order = None;
+        let mut revision_order_reused = false;
+        if let Some(key) = revision_key {
+            if let Some(old) = previous_page.and_then(|old| old.revision_order.as_ref()) {
+                if old.key == key {
+                    if old.objects_available(&repo, requested, &cancelled)? {
+                        revision_order = Some(Arc::clone(old));
+                        revision_order_reused = true;
+                    } else {
+                        reusable_prefix = &[];
+                    }
+                }
+            }
+            if revision_order.is_none() {
+                revision_order = Some(Arc::new(HistoryRevisionOrder::collect(&repo, key, &cancelled)?));
+            }
+        }
+        let walk: Box<dyn Iterator<Item = Result<Oid, git2::Error>> + '_> =
+            if let Some(order) = revision_order.as_ref() {
+                Box::new(order.oids.iter().copied().map(Ok))
+            } else {
+                Box::new(history_revwalk(&repo, &walk_roots)?)
+            };
+        let mut reused = 0usize;
+        let mut commits = Vec::with_capacity(requested.min(reusable_prefix.len().saturating_add(MAX_HISTORY)));
         let mut scanned = 0usize;
         let mut scan_limit_reached = false;
         let scan_limit = if filter.is_some() {
@@ -801,6 +979,22 @@ impl GitHistorySnapshot {
             }
             scanned += 1;
             let oid = oid.map_err(|e| e.to_string())?;
+            if unfiltered && commits.len() >= requested {
+                truncated = true;
+                break;
+            }
+            if let Some((old, remaining)) = reusable_prefix.split_first() {
+                if Oid::from_str(&old.oid).ok() == Some(oid) {
+                    let mut row = old.clone();
+                    row.labels = labels_by_tip.remove(&oid).unwrap_or_default();
+                    commits.push(row);
+                    reused += 1;
+                    reusable_prefix = remaining;
+                    continue;
+                }
+                // A moved ref or changed walk order invalidates the suffix.
+                reusable_prefix = &[];
+            }
             let commit = repo.find_commit(oid).map_err(|e| e.to_string())?;
             if let Some(filter) = &filter {
                 check_cancelled(&cancelled)?;
@@ -848,11 +1042,6 @@ impl GitHistorySnapshot {
                     continue;
                 }
             }
-            let requested = if options.max_commits == 0 {
-                MAX_HISTORY
-            } else {
-                options.max_commits.clamp(MAX_HISTORY, MAX_HISTORY_PAGE)
-            };
             if commits.len() >= requested {
                 truncated = true;
                 break;
@@ -885,7 +1074,7 @@ impl GitHistorySnapshot {
         remotes.sort();
         let tracking=if options.shows_current_worktree(&current,""){local_graph_tracking(&repo)}else{None};
         check_cancelled(&cancelled)?;
-        Ok(Self {
+        Ok((Self {
             current,
             repository_relative_root,
             branches,
@@ -898,7 +1087,9 @@ impl GitHistorySnapshot {
             merged_branch_refs,
             merged_target_oid,
             tracking,
-        })
+            revision_order,
+            revision_order_reused,
+        }, reused))
     }
 }
 
@@ -1381,7 +1572,9 @@ mod tests {
         }
         assert_eq!(current, MAX_HISTORY_PAGE);
         assert!(pages < 20);
-        assert!(MAX_HISTORY_PAGE > 512);
+        assert_eq!(MAX_HISTORY_PAGE, 32_768);
+        assert_eq!(next_history_limit(8192), Some(12_288));
+        assert_eq!(next_history_limit(32_768), None);
     }
 
     #[test]
@@ -1422,6 +1615,8 @@ mod tests {
             merged_branch_refs: vec!["merged-feature".into()],
             merged_target_oid: Some("m5".into()),
             tracking: None,
+            revision_order: None,
+            revision_order_reused: false,
         };
         assert_eq!(
             snapshot.display_commits(GitMergedBranchVisibility::ShowAll)[0].parent_ids,
@@ -1671,6 +1866,7 @@ mod tests {
         let normal = GitHistorySnapshot::load(dir.path()).unwrap();
         assert_eq!(normal.commits.len(), MAX_HISTORY);
         assert!(normal.truncated);
+        assert_eq!(normal.revision_order.as_ref().unwrap().oids.len(), 110);
         let expanded = GitHistorySnapshot::load_filtered(
             dir.path(),
             &GitHistoryOptions {
@@ -1683,6 +1879,210 @@ mod tests {
         assert!(!expanded.truncated);
         assert_eq!(normal.commits[0].oid, expanded.commits[0].oid);
         assert_eq!(repo.head().unwrap().target(), before);
+
+        let options = GitHistoryOptions {
+            max_commits: 192,
+            ..Default::default()
+        };
+        let (reused_page, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+            dir.path(), &options, Some(&normal), || false,
+        ).unwrap();
+        assert_eq!(reused, MAX_HISTORY);
+        assert!(reused_page.revision_order_reused);
+        assert!(Arc::ptr_eq(normal.revision_order.as_ref().unwrap(), reused_page.revision_order.as_ref().unwrap()));
+        assert_eq!(reused_page.commits, expanded.commits);
+        assert_eq!(reused_page.scanned_commits, expanded.scanned_commits);
+        assert_eq!(reused_page.truncated, expanded.truncated);
+
+        // Labels must come from current refs, not the retained page.
+        let old_tip = Oid::from_str(&normal.commits[0].oid).unwrap();
+        let older_tip = Oid::from_str(&normal.commits[5].oid).unwrap();
+        repo.reference("refs/tags/page-marker", old_tip, false, "test").unwrap();
+        let tagged_page = GitHistorySnapshot::load(dir.path()).unwrap();
+        assert!(tagged_page.commits[0].labels.contains(&"refs/tags/page-marker".into()));
+        repo.reference("refs/tags/page-marker", older_tip, true, "test").unwrap();
+        let (relabeled, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+            dir.path(), &options, Some(&tagged_page), || false,
+        ).unwrap();
+        assert_eq!(reused, MAX_HISTORY);
+        assert!(relabeled.revision_order_reused);
+        assert!(!relabeled.commits[0].labels.contains(&"refs/tags/page-marker".into()));
+        assert!(relabeled.commits[5].labels.contains(&"refs/tags/page-marker".into()));
+        assert_eq!(relabeled.commits, GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap().commits);
+
+        // Searches and path history continue to inspect real commit objects.
+        for filtered in [
+            GitHistoryOptions {search_query:Some("message:revision".into()), ..options.clone()},
+            GitHistoryOptions {file_path:Some("history.txt".into()), ..options.clone()},
+        ] {
+            let (result, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+                dir.path(), &filtered, Some(&normal), || false,
+            ).unwrap();
+            assert_eq!(reused, 0);
+            assert!(!result.revision_order_reused);
+            assert!(result.revision_order.is_none());
+            assert_eq!(result.commits, GitHistorySnapshot::load_filtered(dir.path(), &filtered).unwrap().commits);
+        }
+        let calls = Cell::new(0);
+        let error = GitHistorySnapshot::load_filtered_reusing_cancellable(
+            dir.path(), &options, Some(&normal), || {
+                calls.set(calls.get()+1);
+                calls.get()>40
+            },
+        ).unwrap_err();
+        assert_eq!(error, "Git Graph history scan cancelled");
+        assert_eq!(repo.head().unwrap().target(), before);
+
+        // Changing the selected walk roots must invalidate even when the
+        // added branch was already reachable from HEAD.
+        let all_initial = GitHistoryOptions { all_branches: true, ..Default::default() };
+        let all_expanded = GitHistoryOptions { all_branches: true, ..options.clone() };
+        let old_all = GitHistorySnapshot::load_filtered(dir.path(), &all_initial).unwrap();
+        repo.branch("older-alias", &repo.find_commit(older_tip).unwrap(), false).unwrap();
+        let (new_all, _) = GitHistorySnapshot::load_filtered_with_reuse(
+            dir.path(), &all_expanded, Some(&old_all), || false,
+        ).unwrap();
+        assert!(!new_all.revision_order_reused);
+        assert_eq!(new_all.commits, GitHistorySnapshot::load_filtered(dir.path(), &all_expanded).unwrap().commits);
+
+        // Special graph-altering metadata always disables cached ordering.
+        let replacement = format!("refs/replace/{old_tip}");
+        repo.reference(&replacement, older_tip, false, "test").unwrap();
+        let (replaced, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+            dir.path(), &options, Some(&normal), || false,
+        ).unwrap();
+        assert_eq!(reused, 0);
+        assert!(!replaced.revision_order_reused);
+        assert!(replaced.revision_order.is_none());
+        repo.find_reference(&replacement).unwrap().delete().unwrap();
+
+        let grafts = repo.path().join("info/grafts");
+        fs::create_dir_all(grafts.parent().unwrap()).unwrap();
+        fs::write(&grafts, "").unwrap();
+        let (grafted, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+            dir.path(), &options, Some(&normal), || false,
+        ).unwrap();
+        assert_eq!(reused, 0);
+        assert!(grafted.revision_order.is_none());
+        fs::remove_file(grafts).unwrap();
+
+        // A newly committed HEAD changes walk order; do not append to stale history.
+        let parent = repo.find_commit(old_tip).unwrap();
+        let tree = parent.tree().unwrap();
+        let new_head = repo.commit(Some("HEAD"), &sig, &sig, "new revision", &tree, &[&parent]).unwrap();
+        let (changed, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+            dir.path(), &options, Some(&normal), || false,
+        ).unwrap();
+        assert_eq!(reused, 0);
+        assert!(!changed.revision_order_reused);
+        assert_eq!(changed.commits[0].oid, new_head.to_string());
+        assert_eq!(changed.commits, GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap().commits);
+        assert_eq!(repo.head().unwrap().target(), Some(new_head));
+    }
+
+    #[test]
+    fn shared_ref_objects_retain_distinct_labels_and_exact_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let options = GitHistoryOptions { all_branches: true, ..Default::default() };
+        let unborn = GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap();
+        assert!(unborn.branches.is_empty());
+        assert!(unborn.commits.is_empty());
+
+        let sig = git2::Signature::now("Ref Test", "refs@example.invalid").unwrap();
+        let tree = repo.find_tree(repo.treebuilder(None).unwrap().write().unwrap()).unwrap();
+        let tip = repo.commit(Some("HEAD"), &sig, &sig, "shared tip", &tree, &[]).unwrap();
+        let head_name = repo.head().unwrap().shorthand().unwrap().to_owned();
+        let commit = repo.find_commit(tip).unwrap();
+        repo.branch("alias", &commit, false).unwrap();
+        repo.reference("refs/remotes/origin/alias", tip, false, "test").unwrap();
+        repo.reference("refs/tags/lightweight", tip, false, "test").unwrap();
+        let tag = repo.tag("annotated", commit.as_object(), &sig, "tag", false).unwrap();
+        let blob = repo.blob(b"not a commit").unwrap();
+        repo.reference("refs/tags/noncommit", blob, false, "test").unwrap();
+
+        let loaded = GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap();
+        assert_eq!(loaded.branches.len(), 3);
+        assert_eq!(loaded.branches.iter().filter(|row| row.current).count(), 1);
+        assert_eq!(loaded.branches[0].name, head_name);
+        assert!(loaded.branches[0].current);
+        assert!(loaded.branches.iter().all(|row| row.oid == tip.to_string()));
+        assert_eq!(loaded.tags.len(), 2);
+        assert!(loaded.tags.iter().any(|row| row.name == "annotated" && row.object_oid == tag.to_string()));
+        assert!(loaded.tags.iter().all(|row| row.oid == tip.to_string()));
+        assert_eq!(loaded.commits.len(), 1);
+        let labels = &loaded.commits[0].labels;
+        for label in [head_name.as_str(), "alias", "refs/remotes/origin/alias", "refs/tags/lightweight", "refs/tags/annotated"] {
+            assert!(labels.iter().any(|value| value == label), "missing {label}");
+        }
+        assert_eq!(labels.len(), 5);
+
+        repo.set_head_detached(tip).unwrap();
+        let detached = GitHistorySnapshot::load_filtered(dir.path(), &options).unwrap();
+        assert!(detached.branches.iter().all(|row| !row.current));
+        assert_eq!(detached.commits.len(), 1);
+        assert_eq!(detached.commits[0].oid, tip.to_string());
+    }
+
+    #[test]
+    #[ignore = "opt-in read-only benchmark on a real repository"]
+    fn benchmark_git_history_page_reuse() {
+        use std::time::{Duration, Instant};
+        let root = std::env::var_os("ALERA_HISTORY_BENCH_REPO")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf());
+        let old_options = GitHistoryOptions {
+            max_commits: 2048,
+            ..Default::default()
+        };
+        let new_options = GitHistoryOptions {
+            max_commits: 3072,
+            ..old_options.clone()
+        };
+        let previous = GitHistorySnapshot::load_filtered(&root, &old_options).unwrap();
+        assert_eq!(previous.commits.len(), old_options.max_commits);
+        assert!(previous.truncated);
+        let measure = |old: Option<&GitHistorySnapshot>| {
+            let started = Instant::now();
+            let (snapshot, reused) = GitHistorySnapshot::load_filtered_with_reuse(
+                &root, &new_options, old, || false,
+            ).unwrap();
+            (snapshot, reused, started.elapsed())
+        };
+        let (warm, _, _) = measure(None);
+        let (warm_cached, reused, _) = measure(Some(&previous));
+        assert_eq!(warm.commits.len(), new_options.max_commits);
+        assert_eq!(warm.commits, warm_cached.commits);
+        assert_eq!(reused, old_options.max_commits);
+        assert!(warm_cached.revision_order_reused, "benchmark repository must allow revision-order reuse");
+        let mut full = Vec::<Duration>::new();
+        let mut cached = Vec::<Duration>::new();
+        for sample in 0..5 {
+            let (a, b) = if sample % 2 == 0 {
+                let a = measure(None);
+                let b = measure(Some(&previous));
+                (a, b)
+            } else {
+                let b = measure(Some(&previous));
+                let a = measure(None);
+                (a, b)
+            };
+            assert_eq!(a.0.commits, b.0.commits);
+            assert_eq!(a.0.scanned_commits, b.0.scanned_commits);
+            assert_eq!(a.1, 0);
+            assert_eq!(b.1, previous.commits.len());
+            assert!(b.0.revision_order_reused);
+            full.push(a.2);
+            cached.push(b.2);
+        }
+        full.sort();
+        cached.sort();
+        println!(
+            "history_page_bench old={} new={} reused={} samples={} full_median_ms={:.3} cached_median_ms={:.3}",
+            previous.commits.len(), warm.commits.len(), reused, full.len(),
+            full[full.len()/2].as_secs_f64()*1000.,
+            cached[cached.len()/2].as_secs_f64()*1000.,
+        );
     }
 
     #[test]

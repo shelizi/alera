@@ -1117,7 +1117,7 @@ struct Workbench {
 
     /// Keep infrequent Git/remote operations out of the primary Source Control workflow.
     git_advanced_actions_open: bool,
-    git_history: Option<GitHistorySnapshot>,
+    git_history: Option<Arc<GitHistorySnapshot>>,
     /// Cached bounded topology and refs for the central Graph viewport.
     git_graph_render_cache: Option<native_git_graph_rows_ui::GitGraphViewCache>,
     git_center_graph_scroll: UniformListScrollHandle,
@@ -3491,6 +3491,7 @@ impl Workbench {
         let filter = self.git_graph_search_input.read(cx).query().to_owned();
         let previous_graph=self.git_graph_render_cache.as_ref()
             .and_then(|cache|cache.expansion_source(generation,&options));
+        let previous_history = previous_graph.as_ref().and(self.git_history.as_ref()).cloned();
         let cancelled = Arc::new(AtomicBool::new(false));
         self.git_history_cancel.store(true, Ordering::Release);
         self.git_history_cancel = Arc::clone(&cancelled);
@@ -3506,7 +3507,9 @@ impl Workbench {
             let result = cx
                 .background_spawn(async move {
                     let is_cancelled=||cancelled.load(Ordering::Acquire);
-                    let history=GitHistorySnapshot::load_filtered_cancellable(&root,&options,&is_cancelled)?;
+                    let history=GitHistorySnapshot::load_filtered_reusing_cancellable(
+                        &root,&options,previous_history.as_deref(),&is_cancelled
+                    )?;
                     let cache=native_git_graph_rows_ui::GitGraphViewCache::prepare_reusing(
                         &history,&options,generation,request,&filter,previous_graph.as_deref(),&is_cancelled
                     ).ok_or_else(||"Git Graph preparation cancelled".to_owned())?;
@@ -3548,7 +3551,7 @@ impl Workbench {
                             let filter=view.git_graph_search_input.read(cx).query().to_owned();
                             view.restore_git_graph_reading_position(&mut cache,&history,&filter);
                         }
-                        view.git_history = Some(history);
+                        view.git_history = Some(Arc::new(history));
                         view.git_graph_render_cache = Some(cache);
                         view.git_history_error = None;
                         view.start_next_sidebar_commit_files(cx);
@@ -18518,7 +18521,9 @@ fn main() {
                             )
                         });
                         cx.observe(&git_graph_search_input, |view: &mut Workbench, input, cx| {
-                            if view.git_graph_range_anchor.as_ref().is_some_and(|anchor|anchor.filter != input.read(cx).query()) {
+                            let filter=input.read(cx).query().to_owned();
+                            view.cancel_obsolete_git_graph_filter(&filter);
+                            if view.git_graph_range_anchor.as_ref().is_some_and(|anchor|anchor.filter != filter) {
                                 view.git_graph_range_anchor = None;
                             }
                             cx.notify();

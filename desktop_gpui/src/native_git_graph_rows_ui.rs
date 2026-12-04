@@ -81,6 +81,21 @@ const REF_OVERFLOW_WIDTH:f32=44.;
 const REF_GAP:f32=4.;
 const MIN_REF_WIDTH:f32=54.;
 
+// A small incremental subset is cheaper to filter immediately. A larger
+// candidate scan must not block the native UI thread.
+const MAX_FOREGROUND_GRAPH_FILTER_CANDIDATES:usize=512;
+
+struct PendingGraphFilter {
+    key:String,
+    cancelled:Arc<AtomicBool>,
+}
+
+impl Drop for PendingGraphFilter {
+    fn drop(&mut self) {
+        self.cancelled.store(true,Ordering::Release);
+    }
+}
+
 pub(super) struct GitGraphViewCache {
     pub workspace_generation: u64,
     pub history_request: u64,
@@ -89,6 +104,7 @@ pub(super) struct GitGraphViewCache {
     perspective: GitHistoryOptions,
     verified_repository: bool,
     display_filter:String,
+    pending_filter:Option<PendingGraphFilter>,
     pub prepared: Arc<PreparedGitGraph>,
     pub matching: alera_gpui_desktop::git_graph_render::GraphMatchCache,
     pub projection: Arc<GraphViewportProjection>,
@@ -118,17 +134,24 @@ impl GitGraphViewCache {
         if cancelled(){return None;}
         Some(Self{workspace_generation,history_request,visibility,sparse_search,prepared,
             perspective:options.clone(),verified_repository:history.repository_relative_root.is_some(),
-            display_filter:filter.to_owned(),matching,projection,unfiltered_projection,
+            display_filter:filter.to_owned(),pending_filter:None,matching,projection,unfiltered_projection,
             #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
             built_on:std::thread::current().id(),
         })
     }
 
     fn update_filter(&mut self,filter:&str){
+        self.pending_filter=None;
         if self.display_filter==filter{return;}
-        self.display_filter=filter.to_owned();
+        let mut matching=self.matching.clone();
+        matching.update(&self.prepared,filter);
+        self.install_filter(filter,matching);
+    }
+
+    fn install_filter(&mut self,filter:&str,matching:alera_gpui_desktop::git_graph_render::GraphMatchCache){
         let previous=Arc::clone(self.matching.indices());
-        self.matching.update(&self.prepared,filter);
+        self.display_filter=filter.to_owned();
+        self.matching=matching;
         if self.sparse_search || filter.trim().is_empty(){
             self.projection=Arc::clone(&self.unfiltered_projection);
         }else if Arc::ptr_eq(&self.projection,&self.unfiltered_projection)
@@ -185,6 +208,10 @@ impl Workbench {
     /// Use the live retained viewport immediately before the replacement
     /// snapshot installs, so scrolling during the background refresh wins.
     pub(super) fn restore_git_graph_reading_position(&self,next:&mut GitGraphViewCache,history:&GitHistorySnapshot,filter:&str){
+        // A query typed during the history worker must not cause a large
+        // synchronous scan when that snapshot installs. The next render
+        // schedules it, and the old reading anchor is irrelevant.
+        if next.matching.candidate_count(&next.prepared,filter)>MAX_FOREGROUND_GRAPH_FILTER_CANDIDATES{return;}
         next.update_filter(filter);
         let Some(previous)=self.git_graph_render_cache.as_ref()else{return;};
         if !previous.retains_perspective(self.workspace_generation,&self.git_history_options)
@@ -376,15 +403,63 @@ impl Workbench {
             |cache|cache.history_request)
     }
 
-    pub(super) fn prepared_git_graph_for_filter(&mut self,filter:&str,sparse:bool)->(Option<Arc<PreparedGitGraph>>,Arc<Vec<usize>>,Option<Arc<GraphViewportProjection>>){
+    pub(super) fn git_graph_local_filter_pending(&self)->bool{
+        self.git_graph_render_cache.as_ref().is_some_and(|cache|cache.pending_filter.is_some())
+    }
+
+    /// Invalidate a queued worker immediately when the input changes, rather
+    /// than waiting for the next render. Completed old queries cannot install.
+    pub(super) fn cancel_obsolete_git_graph_filter(&mut self,filter:&str){
+        if let Some(cache)=self.git_graph_render_cache.as_mut(){
+            if cache.pending_filter.as_ref().is_some_and(|pending|pending.key!=filter.trim()){
+                cache.pending_filter=None;
+            }
+        }
+    }
+
+    pub(super) fn prepared_git_graph_for_filter(&mut self,filter:&str,sparse:bool,cx:&mut Context<Self>)->(Option<Arc<PreparedGitGraph>>,Arc<Vec<usize>>,Option<Arc<GraphViewportProjection>>){
         let retained=self.retains_git_graph_while_loading();
         let visibility=self.git_history_options.merged_visibility;
         let Some(cache)=self.git_graph_render_cache.as_mut().filter(|cache|
             if self.git_history_loading{retained && cache.sparse_search==sparse}
             else{cache.matches(self.workspace_generation,self.git_history_request,visibility,sparse)})
         else{return (None,Arc::new(Vec::new()),None);};
-        cache.update_filter(filter);
-        (Some(Arc::clone(&cache.prepared)),Arc::clone(cache.matching.indices()),Some(Arc::clone(&cache.projection)))
+        let pending_view=|| (None,Arc::new(Vec::new()),None);
+        if cache.pending_filter.as_ref().is_some_and(|pending|pending.key==filter.trim()){
+            return pending_view();
+        }
+        if cache.matching.candidate_count(&cache.prepared,filter)<=MAX_FOREGROUND_GRAPH_FILTER_CANDIDATES{
+            cache.update_filter(filter);
+            return (Some(Arc::clone(&cache.prepared)),Arc::clone(cache.matching.indices()),Some(Arc::clone(&cache.projection)));
+        }
+
+        let filter=filter.trim().to_owned();
+        let graph=Arc::clone(&cache.prepared);
+        let worker_graph=Arc::clone(&graph);
+        let mut matching=cache.matching.clone();
+        let cancelled=Arc::new(AtomicBool::new(false));
+        cache.pending_filter=Some(PendingGraphFilter{key:filter.clone(),cancelled:Arc::clone(&cancelled)});
+        let worker_cancelled=Arc::clone(&cancelled);
+        let worker_filter=filter.clone();
+        cx.spawn(async move |view,cx|{
+            let result=cx.background_spawn(async move{
+                matching.update_cancellable(&worker_graph,&worker_filter,||worker_cancelled.load(Ordering::Acquire))
+                    .then_some(matching)
+            }).await;
+            view.update(cx,|view,cx|{
+                let current=view.git_graph_search_input.read(cx).query().trim()==filter;
+                let Some(cache)=view.git_graph_render_cache.as_mut()else{return;};
+                if !Arc::ptr_eq(&cache.prepared,&graph) || !cache.pending_filter.as_ref().is_some_and(|pending|
+                    Arc::ptr_eq(&pending.cancelled,&cancelled)){return;}
+                let valid=current && !cancelled.load(Ordering::Acquire);
+                cache.pending_filter=None;
+                if valid {
+                    if let Some(matching)=result{cache.install_filter(&filter,matching);}
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+        pending_view()
     }
 
     /// Deferred virtual-list processors must not attach fresh action
@@ -392,7 +467,7 @@ impl Workbench {
     /// None means discard the row; Some(false) is the retained read-only view.
     pub(super) fn graph_viewport_interaction(&self,graph:&Arc<PreparedGitGraph>,projection:&Arc<GraphViewportProjection>)->Option<bool>{
         let cache=self.git_graph_render_cache.as_ref()?;
-        if !self.git_history_open || !Arc::ptr_eq(&cache.prepared,graph)
+        if !self.git_history_open || cache.pending_filter.is_some() || !Arc::ptr_eq(&cache.prepared,graph)
             || !Arc::ptr_eq(&cache.projection,projection){return None;}
         if self.git_history_loading {
             self.retains_git_graph_while_loading().then_some(false)
@@ -476,11 +551,11 @@ impl Workbench {
                 self.git_sidebar_commit_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
             }
         }
-        let (prepared,_,projection)=self.prepared_git_graph_for_filter(filter,sparse);
+        let (prepared,_,projection)=self.prepared_git_graph_for_filter(filter,sparse,cx);
         let lanes=prepared.as_ref().map_or(1,|graph|graph.lane_count.max(1));
         let geometry=GraphRowGeometry::new(width,lanes,true);
         let working=self.render_graph_working_boundary(filter,geometry.rail,true,cx);
-        let note=if sparse{Some("Search results omit parent rails".into())}else{
+        let note=if self.git_graph_local_filter_pending(){Some("Filtering loaded commits…".into())}else if sparse{Some("Search results omit parent rails".into())}else{
             prepared.as_ref().and_then(|graph|graph.topology_error.as_ref().map(|error|format!("Topology unavailable: {error}")))
                 .or_else(|| (lanes>12).then(|| if geometry.pitch<2. {format!("{lanes} graph lanes · Open central Graph for more detail")}else{format!("{lanes} graph lanes")}))
         };

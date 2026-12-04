@@ -26,8 +26,8 @@ const PALETTE: [u32; 8] = [
     0xA1A1A1, // foregroundMuted (lane5)
 ];
 
-fn lane_color(color_id: usize) -> u32 {
-    PALETTE[color_id % PALETTE.len()]
+fn lane_color(color_id: u32) -> u32 {
+    PALETTE[color_id as usize % PALETTE.len()]
 }
 
 fn stroke(
@@ -249,7 +249,7 @@ fn rail_route(edge: &GraphEdge, node_lane: usize, pitch: f32, y: RailY) -> RailR
     let segments = if edge.from_lane == edge.to_lane {
         [Some(RailSegment::Line(end)), None, None]
     } else if through
-        && (edge.from_lane.min(edge.to_lane)..=edge.from_lane.max(edge.to_lane)).contains(&node_lane)
+        && (usize::from(edge.from_lane.min(edge.to_lane))..=usize::from(edge.from_lane.max(edge.to_lane))).contains(&node_lane)
     {
         // The native topology can release a commit's lane and reuse it
         // for an unrelated pending branch. Never route that branch across
@@ -303,7 +303,7 @@ fn rail_route(edge: &GraphEdge, node_lane: usize, pitch: f32, y: RailY) -> RailR
 
 fn paint_rail_edge(window: &mut Window, origin: Point<Pixels>, edge: &GraphEdge, row: &GraphLaneRow, pitch: f32, y: RailY) {
     // The destination palette is stable even when a pending lane shifts.
-    let color = row.lane_colors_after.get(edge.to_lane).copied().unwrap_or(row.node_color);
+    let color = row.lane_colors_after.get(usize::from(edge.to_lane)).copied().unwrap_or(row.node_color);
     if let Ok(path) = rail_route(edge, row.node_lane, pitch, y).builder(origin,pitch).build() {
         window.paint_path(path, rgb(lane_color(color)));
     }
@@ -343,7 +343,7 @@ mod compact_layout_tests {
                 assert!(width<=available+0.01);
                 assert!(rail_stroke_width(pitch)<pitch);
                 assert!(10.*node_scale(pitch)<pitch);
-                let edge=GraphEdge { from_lane:lanes-1,to_lane:0,kind:GraphEdgeKind::Parent(1) };
+                let edge=GraphEdge { from_lane:(lanes-1) as u8,to_lane:0,kind:GraphEdgeKind::Parent(1) };
                 let route=rail_route(&edge,lanes-1,pitch,rail_y(28.));
                 assert_eq!(route.start.0,pitch*lanes as f32);
                 assert!(route.builder(point(px(0.),px(0.)),pitch).build().is_ok());
@@ -374,7 +374,7 @@ mod compact_layout_tests {
                 for from_lane in lanes {
                     for to_lane in lanes {
                         for kind in [GraphEdgeKind::Through, GraphEdgeKind::Parent(0), GraphEdgeKind::Parent(1)] {
-                            let edge = GraphEdge { from_lane, to_lane, kind };
+                            let edge = GraphEdge { from_lane:from_lane as u8, to_lane:to_lane as u8, kind };
                             let route = rail_route(&edge, (from_lane + 1) % MAX_GRAPH_LANES, pitch, y);
                             assert_eq!(route.start, (pitch * (from_lane as f32 + 1.0), if kind == GraphEdgeKind::Through { y.top } else { y.middle }));
                             let mut last = route.start;
@@ -600,10 +600,10 @@ fn graph_lane_impl(
                     );
                 }
                 let origin = point(bounds.left()-px(viewport.offset), bounds.top());
-                for edge in row.edges.iter().filter(|edge| !is_additional_parent(edge) && viewport.contains_span(edge.from_lane,edge.to_lane)) {
+                for edge in row.edges.iter().filter(|edge| !is_additional_parent(edge) && viewport.contains_span(usize::from(edge.from_lane),usize::from(edge.to_lane))) {
                     paint_rail_edge(window, origin, edge, row, pitch, y);
                 }
-                for edge in merge_edges_in_paint_order(row).into_iter().filter(|edge|viewport.contains_span(edge.from_lane,edge.to_lane)) {
+                for edge in merge_edges_in_paint_order(row).into_iter().filter(|edge|viewport.contains_span(usize::from(edge.from_lane),usize::from(edge.to_lane))) {
                     paint_rail_edge(window, origin, edge, row, pitch, y);
                 }
                 (row.node_lane, lane_color(row.node_color))
