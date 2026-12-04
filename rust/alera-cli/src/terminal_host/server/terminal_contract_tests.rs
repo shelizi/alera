@@ -1389,3 +1389,94 @@ async fn disconnect_detaches_without_killing_the_pty_and_idle_shutdown_preserves
     assert!(!checkpoint.running);
     assert!(checkpoint.ended_at.is_some());
 }
+
+#[tokio::test]
+async fn mobile_pin_preserves_other_payload_and_refuses_stale_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, mut receiver) = ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, mobile_client(handle, "phone"))]),
+        HashMap::new(),
+    ).await;
+    let (inbox, mut inbox_receiver) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let mut tab = terminal_tab("tab-s1", "workspace");
+    tab.payload["preview"] = json!(true);
+    tab.payload["custom"] = json!("keep");
+    actor.runtime_store.upsert_workspace_tab(tab).await.unwrap();
+    let stored = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+    let payload = json!({
+        "id": stored.id, "workspaceId": stored.workspace_id,
+        "expectedUpdatedAt": stored.updated_at, "expectedPinned": false,
+        "expectedTerminalSessionId": "s1", "pinned": true
+    });
+    let response = request(&mut actor, 1, 201, "mobile.tab.pin.cas", payload.clone(),
+        &mut receiver, &mut inbox_receiver).await;
+    assert_eq!(response["ok"], true, "{response}");
+    assert_eq!(response["payload"]["payload"]["pinned"], true);
+    let pinned = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
+    assert_eq!(pinned.payload["custom"], "keep");
+    assert!(pinned.payload.get("preview").is_none());
+    let stale = request(&mut actor, 1, 202, "mobile.tab.pin.cas", payload,
+        &mut receiver, &mut inbox_receiver).await;
+    assert_eq!(stale["ok"], false);
+    let mut wrong = json!({
+        "id": pinned.id, "workspaceId": pinned.workspace_id,
+        "expectedUpdatedAt": pinned.updated_at, "expectedPinned": true,
+        "expectedTerminalSessionId": "other", "pinned": false
+    });
+    let rejected = request(&mut actor, 1, 203, "mobile.tab.pin.cas", wrong.clone(),
+        &mut receiver, &mut inbox_receiver).await;
+    assert_eq!(rejected["ok"], false);
+    wrong["expectedTerminalSessionId"] = json!("s1");
+    let unpin = request(&mut actor, 1, 204, "mobile.tab.pin.cas", wrong,
+        &mut receiver, &mut inbox_receiver).await;
+    assert_eq!(unpin["ok"], true, "{unpin}");
+    assert!(actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap()
+        .payload.get("pinned").is_none());
+}
+
+#[tokio::test]
+async fn mobile_interrupt_rejects_changed_agent_state_and_transferred_terminal() {
+    use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, mut receiver) = ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, mobile_client(handle, "phone"))]),
+        HashMap::from([("s1".to_string(), Session::driver_test_stub("s1", 120, 40))]),
+    ).await;
+    let (inbox, mut inbox_receiver) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    actor.agent_presence.update("s1", "codex".into(), AgentPresenceState::Working);
+    let revision = actor.agent_presence.get("s1").unwrap().state_started_at;
+    let expected = json!({
+        "sessionId": "s1", "expectedWorkspaceId": "workspace", "expectedTabId": "tab-s1",
+        "expectedAgentType": "codex", "expectedState": "working",
+        "expectedStateStartedAt": revision
+    });
+    for (id, key, wrong) in [
+        (211, "expectedAgentType", json!("claude")),
+        (212, "expectedState", json!("waiting")),
+        (213, "expectedStateStartedAt", json!("2020-01-01T00:00:00Z")),
+    ] {
+        let mut payload = expected.clone();
+        payload[key] = wrong;
+        let response = request(&mut actor, 1, id, "mobile.agent.interruptVerified", payload,
+            &mut receiver, &mut inbox_receiver).await;
+        assert_eq!(response["ok"], false);
+        assert!(response["error"].as_str().unwrap().contains("Agent state changed"));
+    }
+    let response = request(&mut actor, 1, 214, "mobile.agent.interruptVerified", expected.clone(),
+        &mut receiver, &mut inbox_receiver).await;
+    // A verified, active Agent reaches the stub PTY writer, without terminating.
+    assert_eq!(response["ok"], false);
+    assert_eq!(response["error"], "terminal input writer is unavailable");
+    actor.sessions.get_mut("s1").unwrap().moved_workspace_fence.insert("workspace".into());
+    let response = request(&mut actor, 1, 215, "mobile.agent.interruptVerified", expected,
+        &mut receiver, &mut inbox_receiver).await;
+    assert_eq!(response["ok"], false);
+    assert!(response["error"].as_str().unwrap().contains("Transferred Agent"));
+    assert!(actor.sessions.contains_key("s1"));
+}

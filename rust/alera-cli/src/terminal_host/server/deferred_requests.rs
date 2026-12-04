@@ -81,6 +81,12 @@ impl ServerActor {
             None => {}
         }
         let route_policy = request_route_policy(request_type);
+        if matches!(request_type, "mobile.agentHistory.search" | "mobile.agentHistory.preview") {
+            self.require_auth(client_id)?;
+            self.require_request_allowed(client_id, request_type)?;
+            self.start_mobile_history_read(client_id, request_id, request_type, payload)?;
+            return Ok(true);
+        }
         if let Some(ConditionalDeferredRoute::RuntimeSettingsUpdate(surface)) =
             route_policy.conditional_deferred
         {
@@ -250,6 +256,9 @@ impl ServerActor {
                     }
                     TerminalDeferredOperation::InterruptVerified => {
                         self.queue_verified_agent_interrupt(client_id, request_id, payload)?
+                    }
+                    TerminalDeferredOperation::MobileInterruptVerified => {
+                        self.queue_mobile_verified_agent_interrupt(client_id, request_id, payload)?
                     }
                     TerminalDeferredOperation::WriteObserved => {
                         self.queue_observed_terminal_input(client_id, request_id, payload)?

@@ -176,6 +176,9 @@ pub enum TerminalAction {
     /// Explicitly close an exact existing Host terminal tab (agent or shell).
     #[command(name = "close-verified")]
     CloseVerified(TerminalCloseVerifiedArgs),
+    /// Authorize read-only historical Agent access for one paired phone and worktree (24h).
+    #[command(name = "history-mobile-access")]
+    HistoryMobileAccess(TerminalHistoryMobileAccessArgs),
     /// Explicit consent-gated, local-only historical Agent search.
     #[command(name = "history-search")]
     HistorySearch(TerminalHistorySearchArgs),
@@ -296,6 +299,18 @@ pub struct TerminalCloseVerifiedArgs {
     pub expected_tab_id: String,
     #[arg(long)]
     pub confirm_close: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct TerminalHistoryMobileAccessArgs {
+    #[arg(long = "device-id")]
+    pub device_id: String,
+    #[arg(long = "workspace-id")]
+    pub workspace_id: String,
+    #[arg(long, conflicts_with = "disable")]
+    pub enable: bool,
+    #[arg(long, conflicts_with = "enable")]
+    pub disable: bool,
 }
 
 #[derive(Debug, Args)]

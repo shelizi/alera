@@ -4,18 +4,19 @@ use git2::{Delta, DiffFormat, DiffOptions, Index, Oid, Repository, Status, Statu
 
 use alera_core::runtime::{RuntimeStore, Workspace};
 use alera_core::workspace_files::{
-    create_workspace_text_from_root, is_protected_workspace_path,
-    list_workspace_directory_from_root, list_workspace_text_trash, move_workspace_text_from_root,
-    move_workspace_text_to_trash, open_workspace_file_root, open_workspace_text_trash,
-    read_workspace_file_range_from_root, rename_workspace_text_from_root,
-    restore_workspace_text_from_trash, search_workspace_quick_open_session,
-    start_workspace_quick_open_session_without_symlinks, stop_workspace_quick_open_session,
-    write_workspace_text_from_root, WorkspaceFileErrorKind, WorkspaceFileRoot,
-    WorkspaceQuickOpenSession, DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES,
+    DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
+    WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_text_from_root,
+    is_protected_workspace_path, list_workspace_directory_from_root, list_workspace_text_trash,
+    move_workspace_text_from_root, move_workspace_text_to_trash, open_workspace_file_root,
+    open_workspace_text_trash, read_workspace_file_range_from_root,
+    rename_workspace_text_from_root, restore_workspace_text_from_trash,
+    search_workspace_quick_open_session, start_workspace_quick_open_session_without_symlinks,
+    stop_workspace_quick_open_session, write_workspace_text_from_root,
 };
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{error_response, ok_response};
@@ -520,21 +521,72 @@ async fn read_mobile_workspace_file(
 
 const MAX_MOBILE_GIT_DIFF_BYTES: usize = 512 * 1024;
 
+// A non-truncated textual patch can never fit this many context lines and
+// still omit more source: each context line costs at least its patch prefix.
+// Do not accept an arbitrary context size from the phone.
+const MOBILE_GIT_FULL_CONTEXT_LINES: u32 = MAX_MOBILE_GIT_DIFF_BYTES as u32;
+
+fn mobile_git_full_context(payload: &Value) -> HostResult<bool> {
+    match payload.get("fullContext") {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(HostError::format("fullContext must be a boolean.")),
+    }
+}
+
+fn mobile_git_diff_options(relative_path: &str, full_context: bool) -> DiffOptions {
+    let mut options = DiffOptions::new();
+    options.pathspec(relative_path).disable_pathspec_match(true);
+    if full_context {
+        options.context_lines(MOBILE_GIT_FULL_CONTEXT_LINES);
+    }
+    options
+}
+
+// The full-context request is still scoped to a single exact changed path.
+// A directory/pathspec must not expand into other files' contents.
+fn validate_mobile_full_context_deltas(
+    diff: &git2::Diff<'_>,
+    path: &Path,
+    full_context: bool,
+) -> HostResult<()> {
+    if full_context
+        && diff.deltas().any(|delta| {
+            delta.old_file().path() != Some(path) && delta.new_file().path() != Some(path)
+        })
+    {
+        return Err(HostError::state(
+            "Full-file context requires one exact file path.",
+        ));
+    }
+    Ok(())
+}
+
 async fn read_mobile_workspace_diff(
     runtime_store: &RuntimeStore,
     payload: &Value,
 ) -> HostResult<Value> {
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let requested_path = require_string_key(payload, "relativePath")?;
+    let full_context = mobile_git_full_context(payload)?;
     let known_roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git diff", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
-        workspace_git_patch(root.canonical_path(), &requested_path)
+        workspace_git_patch_with_context(root.canonical_path(), &requested_path, full_context)
     })
     .await
 }
 
+#[cfg(test)]
 fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
+    workspace_git_patch_with_context(root, relative_path, false)
+}
+
+fn workspace_git_patch_with_context(
+    root: &Path,
+    relative_path: &str,
+    full_context: bool,
+) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
         || path
@@ -569,11 +621,11 @@ fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
         .head()
         .and_then(|head| head.peel_to_tree())
         .map_err(|_| HostError::state("Workspace has no Git HEAD to compare."))?;
-    let mut options = DiffOptions::new();
-    options.pathspec(relative_path).disable_pathspec_match(true);
+    let mut options = mobile_git_diff_options(relative_path, full_context);
     let diff = repo
         .diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))
         .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
+    validate_mobile_full_context_deltas(&diff, path, full_context)?;
     let mut patch = Vec::new();
     let mut truncated = false;
     diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
@@ -600,6 +652,7 @@ fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
         "relativePath": relative_path,
         "patch": String::from_utf8_lossy(&patch),
         "truncated": truncated,
+        "fullContext": full_context,
     }))
 }
 
@@ -800,6 +853,177 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
 }
 
 const MAX_MOBILE_GIT_HISTORY_COMMITS: usize = 100;
+const MAX_MOBILE_GIT_HISTORY_TOTAL: usize = 1000;
+const MAX_MOBILE_GIT_BRANCH_REFS: usize = 512;
+const MAX_MOBILE_GIT_GRAPH_PARENTS: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MobileGitBranchScope {
+    Head,
+    All,
+    Local,
+    Remote,
+    Favorites,
+}
+
+impl MobileGitBranchScope {
+    fn from_payload(payload: &Value) -> HostResult<Self> {
+        match payload.get("branchScope") {
+            None => Ok(Self::Head),
+            Some(Value::String(value)) => match value.as_str() {
+                "head" => Ok(Self::Head),
+                "all" => Ok(Self::All),
+                "local" => Ok(Self::Local),
+                "remote" => Ok(Self::Remote),
+                "favorites" => Ok(Self::Favorites),
+                _ => Err(HostError::format("Unknown Git branch scope.")),
+            },
+            _ => Err(HostError::format("Git branch scope must be a string.")),
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::All => "all",
+            Self::Local => "local",
+            Self::Remote => "remote",
+            Self::Favorites => "favorites",
+        }
+    }
+}
+
+/// A mobile cursor is a consistency check, not an authorization token.
+/// Every page is reconstructed from the current registered repository refs.
+/// Its digest binds the requested traversal and the exact already-read prefix.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MobileGitHistoryCursor {
+    offset: usize,
+    fingerprint: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MobileGitSelectedBranch {
+    name: String,
+    remote: bool,
+}
+
+#[derive(Default)]
+struct MobileGitHistoryPage {
+    enabled: bool,
+    cursor: Option<MobileGitHistoryCursor>,
+    selected_branch: Option<MobileGitSelectedBranch>,
+}
+
+impl MobileGitHistoryPage {
+    fn from_payload(payload: &Value, scope: MobileGitBranchScope) -> HostResult<Self> {
+        let enabled = match payload.get("paged") {
+            None => false,
+            Some(Value::Bool(value)) => *value,
+            _ => return Err(HostError::format("paged must be a boolean.")),
+        };
+        if !enabled && (payload.get("cursor").is_some() || payload.get("selectedBranch").is_some())
+        {
+            return Err(HostError::format(
+                "Git history pagination must be explicitly enabled.",
+            ));
+        }
+        let cursor: Option<MobileGitHistoryCursor> = payload
+            .get("cursor")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .map_err(|_| HostError::format("Invalid Git history cursor."))?;
+        if cursor.as_ref().is_some_and(|cursor| {
+            cursor.offset == 0
+                || cursor.offset >= MAX_MOBILE_GIT_HISTORY_TOTAL
+                || cursor.fingerprint.len() != 64
+                || !cursor
+                    .fingerprint
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit())
+        }) {
+            return Err(HostError::format("Invalid Git history cursor."));
+        }
+        let selected_branch: Option<MobileGitSelectedBranch> = payload
+            .get("selectedBranch")
+            .map(|value| serde_json::from_value(value.clone()))
+            .transpose()
+            .map_err(|_| HostError::format("Invalid selected Git branch."))?;
+        if selected_branch.as_ref().is_some_and(|branch| {
+            scope != MobileGitBranchScope::All
+                || branch.name.is_empty()
+                || branch.name.len() > 1024
+                || branch.name.chars().any(char::is_control)
+        }) {
+            return Err(HostError::format("Invalid selected Git branch."));
+        }
+        Ok(Self {
+            enabled,
+            cursor,
+            selected_branch,
+        })
+    }
+}
+
+struct MobileGitBranchRef {
+    name: String,
+    oid: Oid,
+    remote: bool,
+}
+
+/// Enumerate only direct local/remote-tracking branches of this exact repo.
+/// Never resolve a mobile-provided ref, tag, reflog entry or arbitrary object.
+/// Fail rather than silently discard part of a very wide reference inventory.
+fn mobile_git_branch_refs(repo: &Repository) -> HostResult<Vec<MobileGitBranchRef>> {
+    let mut refs = Vec::new();
+    for kind in [git2::BranchType::Local, git2::BranchType::Remote] {
+        let branches = repo
+            .branches(Some(kind))
+            .map_err(|error| HostError::state(format!("Git branches failed: {error}")))?;
+        for item in branches {
+            let (branch, _) =
+                item.map_err(|error| HostError::state(format!("Git branches failed: {error}")))?;
+            let reference = branch.get();
+            // origin/HEAD is usually a symbolic alias, not another branch.
+            if reference.symbolic_target_bytes().is_some() {
+                continue;
+            }
+            let name = branch
+                .name()
+                .map_err(|error| HostError::state(format!("Git branch name failed: {error}")))?
+                .ok_or_else(|| HostError::state("Git branch name is not Unicode."))?;
+            if name.len() > 1024 {
+                return Err(HostError::state(
+                    "Git branch name is too long for mobile history.",
+                ));
+            }
+            let commit = reference
+                .peel_to_commit()
+                .map_err(|error| HostError::state(format!("Git branch tip failed: {error}")))?;
+            refs.push(MobileGitBranchRef {
+                name: name.to_owned(),
+                oid: commit.id(),
+                remote: kind == git2::BranchType::Remote,
+            });
+            if refs.len() > MAX_MOBILE_GIT_BRANCH_REFS {
+                return Err(HostError::state(
+                    "Git branch inventory exceeds the mobile 512-ref limit.",
+                ));
+            }
+        }
+    }
+    refs.sort_by(|a, b| (a.remote, &a.name).cmp(&(b.remote, &b.name)));
+    Ok(refs)
+}
+
+fn mobile_git_include_branches(payload: &Value) -> HostResult<bool> {
+    match payload.get("includeBranches") {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(HostError::format("includeBranches must be a boolean.")),
+    }
+}
 
 async fn read_mobile_workspace_git_history(
     runtime_store: &RuntimeStore,
@@ -816,24 +1040,65 @@ async fn read_mobile_workspace_git_history(
             "Git history limit must be between 1 and 100",
         ));
     }
+    let scope = MobileGitBranchScope::from_payload(payload)?;
+    let page = MobileGitHistoryPage::from_payload(payload, scope)?;
+    let favorites: Vec<String> = if scope == MobileGitBranchScope::Favorites {
+        let snapshot = runtime_store
+            .git_favorites_for_workspace(&workspace.path)
+            .await
+            .map_err(|_| {
+                HostError::state("Shared favorites are unavailable for this registered workspace.")
+            })?;
+        serde_json::from_value(snapshot["branches"].clone())
+            .map_err(|_| HostError::state("Invalid shared Git favorites."))?
+    } else if page.enabled && scope != MobileGitBranchScope::Head {
+        // Favorites are optional decorations outside the strict Favorites view.
+        runtime_store
+            .git_favorites_for_workspace(&workspace.path)
+            .await
+            .ok()
+            .and_then(|snapshot| serde_json::from_value(snapshot["branches"].clone()).ok())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_history(root.canonical_path(), limit)
+        workspace_git_history_page(root.canonical_path(), limit, scope, &favorites, &page)
     })
     .await
 }
 
+#[cfg(test)]
 fn workspace_git_history(root: &Path, limit: usize) -> HostResult<Value> {
-    let repo = Repository::open(root)
-        .map_err(|_| HostError::state("Workspace is not a Git repository."))?;
-    let workdir = repo
-        .workdir()
-        .and_then(|directory| dunce::canonicalize(directory).ok())
-        .ok_or_else(|| HostError::state("Git worktree is unavailable."))?;
-    if workdir != root {
-        return Err(HostError::state("Git root is not the selected workspace."));
-    }
+    workspace_git_history_scoped(root, limit, MobileGitBranchScope::Head, &[])
+}
+
+#[cfg(test)]
+fn workspace_git_history_scoped(
+    root: &Path,
+    limit: usize,
+    scope: MobileGitBranchScope,
+    favorites: &[String],
+) -> HostResult<Value> {
+    workspace_git_history_page(
+        root,
+        limit,
+        scope,
+        favorites,
+        &MobileGitHistoryPage::default(),
+    )
+}
+
+fn workspace_git_history_page(
+    root: &Path,
+    limit: usize,
+    scope: MobileGitBranchScope,
+    favorites: &[String],
+    page: &MobileGitHistoryPage,
+) -> HostResult<Value> {
+    let repo = open_mobile_git_repository(root)?;
     let reference = repo
         .head()
         .map_err(|_| HostError::state("Workspace has no Git commits."))?;
@@ -841,26 +1106,153 @@ fn workspace_git_history(root: &Path, limit: usize) -> HostResult<Value> {
     let mut walk = repo
         .revwalk()
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-    walk.push_head()
-        .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    let refs = if scope == MobileGitBranchScope::Head {
+        Vec::new()
+    } else {
+        mobile_git_branch_refs(&repo)?
+    };
+    let selected = refs
+        .iter()
+        .filter(|reference| match scope {
+            MobileGitBranchScope::Head => false,
+            MobileGitBranchScope::All => true,
+            MobileGitBranchScope::Local => !reference.remote,
+            MobileGitBranchScope::Remote => reference.remote,
+            // Classic stores branch shorthand names. A matching local and remote
+            // shorthand is not silently resolved into a different arbitrary ref.
+            MobileGitBranchScope::Favorites => {
+                !reference.remote && favorites.contains(&reference.name)
+            }
+        })
+        .filter(|reference| {
+            page.selected_branch.as_ref().is_none_or(|branch| {
+                branch.name == reference.name && branch.remote == reference.remote
+            })
+        })
+        .collect::<Vec<_>>();
+    if page.selected_branch.is_some() && selected.len() != 1 {
+        return Err(HostError::state(
+            "Selected Git branch no longer exists. Refresh branch selection.",
+        ));
+    }
+    let include_head = page.selected_branch.is_none()
+        && matches!(
+            scope,
+            MobileGitBranchScope::Head | MobileGitBranchScope::All
+        );
+    let head_oid = if include_head {
+        let oid = reference
+            .peel_to_commit()
+            .map_err(|error| HostError::state(format!("Git HEAD failed: {error}")))?
+            .id();
+        walk.push(oid)
+            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        Some(oid)
+    } else {
+        None
+    };
+    let mut tips = std::collections::HashSet::new();
+    for reference in &selected {
+        if tips.insert(reference.oid) {
+            walk.push(reference.oid)
+                .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        }
+    }
+    let refs_json = selected
+        .iter()
+        .map(|reference| {
+            json!({
+                "name": reference.name, "commitId": reference.oid.to_string(),
+                "remote": reference.remote,
+                "favorite": !reference.remote && favorites.contains(&reference.name),
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut response = json!({"branch":branch, "branchScope":scope.as_str(), "refs":refs_json,
+        "commits":[], "truncated":false});
+    let mut fingerprint = Sha256::new();
+    if page.enabled {
+        // Canonically bind the digest to the exact worktree and traversal roots.
+        let head = head_oid.map(|oid| oid.to_string());
+        let identity = json!({"root":root.to_string_lossy(), "scope":scope.as_str(), "head":head,
+            "selectedBranch": page.selected_branch.as_ref().map(|branch| json!({"name":branch.name,"remote":branch.remote})),
+            "refs": selected.iter().map(|reference| json!([reference.remote, reference.name, reference.oid.to_string()])).collect::<Vec<_>>()});
+        fingerprint.update(
+            serde_json::to_vec(&identity).map_err(|error| HostError::state(error.to_string()))?,
+        );
+        response["paged"] = json!(true);
+        response["selectedBranch"] = identity["selectedBranch"].clone();
+        response["nextCursor"] = Value::Null;
+    }
+    if selected.is_empty() && !include_head {
+        if page.cursor.is_some() {
+            return Err(HostError::state(
+                "Git history changed. Refresh before loading more.",
+            ));
+        }
+        return Ok(response);
+    }
     walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    let offset = page.cursor.as_ref().map_or(0, |cursor| cursor.offset);
+    let limit = if page.enabled {
+        limit.min(MAX_MOBILE_GIT_HISTORY_TOTAL - offset)
+    } else {
+        limit
+    };
+    for _ in 0..offset {
+        let id = walk
+            .next()
+            .transpose()
+            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?
+            .ok_or_else(|| HostError::state("Git history changed. Refresh before loading more."))?;
+        fingerprint.update(id.as_bytes());
+    }
+    if let Some(cursor) = &page.cursor {
+        if hex::encode(fingerprint.clone().finalize()) != cursor.fingerprint {
+            return Err(HostError::state(
+                "Git history changed. Refresh before loading more.",
+            ));
+        }
+    }
     let mut commits = Vec::new();
-    for id in walk.take(limit) {
+    let mut truncated = false;
+    for id in walk.take(limit + 1) {
         let id = id.map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        if commits.len() == limit {
+            truncated = true;
+            break;
+        }
+        if page.enabled {
+            fingerprint.update(id.as_bytes());
+        }
         let commit = repo
             .find_commit(id)
             .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        if (page.enabled || scope != MobileGitBranchScope::Head)
+            && commit.parent_count() > MAX_MOBILE_GIT_GRAPH_PARENTS
+        {
+            return Err(HostError::state(
+                "Git merge exceeds the mobile 64-parent topology limit.",
+            ));
+        }
         commits.push(json!({
             "id": id.to_string(),
             "summary": commit.summary().ok().flatten().unwrap_or("").chars().take(240).collect::<String>(),
             "message": commit.message().unwrap_or("").chars().take(8192).collect::<String>(),
             "author": commit.author().name().unwrap_or("").chars().take(180).collect::<String>(),
             "timestamp": commit.time().seconds(),
-            "parents": commit.parent_ids().map(|parent| parent.to_string()).take(8).collect::<Vec<_>>(),
+            "parents": commit.parent_ids().map(|parent| parent.to_string()).take(if scope == MobileGitBranchScope::Head && !page.enabled {8} else {MAX_MOBILE_GIT_GRAPH_PARENTS}).collect::<Vec<_>>(),
         }));
     }
-    Ok(json!({"branch": branch, "commits": commits}))
+    let loaded = offset + commits.len();
+    response["commits"] = json!(commits);
+    response["truncated"] = json!(truncated);
+    if page.enabled && truncated && loaded < MAX_MOBILE_GIT_HISTORY_TOTAL {
+        response["nextCursor"] =
+            json!({"offset":loaded, "fingerprint":hex::encode(fingerprint.finalize())});
+    }
+    Ok(response)
 }
 
 const MAX_MOBILE_GIT_COMPARE_ITEMS: usize = 200;
@@ -872,13 +1264,15 @@ async fn read_mobile_workspace_git_comparison(
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
+    let include_branches = mobile_git_include_branches(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git commit comparison", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_compare(
+        workspace_git_compare_scoped(
             root.canonical_path(),
             base_commit.as_deref(),
             &target_commit,
+            include_branches,
         )
     })
     .await
@@ -892,14 +1286,18 @@ async fn read_mobile_workspace_git_revision_patch(
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
     let relative_path = require_string_key(payload, "relativePath")?;
+    let full_context = mobile_git_full_context(payload)?;
+    let include_branches = mobile_git_include_branches(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git revision patch", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_revision_patch(
+        workspace_git_revision_patch_scoped(
             root.canonical_path(),
             base_commit.as_deref(),
             &target_commit,
             &relative_path,
+            full_context,
+            include_branches,
         )
     })
     .await
@@ -921,10 +1319,12 @@ fn open_mobile_git_repository(root: &Path) -> HostResult<Repository> {
 }
 
 /// Never resolve a mobile-supplied branch name, tag or arbitrary Git object.
-/// A valid SHA must identify a commit reachable from this workspace's HEAD.
+/// Only HEAD or explicitly opted-in registered repository branch tips can
+/// authorize a complete commit SHA.
 fn checked_mobile_git_commit<'repo>(
     repo: &'repo Repository,
     raw_sha: &str,
+    branch_tips: &[Oid],
 ) -> HostResult<git2::Commit<'repo>> {
     if raw_sha.len() != 40 || !raw_sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(HostError::format(
@@ -937,20 +1337,57 @@ fn checked_mobile_git_commit<'repo>(
         .head()
         .and_then(|reference| reference.peel_to_commit())
         .map_err(|_| HostError::state("Workspace has no Git HEAD commit."))?;
-    if oid != head.id() && !repo.graph_descendant_of(head.id(), oid).unwrap_or(false) {
+    let reachable = |tip: Oid| tip == oid || repo.graph_descendant_of(tip, oid).unwrap_or(false);
+    if !reachable(head.id()) && !branch_tips.iter().copied().any(reachable) {
         return Err(HostError::state(
-            "Commit is not reachable from the selected workspace HEAD.",
+            "Commit is not reachable from the selected workspace HEAD or authorized branch tips.",
         ));
     }
     repo.find_commit(oid)
         .map_err(|_| HostError::state("Commit is unavailable in the selected workspace."))
 }
 
+#[cfg(test)]
 fn workspace_git_revision_patch(
     root: &Path,
     base_commit: Option<&str>,
     target_commit: &str,
     relative_path: &str,
+) -> HostResult<Value> {
+    workspace_git_revision_patch_with_context(
+        root,
+        base_commit,
+        target_commit,
+        relative_path,
+        false,
+    )
+}
+
+#[cfg(test)]
+fn workspace_git_revision_patch_with_context(
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    relative_path: &str,
+    full_context: bool,
+) -> HostResult<Value> {
+    workspace_git_revision_patch_scoped(
+        root,
+        base_commit,
+        target_commit,
+        relative_path,
+        full_context,
+        false,
+    )
+}
+
+fn workspace_git_revision_patch_scoped(
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    relative_path: &str,
+    full_context: bool,
+    include_branches: bool,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
@@ -962,9 +1399,10 @@ fn workspace_git_revision_patch(
         return Err(HostError::state("Git revision patch path is invalid."));
     }
     let repo = open_mobile_git_repository(root)?;
-    let target = checked_mobile_git_commit(&repo, target_commit)?;
+    let branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
-        .map(|sha| checked_mobile_git_commit(&repo, sha))
+        .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
     let base_tree = base
         .as_ref()
@@ -974,11 +1412,11 @@ fn workspace_git_revision_patch(
     let target_tree = target
         .tree()
         .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
-    let mut options = DiffOptions::new();
-    options.pathspec(relative_path).disable_pathspec_match(true);
+    let mut options = mobile_git_diff_options(relative_path, full_context);
     let diff = repo
         .diff_tree_to_tree(base_tree.as_ref(), Some(&target_tree), Some(&mut options))
         .map_err(|error| HostError::state(format!("Git revision patch failed: {error}")))?;
+    validate_mobile_full_context_deltas(&diff, path, full_context)?;
     if !diff
         .deltas()
         .any(|delta| delta.old_file().path() == Some(path) || delta.new_file().path() == Some(path))
@@ -1013,18 +1451,47 @@ fn workspace_git_revision_patch(
         "relativePath": relative_path,
         "patch": String::from_utf8_lossy(&patch),
         "truncated": truncated,
+        "fullContext": full_context,
+        "includeBranches": include_branches,
     }))
 }
 
+fn mobile_git_authorized_branch_tips(
+    repo: &Repository,
+    include_branches: bool,
+) -> HostResult<Vec<Oid>> {
+    if !include_branches {
+        return Ok(Vec::new());
+    }
+    let mut tips = mobile_git_branch_refs(repo)?
+        .into_iter()
+        .map(|reference| reference.oid)
+        .collect::<Vec<_>>();
+    tips.sort_unstable();
+    tips.dedup();
+    Ok(tips)
+}
+
+#[cfg(test)]
 fn workspace_git_compare(
     root: &Path,
     base_commit: Option<&str>,
     target_commit: &str,
 ) -> HostResult<Value> {
+    workspace_git_compare_scoped(root, base_commit, target_commit, false)
+}
+
+fn workspace_git_compare_scoped(
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    include_branches: bool,
+) -> HostResult<Value> {
     let repo = open_mobile_git_repository(root)?;
-    let target = checked_mobile_git_commit(&repo, target_commit)?;
+    let branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
-        .map(|sha| checked_mobile_git_commit(&repo, sha))
+        .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
     let base_tree = base
         .as_ref()
@@ -1072,6 +1539,7 @@ fn workspace_git_compare(
         "targetCommit": target.id().to_string(),
         "items": items,
         "truncated": truncated,
+        "includeBranches": include_branches,
     }))
 }
 
@@ -1253,13 +1721,92 @@ mod tests {
     use super::super::actor_test_harness::test_actor;
     use super::super::request_route_policy::MobileWorkspaceFileOperation;
     use super::{
-        absolute_workspace_file_target, mutate_mobile_git_stage, prompt_attachment_root,
-        validated_mobile_workspace_root, workspace_git_compare, workspace_git_history,
-        workspace_git_patch, workspace_git_revision_patch, workspace_git_status,
+        MAX_MOBILE_GIT_DIFF_BYTES, absolute_workspace_file_target, mobile_git_full_context,
+        mutate_mobile_git_stage, prompt_attachment_root, validated_mobile_workspace_root,
+        workspace_git_compare, workspace_git_history, workspace_git_patch,
+        workspace_git_patch_with_context, workspace_git_revision_patch,
+        workspace_git_revision_patch_with_context, workspace_git_status,
     };
     use serde_json::json;
     use std::collections::HashMap;
     use std::path::Path;
+
+    #[test]
+    fn mobile_git_full_context_is_opt_in_bounded_and_exact_path_scoped() {
+        assert!(!mobile_git_full_context(&json!({})).unwrap());
+        assert!(mobile_git_full_context(&json!({"fullContext": true})).unwrap());
+        assert!(mobile_git_full_context(&json!({"fullContext": 1000000})).is_err());
+
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let signature = git2::Signature::now("Mobile Test", "mobile@test.invalid").unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let path = Path::new("notes.txt");
+        let before = format!(
+            "FIRST\n{}before\n{}LAST\n",
+            "context\n".repeat(12),
+            "tail\n".repeat(12)
+        );
+        let after = before.replace("before", "after");
+        std::fs::write(root.join(path), &before).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let first = repo
+            .commit(Some("HEAD"), &signature, &signature, "first", &tree, &[])
+            .unwrap();
+        drop(tree);
+        std::fs::write(root.join(path), &after).unwrap();
+
+        let normal = workspace_git_patch(&root, "notes.txt").unwrap();
+        assert_eq!(normal["fullContext"], false);
+        assert!(!normal["patch"].as_str().unwrap().contains(" FIRST"));
+        let full = workspace_git_patch_with_context(&root, "notes.txt", true).unwrap();
+        assert_eq!(full["fullContext"], true);
+        assert_eq!(full["truncated"], false);
+        let text = full["patch"].as_str().unwrap();
+        assert!(text.contains(" FIRST") && text.contains(" LAST"));
+        assert!(text.contains("-before") && text.contains("+after"));
+        assert!(workspace_git_patch_with_context(&root, "../outside.txt", true).is_err());
+        assert!(workspace_git_patch_with_context(&root, ".git/config", true).is_err());
+
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let parent = repo.find_commit(first).unwrap();
+        let second = repo
+            .commit(
+                Some("HEAD"),
+                &signature,
+                &signature,
+                "second",
+                &tree,
+                &[&parent],
+            )
+            .unwrap();
+        let revision = workspace_git_revision_patch_with_context(
+            &root,
+            Some(&first.to_string()),
+            &second.to_string(),
+            "notes.txt",
+            true,
+        )
+        .unwrap();
+        assert_eq!(revision["fullContext"], true);
+        assert!(revision["patch"].as_str().unwrap().contains(" FIRST"));
+        assert!(revision["patch"].as_str().unwrap().contains(" LAST"));
+
+        // Expanding the context never increases the existing output budget.
+        std::fs::write(
+            root.join(path),
+            format!("{}changed\n", "large context line\n".repeat(40000)),
+        )
+        .unwrap();
+        let bounded = workspace_git_patch_with_context(&root, "notes.txt", true).unwrap();
+        assert_eq!(bounded["truncated"], true);
+        assert!(bounded["patch"].as_str().unwrap().len() <= MAX_MOBILE_GIT_DIFF_BYTES);
+    }
 
     #[test]
     fn mobile_git_compare_returns_changed_files_and_rejects_unreachable_commits() {
@@ -1298,22 +1845,28 @@ mod tests {
             workspace_git_compare(&root, Some(&first.to_string()), &second.to_string()).unwrap();
         let files = changed["items"].as_array().unwrap();
         assert_eq!(files.len(), 2);
-        assert!(files
-            .iter()
-            .any(|file| file["relativePath"] == "notes.txt" && file["status"] == "modified"));
-        assert!(files
-            .iter()
-            .any(|file| file["relativePath"] == "extra.txt" && file["status"] == "added"));
+        assert!(
+            files
+                .iter()
+                .any(|file| file["relativePath"] == "notes.txt" && file["status"] == "modified")
+        );
+        assert!(
+            files
+                .iter()
+                .any(|file| file["relativePath"] == "extra.txt" && file["status"] == "added")
+        );
         assert_eq!(changed["truncated"], false);
         let first_changes = workspace_git_compare(&root, None, &first.to_string()).unwrap();
         assert_eq!(first_changes["items"][0]["status"], "added");
         let reversed =
             workspace_git_compare(&root, Some(&second.to_string()), &first.to_string()).unwrap();
-        assert!(reversed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|file| file["status"] == "deleted"));
+        assert!(
+            reversed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|file| file["status"] == "deleted")
+        );
 
         let patch = workspace_git_revision_patch(
             &root,
@@ -1328,27 +1881,33 @@ mod tests {
         let root_patch =
             workspace_git_revision_patch(&root, None, &first.to_string(), "notes.txt").unwrap();
         assert!(root_patch["patch"].as_str().unwrap().contains("+before"));
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            "../notes.txt"
-        )
-        .is_err());
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            ".git/config"
-        )
-        .is_err());
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&first.to_string()),
-            &second.to_string(),
-            "notes*.txt"
-        )
-        .is_err());
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&first.to_string()),
+                &second.to_string(),
+                "../notes.txt"
+            )
+            .is_err()
+        );
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&first.to_string()),
+                &second.to_string(),
+                ".git/config"
+            )
+            .is_err()
+        );
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&first.to_string()),
+                &second.to_string(),
+                "notes*.txt"
+            )
+            .is_err()
+        );
 
         let unattached = repo
             .commit(None, &signature, &signature, "unreachable", &tree, &[])
@@ -1361,13 +1920,239 @@ mod tests {
             workspace_git_compare(&root, Some("refs/heads/main"), &second.to_string()).is_err()
         );
         assert!(workspace_git_compare(&root, Some(&first.to_string()), "deadbeef").is_err());
-        assert!(workspace_git_revision_patch(
-            &root,
-            Some(&unattached.to_string()),
-            &second.to_string(),
-            "notes.txt"
+        assert!(
+            workspace_git_revision_patch(
+                &root,
+                Some(&unattached.to_string()),
+                &second.to_string(),
+                "notes.txt"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn mobile_git_branch_history_and_diff_are_scoped_to_actual_refs() {
+        use super::{
+            MobileGitBranchScope, workspace_git_compare_scoped, workspace_git_history_scoped,
+            workspace_git_revision_patch_scoped,
+        };
+        use serde_json::Value;
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let path = Path::new("notes.txt");
+        let sig = git2::Signature::now("Mobile Test", "mobile@test.invalid").unwrap();
+        let mut index = repo.index().unwrap();
+        let mut make_tree = |content: &str| {
+            std::fs::write(root.join(path), content).unwrap();
+            index.add_path(path).unwrap();
+            index.write().unwrap();
+            repo.find_tree(index.write_tree().unwrap()).unwrap()
+        };
+        let tree = make_tree("base\n");
+        let base = repo
+            .commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        let parent = repo.find_commit(base).unwrap();
+        let local = repo
+            .commit(None, &sig, &sig, "local", &make_tree("local\n"), &[&parent])
+            .unwrap();
+        let remote = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "remote",
+                &make_tree("remote\n"),
+                &[&parent],
+            )
+            .unwrap();
+        let hidden = repo
+            .commit(None, &sig, &sig, "tag only", &make_tree("tag\n"), &[])
+            .unwrap();
+        repo.reference("refs/heads/feature/local", local, true, "test")
+            .unwrap();
+        repo.reference("refs/remotes/origin/feature/remote", remote, true, "test")
+            .unwrap();
+        repo.reference_symbolic(
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/feature/remote",
+            true,
+            "test",
         )
-        .is_err());
+        .unwrap();
+        repo.reference("refs/tags/hidden", hidden, true, "test")
+            .unwrap();
+        let ids = |history: &Value| {
+            history["commits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|commit| commit["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let head = workspace_git_history(&root, 100).unwrap();
+        assert_eq!(ids(&head), vec![base.to_string()]);
+        let all = workspace_git_history_scoped(&root, 100, MobileGitBranchScope::All, &[]).unwrap();
+        let all_ids = ids(&all);
+        assert_eq!(all_ids.len(), 3);
+        assert_eq!(all_ids.last().unwrap(), &base.to_string());
+        assert!(all_ids.contains(&local.to_string()) && all_ids.contains(&remote.to_string()));
+        assert_eq!(all["branchScope"], "all");
+        assert_eq!(all["refs"].as_array().unwrap().len(), 3);
+        assert!(!all["refs"].to_string().contains("origin/HEAD"));
+        assert_eq!(all["truncated"], false);
+        let recent =
+            workspace_git_history_scoped(&root, 1, MobileGitBranchScope::All, &[]).unwrap();
+        assert_eq!(recent["truncated"], true);
+        assert_eq!(ids(&recent).len(), 1);
+        let local_history =
+            workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Local, &[]).unwrap();
+        assert_eq!(
+            ids(&local_history),
+            vec![local.to_string(), base.to_string()]
+        );
+        let remote_history =
+            workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Remote, &[]).unwrap();
+        assert_eq!(
+            ids(&remote_history),
+            vec![remote.to_string(), base.to_string()]
+        );
+        assert_eq!(remote_history["refs"][0]["remote"], true);
+        let favorites = workspace_git_history_scoped(
+            &root,
+            100,
+            MobileGitBranchScope::Favorites,
+            &["feature/local".into(), "missing".into()],
+        )
+        .unwrap();
+        assert_eq!(ids(&favorites), vec![local.to_string(), base.to_string()]);
+        assert_eq!(favorites["refs"][0]["favorite"], true);
+        let empty =
+            workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Favorites, &[]).unwrap();
+        assert!(ids(&empty).is_empty());
+        assert!(
+            workspace_git_compare(&root, Some(&base.to_string()), &remote.to_string()).is_err()
+        );
+        let comparison = workspace_git_compare_scoped(
+            &root,
+            Some(&local.to_string()),
+            &remote.to_string(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(comparison["includeBranches"], true);
+        assert_eq!(comparison["items"][0]["relativePath"], "notes.txt");
+        let patch = workspace_git_revision_patch_scoped(
+            &root,
+            Some(&local.to_string()),
+            &remote.to_string(),
+            "notes.txt",
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(patch["includeBranches"], true);
+        assert!(patch["patch"].as_str().unwrap().contains("+remote"));
+        assert!(workspace_git_compare_scoped(&root, None, &hidden.to_string(), true).is_err());
+        assert!(workspace_git_compare_scoped(&root, None, "refs/tags/hidden", true).is_err());
+        assert!(
+            workspace_git_revision_patch_scoped(
+                &root,
+                None,
+                &hidden.to_string(),
+                "notes.txt",
+                false,
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            MobileGitBranchScope::from_payload(&json!({"branchScope":"refs/heads/main"})).is_err()
+        );
+    }
+
+    #[test]
+    fn mobile_git_history_pages_preserve_prefix_and_detect_ref_changes() {
+        use super::{MobileGitBranchScope, MobileGitHistoryPage, workspace_git_history_page};
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let sig = git2::Signature::now("Mobile Test", "mobile@test.invalid").unwrap();
+        let tree_id = repo.treebuilder(None).unwrap().write().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        let mut tip = repo
+            .commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        for n in 1..105 {
+            let parent = repo.find_commit(tip).unwrap();
+            tip = repo
+                .commit(
+                    Some("HEAD"),
+                    &sig,
+                    &sig,
+                    &format!("commit {n}"),
+                    &tree,
+                    &[&parent],
+                )
+                .unwrap();
+        }
+        repo.reference("refs/remotes/origin/topic", tip, true, "test")
+            .unwrap();
+        let scope = MobileGitBranchScope::All;
+        let selection = json!({"name":"origin/topic","remote":true});
+        let initial = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":selection}),
+            scope,
+        )
+        .unwrap();
+        let first = workspace_git_history_page(&root, 60, scope, &[], &initial).unwrap();
+        assert_eq!(first["paged"], true);
+        assert_eq!(first["selectedBranch"], selection);
+        assert_eq!(first["refs"].as_array().unwrap().len(), 1);
+        assert_eq!(first["commits"].as_array().unwrap().len(), 60);
+        assert_eq!(first["nextCursor"]["offset"], 60);
+        let next = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":selection,"cursor":first["nextCursor"]}),
+            scope,
+        )
+        .unwrap();
+        let last = workspace_git_history_page(&root, 100, scope, &[], &next).unwrap();
+        assert_eq!(last["commits"].as_array().unwrap().len(), 45);
+        assert_eq!(last["truncated"], false);
+        assert!(last["nextCursor"].is_null());
+        assert_eq!(first["commits"][59]["parents"][0], last["commits"][0]["id"]);
+        let changed = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "new tip",
+                &tree,
+                &[&repo.find_commit(tip).unwrap()],
+            )
+            .unwrap();
+        repo.reference("refs/remotes/origin/topic", changed, true, "test")
+            .unwrap();
+        assert!(workspace_git_history_page(&root, 100, scope, &[], &next).is_err());
+        let wrong = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedBranch":{"name":"origin/topic","remote":false}}),
+            scope,
+        )
+        .unwrap();
+        assert!(workspace_git_history_page(&root, 60, scope, &[], &wrong).is_err());
+        assert!(
+            MobileGitHistoryPage::from_payload(
+                &json!({"paged":true,"cursor":{"offset":1000,"fingerprint":"a".repeat(64)}}),
+                scope
+            )
+            .is_err()
+        );
+        assert!(
+            MobileGitHistoryPage::from_payload(&json!({"selectedBranch":selection}), scope)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1430,10 +2215,12 @@ mod tests {
 
         mutate_mobile_git_stage(&root, "tracked.txt", true).unwrap();
         let staged = git2::Repository::open(&root).unwrap();
-        assert!(staged
-            .status_file(path)
-            .unwrap()
-            .contains(git2::Status::INDEX_MODIFIED));
+        assert!(
+            staged
+                .status_file(path)
+                .unwrap()
+                .contains(git2::Status::INDEX_MODIFIED)
+        );
         mutate_mobile_git_stage(&root, "tracked.txt", false).unwrap();
         let unstaged = git2::Repository::open(&root).unwrap();
         let status = unstaged.status_file(path).unwrap();
@@ -1448,12 +2235,14 @@ mod tests {
         mutate_mobile_git_stage(&root, "new.txt", true).unwrap();
         mutate_mobile_git_stage(&root, "new.txt", false).unwrap();
         assert!(directory.path().join("new.txt").exists());
-        assert!(git2::Repository::open(&root)
-            .unwrap()
-            .index()
-            .unwrap()
-            .get_path(Path::new("new.txt"), 0)
-            .is_none());
+        assert!(
+            git2::Repository::open(&root)
+                .unwrap()
+                .index()
+                .unwrap()
+                .get_path(Path::new("new.txt"), 0)
+                .is_none()
+        );
 
         assert!(mutate_mobile_git_stage(&root, "../outside.txt", true).is_err());
         assert!(mutate_mobile_git_stage(&root, ".git/config", true).is_err());
@@ -1478,12 +2267,16 @@ mod tests {
         let root = dunce::canonicalize(directory.path()).unwrap();
         let result = workspace_git_status(&root).unwrap();
         let items = result["items"].as_array().unwrap();
-        assert!(items
-            .iter()
-            .any(|item| { item["relativePath"] == "tracked.txt" && item["status"] == "modified" }));
-        assert!(items
-            .iter()
-            .any(|item| { item["relativePath"] == "added.txt" && item["status"] == "added" }));
+        assert!(
+            items.iter().any(|item| {
+                item["relativePath"] == "tracked.txt" && item["status"] == "modified"
+            })
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| { item["relativePath"] == "added.txt" && item["status"] == "added" })
+        );
         assert_eq!(result["truncated"], false);
     }
 
@@ -1539,9 +2332,11 @@ mod tests {
             validated_mobile_workspace_root(&metadata, vec![workspace.path().to_path_buf()])
                 .unwrap_err();
 
-        assert!(error
-            .wire_message()
-            .contains("protected workspace metadata"));
+        assert!(
+            error
+                .wire_message()
+                .contains("protected workspace metadata")
+        );
     }
 
     #[test]

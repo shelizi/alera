@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/prompt_image_upload.dart';
@@ -19,7 +21,63 @@ const String mobileWorkspaceMutationsCapability = 'mobileWorkspaceMutations';
 const String mobileWorkspaceSidebarParityCapability =
     'mobileWorkspaceSidebarParityV1';
 const String mobileProjectManagementCapability = 'mobileProjectManagementV1';
+const String mobileProjectGitFavoritesCapability =
+    'mobileProjectGitFavoritesV1';
+
+/// Optional project-scoped shared favorites. Legacy Hosts do not expose it.
+abstract interface class MobileProjectBranchFavoritesClient {
+  bool get supportsProjectGitFavorites;
+  Future<MobileProjectBranchFavorites> loadProjectGitFavorites(
+    String projectId,
+  );
+  Future<MobileProjectBranchFavorites> compareAndSetProjectGitFavorites({
+    required String projectId,
+    required MobileProjectBranchFavorites expected,
+    required List<String> value,
+  });
+}
+
 const String mobileTabRenameCapability = 'mobileTabRenameV1';
+const String mobileTabPinCapability = 'mobileTabPinV1';
+const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
+const String mobileAgentContextCapability = 'mobileAgentContextV1';
+const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
+
+abstract interface class MobileAgentHistoryClient {
+  bool get supportsAgentHistory;
+  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId);
+  Future<MobileHistorySearchResult> searchAgentHistory({
+    required String workspaceId,
+    required String text,
+    String? provider,
+  });
+  Future<MobileHistoryPage> previewAgentHistory(
+    MobileHistorySource source, {
+    int? before,
+  });
+}
+
+abstract interface class MobileAgentContextClient {
+  bool get supportsAgentContext;
+  Future<MobileAgentContextSnapshot> loadAgentContext(
+    MobileAgentContextOwner owner,
+  );
+  Future<String> summarizeAgentContext(
+    MobileAgentContextSnapshot snapshot, {
+    required bool overall,
+    String? reportAt,
+  });
+}
+
+abstract interface class MobileObservedTabPinClient {
+  bool get supportsTabPin;
+  Future<void> setObservedTabPinned(WorkspaceTabSummary tab, bool pinned);
+}
+
+abstract interface class MobileVerifiedAgentInterruptClient {
+  bool get supportsVerifiedAgentInterrupt;
+  Future<void> interruptObservedAgent(AgentPresenceSummary presence);
+}
 
 /// Optional V2 close operations use the tab observed by the caller rather
 /// than looking up the newest owner just before deleting a moved PTY.
@@ -116,8 +174,16 @@ const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
 const String mobileWorkspaceGitHistoryCapability =
     'mobileWorkspaceGitHistoryV1';
+const String mobileWorkspaceGitBranchHistoryCapability =
+    'mobileWorkspaceGitBranchHistoryV1';
+const String mobileWorkspaceGitHistoryPagingCapability =
+    'mobileWorkspaceGitHistoryPagingV1';
 const String mobileWorkspaceGitCompareCapability =
     'mobileWorkspaceGitCompareV1';
+
+/// Full context is opt-in and advertised by the authenticated Host.
+const String mobileWorkspaceGitFullContextCapability =
+    'mobileWorkspaceGitFullContextV1';
 const String mobileWorkspaceDirectoryBrowseCapability =
     'mobileWorkspaceDirectoryBrowseV1';
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';

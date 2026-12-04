@@ -138,11 +138,13 @@ class const MobileWorkspaceFileDiff({
   required final String relativePath,
   required final String patch,
   required final bool truncated,
+  final bool fullContext = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceFileDiff(
     relativePath: json.requiredString('relativePath'),
     patch: json['patch'] as String? ?? '',
     truncated: json['truncated'] == true,
+    fullContext: json['fullContext'] == true,
   );
 }
 
@@ -182,16 +184,140 @@ class const MobileWorkspaceGitCommit({
   );
 }
 
+enum MobileGitBranchScope {
+  head('head', 'Current HEAD'),
+  all('all', 'All branches'),
+  local('local', 'Local branches'),
+  remote('remote', 'Remote branches'),
+  favorites('favorites', 'Favorite branches');
+
+  MobileGitBranchScope(this.wireName, this.label);
+  final String wireName;
+  final String label;
+}
+
+class const MobileWorkspaceGitRef({
+  required final String name,
+  required final String commitId,
+  required final bool remote,
+  final bool favorite = false,
+}) {
+  factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitRef(
+    name: json.requiredString('name'),
+    commitId: json.requiredString('commitId'),
+    remote: json['remote'] == true,
+    favorite: json['favorite'] == true,
+  );
+}
+
+class const MobileGitSelectedBranch({
+  required final String name,
+  required final bool remote,
+}) {
+  factory fromJson(Map<String, Object?> json) => MobileGitSelectedBranch(
+    name: json.requiredString('name'),
+    remote: json['remote'] == true,
+  );
+
+  bool matches(MobileGitSelectedBranch? other) =>
+      other != null && name == other.name && remote == other.remote;
+
+  Map<String, Object?> toJson() => {'name': name, 'remote': remote};
+}
+
+class const MobileGitHistoryCursor({
+  required final int offset,
+  required final String fingerprint,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final offset = json['offset'];
+    final fingerprint = json['fingerprint'];
+    if (offset is! int ||
+        offset <= 0 ||
+        offset >= 1000 ||
+        fingerprint is! String ||
+        fingerprint.length != 64 ||
+        RegExp(r'[^0-9a-f]').hasMatch(fingerprint)) {
+      throw const FormatException('Invalid Git history cursor.');
+    }
+    return MobileGitHistoryCursor(offset: offset, fingerprint: fingerprint);
+  }
+
+  Map<String, Object?> toJson() => {
+    'offset': offset,
+    'fingerprint': fingerprint,
+  };
+}
+
+bool sameMobileGitBranch(
+  MobileGitSelectedBranch? left,
+  MobileGitSelectedBranch? right,
+) => left == null ? right == null : left.matches(right);
+
 class const MobileWorkspaceGitHistory({
   required final String branch,
   required final List<MobileWorkspaceGitCommit> commits,
+  final String branchScope = 'head',
+  final List<MobileWorkspaceGitRef> refs = const [],
+  final bool? truncated,
+  final bool paged = false,
+  final MobileGitSelectedBranch? selectedBranch,
+  final MobileGitHistoryCursor? nextCursor,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitHistory(
     branch: json['branch'] as String? ?? 'HEAD',
+    branchScope: json['branchScope'] as String? ?? 'head',
+    refs: [
+      for (final item in json['refs'] as List<Object?>? ?? const [])
+        if (item is Map) MobileWorkspaceGitRef.fromJson(asJsonMap(item)),
+    ],
+    truncated: json['truncated'] as bool?,
+    paged: json['paged'] == true,
+    selectedBranch: json['selectedBranch'] == null
+        ? null
+        : MobileGitSelectedBranch.fromJson(asJsonMap(json['selectedBranch'])),
+    nextCursor: json['nextCursor'] == null
+        ? null
+        : MobileGitHistoryCursor.fromJson(asJsonMap(json['nextCursor'])),
     commits: <MobileWorkspaceGitCommit>[
       for (final item in json['commits'] as List<Object?>? ?? const <Object?>[])
         if (item is Map) MobileWorkspaceGitCommit.fromJson(asJsonMap(item)),
     ],
+  );
+}
+
+/// Retain all prior rows, including their ordering, on a verified next page.
+MobileWorkspaceGitHistory appendMobileGitHistoryPage(
+  MobileWorkspaceGitHistory previous,
+  MobileWorkspaceGitHistory page,
+) {
+  final cursor = previous.nextCursor;
+  if (!previous.paged ||
+      !page.paged ||
+      cursor == null ||
+      cursor.offset != previous.commits.length ||
+      previous.branchScope != page.branchScope ||
+      !sameMobileGitBranch(previous.selectedBranch, page.selectedBranch) ||
+      page.commits.isEmpty) {
+    throw StateError('Git history page does not match the current view.');
+  }
+  final combined = [...previous.commits, ...page.commits];
+  if (combined.length > 1000 ||
+      combined.map((commit) => commit.id).toSet().length != combined.length ||
+      (page.nextCursor != null && page.nextCursor!.offset != combined.length)) {
+    throw StateError(
+      'Git history page contains duplicate or inconsistent commits.',
+    );
+  }
+  return MobileWorkspaceGitHistory(
+    branch: page.branch,
+    commits: List.unmodifiable(combined),
+    branchScope: page.branchScope,
+    refs: page.refs,
+    truncated: page.truncated,
+    paged: true,
+    selectedBranch: page.selectedBranch,
+    nextCursor: page.nextCursor,
   );
 }
 
@@ -214,10 +340,12 @@ class const MobileWorkspaceGitComparison({
   required final String targetCommit,
   required final List<MobileWorkspaceGitChangedFile> items,
   required final bool truncated,
+  final bool includeBranches = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitComparison(
     baseCommit: json.optionalString('baseCommit'),
     targetCommit: json.requiredString('targetCommit'),
+    includeBranches: json['includeBranches'] == true,
     items: <MobileWorkspaceGitChangedFile>[
       for (final item in json['items'] as List<Object?>? ?? const <Object?>[])
         if (item is Map)
@@ -233,6 +361,8 @@ class const MobileWorkspaceGitRevisionPatch({
   required final String relativePath,
   required final String patch,
   required final bool truncated,
+  final bool fullContext = false,
+  final bool includeBranches = false,
 }) {
   factory fromJson(Map<String, Object?> json) =>
       MobileWorkspaceGitRevisionPatch(
@@ -241,6 +371,8 @@ class const MobileWorkspaceGitRevisionPatch({
         relativePath: json.requiredString('relativePath'),
         patch: json['patch'] as String? ?? '',
         truncated: json['truncated'] == true,
+        fullContext: json['fullContext'] == true,
+        includeBranches: json['includeBranches'] == true,
       );
 }
 

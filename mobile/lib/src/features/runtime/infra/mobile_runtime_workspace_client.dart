@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
 
 import 'dart:convert';
 
@@ -20,7 +22,12 @@ const Duration _managedWorkspaceCreateTimeout = Duration(minutes: 30);
 const Duration _managedWorkspaceRemoveTimeout = Duration(minutes: 10);
 
 mixin MobileRuntimeWorkspaceClient
-    implements MobileObservedTabRemoval, MobileObservedViewLeaseTabRemoval {
+    implements
+        MobileObservedTabRemoval,
+        MobileObservedViewLeaseTabRemoval,
+        MobileObservedTabPinClient,
+        MobileAgentContextClient,
+        MobileAgentHistoryClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -39,6 +46,140 @@ mixin MobileRuntimeWorkspaceClient
     String type, [
     Map<String, Object?> payload = const <String, Object?>{},
   ]);
+
+  @override
+  bool get supportsAgentHistory =>
+      runtimeCapabilities.contains(mobileAgentHistoryCapability);
+
+  void _requireHistorySupport() {
+    if (!supportsAgentHistory) {
+      throw UnsupportedError('Update the paired Host for history search.');
+    }
+  }
+
+  @override
+  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId) async {
+    _requireHistorySupport();
+    final result = MobileHistoryAccess.fromJson(
+      await requestMap('mobile.agentHistory.access', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (result.workspaceId != workspaceId) {
+      throw StateError('History access scope changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileHistorySearchResult> searchAgentHistory({
+    required String workspaceId,
+    required String text,
+    String? provider,
+  }) async {
+    _requireHistorySupport();
+    if (workspaceId.trim().isEmpty ||
+        text.trim().isEmpty ||
+        text.runes.length > 256 ||
+        (provider != null && !const {'claude', 'codex'}.contains(provider))) {
+      throw ArgumentError('Invalid scoped history search.');
+    }
+    final result = MobileHistorySearchResult.fromJson(
+      await requestMap('mobile.agentHistory.search', {
+        'workspaceId': workspaceId,
+        'text': text,
+        'provider': ?provider,
+        'consentToIndexUserText': true,
+        'maxResults': 30,
+      }, const Duration(seconds: 45)),
+    );
+    if (result.workspaceId != workspaceId ||
+        (provider != null &&
+            result.items.any((hit) => hit.source.provider != provider))) {
+      throw StateError('History search scope changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileHistoryPage> previewAgentHistory(
+    MobileHistorySource source, {
+    int? before,
+  }) async {
+    _requireHistorySupport();
+    if (!source.valid || (before != null && before <= 0)) {
+      throw ArgumentError('Invalid native history identity or cursor.');
+    }
+    final result = MobileHistoryPage.fromJson(
+      await requestMap('mobile.agentHistory.preview', {
+        ...source.toJson(),
+        'before': ?before,
+        'consentToReadMessages': true,
+        'maxMessages': 30,
+      }, const Duration(seconds: 45)),
+    );
+    if (!source.matches(result.source) ||
+        (before != null &&
+            result.nextBefore != null &&
+            result.nextBefore! >= before)) {
+      throw StateError('Historical message source or cursor changed.');
+    }
+    return result;
+  }
+
+  @override
+  bool get supportsAgentContext =>
+      runtimeCapabilities.contains(mobileAgentContextCapability);
+
+  @override
+  Future<MobileAgentContextSnapshot> loadAgentContext(
+    MobileAgentContextOwner owner,
+  ) async {
+    if (!supportsAgentContext) {
+      throw UnsupportedError('Update the paired Host for Agent Context.');
+    }
+    if (!owner.valid) {
+      throw ArgumentError('An exact Agent Context owner is required.');
+    }
+    final result = MobileAgentContextSnapshot.fromJson(
+      await requestMap('mobile.agentContext.get', owner.toJson()),
+    );
+    if (!owner.matches(result.owner)) {
+      throw StateError('Agent Context owner changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<String> summarizeAgentContext(
+    MobileAgentContextSnapshot snapshot, {
+    required bool overall,
+    String? reportAt,
+  }) async {
+    if (!supportsAgentContext) {
+      throw UnsupportedError('Update the paired Host for Agent Context.');
+    }
+    final guard = snapshot.summaryGuard;
+    if (!snapshot.owner.valid ||
+        guard == null ||
+        !snapshot.overview.hasReport ||
+        (!overall &&
+            !snapshot.overview.timeline.any(
+              (item) => item.kind == 'report' && item.at == reportAt,
+            ))) {
+      throw StateError('Refresh the retained report before summarizing.');
+    }
+    final result = await requestMap('mobile.agentContext.summarize', {
+      ...snapshot.owner.toJson(),
+      'summaryGuard': guard,
+      'overall': overall,
+      if (!overall) 'reportAt': reportAt,
+    });
+    if (result['queued'] != true) {
+      throw StateError('Host did not confirm the summary request.');
+    }
+    return result.requiredString('requestId');
+  }
 
   bool get supportsAgentTitles =>
       runtimeCapabilities.contains(aiAssistAgentTitleCapability);
@@ -66,6 +207,41 @@ mixin MobileRuntimeWorkspaceClient
 
   bool get supportsSpeechMessageProcessing =>
       runtimeCapabilities.contains(aiAssistSpeechMessageCapability);
+
+  @override
+  bool get supportsTabPin =>
+      runtimeCapabilities.contains(mobileTabPinCapability);
+
+  @override
+  Future<void> setObservedTabPinned(
+    WorkspaceTabSummary tab,
+    bool pinned,
+  ) async {
+    if (!supportsTabPin) {
+      throw UnsupportedError('Update the Host for shared Terminal pins.');
+    }
+    if (!tab.canPin) {
+      throw StateError('Refresh the observed Terminal before pinning.');
+    }
+    final result = WorkspaceTabSummary.fromJson(
+      await requestMap('mobile.tab.pin.cas', {
+        'workspaceId': tab.workspaceId,
+        'id': tab.id,
+        'expectedUpdatedAt': tab.updatedAtRevision,
+        'expectedPinned': tab.isPinned,
+        'expectedTerminalSessionId': tab.payload['terminalSessionId'],
+        'pinned': pinned,
+      }),
+    );
+    if (result.id != tab.id ||
+        result.workspaceId != tab.workspaceId ||
+        !result.isTerminal ||
+        result.terminalSessionId != tab.terminalSessionId ||
+        !result.canPin ||
+        result.isPinned != pinned) {
+      throw StateError('Host did not confirm the observed Terminal pin.');
+    }
+  }
 
   Future<void> setWorkspacePinned(String workspaceId, bool isPinned) async {
     await request('workspace.setPinned', <String, Object?>{

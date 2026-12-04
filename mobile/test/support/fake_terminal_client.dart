@@ -20,6 +20,8 @@ WorkspaceTabSummary fakeTab({
   String? runtimeTitle,
   bool manualTitle = false,
   bool autoCloseOnSuccess = false,
+  bool pinned = false,
+  String? updatedAtRevision,
 }) {
   return WorkspaceTabSummary(
     id: id,
@@ -30,8 +32,10 @@ WorkspaceTabSummary fakeTab({
       'terminalSessionId': 'session-$id',
       if (manualTitle) 'manualTitle': true,
       if (autoCloseOnSuccess) 'autoCloseOnSuccess': true,
+      if (pinned) 'pinned': true,
     },
     runtimeTitle: runtimeTitle,
+    updatedAtRevision: updatedAtRevision,
   );
 }
 

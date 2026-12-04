@@ -402,6 +402,7 @@ impl ServerActor {
                 self.require_auth(client_id)?;
                 Ok(json!({}))
             }
+            "mobile.agent.interruptVerified" => Err(HostError::state("Mobile interrupt was not queued.")),
             "terminal.externalAttach.inspect" => self.inspect_external_attach(payload).await,
             "terminal.read" | "terminal.externalAttach.read" => {
                 self.require_auth(client_id)?;
@@ -869,6 +870,41 @@ impl ServerActor {
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
             }
+            "mobile.gitFavorites.get" | "mobile.gitFavorites.compareAndSet" => {
+                self.require_auth(client_id)?;
+                // Phones supply only a registered project ID, never a local path
+                // or arbitrary scope. The shared store resolves the repository.
+                let project_id = require_string_key(payload, "projectId")?;
+                let project = self.runtime_store.find_project(&project_id).await
+                    .map_err(git_favorites_error)?
+                    .filter(|project| project.kind == alera_core::runtime::ProjectKind::GitRepository)
+                    .ok_or_else(|| HostError::state("Registered Git project not found."))?;
+                let scope = serde_json::to_string(&(&project.id, Option::<String>::None))
+                    .map_err(|error| HostError::state(error.to_string()))?;
+                let current = self.runtime_store.git_favorites_for_workspace(&project.repo_path)
+                    .await.map_err(git_favorites_error)?;
+                if current["scopeKey"].as_str() != Some(scope.as_str()) {
+                    return Err(HostError::state("Registered Git project identity changed."));
+                }
+                if request_type == "mobile.gitFavorites.get" {
+                    return Ok(current);
+                }
+                let reviewed_scope = require_string_key(payload, "expectedScopeKey")?;
+                if reviewed_scope != scope {
+                    return Err(HostError::conflict("git_favorites_revision_conflict",
+                        "Git favorites repository changed. Refresh and retry.", json!({})));
+                }
+                let expected: Vec<String> = serde_json::from_value(payload["expected"].clone())
+                    .map_err(|_| HostError::state("Invalid prior Git favorites"))?;
+                let next: Vec<String> = serde_json::from_value(payload["value"].clone())
+                    .map_err(|_| HostError::state("Invalid next Git favorites"))?;
+                let result = self.runtime_store.git_favorites_compare_and_set(&scope, &expected, &next)
+                    .await.map_err(git_favorites_error)?;
+                if result["changed"] == true {
+                    self.broadcast_authenticated(event("gitFavoritesChanged", json!({})));
+                }
+                Ok(result)
+            }
             "gitFavorites.get" => {
                 self.require_auth(client_id)?;
                 self.runtime_store
@@ -1117,7 +1153,7 @@ impl ServerActor {
                 self.broadcast_workspace_tabs_changed(Some(&tab.workspace_id));
                 Ok(tab_title_summary(&tab))
             }
-            "tab.pin.cas" => {
+            "tab.pin.cas" | "mobile.tab.pin.cas" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
                 // Require an explicit session guard, including null for
@@ -1127,6 +1163,14 @@ impl ServerActor {
                 }
                 let request: TabPinCasRequest = parse_payload(payload)?;
                 let workspace_id = request.workspace_id.clone();
+                if request_type == "mobile.tab.pin.cas" {
+                    let observed = WorkspaceTabStoreHandler::new(&self.runtime_store)
+                        .find(&request.id).await?;
+                    if !observed.is_some_and(|tab| tab.kind == "terminal" && tab.workspace_id == workspace_id)
+                        || !request.expected_terminal_session_id.as_deref().is_some_and(|id| !id.is_empty()) {
+                        return Err(HostError::state("Mobile pin requires the observed Terminal Tab and session."));
+                    }
+                }
                 let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
                     .set_pin(request)
                     .await?;
@@ -1275,10 +1319,30 @@ impl ServerActor {
                 required_non_blank(payload, "clientMutationId")?;
                 self.launch_agent_profile(Some(client_id), payload).await
             }
+            "agentHistory.mobileAccess.set" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.set_mobile_history_access(payload).await
+            }
+            "mobile.agentHistory.access" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.mobile_history_access(client_id, payload).await
+            }
             "agentHistory.resumeExact" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
                 self.resume_exact_agent_history(client_id, payload).await
+            }
+            "mobile.agentContext.get" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.read_mobile_agent_context(payload).await
+            }
+            "mobile.agentContext.summarize" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.request_mobile_agent_context_summary(payload).await
             }
             "agentContext.get" => {
                 self.require_auth(client_id)?;

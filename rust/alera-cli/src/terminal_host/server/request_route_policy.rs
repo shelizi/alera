@@ -94,6 +94,7 @@ pub(super) enum TerminalDeferredOperation {
     Write,
     WriteVerified,
     InterruptVerified,
+    MobileInterruptVerified,
     WriteObserved,
     WriteExternalAttach,
     PulseConfigure,
@@ -303,7 +304,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspaceSection.setForWorkspace"
         | "workspaceTag.create"
         | "workspaceTag.remove"
-        | "workspaceTag.setForWorkspace" => MOBILE_CONFLICT,
+        | "workspaceTag.setForWorkspace"
+        | "mobile.gitFavorites.compareAndSet"
+        | "mobile.tab.pin.cas"
+        | "mobile.agentContext.summarize" => MOBILE_CONFLICT,
+        "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" => MOBILE,
+        "agentHistory.mobileAccess.set" => LOCAL,
 
         // Private opt-in transcript metadata is never exposed to remote/mobile.
         "agentHistory.search" => local_deferred(DeferredReadRoute::AgentHistorySearch),
@@ -458,6 +464,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "agent.interruptVerified" => local_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::InterruptVerified,
         )),
+        "mobile.agent.interruptVerified" => mobile_conflicting_deferred_job(DeferredJobRoute::Terminal(
+            TerminalDeferredOperation::MobileInterruptVerified,
+        )),
         "terminal.writeObserved" => local_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::WriteObserved,
         )),
@@ -577,6 +586,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.cloudSubscriptions.refresh"
         | "mobile.relayAuthorization.renew"
         | "mobile.runtimeSettings.get"
+        | "mobile.gitFavorites.get"
         | "mobile.workspaceQuickOpen.stop"
         | "project.clone.cancel"
         | "project.clone.list"
@@ -1102,6 +1112,14 @@ mod tests {
                 TerminalDeferredOperation::InterruptVerified
             ))
         );
+        let mobile = request_route_policy("mobile.agent.interruptVerified");
+        assert!(mobile.mobile_allowed);
+        assert_eq!(mobile.runtime_mutation, RuntimeMutationPolicy::Conflicts);
+        assert_eq!(mobile.deferred_job, Some(DeferredJobRoute::Terminal(TerminalDeferredOperation::MobileInterruptVerified)));
+        let pin = request_route_policy("mobile.tab.pin.cas");
+        assert!(pin.mobile_allowed);
+        assert_eq!(pin.runtime_mutation, RuntimeMutationPolicy::Conflicts);
+
         let terminate = request_route_policy("agent.terminateVerified");
         assert!(!terminate.mobile_allowed);
         assert_eq!(terminate.runtime_mutation, RuntimeMutationPolicy::Conflicts);

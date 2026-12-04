@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::terminal_host::host_error::{HostError, HostResult, OutcomeClass};
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde_json::{json, Map, Value};
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Map, Value, json};
 
 /// Wire protocol version. Must stay in lockstep with the Flutter client
 /// (`aleraTerminalHostProtocolVersion`).
@@ -63,7 +63,17 @@ pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceText
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY: &str =
+    "mobileWorkspaceGitBranchHistoryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_PAGING_CAPABILITY: &str =
+    "mobileWorkspaceGitHistoryPagingV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY: &str = "mobileWorkspaceGitCompareV1";
+pub const RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY: &str = "mobileWorkspaceGitFullContextV1";
+pub const RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY: &str = "mobileProjectGitFavoritesV1";
+pub const RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY: &str = "mobileTabPinV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY: &str = "mobileAgentInterruptV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY: &str = "mobileAgentContextV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_CAPABILITY: &str = "mobileAgentHistoryV1";
 /// Retained name. Codex chat sessions are gone; older phones still feature-detect this string.
 #[allow(dead_code)]
 pub const RUNTIME_HOST_MOBILE_CODEX_SESSIONS_CAPABILITY: &str = "mobileCodexSessionsV1";
@@ -550,9 +560,11 @@ mod tests {
         let decoded = decode_bytes(Some(&Value::String(encoded))).unwrap();
         assert_eq!(decoded, b"hello");
         assert!(decode_bytes(None).unwrap().is_empty());
-        assert!(decode_bytes(Some(&Value::String(String::new())))
-            .unwrap()
-            .is_empty());
+        assert!(
+            decode_bytes(Some(&Value::String(String::new())))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

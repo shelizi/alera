@@ -23,6 +23,18 @@ Build with Flutter 3.47.2 / Dart 3.13.2 using Dart language 3.13. The minimum iO
 - Keep multiple Alera account sessions in platform secure storage. Settings > Accounts asks a selected paired runtime for a one-time delegation and redeems it directly, without asking the phone to repeat Google or GitHub sign-in or making the user copy a second code. Enrolled runtimes are grouped under each account and control Attention, Done, and Terminal Exit notifications independently. Attention is enabled by default; Done and Terminal Exit are opt-in.
 - Register one app-wide FCM token with every enrolled account, reconcile subscriptions after token rotation, and receive notification-plus-data messages while foregrounded, backgrounded, or terminated. Foreground messages always use an Alera local banner. Tapping a message resolves the terminal first, then its workspace, then its paired host without opening an unrelated terminal when the original target is gone.
 
+## Agent History (read-only)
+
+On Hosts advertising `mobileAgentHistoryV1`, open Agent Dashboard > Agent History, select a registered active Workspace, and check access. History search is disabled by default. A local authenticated Host CLI can grant one directly paired device access to one Workspace for 24 hours. The phone shows both IDs; replace the placeholders below with those exact IDs.
+
+```bash
+alera terminal --no-start --json history-mobile-access --device-id DEVICE_ID --workspace-id WORKSPACE_ID --enable
+alera terminal --no-start --json history-mobile-access --device-id DEVICE_ID --workspace-id WORKSPACE_ID
+alera terminal --no-start --json history-mobile-access --device-id DEVICE_ID --workspace-id WORKSPACE_ID --disable
+```
+
+Refresh access on the phone after granting it. Each search explicitly opts into the existing bounded Host-side history index (session titles and user-message previews, not exhaustive transcript full text). Choose All, Codex, or Claude; at most 30 matches are returned per search. Preview requires separate confirmation and revalidates the original provider, configured account, native Session UUID, and registered Worktree. The account fingerprint is opaque to Mobile. Each page contains at most 30 visible user/assistant messages and the phone retains at most 300. Tool content, reasoning, raw provider paths and native credentials are not returned. No PTY is started or attached. Scope expiry, re-pairing, device revocation and changed registered Workspace identity invalidate the grant; revocation prevents further reads but cannot recall content already received by a phone. Cloud relay and Session resume are not supported by this read-only feature. Use a trusted encrypted direct transport (VPN or TLS).
+
 ## Cloud And Firebase Configuration
 
 The cloud client defaults to `https://api.alera.build/`. Override it for local development with `--dart-define=ALERA_CLOUD_BASE_URL=https://.../`. Tests override the injected API and never call the network.

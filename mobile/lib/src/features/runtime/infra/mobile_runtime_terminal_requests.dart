@@ -5,12 +5,39 @@ part of 'mobile_runtime_client.dart';
 mixin MobileRuntimeTerminalRequests
     implements
         MobileObservedTerminalTermination,
+        MobileVerifiedAgentInterruptClient,
         MobileScopedTerminalViewLeaseClient {
   Set<String> get runtimeCapabilities;
 
   @override
   bool get supportsNamedTerminalViewLease =>
       runtimeCapabilities.contains(terminalNamedViewLeaseCapability);
+
+  @override
+  bool get supportsVerifiedAgentInterrupt =>
+      runtimeCapabilities.contains(mobileAgentInterruptCapability);
+
+  @override
+  Future<void> interruptObservedAgent(AgentPresenceSummary presence) async {
+    if (!supportsVerifiedAgentInterrupt) {
+      throw UnsupportedError('Update the Host for verified Agent interrupts.');
+    }
+    if (!presence.canInterrupt ||
+        presence.terminalSessionId.isEmpty ||
+        presence.workspaceId.isEmpty ||
+        presence.tabId.isEmpty ||
+        presence.agentType.isEmpty) {
+      throw StateError('Refresh the active Agent before interrupting.');
+    }
+    await request('mobile.agent.interruptVerified', {
+      'sessionId': presence.terminalSessionId,
+      'expectedWorkspaceId': presence.workspaceId,
+      'expectedTabId': presence.tabId,
+      'expectedAgentType': presence.agentType,
+      'expectedState': presence.state,
+      'expectedStateStartedAt': presence.stateStartedAtRevision,
+    });
+  }
 
   Future<void>? _probeAttempt;
   final Map<String, String> _pendingTerminateMutationIds = <String, String>{};

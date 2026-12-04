@@ -1,86 +1,578 @@
-import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
-import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_lines.dart';
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
 
-/// Shared selectable, line-highlighted and bounded Git patch viewer.
-class MobileGitPatchView extends StatelessWidget {
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_lines.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_patch_rows.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+/// Shared bounded Git patch viewer. Search and layout operate entirely on
+/// the received patch, and the original patch is available for exact copying.
+class MobileGitPatchView extends StatefulWidget {
   const MobileGitPatchView({
     super.key,
     required this.patch,
     required this.truncated,
+    this.fullContext = false,
     this.emptyMessage = 'No printable patch for this file.',
   });
 
   final String patch;
   final bool truncated;
+  final bool fullContext;
   final String emptyMessage;
 
-  TextSpan _renderLine(BuildContext context, MobileGitPatchLine line) {
-    final colors = Theme.of(context).colorScheme;
-    final lineStyle = TextStyle(
-      backgroundColor: switch (line.kind) {
-        MobileGitPatchLineKind.added => colors.tertiary.withValues(alpha: 0.16),
-        MobileGitPatchLineKind.removed => colors.error.withValues(alpha: 0.15),
-        MobileGitPatchLineKind.hunk => colors.primary.withValues(alpha: 0.12),
-        _ => null,
-      },
-      fontWeight: switch (line.kind) {
-        MobileGitPatchLineKind.header ||
-        MobileGitPatchLineKind.hunk => FontWeight.w600,
-        _ => FontWeight.normal,
-      },
-    );
-    final start = line.changedStart;
-    final end = line.changedEnd;
-    if (start == null || end == null || start >= end) {
-      return TextSpan(text: '${line.text}\n', style: lineStyle);
+  @override
+  State<MobileGitPatchView> createState() => _MobileGitPatchViewState();
+}
+
+class _MobileGitPatchViewState extends State<MobileGitPatchView> {
+  static const _previewLimit = 2048;
+  final _vertical = ScrollController();
+  final _horizontal = ScrollController();
+  final _query = TextEditingController();
+  final _splitOffset = ValueNotifier<double>(0);
+  MobileGitPatchMode _mode = .unified;
+  bool _changesOnly = false;
+  late List<MobileGitPatchLine> _lines;
+  late List<MobileGitPatchRow> _rows;
+  late MobileGitPatchSearch _search;
+  Map<(int, int), List<MobileGitPatchHit>> _hitsByCell = {};
+  int _current = 0;
+  int _maxChars = 0;
+  double _rowHeight = 26;
+  double _splitContentWidth = 0;
+  double _splitMaxOffset = 0;
+  double _splitViewport = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPatch();
+  }
+
+  @override
+  void didUpdateWidget(covariant MobileGitPatchView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.patch != widget.patch) {
+      _loadPatch();
+      _scheduleJump();
     }
-    final emphasisColor = line.kind == MobileGitPatchLineKind.added
-        ? colors.tertiary
-        : colors.error;
-    return TextSpan(
-      style: lineStyle,
-      children: <TextSpan>[
-        TextSpan(text: line.text.substring(0, start)),
+  }
+
+  void _loadPatch() {
+    _lines = classifyMobileGitPatchLines(widget.patch);
+    _rebuildRows();
+  }
+
+  void _rebuildRows() {
+    _rows = buildMobileGitPatchRows(
+      _lines,
+      mode: _mode,
+      changesOnly: _changesOnly,
+    );
+    _maxChars = 0;
+    for (final row in _rows) {
+      for (final line in [row.left, row.right]) {
+        if (line == null) continue;
+        _maxChars = math.max(
+          _maxChars,
+          math.min(line.text.length, _previewLimit),
+        );
+      }
+    }
+    _rebuildSearch();
+  }
+
+  void _rebuildSearch() {
+    _search = searchMobileGitPatch(_rows, _query.text);
+    _current = 0;
+    _hitsByCell = {};
+    for (final hit in _search.hits) {
+      (_hitsByCell[(hit.row, hit.side)] ??= []).add(hit);
+    }
+  }
+
+  void _changeMode(MobileGitPatchMode mode) {
+    if (_mode == mode) return;
+    setState(() {
+      _mode = mode;
+      _rebuildRows();
+    });
+    _scheduleJump();
+  }
+
+  void _changeFilter(bool selected) {
+    setState(() {
+      _changesOnly = selected;
+      _rebuildRows();
+    });
+    _scheduleJump();
+  }
+
+  MobileGitPatchHit? get _activeHit =>
+      _search.hits.isEmpty ? null : _search.hits[_current];
+
+  void _scheduleJump() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final hit = _activeHit;
+      if (_vertical.hasClients) {
+        final offset = (hit?.row ?? 0) * _rowHeight;
+        _vertical.jumpTo(offset.clamp(0.0, _vertical.position.maxScrollExtent));
+      }
+      var prefixWidth = 0.0;
+      if (hit != null) {
+        final row = _rows[hit.row];
+        final line = hit.side == 0 ? row.left! : row.right!;
+        var end = math.min(hit.start, _previewLimit);
+        if (end < line.text.length &&
+            end > 0 &&
+            line.text.codeUnitAt(end - 1) >= 0xd800 &&
+            line.text.codeUnitAt(end - 1) <= 0xdbff) {
+          end--;
+        }
+        final prefix = TextPainter(
+          text: TextSpan(
+            text: line.text.substring(0, end),
+            style: _mono(context),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        prefixWidth = prefix.width;
+        prefix.dispose();
+      }
+      if (_mode == .split) {
+        final offset = prefixWidth > _splitViewport - 32 ? prefixWidth : 0.0;
+        _splitOffset.value = offset.clamp(0.0, _splitMaxOffset);
+      } else if (_horizontal.hasClients) {
+        final target = 104 + prefixWidth;
+        final offset = target > _horizontal.position.viewportDimension - 64
+            ? target - 56
+            : 0.0;
+        _horizontal.jumpTo(
+          offset.clamp(0.0, _horizontal.position.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  void _moveHit(int step) {
+    if (_search.hits.isEmpty) return;
+    setState(() => _current = (_current + step) % _search.hits.length);
+    _scheduleJump();
+  }
+
+  @override
+  void dispose() {
+    _vertical.dispose();
+    _horizontal.dispose();
+    _query.dispose();
+    _splitOffset.dispose();
+    super.dispose();
+  }
+
+  Color? _lineColor(ColorScheme colors, MobileGitPatchLine line) =>
+      switch (line.kind) {
+        .added => colors.tertiary.withValues(alpha: 0.16),
+        .removed => colors.error.withValues(alpha: 0.15),
+        .hunk => colors.primary.withValues(alpha: 0.12),
+        _ => null,
+      };
+
+  TextSpan _span(
+    BuildContext context,
+    MobileGitPatchLine line,
+    List<MobileGitPatchHit> hits, {
+    required bool preview,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final base = TextStyle(
+      fontWeight: line.kind == .header || line.kind == .hunk
+          ? FontWeight.w600
+          : FontWeight.normal,
+    );
+    var end = preview
+        ? math.min(_previewLimit, line.text.length)
+        : line.text.length;
+    // Never truncate between surrogate code units.
+    if (end < line.text.length &&
+        end > 0 &&
+        line.text.codeUnitAt(end - 1) >= 0xd800 &&
+        line.text.codeUnitAt(end - 1) <= 0xdbff) {
+      end--;
+    }
+    final bounds = <int>{0, end};
+    final changedStart = line.changedStart;
+    final changedEnd = line.changedEnd;
+    if (changedStart != null && changedEnd != null && changedStart < end) {
+      bounds.add(changedStart);
+      bounds.add(math.min(changedEnd, end));
+    }
+    for (final hit in hits) {
+      if (hit.start >= end) break;
+      bounds.add(hit.start);
+      bounds.add(math.min(hit.end, end));
+    }
+    final points = bounds.toList()..sort();
+    final children = <TextSpan>[];
+    var hitIndex = 0;
+    for (var i = 0; i + 1 < points.length; i++) {
+      final from = points[i];
+      final to = points[i + 1];
+      while (hitIndex < hits.length && hits[hitIndex].end <= from) {
+        hitIndex++;
+      }
+      final match =
+          hitIndex < hits.length &&
+              hits[hitIndex].start <= from &&
+              hits[hitIndex].end >= to
+          ? hits[hitIndex]
+          : null;
+      final changed =
+          changedStart != null &&
+          changedEnd != null &&
+          from >= changedStart &&
+          to <= changedEnd;
+      final active = identical(match, _activeHit) && match != null;
+      final changeColor = line.kind == .added ? colors.tertiary : colors.error;
+      children.add(
         TextSpan(
-          text: line.text.substring(start, end),
-          style: TextStyle(
-            backgroundColor: emphasisColor.withValues(alpha: 0.34),
-            fontWeight: FontWeight.w700,
+          text: line.text.substring(from, to),
+          style: match != null
+              ? TextStyle(
+                  backgroundColor: active
+                      ? colors.primary
+                      : AleraTokens.warning,
+                  color: active ? colors.onPrimary : Colors.black,
+                  fontWeight: FontWeight.w700,
+                )
+              : changed
+              ? TextStyle(
+                  backgroundColor: changeColor.withValues(alpha: 0.34),
+                  fontWeight: FontWeight.w700,
+                )
+              : null,
+        ),
+      );
+    }
+    if (end < line.text.length) {
+      children.add(const TextSpan(text: ' … [full line]'));
+    }
+    return TextSpan(style: base, children: children);
+  }
+
+  TextStyle _mono(BuildContext context) =>
+      (Theme.of(context).textTheme.bodySmall ?? const TextStyle(fontSize: 12))
+          .copyWith(fontFamily: AleraTokens.monoFontFamily);
+
+  Future<void> _showLine(
+    MobileGitPatchLine line,
+    List<MobileGitPatchHit> hits,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Full patch line'),
+        content: SingleChildScrollView(
+          child: SelectableText.rich(
+            _span(context, line, hits, preview: false),
+            style: _mono(context),
           ),
         ),
-        TextSpan(text: '${line.text.substring(end)}\n'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(
+    BuildContext context,
+    MobileGitPatchLine? line,
+    int row,
+    int side, {
+    required bool bothNumbers,
+    int? hitSide,
+  }) {
+    if (line == null) return const SizedBox.expand();
+    final colors = Theme.of(context).colorScheme;
+    final hits =
+        _hitsByCell[(row, hitSide ?? side)] ?? const <MobileGitPatchHit>[];
+    Widget number(int? number) => SizedBox(
+      width: 48,
+      child: Text(
+        number?.toString() ?? '',
+        textAlign: .right,
+        style: _mono(context).copyWith(color: colors.onSurfaceVariant),
+        maxLines: 1,
+      ),
+    );
+    return ColoredBox(
+      color: _lineColor(colors, line) ?? Colors.transparent,
+      child: Row(
+        children: [
+          if (bothNumbers || side == 0) number(line.oldLineNumber),
+          if (bothNumbers || side == 1) number(line.newLineNumber),
+          const SizedBox(width: AleraTokens.space8),
+          Expanded(
+            child: _mode == .split
+                ? ValueListenableBuilder<double>(
+                    valueListenable: _splitOffset,
+                    child: Text.rich(
+                      _span(context, line, hits, preview: true),
+                      style: _mono(context),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: .clip,
+                    ),
+                    builder: (context, offset, child) => ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.centerLeft,
+                        minWidth: _splitContentWidth,
+                        maxWidth: _splitContentWidth,
+                        child: Transform.translate(
+                          offset: Offset(-math.min(offset, _splitMaxOffset), 0),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  )
+                : Text.rich(
+                    _span(context, line, hits, preview: true),
+                    style: _mono(context),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: .clip,
+                  ),
+          ),
+          if (line.text.length > _previewLimit)
+            IconButton(
+              tooltip: 'View full line',
+              onPressed: () => _showLine(line, hits),
+              icon: const Icon(Icons.open_in_full, size: 14),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 24),
+            ),
+          const SizedBox(width: AleraTokens.space8),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, int index) {
+    final row = _rows[index];
+    if (row.spanning) {
+      return _cell(context, row.left, index, 0, bothNumbers: true);
+    }
+    return Row(
+      children: [
+        Expanded(child: _cell(context, row.left, index, 0, bothNumbers: false)),
+        VerticalDivider(
+          width: 1,
+          thickness: 1,
+          color: Theme.of(context).dividerColor,
+        ),
+        Expanded(
+          child: _cell(
+            context,
+            row.right,
+            index,
+            1,
+            bothNumbers: false,
+            hitSide: identical(row.left, row.right) ? 0 : 1,
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _patchList(BuildContext context, BoxConstraints constraints) {
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    _rowHeight = math.max(26.0, 22 * scale);
+    final lineWidth = 120 + _maxChars * 12.0 * scale;
+    final list = SelectionArea(
+      child: ListView.builder(
+        controller: _vertical,
+        itemExtent: _rowHeight,
+        itemCount: _rows.length,
+        itemBuilder: _row,
+      ),
+    );
+    if (_mode == .split) {
+      // Both panes stay visible even on a narrow phone. Scroll their source
+      // text together while preserving the line numbers and vertical pairing.
+      _splitViewport = math.max(1.0, (constraints.maxWidth - 1) / 2 - 92);
+      _splitContentWidth = math.max(_splitViewport, lineWidth);
+      _splitMaxOffset = math.max(0.0, _splitContentWidth - _splitViewport);
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Center(child: Text('Before', style: _mono(context))),
+              ),
+              Expanded(
+                child: Center(child: Text('After', style: _mono(context))),
+              ),
+            ],
+          ),
+          Expanded(child: list),
+          if (_splitMaxOffset > 0)
+            ValueListenableBuilder<double>(
+              valueListenable: _splitOffset,
+              builder: (context, offset, _) => Slider(
+                min: 0,
+                max: _splitMaxOffset,
+                value: offset.clamp(0.0, _splitMaxOffset),
+                onChanged: (value) => _splitOffset.value = value,
+                semanticFormatterCallback: (value) =>
+                    'Horizontal position ${(value / _splitMaxOffset * 100).round()} percent',
+              ),
+            ),
+        ],
+      );
+    }
+    return Scrollbar(
+      controller: _horizontal,
+      thumbVisibility: true,
+      notificationPredicate: (notification) =>
+          notification.metrics.axis == Axis.horizontal,
+      child: SingleChildScrollView(
+        controller: _horizontal,
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: math.max(constraints.maxWidth, lineWidth),
+          child: list,
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (patch.isEmpty) {
-      return Center(child: Text(emptyMessage));
+    if (widget.patch.isEmpty) {
+      return Center(
+        child: Text(
+          widget.fullContext
+              ? 'No textual changes to display as a full-file diff.'
+              : widget.emptyMessage,
+        ),
+      );
     }
+    final hit = _activeHit;
     return Column(
-      children: <Widget>[
-        if (truncated)
+      children: [
+        if (widget.fullContext)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space8,
+              vertical: AleraTokens.space4,
+            ),
+            child: Text(
+              widget.truncated
+                  ? 'Full-file context requested · incomplete patch'
+                  : _lines.any((line) => line.kind == .hunk)
+                  ? 'Full-file context'
+                  : 'No textual hunks · full file unavailable',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (widget.truncated)
           const Padding(
             padding: AleraTokens.contentPadding,
             child: Text('Patch truncated at 512 KiB.'),
           ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: AleraTokens.contentPadding,
-            child: SelectableText.rich(
-              TextSpan(
-                children: <TextSpan>[
-                  for (final line in classifyMobileGitPatchLines(patch))
-                    _renderLine(context, line),
-                ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
+          child: Wrap(
+            spacing: AleraTokens.space4,
+            runSpacing: 0,
+            crossAxisAlignment: .center,
+            children: [
+              ChoiceChip(
+                label: const Text('Unified'),
+                selected: _mode == .unified,
+                onSelected: (_) => _changeMode(.unified),
               ),
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
-            ),
+              ChoiceChip(
+                label: const Text('Side by side'),
+                selected: _mode == .split,
+                onSelected: (_) => _changeMode(.split),
+              ),
+              FilterChip(
+                label: const Text('Changes only'),
+                selected: _changesOnly,
+                onSelected: _changeFilter,
+              ),
+              IconButton(
+                tooltip: 'Copy patch',
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: widget.patch));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Patch copied')),
+                    );
+                  }
+                },
+                icon: const Icon(Icons.copy_outlined),
+              ),
+            ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
+          child: Row(
+            children: [
+              Expanded(
+                child: AleraSearchField(
+                  controller: _query,
+                  dense: true,
+                  hintText: 'Find in patch',
+                  onChanged: (_) {
+                    setState(_rebuildSearch);
+                    _scheduleJump();
+                  },
+                ),
+              ),
+              if (_query.text.isNotEmpty)
+                Text(
+                  '${hit == null ? 0 : _current + 1}/${_search.hits.length}${_search.capped ? '+' : ''}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              IconButton(
+                tooltip: 'Previous match',
+                onPressed: hit == null ? null : () => _moveHit(-1),
+                icon: const Icon(Icons.keyboard_arrow_up),
+              ),
+              IconButton(
+                tooltip: 'Next match',
+                onPressed: hit == null ? null : () => _moveHit(1),
+                icon: const Icon(Icons.keyboard_arrow_down),
+              ),
+              if (hit != null)
+                IconButton(
+                  tooltip: 'View selected match',
+                  onPressed: () {
+                    final row = _rows[hit.row];
+                    final line = hit.side == 0 ? row.left! : row.right!;
+                    _showLine(line, _hitsByCell[(hit.row, hit.side)]!);
+                  },
+                  icon: const Icon(Icons.open_in_full),
+                ),
+            ],
+          ),
+        ),
+        if (_rows.isEmpty)
+          const Expanded(child: Center(child: Text('No visible changes')))
+        else
+          Expanded(child: LayoutBuilder(builder: _patchList)),
       ],
     );
   }

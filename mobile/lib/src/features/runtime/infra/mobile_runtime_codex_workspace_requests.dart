@@ -214,6 +214,134 @@ mixin MobileRuntimeCodexWorkspaceRequests {
   bool get supportsWorkspaceGitCompare =>
       runtimeCapabilities.contains(mobileWorkspaceGitCompareCapability);
 
+  bool get supportsWorkspaceGitFullContext =>
+      runtimeCapabilities.contains(mobileWorkspaceGitFullContextCapability);
+
+  bool get supportsWorkspaceGitBranchHistory =>
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchHistoryCapability);
+
+  bool get supportsWorkspaceGitHistoryPaging =>
+      runtimeCapabilities.contains(mobileWorkspaceGitHistoryPagingCapability);
+
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitHistoryPaging ||
+        !supportsWorkspaceGitBranchHistory ||
+        !supportsWorkspaceGitHistory) {
+      throw UnsupportedError('Update the paired Host for paged Git history.');
+    }
+    if (limit < 1 || limit > 100) throw ArgumentError.value(limit, 'limit');
+    if (selectedBranch != null && scope != MobileGitBranchScope.all) {
+      throw ArgumentError('A selected branch requires the all-branches scope.');
+    }
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': scope.wireName,
+        'paged': true,
+        if (selectedBranch != null) 'selectedBranch': selectedBranch.toJson(),
+        if (cursor != null) 'cursor': cursor.toJson(),
+      }),
+    );
+    final offset = cursor?.offset ?? 0;
+    final loaded = offset + result.commits.length;
+    if (!result.paged ||
+        result.branchScope != scope.wireName ||
+        !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
+        result.commits.length > limit ||
+        loaded > 1000 ||
+        result.commits.map((commit) => commit.id).toSet().length !=
+            result.commits.length ||
+        (result.nextCursor != null &&
+            (result.truncated != true ||
+                result.nextCursor!.offset != loaded ||
+                loaded <= offset)) ||
+        (result.truncated == true &&
+            result.nextCursor == null &&
+            loaded < 1000)) {
+      throw StateError('Host did not confirm the requested Git history page.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitBranchHistory(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitBranchHistory || !supportsWorkspaceGitHistory) {
+      throw UnsupportedError('Update the paired Host for branch history.');
+    }
+    if (limit < 1 || limit > 100) throw ArgumentError.value(limit, 'limit');
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': scope.wireName,
+      }),
+    );
+    if (result.branchScope != scope.wireName) {
+      throw StateError('Host did not confirm the selected branch scope.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitBranchCommits({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    if (!supportsWorkspaceGitBranchHistory || !supportsWorkspaceGitCompare) {
+      throw UnsupportedError('Update the paired Host for branch comparisons.');
+    }
+    final result = MobileWorkspaceGitComparison.fromJson(
+      await requestMap('mobile.workspaceGit.compare', {
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'includeBranches': true,
+      }),
+    );
+    if (!result.includeBranches) {
+      throw StateError('Host did not confirm branch comparison.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitBranchRevisionPatch({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitBranchHistory ||
+        !supportsWorkspaceGitCompare ||
+        (fullContext && !supportsWorkspaceGitFullContext)) {
+      throw UnsupportedError('Update the paired Host for branch patches.');
+    }
+    final result = MobileWorkspaceGitRevisionPatch.fromJson(
+      await requestMap('mobile.workspaceGit.revisionPatch', {
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'relativePath': relativePath,
+        'includeBranches': true,
+        if (fullContext) 'fullContext': true,
+      }),
+    );
+    if (!result.includeBranches || result.fullContext != fullContext) {
+      throw StateError('Host did not confirm branch patch scope.');
+    }
+    return result;
+  }
+
   Future<MobileWorkspaceGitComparison> compareWorkspaceGitCommits({
     required String workspaceId,
     String? baseCommit,
@@ -252,6 +380,32 @@ mixin MobileRuntimeCodexWorkspaceRequests {
         'relativePath': relativePath,
       }),
     );
+  }
+
+  /// Older Hosts may ignore unknown request fields. Require both the
+  /// advertised capability and the returned mode acknowledgement.
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitRevisionFullContext({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceGitCompare || !supportsWorkspaceGitFullContext) {
+      throw UnsupportedError('Update the paired runtime for full-file diffs.');
+    }
+    final result = MobileWorkspaceGitRevisionPatch.fromJson(
+      await requestMap('mobile.workspaceGit.revisionPatch', <String, Object?>{
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'relativePath': relativePath,
+        'fullContext': true,
+      }),
+    );
+    if (!result.fullContext) {
+      throw StateError('Host did not acknowledge full-file context.');
+    }
+    return result;
   }
 
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistory(
@@ -388,6 +542,26 @@ mixin MobileRuntimeCodexWorkspaceRequests {
       },
     );
     return MobileWorkspaceFileDiff.fromJson(payload);
+  }
+
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFileFullContext({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceFileDiff || !supportsWorkspaceGitFullContext) {
+      throw UnsupportedError('Update the paired runtime for full-file diffs.');
+    }
+    final result = MobileWorkspaceFileDiff.fromJson(
+      await requestMap('mobile.workspaceFile.diff', <String, Object?>{
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'fullContext': true,
+      }),
+    );
+    if (!result.fullContext) {
+      throw StateError('Host did not acknowledge full-file context.');
+    }
+    return result;
   }
 
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(

@@ -194,6 +194,26 @@ class TabsController extends _$TabsController {
     if (ref.mounted) ref.invalidateSelf();
   }
 
+  Future<void> setPinned(WorkspaceTabSummary tab, bool pinned) async {
+    if (tab.workspaceId != workspaceId || !tab.canPin) {
+      throw StateError('Refresh the observed Terminal before pinning.');
+    }
+    final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (!ref.mounted) return;
+    if (client is! MobileObservedTabPinClient ||
+        !(client as MobileObservedTabPinClient).supportsTabPin) {
+      throw UnsupportedError('Update the paired Host for Terminal pins.');
+    }
+    try {
+      await (client as MobileObservedTabPinClient).setObservedTabPinned(
+        tab,
+        pinned,
+      );
+    } finally {
+      if (ref.mounted) ref.invalidateSelf();
+    }
+  }
+
   Future<void> renameTab(WorkspaceTabSummary tab, String title) async {
     final client = await ref.read(workspaceClientProvider(hostId).future);
     await client.renameTab(tab.id, title);

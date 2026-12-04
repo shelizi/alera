@@ -22,27 +22,45 @@ class const WorkspaceFileDiffScreen({
 class _WorkspaceFileDiffScreenState
     extends ConsumerState<WorkspaceFileDiffScreen> {
   static final Logger _logger = Logger('WorkspaceFileDiffScreen');
-  late final Future<MobileWorkspaceFileDiff> _diff;
+  late Future<MobileWorkspaceFileDiff> _diff;
+  bool _fullContext = false;
 
   @override
   void initState() {
     super.initState();
-    _diff = _loadDiff();
+    _diff = _loadDiff(fullContext: false);
   }
 
-  Future<MobileWorkspaceFileDiff> _loadDiff() async {
+  Future<MobileWorkspaceFileDiff> _loadDiff({required bool fullContext}) async {
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await client.diffWorkspaceFile(
-        workspaceId: widget.workspaceId,
-        relativePath: widget.relativePath,
-      );
+      final result = fullContext
+          ? await client.diffWorkspaceFileFullContext(
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+            )
+          : await client.diffWorkspaceFile(
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+            );
+      if (result.relativePath != widget.relativePath ||
+          result.fullContext != fullContext) {
+        throw StateError('Git diff identity or context mode changed.');
+      }
+      return result;
     } on Object catch (error, stackTrace) {
       _logger.warning('Could not load mobile Git diff', error, stackTrace);
       rethrow;
     }
+  }
+
+  void _selectContext(bool fullContext) {
+    setState(() {
+      _fullContext = fullContext;
+      _diff = _loadDiff(fullContext: fullContext);
+    });
   }
 
   @override
@@ -52,11 +70,31 @@ class _WorkspaceFileDiffScreenState
         'Changes: ${workspaceFileBaseName(widget.relativePath)}',
         overflow: TextOverflow.ellipsis,
       ),
+      actions: [
+        if (ref
+                .watch(hostConnectionControllerProvider(widget.hostId))
+                .value
+                ?.supportsWorkspaceGitFullContext ==
+            true)
+          IconButton(
+            tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+            icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
+            onPressed: () => _selectContext(!_fullContext),
+          ),
+        IconButton(
+          tooltip: 'Refresh diff',
+          icon: const Icon(Icons.refresh),
+          onPressed: () => _selectContext(_fullContext),
+        ),
+      ],
     ),
     body: SafeArea(
       child: FutureBuilder<MobileWorkspaceFileDiff>(
         future: _diff,
         builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (snapshot.hasError) {
             return Center(
               child: Text('Unable to load Git diff: ${snapshot.error}'),
@@ -69,6 +107,7 @@ class _WorkspaceFileDiffScreenState
           return MobileGitPatchView(
             patch: diff.patch,
             truncated: diff.truncated,
+            fullContext: diff.fullContext,
             emptyMessage: 'No tracked changes from HEAD.',
           );
         },
