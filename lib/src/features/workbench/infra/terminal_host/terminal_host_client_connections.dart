@@ -169,12 +169,24 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
     final startupLog = p.join(runtime.runtimeDir.path, 'logs', 'startup.log');
     final logger = Logger('SocketTerminalHostClient');
     logger.info('runtime host startup requested; journal=$startupLog');
+    ProcessException? launcherError;
+    StackTrace? launcherStackTrace;
     try {
       await _launcher.start(
         runtimeDir: runtime.runtimeDir.path,
         controlFilePath: controlFile.path,
         token: token,
         config: _config,
+      );
+    } on ProcessException catch (error, stackTrace) {
+      // A bootstrap failure does not prove that its runtime host is down.
+      // Recover only a published control bearing this launch's token.
+      launcherError = error;
+      launcherStackTrace = stackTrace;
+      logger.warning(
+        'runtime host bootstrap failed; checking published control',
+        error,
+        stackTrace,
       );
     } catch (error, stackTrace) {
       logger.severe('runtime host process launch failed', error, stackTrace);
@@ -190,6 +202,9 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
         throw const TerminalHostConnectionClosedException();
       }
       await Future.pause(const Duration(milliseconds: 100));
+      if (_disposed || _appQuitInProgress) {
+        throw const TerminalHostConnectionClosedException();
+      }
       final nextControl = await _readControl(controlFile);
       if (nextControl == null ||
           nextControl.token != token ||
@@ -198,7 +213,11 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
       }
       try {
         final connection = await _connectToControl(nextControl, .runtime);
-        logger.info('runtime host connected successfully');
+        logger.info(
+          launcherError == null
+              ? 'runtime host connected successfully'
+              : 'runtime host recovered after bootstrap failure',
+        );
         return connection;
       } catch (error) {
         lastError = error;
@@ -213,6 +232,10 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
         .current,
         context: 'SocketTerminalHostClient',
       );
+    }
+    if (launcherError != null) {
+      // Preserve the original error type and stack for reconnect backoff.
+      Error.throwWithStackTrace(launcherError, launcherStackTrace!);
     }
     throw TerminalHostStartupException(lastError);
   }

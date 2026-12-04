@@ -15,7 +15,125 @@ Future<TerminalHostOutputResyncRequiredEvent> _sendOutputResyncEvent(
   return event;
 }
 
+final class _FailingBootstrapLauncher({
+  final _FakeTerminalHostLauncher? publishWith,
+  final bool publishWrongToken = false,
+}) implements TerminalHostProcessLauncher {
+  final error = ProcessException(
+    'alera-cli',
+    const <String>[],
+    'Runtime Host launcher timed out',
+  );
+  int starts = 0;
+
+  @override
+  Future<void> start({
+    required String runtimeDir,
+    required String controlFilePath,
+    required String token,
+    required TerminalHostConfig config,
+  }) async {
+    starts += 1;
+    await publishWith?.start(
+      runtimeDir: runtimeDir,
+      controlFilePath: controlFilePath,
+      token: publishWrongToken ? 'unrelated-token' : token,
+      config: config,
+    );
+    throw error;
+  }
+}
+
 void _registerTerminalHostClientResilienceTests() {
+  test(
+    'bootstrap failure recovers a ready host and runtime capabilities',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'alera-host-bootstrap-recovery-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final server = await _TerminalHostTestServer.start();
+      addTearDown(server.dispose);
+      final launcher = _FailingBootstrapLauncher(
+        publishWith: _FakeTerminalHostLauncher(
+          server: server,
+          configurationSyncSupported: true,
+        ),
+      );
+      final client = SocketTerminalHostClient(
+        launcher: launcher,
+        applicationSupportDirectory: () async => tempDir,
+      );
+      addTearDown(client.dispose);
+      final connected = client.runtimeEvents.firstWhere(
+        (event) => event.name == aleraRuntimeHostConnectedEvent,
+      );
+
+      expect(
+        await client.supportsRuntimeCapability('configurationSyncV1'),
+        isTrue,
+      );
+      await client.runtimeRequest('project.list');
+
+      expect((await connected).name, aleraRuntimeHostConnectedEvent);
+      expect(server.requestTypes, <String>['hello', 'project.list']);
+      expect(server.payloadFor('hello')['token'], server.token);
+      expect(launcher.starts, 1);
+    },
+  );
+
+  test(
+    'bootstrap failure without a ready host preserves the original error',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'alera-host-bootstrap-unavailable-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final launcher = _FailingBootstrapLauncher();
+      final client = SocketTerminalHostClient(
+        launcher: launcher,
+        applicationSupportDirectory: () async => tempDir,
+        startupTimeout: const Duration(milliseconds: 250),
+      );
+      addTearDown(client.dispose);
+
+      await expectLater(
+        client.runtimeRequest('project.list'),
+        throwsA(same(launcher.error)),
+      );
+      expect(launcher.starts, 1);
+    },
+  );
+
+  test(
+    'bootstrap failure does not adopt an unrelated published host',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'alera-host-bootstrap-token-mismatch-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final server = await _TerminalHostTestServer.start();
+      addTearDown(server.dispose);
+      final launcher = _FailingBootstrapLauncher(
+        publishWith: _FakeTerminalHostLauncher(server: server),
+        publishWrongToken: true,
+      );
+      final client = SocketTerminalHostClient(
+        launcher: launcher,
+        applicationSupportDirectory: () async => tempDir,
+        startupTimeout: const Duration(milliseconds: 250),
+      );
+      addTearDown(client.dispose);
+
+      await expectLater(
+        client.runtimeRequest('project.list'),
+        throwsA(same(launcher.error)),
+      );
+      expect(server.acceptedConnections, 0);
+      expect(launcher.starts, 1);
+    },
+  );
+
   test('pulse state distinguishes an unavailable status from disarmed', () {
     final state = TerminalPulseState.fromJson(<String, Object?>{
       'configuration': const TerminalPulseConfiguration().toJson(),

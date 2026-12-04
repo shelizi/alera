@@ -12,6 +12,22 @@ class _McpNavigationRuntimeHost implements RuntimeHostClient {
       StreamController<RuntimeHostEvent>.broadcast(sync: true);
   final List<({String type, Map<String, Object?> payload})> requests =
       <({String type, Map<String, Object?> payload})>[];
+  final List<Object> registrationErrors = <Object>[];
+  Completer<void>? registrationGate;
+
+  int get registrationCount =>
+      requests.where((request) => request.type == 'uiControl.register').length;
+
+  void emitHostConnection({required bool connected}) {
+    _events.add(
+      RuntimeHostEvent(
+        connected
+            ? aleraRuntimeHostConnectedEvent
+            : aleraRuntimeHostDisconnectedEvent,
+        const <String, Object?>{},
+      ),
+    );
+  }
 
   @override
   Stream<RuntimeHostEvent> get runtimeEvents => _events.stream;
@@ -23,6 +39,12 @@ class _McpNavigationRuntimeHost implements RuntimeHostClient {
     Duration? timeout,
   ]) async {
     requests.add((type: type, payload: Map<String, Object?>.of(payload)));
+    if (type == 'uiControl.register') {
+      if (registrationErrors.isNotEmpty) {
+        throw registrationErrors.removeAt(0);
+      }
+      await registrationGate?.future;
+    }
     return <String, Object?>{};
   }
 
@@ -139,6 +161,128 @@ class _McpCapturingEditorSessionRegistry extends EditorSessionRegistry {
 }
 
 void _registerAleraShellMcpNavigationTests() {
+  testWidgets('MCP UI retries transient registration without a new event', (
+    tester,
+  ) async {
+    final host = _McpNavigationRuntimeHost()
+      ..registrationErrors.add(const TerminalHostConnectionClosedException());
+    addTearDown(host.dispose);
+    await _pumpShell(
+      tester,
+      state: _stackedWorkbenchState(),
+      mcpRuntimeHostClient: host,
+    );
+    expect(host.registrationCount, 1);
+    final windowId = host.windowId;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(host.registrationCount, 2);
+    expect(
+      host.requests
+          .where((r) => r.type == 'uiControl.register')
+          .last
+          .payload['windowId'],
+      windowId,
+    );
+    await tester.pump(const Duration(seconds: 4));
+    expect(host.registrationCount, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('MCP UI coalesces registration and re-registers on reconnect', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final host = _McpNavigationRuntimeHost()..registrationGate = gate;
+    addTearDown(host.dispose);
+    await _pumpShell(
+      tester,
+      state: _stackedWorkbenchState(),
+      mcpRuntimeHostClient: host,
+    );
+    expect(host.registrationCount, 1);
+    host.emitHostConnection(connected: true);
+    await tester.pump();
+    expect(host.registrationCount, 1);
+    gate.complete();
+    host.registrationGate = null;
+    await tester.pump();
+    host.emitHostConnection(connected: false);
+    host.emitHostConnection(connected: true);
+    await tester.pump();
+    expect(host.registrationCount, 2);
+    await tester.pump(const Duration(seconds: 3));
+    expect(host.registrationCount, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets(
+    'MCP UI does not retry semantic refusals until a new connection',
+    (tester) async {
+      final host = _McpNavigationRuntimeHost()
+        ..registrationErrors.add(StateError('Unsupported command'));
+      addTearDown(host.dispose);
+      await _pumpShell(
+        tester,
+        state: _stackedWorkbenchState(),
+        mcpRuntimeHostClient: host,
+      );
+      expect(host.registrationCount, 1);
+      await tester.pump(const Duration(seconds: 5));
+      expect(host.registrationCount, 1);
+      host.emitHostConnection(connected: true);
+      await tester.pump();
+      expect(host.registrationCount, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets('MCP UI cancels retry when the Shell is disposed', (
+    tester,
+  ) async {
+    final host = _McpNavigationRuntimeHost()
+      ..registrationErrors.add(const TerminalHostConnectionClosedException());
+    addTearDown(host.dispose);
+    await _pumpShell(
+      tester,
+      state: _stackedWorkbenchState(),
+      mcpRuntimeHostClient: host,
+    );
+    expect(host.registrationCount, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 5));
+    expect(host.registrationCount, 1);
+  });
+
+  testWidgets('MCP UI unregister waits for in-flight registration on dispose', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final host = _McpNavigationRuntimeHost()..registrationGate = gate;
+    addTearDown(host.dispose);
+    await _pumpShell(
+      tester,
+      state: _stackedWorkbenchState(),
+      mcpRuntimeHostClient: host,
+    );
+    expect(host.registrationCount, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(
+      host.requests.where((r) => r.type == 'uiControl.unregister'),
+      isEmpty,
+    );
+    gate.complete();
+    await tester.pump();
+    expect(
+      host.requests.where((r) => r.type == 'uiControl.unregister'),
+      hasLength(1),
+    );
+  });
+
   testWidgets(
     'MCP open_file defaults to Alera and forwards caret column to the Editor',
     (tester) async {

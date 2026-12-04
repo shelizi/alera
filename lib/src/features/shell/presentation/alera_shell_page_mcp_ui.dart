@@ -10,7 +10,12 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
     _mcpUiSubscription = host.runtimeEvents.listen((event) {
       if (!mounted) return;
       if (event.name == aleraRuntimeHostConnectedEvent) {
-        unawaited(_registerMcpUiWindow());
+        _registerMcpUiWindow();
+        return;
+      }
+      if (event.name == aleraRuntimeHostDisconnectedEvent) {
+        _mcpUiConnectionGeneration++;
+        _scheduleMcpUiRegistrationRetry();
         return;
       }
       if (event.name != 'mcpUiCommand' ||
@@ -23,21 +28,99 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
           .catchError((Object _, StackTrace _) {})
           .then((_) => _handleMcpUiCommand(event.payload));
     });
-    unawaited(_registerMcpUiWindow());
+    _registerMcpUiWindow();
   }
 
-  Future<void> _registerMcpUiWindow() async {
-    if (!mounted) return;
-    try {
-      await ref.read(runtimeHostClientProvider).runtimeRequest(
-        'uiControl.register',
-        <String, Object?>{'windowId': _mcpWindowId},
-      );
-    } catch (_) {
-      // Compatible with older Hosts; this is an opt-in MCP alpha.
-      // No UI tool can succeed without a current registered window.
-      Logger('AleraMcpUi').fine('MCP UI registration is not available.');
+  void _registerMcpUiWindow() {
+    if (!mounted ||
+        _mcpUiSubscription == null ||
+        _mcpUiRegistrationInFlight != null) {
+      return;
     }
+    _mcpUiRegistrationRetry?.cancel();
+    _mcpUiRegistrationRetry = null;
+    final generation = _mcpUiConnectionGeneration;
+    // The initial request can itself emit runtimeHostConnected. Publish the
+    // single-flight guard before starting it, so that event cannot register
+    // the same window twice.
+    _mcpUiRegistrationInFlight = Future<void>.microtask(() async {
+      var retry = false;
+      try {
+        if (!mounted || _mcpUiSubscription == null) return;
+        await _mcpRuntimeHostClient.runtimeRequest(
+          'uiControl.register',
+          <String, Object?>{'windowId': _mcpWindowId},
+        );
+        if (_mcpUiRegistrationFailures > 0) {
+          Logger('AleraMcpUi').info('MCP UI registration recovered.');
+        }
+        _mcpUiRegistrationFailures = 0;
+      } catch (error) {
+        // Transport failures are recoverable; a semantic refusal (including
+        // an older Host without this command) must not cause a retry loop.
+        retry =
+            error is TerminalHostConnectionClosedException ||
+            error is TerminalHostStartupException ||
+            error is TerminalHostRequestTimeoutException ||
+            error is ProcessException ||
+            error is SocketException ||
+            error is TimeoutException;
+        final logger = Logger('AleraMcpUi');
+        if (retry && _mcpUiRegistrationFailures == 0) {
+          logger.warning('MCP UI registration deferred: ${error.runtimeType}');
+        } else {
+          logger.fine('MCP UI registration unavailable: ${error.runtimeType}');
+        }
+      } finally {
+        _mcpUiRegistrationInFlight = null;
+        if (retry || generation != _mcpUiConnectionGeneration) {
+          _scheduleMcpUiRegistrationRetry();
+        }
+      }
+    });
+  }
+
+  void _scheduleMcpUiRegistrationRetry() {
+    if (!mounted ||
+        _mcpUiSubscription == null ||
+        _mcpUiRegistrationRetry != null ||
+        _mcpUiRegistrationInFlight != null) {
+      return;
+    }
+    final seconds = (2 << _mcpUiRegistrationFailures.clamp(0, 4).toInt())
+        .clamp(2, 30)
+        .toInt();
+    _mcpUiRegistrationFailures = (_mcpUiRegistrationFailures + 1)
+        .clamp(0, 5)
+        .toInt();
+    _mcpUiRegistrationRetry = Timer(Duration(seconds: seconds), () {
+      _mcpUiRegistrationRetry = null;
+      _registerMcpUiWindow();
+    });
+  }
+
+  void _stopMcpUiBridge() {
+    _mcpUiRegistrationRetry?.cancel();
+    _mcpUiRegistrationRetry = null;
+    final subscription = _mcpUiSubscription;
+    _mcpUiSubscription = null;
+    if (subscription == null) return;
+    unawaited(subscription.cancel());
+    // The Host may outlive the window. Wait for any pending registration
+    // before unregistering, otherwise a late register can resurrect a
+    // disposed window.
+    unawaited(
+      (_mcpUiRegistrationInFlight ?? Future<void>.value()).then((_) async {
+        try {
+          await _mcpRuntimeHostClient.runtimeRequest(
+            'uiControl.unregister',
+            <String, Object?>{'windowId': _mcpWindowId},
+          );
+        } catch (_) {
+          // A disconnected or unsupported Host has no live window to remove.
+        }
+      }),
+    );
   }
 
   Future<void> _handleMcpUiCommand(Map<String, Object?> command) async {

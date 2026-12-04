@@ -7,6 +7,10 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
   late final RuntimeHostClient _mcpRuntimeHostClient;
   final String _mcpWindowId = const Uuid().v4();
   StreamSubscription<RuntimeHostEvent>? _mcpUiSubscription;
+  Timer? _mcpUiRegistrationRetry;
+  Future<void>? _mcpUiRegistrationInFlight;
+  int _mcpUiRegistrationFailures = 0;
+  int _mcpUiConnectionGeneration = 0;
   Future<void> _mcpUiQueue = Future<void>.value();
 
   @override
@@ -97,17 +101,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
 
   @override
   void dispose() {
-    unawaited(_mcpUiSubscription?.cancel());
-    _mcpUiSubscription = null;
-    // The long-lived Runtime Host may outlive this Flutter window. Explicitly
-    // unregister so subsequent MCP requests cannot target a disposed Shell.
-    unawaited(
-      _mcpRuntimeHostClient
-          .runtimeRequest('uiControl.unregister', <String, Object?>{
-            'windowId': _mcpWindowId,
-          })
-          .then((_) {}, onError: (Object _) {}),
-    );
+    _stopMcpUiBridge();
     WidgetsBinding.instance.removeObserver(this);
     _gitRepositoryMonitor.dispose();
     super.dispose();

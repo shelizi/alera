@@ -1195,10 +1195,61 @@ async fn host_array(
 }
 
 fn host_error(error: anyhow::Error) -> String {
-    // Do not pass raw Host error details to an agent; Host responses can
-    // include filesystem paths and other privileged diagnostics.
-    let _ = error;
-    "Alera runtime host request failed".to_string()
+    // Host errors can contain paths, credentials or other privileged
+    // diagnostics. Classify only exact known messages; never return raw text.
+    let message = error.to_string();
+    let public = match message.as_str() {
+        "MCP UI control requires a live Host-minted Terminal capability."
+        | "MCP Agent control requires an authenticated local Agent CLI." => {
+            "Alera MCP capability is missing or stale (capability_required); open or restart the Agent Terminal in Alera."
+        }
+        "Requested Workbench window is not connected." => {
+            "Alera Workbench window is not connected (ui_not_connected); retry after the window reconnects."
+        }
+        "No unique Workbench window is connected. Specify windowId." => {
+            "Alera has no unique registered Workbench window (ui_window_required); open a Workbench or specify windowId."
+        }
+        "Workbench UI command could not be delivered." => {
+            "Alera could not deliver the UI command (ui_delivery_failed); verify the window connection."
+        }
+        "Workbench UI control queue is full." => {
+            "Alera Workbench UI is busy (ui_busy); retry after pending requests finish."
+        }
+        "UI control request does not exist in this session." => {
+            "Alera UI request is no longer available (ui_request_unavailable)."
+        }
+        "FormatException: MCP Agent messages must target one other live Agent." => {
+            "Alera Agent messages must target one other live Agent (invalid_recipient)."
+        }
+        "Recipient Agent is stopped, missing, or in another workspace."
+        | "Agent is not running in the authorized workspace."
+        | "Agent message is missing or belongs to another caller." => {
+            "Alera Agent target or message is unavailable in the authorized scope (agent_unavailable)."
+        }
+        "Unknown MCP Agent operation." => {
+            "Alera Runtime Host does not support this MCP operation (unsupported_operation); check the Host version."
+        }
+        "runtime host closed the connection" => {
+            "Alera Runtime Host disconnected (host_disconnected); verify the previous operation's result before retrying."
+        }
+        _ => match error.downcast_ref::<std::io::Error>().map(|e| e.kind()) {
+            Some(std::io::ErrorKind::TimedOut) => {
+                "Alera Runtime Host request timed out (host_timeout); verify the previous operation's result before retrying."
+            }
+            Some(
+                std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::NotConnected
+                | std::io::ErrorKind::UnexpectedEof,
+            ) => {
+                "Alera Runtime Host disconnected (host_disconnected); verify the previous operation's result before retrying."
+            }
+            _ => "Alera runtime host request failed",
+        },
+    };
+    public.to_string()
 }
 
 fn matches_query(value: &Value, query: &str, keys: &[&str]) -> bool {
@@ -1563,6 +1614,56 @@ mod tests {
             let path = entry["path"].as_str().unwrap();
             !path.contains("quota") && !path.contains("token") && !path.contains("executable")
         }));
+    }
+
+    #[test]
+    fn host_error_reports_only_allowlisted_mcp_diagnostics() {
+        for (internal, code) in [
+            (
+                "MCP UI control requires a live Host-minted Terminal capability.",
+                "capability_required",
+            ),
+            (
+                "Requested Workbench window is not connected.",
+                "ui_not_connected",
+            ),
+            (
+                "No unique Workbench window is connected. Specify windowId.",
+                "ui_window_required",
+            ),
+            (
+                "Workbench UI command could not be delivered.",
+                "ui_delivery_failed",
+            ),
+            ("Workbench UI control queue is full.", "ui_busy"),
+            (
+                "FormatException: MCP Agent messages must target one other live Agent.",
+                "invalid_recipient",
+            ),
+            (
+                "Recipient Agent is stopped, missing, or in another workspace.",
+                "agent_unavailable",
+            ),
+            ("runtime host closed the connection", "host_disconnected"),
+        ] {
+            let public = host_error(anyhow::anyhow!("{internal}"));
+            assert!(public.contains(code), "{public}");
+        }
+        for internal in [
+            "secret-token in C:/private/runtime",
+            "MCP UI control requires a live Host-minted Terminal capability. secret-token",
+            "database failed",
+        ] {
+            assert_eq!(
+                host_error(anyhow::anyhow!("{internal}")),
+                "Alera runtime host request failed"
+            );
+        }
+        let disconnected = host_error(
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "private socket diagnostic").into(),
+        );
+        assert!(disconnected.contains("host_disconnected"));
+        assert!(!disconnected.contains("private socket diagnostic"));
     }
 
     #[test]
