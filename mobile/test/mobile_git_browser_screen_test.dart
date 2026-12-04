@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
@@ -25,6 +26,7 @@ const _files = [
 
 class _GitClient implements MobileRuntimeClient {
   final historyLimits = <int>[];
+  MobileWorkspaceGitHistory? customHistory;
   final patchRequests = <(String, String?, String, String)>[];
   final pending = <String, Completer<MobileWorkspaceGitRevisionPatch>>{};
   bool deferPatches = false;
@@ -87,6 +89,7 @@ class _GitClient implements MobileRuntimeClient {
     int limit = 60,
   }) async {
     historyLimits.add(limit);
+    if (customHistory case final history?) return history;
     return const MobileWorkspaceGitHistory(
       branch: 'main',
       commits: [
@@ -389,6 +392,78 @@ void main() {
         find.text('Full-file context requested · incomplete patch'),
         findsOneWidget,
       );
+    },
+  );
+  testWidgets(
+    'wide topology stays navigable on a narrow screen and search uses list view',
+    (tester) async {
+      MobileWorkspaceGitCommit commit(String id, List<String> parents) =>
+          MobileWorkspaceGitCommit(
+            id: id,
+            summary: id,
+            message: id,
+            author: 'Test',
+            timestamp: 0,
+            parents: parents,
+          );
+      final client = _GitClient()
+        ..customHistory = MobileWorkspaceGitHistory(
+          branch: 'main',
+          commits: [
+            commit('merge-1', ['merge-2', ...List.generate(7, (i) => 'a$i')]),
+            commit('merge-2', List.generate(8, (i) => 'b$i')),
+            for (var i = 0; i < 7; i++) commit('a$i', []),
+            for (var i = 0; i < 8; i++) commit('b$i', []),
+          ],
+        );
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitHistoryScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          workspaceName: 'Main',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('HEAD graph · 15 lanes'), findsOneWidget);
+      expect(find.byType(MobileGitGraphGutter), findsWidgets);
+      expect(
+        tester
+            .widget<MobileGitGraphGutter>(
+              find.byType(MobileGitGraphGutter).first,
+            )
+            .firstLane,
+        0,
+      );
+      await tester.tap(find.byTooltip('Next graph lanes'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<MobileGitGraphGutter>(
+              find.byType(MobileGitGraphGutter).first,
+            )
+            .firstLane,
+        greaterThan(0),
+      );
+      await tester.enterText(find.byType(TextField), 'merge-2');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Search results use list view to preserve graph topology.'),
+        findsOneWidget,
+      );
+      expect(find.byType(MobileGitGraphGutter), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitGraphGutter), findsWidgets);
+      await tester.tap(find.byTooltip('Show commit list'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitGraphGutter), findsNothing);
+      await tester.tap(find.byTooltip('Show Git Graph'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileGitGraphGutter), findsWidgets);
+      expect(client.historyLimits, [60]);
+      expect(tester.takeException(), isNull);
     },
   );
 }

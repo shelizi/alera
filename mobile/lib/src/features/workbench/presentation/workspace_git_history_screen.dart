@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +41,48 @@ class _WorkspaceGitHistoryScreenState
   int _limit = 60;
   final _search = TextEditingController();
   String? _comparisonBase;
+  bool _showGraph = true;
+  int _firstLane = 0;
+  List<MobileWorkspaceGitCommit>? _graphSource;
+  MobileGitGraphLayout? _graph;
+
+  MobileGitGraphLayout _layout(List<MobileWorkspaceGitCommit> commits) {
+    if (!identical(_graphSource, commits)) {
+      _graphSource = commits;
+      _graph = layoutMobileGitGraph(commits);
+    }
+    return _graph!;
+  }
+
+  Widget _graphTile({
+    required MobileGitGraphRow? row,
+    required int firstLane,
+    required int visibleLanes,
+    required Widget child,
+  }) {
+    if (row == null) return child;
+    final width = MobileGitGraphGutter.laneWidth * visibleLanes;
+    return Stack(
+      key: ValueKey('graph-${row.commitId}'),
+      children: [
+        Padding(
+          padding: EdgeInsets.only(left: width + 8),
+          child: child,
+        ),
+        Positioned(
+          left: 8,
+          width: width,
+          top: 0,
+          bottom: 0,
+          child: MobileGitGraphGutter(
+            row: row,
+            firstLane: firstLane,
+            visibleLanes: visibleLanes,
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   void initState() {
@@ -181,6 +227,13 @@ class _WorkspaceGitHistoryScreenState
         ),
         actions: <Widget>[
           IconButton(
+            tooltip: _showGraph ? 'Show commit list' : 'Show Git Graph',
+            icon: Icon(
+              _showGraph ? Icons.view_list : Icons.account_tree_outlined,
+            ),
+            onPressed: () => setState(() => _showGraph = !_showGraph),
+          ),
+          IconButton(
             tooltip: 'Refresh Git History',
             icon: const Icon(Icons.refresh),
             onPressed: _refresh,
@@ -209,6 +262,28 @@ class _WorkspaceGitHistoryScreenState
               history.commits,
               _search.text,
             );
+            final graph = _layout(history.commits);
+            final searching = _search.text.trim().isNotEmpty;
+            final showGraph =
+                _showGraph &&
+                !searching &&
+                graph.valid &&
+                graph.rows.isNotEmpty;
+            final visibleLanes = math.min(
+              graph.laneCount,
+              math.max(
+                1,
+                (MediaQuery.sizeOf(context).width *
+                        0.30 /
+                        MobileGitGraphGutter.laneWidth)
+                    .floor(),
+              ),
+            );
+            final maxOffset = math.max(0, graph.laneCount - visibleLanes);
+            final firstLane = _firstLane.clamp(0, maxOffset);
+            final graphByCommit = showGraph
+                ? {for (final row in graph.rows) row.commitId: row}
+                : const <String, MobileGitGraphRow>{};
             return RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
@@ -239,6 +314,65 @@ class _WorkspaceGitHistoryScreenState
                         '${commits.length} / ${history.commits.length} loaded commits',
                       ),
                     ),
+                  if (_showGraph && searching)
+                    const Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        'Search results use list view to preserve graph topology.',
+                      ),
+                    )
+                  else if (_showGraph && !graph.valid)
+                    const Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        'Graph unavailable: history is not in topological order.',
+                      ),
+                    )
+                  else if (showGraph)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AleraTokens.space12,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'HEAD graph · ${graph.laneCount} lanes',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          if (maxOffset > 0) ...[
+                            IconButton(
+                              tooltip: 'Previous graph lanes',
+                              icon: const Icon(Icons.chevron_left),
+                              onPressed: firstLane == 0
+                                  ? null
+                                  : () => setState(
+                                      () => _firstLane = math.max(
+                                        0,
+                                        firstLane - visibleLanes,
+                                      ),
+                                    ),
+                            ),
+                            Text(
+                              '${firstLane + 1}-${firstLane + visibleLanes}',
+                            ),
+                            IconButton(
+                              tooltip: 'Next graph lanes',
+                              icon: const Icon(Icons.chevron_right),
+                              onPressed: firstLane == maxOffset
+                                  ? null
+                                  : () => setState(
+                                      () => _firstLane = math.min(
+                                        maxOffset,
+                                        firstLane + visibleLanes,
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   if (canCompare && _comparisonBase != null)
                     ListTile(
                       leading: const Icon(Icons.compare_arrows),
@@ -261,55 +395,69 @@ class _WorkspaceGitHistoryScreenState
                   if (history.commits.isNotEmpty && commits.isEmpty)
                     const ListTile(title: Text('No matching loaded commits')),
                   for (final commit in commits)
-                    ListTile(
-                      key: ValueKey<String>(commit.id),
-                      leading: const Icon(Icons.commit),
-                      title: Text(
-                        commit.summary.isEmpty
-                            ? '(no subject)'
-                            : commit.summary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
-                      ),
-                      isThreeLine: true,
-                      trailing: canCompare
-                          ? PopupMenuButton<_GitHistoryAction>(
-                              tooltip: 'Git commit actions',
-                              onSelected: (action) =>
-                                  _handleHistoryAction(action, commit),
-                              itemBuilder: (_) =>
-                                  <PopupMenuEntry<_GitHistoryAction>>[
-                                    const PopupMenuItem(
-                                      value: _GitHistoryAction.details,
-                                      child: Text('Commit details'),
-                                    ),
-                                    const PopupMenuItem(
-                                      value: _GitHistoryAction.changes,
-                                      child: Text('Changes in this commit'),
-                                    ),
-                                    const PopupMenuItem(
-                                      value: _GitHistoryAction.selectBase,
-                                      child: Text('Select as comparison base'),
-                                    ),
-                                    if (_comparisonBase != null &&
-                                        _comparisonBase != commit.id)
+                    _graphTile(
+                      row: graphByCommit[commit.id],
+                      firstLane: firstLane,
+                      visibleLanes: visibleLanes,
+                      child: ListTile(
+                        key: ValueKey<String>(commit.id),
+                        leading: showGraph ? null : const Icon(Icons.commit),
+                        title: Text(
+                          commit.summary.isEmpty
+                              ? '(no subject)'
+                              : commit.summary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
+                        ),
+                        isThreeLine: true,
+                        trailing: canCompare
+                            ? PopupMenuButton<_GitHistoryAction>(
+                                tooltip: 'Git commit actions',
+                                onSelected: (action) =>
+                                    _handleHistoryAction(action, commit),
+                                itemBuilder: (_) =>
+                                    <PopupMenuEntry<_GitHistoryAction>>[
                                       const PopupMenuItem(
-                                        value:
-                                            _GitHistoryAction.compareWithBase,
+                                        value: _GitHistoryAction.details,
+                                        child: Text('Commit details'),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: _GitHistoryAction.changes,
+                                        child: Text('Changes in this commit'),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: _GitHistoryAction.selectBase,
                                         child: Text(
-                                          'Compare with selected base',
+                                          'Select as comparison base',
                                         ),
                                       ),
-                                  ],
-                            )
-                          : const Icon(Icons.chevron_right),
-                      onTap: () => _showDetails(commit),
-                      onLongPress: canCompare
-                          ? () => setState(() => _comparisonBase = commit.id)
-                          : null,
+                                      if (_comparisonBase != null &&
+                                          _comparisonBase != commit.id)
+                                        const PopupMenuItem(
+                                          value:
+                                              _GitHistoryAction.compareWithBase,
+                                          child: Text(
+                                            'Compare with selected base',
+                                          ),
+                                        ),
+                                    ],
+                              )
+                            : const Icon(Icons.chevron_right),
+                        onTap: () => _showDetails(commit),
+                        onLongPress: canCompare
+                            ? () => setState(() => _comparisonBase = commit.id)
+                            : null,
+                      ),
+                    ),
+                  if (showGraph && graph.continuingLanes > 0)
+                    Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        '${graph.continuingLanes} graph lanes continue beyond loaded history.',
+                      ),
                     ),
                   if (_limit < 100 && history.commits.length >= _limit)
                     ListTile(
