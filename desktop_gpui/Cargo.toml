@@ -38,6 +38,8 @@ default = ["native-ui"]
 native-ui = ["dep:gpui-kit"]
 # Explicit fixture-only access to native input states; no runtime dependencies.
 kit-interaction-smoke = ["native-ui"]
+# Test-only DirectX texture readback; never enabled in shipping builds.
+terminal-visual-smoke = ["kit-interaction-smoke", "dep:gpui-visual-platform"]
 # Opt-in debug acceptance of the complete Workbench using an owned Git fixture.
 workbench-graph-smoke = ["kit-interaction-smoke"]
 # Explicitly opt-in visual QA build only; never enabled by default or
@@ -46,6 +48,7 @@ quota-visual-fixture = []
 
 [dependencies]
 gpui-kit = { version = "=0.9.0", optional = true }
+gpui-visual-platform = { package = "gpui-pre-platform", version = "=0.3.11", optional = true, features = ["test-support"] }
 alera-core = { path = "../rust/alera-core", default-features = false }
 git2 = { version = "0.21.0", default-features = false }
 similar = "=2.7.0"
