@@ -297,8 +297,20 @@ mod tests {
             );
         }
         let sidebar = sidebar_agent_row_source(source);
-        assert!(sidebar.contains("quota_provider_icon(&agent_type, 14.0)"));
-        assert!(sidebar.contains("UiIcon::Terminal, 14.0, MUTED"));
+        let brand = sidebar.find("sidebar_agent_identity_icon(&agent_type, selected)").expect("fixed Agent logo");
+        let status = sidebar.find("agent_run_indicator(state, 10.0)").expect("status indicator");
+        let title = sidebar.find(".child(agent_caption)").expect("agent title");
+        assert!(status < brand && brand < title, "Match Classic status → identity → title order");
+        let artwork = include_str!("native_agent_quota_ui.rs");
+        let identity = artwork.split_once("fn sidebar_agent_identity_icon(").unwrap().1
+            .split_once("fn quota_overview_status(").unwrap().0;
+        assert!(identity.contains("sidebar_agent_descriptor(provider)"));
+        assert!(identity.contains("classic_agent_svg_bytes(brand)"));
+        assert!(identity.contains(".text_color(rgb("));
+        assert!(identity.contains(".flex_shrink_0()"));
+        assert!(identity.contains("quota_provider_icon(brand, size)"));
+        assert!(identity.contains("UiIcon::Terminal"));
+        assert!(identity.contains("UiIcon::Bot"));
         assert!(sidebar.contains("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"));
     }
 

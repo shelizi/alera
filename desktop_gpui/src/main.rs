@@ -17724,7 +17724,7 @@ impl Render for Workbench {
                                                                 let depth = row.depth;
                                                                 let (handle, workspace_id, tab_id, agent_type, visual_state, done_unread, task) =
                                                                     sidebar_agents_by_workspace[&row.entry.path][agent].clone();
-                                                                let provider_name = if agent_type == "terminal" { "Terminal" } else { native_agent_quota_ui::classic_agent_display_name(&agent_type) };
+                                                                let provider_name = native_agent_quota_ui::sidebar_agent_display_name(&agent_type);
                                                                 let duplicate = sidebar_agent_counts.get(&row.entry.path).and_then(|counts| counts.get(&agent_type)).copied().unwrap_or(0) > 1;
                                                                 let agent_caption = if duplicate {
                                                                     format!("{} · {}", provider_name, tab_id.chars().take(6).collect::<String>())
@@ -17761,7 +17761,6 @@ impl Render for Workbench {
                                                                         native_agent_context_ui::build_agent_tooltip(agent_tooltip.clone(), window, cx)
                                                                     })
                                                                     .child(div().w_full().min_w_0().flex().items_center().gap_2()
-                                                                    .child(if agent_type == "terminal" { icon(UiIcon::Terminal, 14.0, MUTED).into_any_element() } else { native_agent_quota_ui::quota_provider_icon(&agent_type, 14.0) })
                                                                     .child(
                                                                         div().w(px(12.0)).h(px(12.0)).flex_shrink_0()
                                                                             .flex().items_center().justify_center()
@@ -17774,6 +17773,7 @@ impl Render for Workbench {
                                                                                     .bg(rgb(MUTED)).into_any_element()
                                                                             }),
                                                                     )
+                                                                    .child(native_agent_quota_ui::sidebar_agent_identity_icon(&agent_type, selected))
                                                                     .child(div().flex_1().min_w_0().flex().flex_col()
                                                                         .child(div().truncate().text_xs()
                                                                             .text_color(rgb(if selected { TEXT } else { MUTED })).child(agent_caption))

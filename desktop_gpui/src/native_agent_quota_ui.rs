@@ -267,6 +267,45 @@ pub(super) fn quota_provider_icon(provider: &str, size: f32) -> gpui::AnyElement
     }
 }
 
+/// Resolve branding from the same descriptor registry as Classic, without
+/// changing the raw Host session identity used by navigation and actions.
+fn sidebar_agent_descriptor(provider: &str) -> Option<&'static alera_core::agent_descriptor::AgentDescriptor> {
+    alera_core::agent_descriptor::agent_descriptor(&provider.trim().to_ascii_lowercase())
+}
+
+pub(super) fn sidebar_agent_display_name(provider: &str) -> &str {
+    if provider.trim().eq_ignore_ascii_case("terminal") || provider.trim().is_empty() {
+        "Terminal"
+    } else {
+        sidebar_agent_descriptor(provider).map(|descriptor| descriptor.display_name)
+            .unwrap_or_else(|| classic_agent_display_name(provider))
+    }
+}
+
+/// Classic shows a separate AgentIdentityIcon between the status indicator
+/// and title. Reserve the icon's entire slot so long summaries, nesting and
+/// narrow sidebars cannot shrink it away. Explicitly tint monochrome SVGs
+/// through Kit's Icon instead of inheriting the default SVG foreground.
+pub(super) fn sidebar_agent_identity_icon(provider: &str, selected: bool) -> gpui::AnyElement {
+    let size = 14.0;
+    let color = if selected { TEXT } else { MUTED };
+    let normalized = provider.trim().to_ascii_lowercase();
+    let brand = sidebar_agent_descriptor(provider).map(|descriptor| descriptor.id)
+        .unwrap_or(normalized.as_str());
+    let artwork = if let Some(svg) = classic_agent_svg_bytes(brand) {
+        gpui_kit::component::Icon::default().data(svg).with_size(px(size))
+            .text_color(rgb(if brand == "claude" { 0xd97757 } else { color }))
+            .into_any_element()
+    } else if matches!(brand, "cursor" | "agy" | "opencode" | "opencode2" | "amp") {
+        quota_provider_icon(brand, size)
+    } else {
+        icon(if brand == "terminal" || brand.is_empty() { UiIcon::Terminal } else { UiIcon::Bot }, size, color)
+            .into_any_element()
+    };
+    div().w(px(size)).h(px(size)).flex_shrink_0()
+        .flex().items_center().justify_center().child(artwork).into_any_element()
+}
+
 fn quota_overview_status(loading: bool, failed: bool, has_entries: bool) -> &'static str {
     if loading {
         "Refreshing from the existing Host…"
@@ -328,6 +367,23 @@ mod quota_ui_tests {
             super::classic_agent_display_name("custom-agent"),
             "custom-agent"
         );
+    }
+
+    #[test]
+    fn sidebar_brand_uses_classic_descriptors_and_never_guesses_from_titles() {
+        use super::{sidebar_agent_descriptor, sidebar_agent_display_name};
+        for descriptor in alera_core::agent_descriptor::AGENT_DESCRIPTORS {
+            let decorated = format!(" {} ", descriptor.id.to_ascii_uppercase());
+            assert_eq!(sidebar_agent_descriptor(&decorated).map(|d| d.id), Some(descriptor.id));
+            assert_eq!(sidebar_agent_display_name(&decorated), descriptor.display_name);
+            assert!(classic_agent_svg_bytes(descriptor.id).is_some()
+                || matches!(descriptor.id, "cursor" | "agy" | "opencode" | "opencode2" | "amp"));
+        }
+        assert_eq!(sidebar_agent_descriptor(" Antigravity ").map(|d| d.id), Some("agy"));
+        assert_eq!(sidebar_agent_display_name("OpenCode2"), "OpenCode 2");
+        assert_eq!(sidebar_agent_display_name(" TERMINAL "), "Terminal");
+        assert!(sidebar_agent_descriptor("claude working on a task").is_none());
+        assert!(sidebar_agent_descriptor("custom-agent").is_none());
     }
 
     #[test]
