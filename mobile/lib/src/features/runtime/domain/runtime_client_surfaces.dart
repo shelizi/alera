@@ -144,6 +144,8 @@ const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
 const String mobileWorkspaceGitHistoryCapability =
     'mobileWorkspaceGitHistoryV1';
+const String mobileWorkspaceGitBranchHistoryCapability =
+    'mobileWorkspaceGitBranchHistoryV1';
 const String mobileWorkspaceGitCompareCapability =
     'mobileWorkspaceGitCompareV1';
 

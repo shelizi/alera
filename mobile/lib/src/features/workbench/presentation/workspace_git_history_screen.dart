@@ -15,7 +15,7 @@ import 'package:logging/logging.dart';
 
 enum _GitHistoryAction { details, changes, selectBase, compareWithBase }
 
-/// Read-only, bounded commit history for the selected runtime worktree HEAD.
+/// Read-only, bounded commit history from HEAD or registered repository branches.
 /// History never exposes arbitrary Git ref lookups or shell commands.
 class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   const WorkspaceGitHistoryScreen({
@@ -39,6 +39,7 @@ class _WorkspaceGitHistoryScreenState
   static final Logger _logger = Logger('WorkspaceGitHistoryScreen');
   late Future<MobileWorkspaceGitHistory> _history;
   int _limit = 60;
+  MobileGitBranchScope _scope = MobileGitBranchScope.head;
   final _search = TextEditingController();
   String? _comparisonBase;
   bool _showGraph = true;
@@ -97,14 +98,26 @@ class _WorkspaceGitHistoryScreenState
   }
 
   Future<MobileWorkspaceGitHistory> _fetch() async {
+    final scope = _scope;
+    final limit = _limit;
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await client.loadWorkspaceGitHistory(
-        widget.workspaceId,
-        limit: _limit,
-      );
+      final result = scope == MobileGitBranchScope.head
+          ? await client.loadWorkspaceGitHistory(
+              widget.workspaceId,
+              limit: limit,
+            )
+          : await client.loadWorkspaceGitBranchHistory(
+              widget.workspaceId,
+              scope: scope,
+              limit: limit,
+            );
+      if (result.branchScope != scope.wireName) {
+        throw StateError('Git history scope changed.');
+      }
+      return result;
     } on Object catch (error, trace) {
       _logger.warning('Could not load mobile Git history', error, trace);
       rethrow;
@@ -119,6 +132,17 @@ class _WorkspaceGitHistoryScreenState
     } on Object {
       // FutureBuilder displays the error and keeps RefreshIndicator usable.
     }
+  }
+
+  void _selectScope(MobileGitBranchScope scope) {
+    if (scope == _scope) return;
+    setState(() {
+      _scope = scope;
+      _comparisonBase = null;
+      _firstLane = 0;
+      _limit = 60;
+      _history = _fetch();
+    });
   }
 
   void _showDetails(MobileWorkspaceGitCommit commit) {
@@ -186,6 +210,7 @@ class _WorkspaceGitHistoryScreenState
           workspaceId: widget.workspaceId,
           baseCommit: base,
           targetCommit: target,
+          includeBranches: _scope != MobileGitBranchScope.head,
         ),
       ),
     );
@@ -213,12 +238,13 @@ class _WorkspaceGitHistoryScreenState
 
   @override
   Widget build(BuildContext context) {
+    final client = ref
+        .watch(hostConnectionControllerProvider(widget.hostId))
+        .value;
+    final supportsBranches = client?.supportsWorkspaceGitBranchHistory == true;
     final canCompare =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceGitCompare ==
-        true;
+        client?.supportsWorkspaceGitCompare == true &&
+        (_scope == MobileGitBranchScope.head || supportsBranches);
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -226,6 +252,20 @@ class _WorkspaceGitHistoryScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          if (supportsBranches)
+            PopupMenuButton<MobileGitBranchScope>(
+              tooltip: 'Git branch scope',
+              icon: const Icon(Icons.account_tree),
+              onSelected: _selectScope,
+              itemBuilder: (_) => [
+                for (final scope in MobileGitBranchScope.values)
+                  CheckedPopupMenuItem(
+                    value: scope,
+                    checked: scope == _scope,
+                    child: Text(scope.label),
+                  ),
+              ],
+            ),
           IconButton(
             tooltip: _showGraph ? 'Show commit list' : 'Show Git Graph',
             icon: Icon(
@@ -244,6 +284,9 @@ class _WorkspaceGitHistoryScreenState
         child: FutureBuilder<MobileWorkspaceGitHistory>(
           future: _history,
           builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
             if (snapshot.hasError) {
               return Center(
                 child: Padding(
@@ -263,6 +306,18 @@ class _WorkspaceGitHistoryScreenState
               _search.text,
             );
             final graph = _layout(history.commits);
+            final refsByCommit = <String, List<MobileWorkspaceGitRef>>{};
+            for (final reference in history.refs) {
+              (refsByCommit[reference.commitId] ??= []).add(reference);
+            }
+            final loadedIds = history.commits
+                .map((commit) => commit.id)
+                .toSet();
+            final unloadedRefs = history.refs
+                .where((reference) => !loadedIds.contains(reference.commitId))
+                .length;
+            final hasMore =
+                history.truncated ?? history.commits.length >= _limit;
             final searching = _search.text.trim().isNotEmpty;
             final showGraph =
                 _showGraph &&
@@ -292,10 +347,21 @@ class _WorkspaceGitHistoryScreenState
                   Padding(
                     padding: AleraTokens.contentPadding,
                     child: Text(
-                      'Branch: ${history.branch} · latest ${history.commits.length} commits',
+                      _scope == MobileGitBranchScope.head
+                          ? 'Branch: ${history.branch} · latest ${history.commits.length} commits'
+                          : '${_scope.label} · ${history.refs.length} refs · ${history.commits.length} commits',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
+                  if (_scope != MobileGitBranchScope.head &&
+                      history.refs.isNotEmpty)
+                    Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        'Branch tips outside loaded history: $unloadedRefs. Remote refs are local snapshots, not fetched live.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AleraTokens.space12,
@@ -337,7 +403,7 @@ class _WorkspaceGitHistoryScreenState
                         children: [
                           Expanded(
                             child: Text(
-                              'HEAD graph · ${graph.laneCount} lanes',
+                              '${_scope == MobileGitBranchScope.head ? 'HEAD' : _scope.label} graph · ${graph.laneCount} lanes',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ),
@@ -402,12 +468,42 @@ class _WorkspaceGitHistoryScreenState
                       child: ListTile(
                         key: ValueKey<String>(commit.id),
                         leading: showGraph ? null : const Icon(Icons.commit),
-                        title: Text(
-                          commit.summary.isEmpty
-                              ? '(no subject)'
-                              : commit.summary,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                        title: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (refsByCommit[commit.id] case final references?)
+                              Tooltip(
+                                message: references
+                                    .map(
+                                      (r) =>
+                                          '${r.remote ? 'Remote' : 'Local'}: ${r.name}',
+                                    )
+                                    .join('\n'),
+                                child: Text(
+                                  references
+                                      .map(
+                                        (r) =>
+                                            '${r.favorite ? '★ ' : ''}${r.name}',
+                                      )
+                                      .join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelMedium
+                                      ?.copyWith(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                      ),
+                                ),
+                              ),
+                            Text(
+                              commit.summary.isEmpty
+                                  ? '(no subject)'
+                                  : commit.summary,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
                         subtitle: Text(
                           '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
@@ -459,7 +555,7 @@ class _WorkspaceGitHistoryScreenState
                         '${graph.continuingLanes} graph lanes continue beyond loaded history.',
                       ),
                     ),
-                  if (_limit < 100 && history.commits.length >= _limit)
+                  if (_limit < 100 && hasMore)
                     ListTile(
                       leading: const Icon(Icons.expand_more),
                       title: const Text('Show up to 100 commits'),
@@ -468,7 +564,7 @@ class _WorkspaceGitHistoryScreenState
                         _refresh();
                       },
                     ),
-                  if (history.commits.length == 100)
+                  if (_limit == 100 && hasMore)
                     const Padding(
                       padding: AleraTokens.contentPadding,
                       child: Text('Showing the latest 100 commits.'),

@@ -852,6 +852,102 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
 }
 
 const MAX_MOBILE_GIT_HISTORY_COMMITS: usize = 100;
+const MAX_MOBILE_GIT_BRANCH_REFS: usize = 512;
+const MAX_MOBILE_GIT_GRAPH_PARENTS: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MobileGitBranchScope {
+    Head,
+    All,
+    Local,
+    Remote,
+    Favorites,
+}
+
+impl MobileGitBranchScope {
+    fn from_payload(payload: &Value) -> HostResult<Self> {
+        match payload.get("branchScope") {
+            None => Ok(Self::Head),
+            Some(Value::String(value)) => match value.as_str() {
+                "head" => Ok(Self::Head),
+                "all" => Ok(Self::All),
+                "local" => Ok(Self::Local),
+                "remote" => Ok(Self::Remote),
+                "favorites" => Ok(Self::Favorites),
+                _ => Err(HostError::format("Unknown Git branch scope.")),
+            },
+            _ => Err(HostError::format("Git branch scope must be a string.")),
+        }
+    }
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::All => "all",
+            Self::Local => "local",
+            Self::Remote => "remote",
+            Self::Favorites => "favorites",
+        }
+    }
+}
+
+struct MobileGitBranchRef {
+    name: String,
+    oid: Oid,
+    remote: bool,
+}
+
+/// Enumerate only direct local/remote-tracking branches of this exact repo.
+/// Never resolve a mobile-provided ref, tag, reflog entry or arbitrary object.
+/// Fail rather than silently discard part of a very wide reference inventory.
+fn mobile_git_branch_refs(repo: &Repository) -> HostResult<Vec<MobileGitBranchRef>> {
+    let mut refs = Vec::new();
+    for kind in [git2::BranchType::Local, git2::BranchType::Remote] {
+        let branches = repo
+            .branches(Some(kind))
+            .map_err(|error| HostError::state(format!("Git branches failed: {error}")))?;
+        for item in branches {
+            let (branch, _) =
+                item.map_err(|error| HostError::state(format!("Git branches failed: {error}")))?;
+            let reference = branch.get();
+            // origin/HEAD is usually a symbolic alias, not another branch.
+            if reference.symbolic_target_bytes().is_some() {
+                continue;
+            }
+            let name = branch
+                .name()
+                .map_err(|error| HostError::state(format!("Git branch name failed: {error}")))?
+                .ok_or_else(|| HostError::state("Git branch name is not Unicode."))?;
+            if name.len() > 1024 {
+                return Err(HostError::state(
+                    "Git branch name is too long for mobile history.",
+                ));
+            }
+            let commit = reference
+                .peel_to_commit()
+                .map_err(|error| HostError::state(format!("Git branch tip failed: {error}")))?;
+            refs.push(MobileGitBranchRef {
+                name: name.to_owned(),
+                oid: commit.id(),
+                remote: kind == git2::BranchType::Remote,
+            });
+            if refs.len() > MAX_MOBILE_GIT_BRANCH_REFS {
+                return Err(HostError::state(
+                    "Git branch inventory exceeds the mobile 512-ref limit.",
+                ));
+            }
+        }
+    }
+    refs.sort_by(|a, b| (a.remote, &a.name).cmp(&(b.remote, &b.name)));
+    Ok(refs)
+}
+
+fn mobile_git_include_branches(payload: &Value) -> HostResult<bool> {
+    match payload.get("includeBranches") {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(HostError::format("includeBranches must be a boolean.")),
+    }
+}
 
 async fn read_mobile_workspace_git_history(
     runtime_store: &RuntimeStore,
@@ -868,24 +964,39 @@ async fn read_mobile_workspace_git_history(
             "Git history limit must be between 1 and 100",
         ));
     }
+    let scope = MobileGitBranchScope::from_payload(payload)?;
+    let favorites: Vec<String> = if scope == MobileGitBranchScope::Favorites {
+        let snapshot = runtime_store
+            .git_favorites_for_workspace(&workspace.path)
+            .await
+            .map_err(|_| {
+                HostError::state("Shared favorites are unavailable for this registered workspace.")
+            })?;
+        serde_json::from_value(snapshot["branches"].clone())
+            .map_err(|_| HostError::state("Invalid shared Git favorites."))?
+    } else {
+        Vec::new()
+    };
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_history(root.canonical_path(), limit)
+        workspace_git_history_scoped(root.canonical_path(), limit, scope, &favorites)
     })
     .await
 }
 
+#[cfg(test)]
 fn workspace_git_history(root: &Path, limit: usize) -> HostResult<Value> {
-    let repo = Repository::open(root)
-        .map_err(|_| HostError::state("Workspace is not a Git repository."))?;
-    let workdir = repo
-        .workdir()
-        .and_then(|directory| dunce::canonicalize(directory).ok())
-        .ok_or_else(|| HostError::state("Git worktree is unavailable."))?;
-    if workdir != root {
-        return Err(HostError::state("Git root is not the selected workspace."));
-    }
+    workspace_git_history_scoped(root, limit, MobileGitBranchScope::Head, &[])
+}
+
+fn workspace_git_history_scoped(
+    root: &Path,
+    limit: usize,
+    scope: MobileGitBranchScope,
+    favorites: &[String],
+) -> HostResult<Value> {
+    let repo = open_mobile_git_repository(root)?;
     let reference = repo
         .head()
         .map_err(|_| HostError::state("Workspace has no Git commits."))?;
@@ -893,26 +1004,89 @@ fn workspace_git_history(root: &Path, limit: usize) -> HostResult<Value> {
     let mut walk = repo
         .revwalk()
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-    walk.push_head()
-        .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    let refs = if scope == MobileGitBranchScope::Head {
+        Vec::new()
+    } else {
+        mobile_git_branch_refs(&repo)?
+    };
+    let selected = refs
+        .iter()
+        .filter(|reference| match scope {
+            MobileGitBranchScope::Head => false,
+            MobileGitBranchScope::All => true,
+            MobileGitBranchScope::Local => !reference.remote,
+            MobileGitBranchScope::Remote => reference.remote,
+            // Classic stores branch shorthand names. A matching local and remote
+            // shorthand is not silently resolved into a different arbitrary ref.
+            MobileGitBranchScope::Favorites => {
+                !reference.remote && favorites.contains(&reference.name)
+            }
+        })
+        .collect::<Vec<_>>();
+    if matches!(
+        scope,
+        MobileGitBranchScope::Head | MobileGitBranchScope::All
+    ) {
+        walk.push_head()
+            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+    }
+    let mut tips = std::collections::HashSet::new();
+    for reference in &selected {
+        if tips.insert(reference.oid) {
+            walk.push(reference.oid)
+                .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        }
+    }
+    let refs_json = selected
+        .iter()
+        .map(|reference| {
+            json!({
+                "name": reference.name, "commitId": reference.oid.to_string(),
+                "remote": reference.remote,
+                "favorite": !reference.remote && favorites.contains(&reference.name),
+            })
+        })
+        .collect::<Vec<_>>();
+    if selected.is_empty()
+        && !matches!(
+            scope,
+            MobileGitBranchScope::Head | MobileGitBranchScope::All
+        )
+    {
+        return Ok(
+            json!({"branch":branch, "branchScope":scope.as_str(), "refs":refs_json,
+            "commits":[], "truncated":false}),
+        );
+    }
     walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
     let mut commits = Vec::new();
-    for id in walk.take(limit) {
+    for id in walk.take(limit + 1) {
         let id = id.map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
         let commit = repo
             .find_commit(id)
             .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
+        if scope != MobileGitBranchScope::Head
+            && commit.parent_count() > MAX_MOBILE_GIT_GRAPH_PARENTS
+        {
+            return Err(HostError::state(
+                "Git merge exceeds the mobile 64-parent topology limit.",
+            ));
+        }
         commits.push(json!({
             "id": id.to_string(),
             "summary": commit.summary().ok().flatten().unwrap_or("").chars().take(240).collect::<String>(),
             "message": commit.message().unwrap_or("").chars().take(8192).collect::<String>(),
             "author": commit.author().name().unwrap_or("").chars().take(180).collect::<String>(),
             "timestamp": commit.time().seconds(),
-            "parents": commit.parent_ids().map(|parent| parent.to_string()).take(8).collect::<Vec<_>>(),
+            "parents": commit.parent_ids().map(|parent| parent.to_string()).take(if scope == MobileGitBranchScope::Head {8} else {MAX_MOBILE_GIT_GRAPH_PARENTS}).collect::<Vec<_>>(),
         }));
     }
-    Ok(json!({"branch": branch, "commits": commits}))
+    let truncated = commits.len() > limit;
+    commits.truncate(limit);
+    Ok(
+        json!({"branch": branch, "commits": commits, "branchScope": scope.as_str(), "refs": refs_json, "truncated": truncated}),
+    )
 }
 
 const MAX_MOBILE_GIT_COMPARE_ITEMS: usize = 200;
@@ -924,13 +1098,15 @@ async fn read_mobile_workspace_git_comparison(
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
+    let include_branches = mobile_git_include_branches(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git commit comparison", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_compare(
+        workspace_git_compare_scoped(
             root.canonical_path(),
             base_commit.as_deref(),
             &target_commit,
+            include_branches,
         )
     })
     .await
@@ -945,15 +1121,17 @@ async fn read_mobile_workspace_git_revision_patch(
     let base_commit = optional_string_key(payload, "baseCommit");
     let relative_path = require_string_key(payload, "relativePath")?;
     let full_context = mobile_git_full_context(payload)?;
+    let include_branches = mobile_git_include_branches(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git revision patch", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_revision_patch_with_context(
+        workspace_git_revision_patch_scoped(
             root.canonical_path(),
             base_commit.as_deref(),
             &target_commit,
             &relative_path,
             full_context,
+            include_branches,
         )
     })
     .await
@@ -975,10 +1153,12 @@ fn open_mobile_git_repository(root: &Path) -> HostResult<Repository> {
 }
 
 /// Never resolve a mobile-supplied branch name, tag or arbitrary Git object.
-/// A valid SHA must identify a commit reachable from this workspace's HEAD.
+/// Only HEAD or explicitly opted-in registered repository branch tips can
+/// authorize a complete commit SHA.
 fn checked_mobile_git_commit<'repo>(
     repo: &'repo Repository,
     raw_sha: &str,
+    branch_tips: &[Oid],
 ) -> HostResult<git2::Commit<'repo>> {
     if raw_sha.len() != 40 || !raw_sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(HostError::format(
@@ -991,9 +1171,10 @@ fn checked_mobile_git_commit<'repo>(
         .head()
         .and_then(|reference| reference.peel_to_commit())
         .map_err(|_| HostError::state("Workspace has no Git HEAD commit."))?;
-    if oid != head.id() && !repo.graph_descendant_of(head.id(), oid).unwrap_or(false) {
+    let reachable = |tip: Oid| tip == oid || repo.graph_descendant_of(tip, oid).unwrap_or(false);
+    if !reachable(head.id()) && !branch_tips.iter().copied().any(reachable) {
         return Err(HostError::state(
-            "Commit is not reachable from the selected workspace HEAD.",
+            "Commit is not reachable from the selected workspace HEAD or authorized branch tips.",
         ));
     }
     repo.find_commit(oid)
@@ -1016,12 +1197,31 @@ fn workspace_git_revision_patch(
     )
 }
 
+#[cfg(test)]
 fn workspace_git_revision_patch_with_context(
     root: &Path,
     base_commit: Option<&str>,
     target_commit: &str,
     relative_path: &str,
     full_context: bool,
+) -> HostResult<Value> {
+    workspace_git_revision_patch_scoped(
+        root,
+        base_commit,
+        target_commit,
+        relative_path,
+        full_context,
+        false,
+    )
+}
+
+fn workspace_git_revision_patch_scoped(
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    relative_path: &str,
+    full_context: bool,
+    include_branches: bool,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
@@ -1033,9 +1233,10 @@ fn workspace_git_revision_patch_with_context(
         return Err(HostError::state("Git revision patch path is invalid."));
     }
     let repo = open_mobile_git_repository(root)?;
-    let target = checked_mobile_git_commit(&repo, target_commit)?;
+    let branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
-        .map(|sha| checked_mobile_git_commit(&repo, sha))
+        .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
     let base_tree = base
         .as_ref()
@@ -1085,18 +1286,46 @@ fn workspace_git_revision_patch_with_context(
         "patch": String::from_utf8_lossy(&patch),
         "truncated": truncated,
         "fullContext": full_context,
+        "includeBranches": include_branches,
     }))
 }
 
+fn mobile_git_authorized_branch_tips(
+    repo: &Repository,
+    include_branches: bool,
+) -> HostResult<Vec<Oid>> {
+    if !include_branches {
+        return Ok(Vec::new());
+    }
+    let mut tips = mobile_git_branch_refs(repo)?
+        .into_iter()
+        .map(|reference| reference.oid)
+        .collect::<Vec<_>>();
+    tips.sort_unstable();
+    tips.dedup();
+    Ok(tips)
+}
+
+#[cfg(test)]
 fn workspace_git_compare(
     root: &Path,
     base_commit: Option<&str>,
     target_commit: &str,
 ) -> HostResult<Value> {
+    workspace_git_compare_scoped(root, base_commit, target_commit, false)
+}
+
+fn workspace_git_compare_scoped(
+    root: &Path,
+    base_commit: Option<&str>,
+    target_commit: &str,
+    include_branches: bool,
+) -> HostResult<Value> {
     let repo = open_mobile_git_repository(root)?;
-    let target = checked_mobile_git_commit(&repo, target_commit)?;
+    let branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
-        .map(|sha| checked_mobile_git_commit(&repo, sha))
+        .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
         .transpose()?;
     let base_tree = base
         .as_ref()
@@ -1144,6 +1373,7 @@ fn workspace_git_compare(
         "targetCommit": target.id().to_string(),
         "items": items,
         "truncated": truncated,
+        "includeBranches": include_branches,
     }))
 }
 
@@ -1532,6 +1762,148 @@ mod tests {
                 "notes.txt"
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn mobile_git_branch_history_and_diff_are_scoped_to_actual_refs() {
+        use super::{
+            MobileGitBranchScope, workspace_git_compare_scoped, workspace_git_history_scoped,
+            workspace_git_revision_patch_scoped,
+        };
+        use serde_json::Value;
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let path = Path::new("notes.txt");
+        let sig = git2::Signature::now("Mobile Test", "mobile@test.invalid").unwrap();
+        let mut index = repo.index().unwrap();
+        let mut make_tree = |content: &str| {
+            std::fs::write(root.join(path), content).unwrap();
+            index.add_path(path).unwrap();
+            index.write().unwrap();
+            repo.find_tree(index.write_tree().unwrap()).unwrap()
+        };
+        let tree = make_tree("base\n");
+        let base = repo
+            .commit(Some("HEAD"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        let parent = repo.find_commit(base).unwrap();
+        let local = repo
+            .commit(None, &sig, &sig, "local", &make_tree("local\n"), &[&parent])
+            .unwrap();
+        let remote = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "remote",
+                &make_tree("remote\n"),
+                &[&parent],
+            )
+            .unwrap();
+        let hidden = repo
+            .commit(None, &sig, &sig, "tag only", &make_tree("tag\n"), &[])
+            .unwrap();
+        repo.reference("refs/heads/feature/local", local, true, "test")
+            .unwrap();
+        repo.reference("refs/remotes/origin/feature/remote", remote, true, "test")
+            .unwrap();
+        repo.reference_symbolic(
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/feature/remote",
+            true,
+            "test",
+        )
+        .unwrap();
+        repo.reference("refs/tags/hidden", hidden, true, "test")
+            .unwrap();
+        let ids = |history: &Value| {
+            history["commits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|commit| commit["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let head = workspace_git_history(&root, 100).unwrap();
+        assert_eq!(ids(&head), vec![base.to_string()]);
+        let all = workspace_git_history_scoped(&root, 100, MobileGitBranchScope::All, &[]).unwrap();
+        let all_ids = ids(&all);
+        assert_eq!(all_ids.len(), 3);
+        assert_eq!(all_ids.last().unwrap(), &base.to_string());
+        assert!(all_ids.contains(&local.to_string()) && all_ids.contains(&remote.to_string()));
+        assert_eq!(all["branchScope"], "all");
+        assert_eq!(all["refs"].as_array().unwrap().len(), 3);
+        assert!(!all["refs"].to_string().contains("origin/HEAD"));
+        assert_eq!(all["truncated"], false);
+        let recent =
+            workspace_git_history_scoped(&root, 1, MobileGitBranchScope::All, &[]).unwrap();
+        assert_eq!(recent["truncated"], true);
+        assert_eq!(ids(&recent).len(), 1);
+        let local_history =
+            workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Local, &[]).unwrap();
+        assert_eq!(
+            ids(&local_history),
+            vec![local.to_string(), base.to_string()]
+        );
+        let remote_history =
+            workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Remote, &[]).unwrap();
+        assert_eq!(
+            ids(&remote_history),
+            vec![remote.to_string(), base.to_string()]
+        );
+        assert_eq!(remote_history["refs"][0]["remote"], true);
+        let favorites = workspace_git_history_scoped(
+            &root,
+            100,
+            MobileGitBranchScope::Favorites,
+            &["feature/local".into(), "missing".into()],
+        )
+        .unwrap();
+        assert_eq!(ids(&favorites), vec![local.to_string(), base.to_string()]);
+        assert_eq!(favorites["refs"][0]["favorite"], true);
+        let empty =
+            workspace_git_history_scoped(&root, 100, MobileGitBranchScope::Favorites, &[]).unwrap();
+        assert!(ids(&empty).is_empty());
+        assert!(
+            workspace_git_compare(&root, Some(&base.to_string()), &remote.to_string()).is_err()
+        );
+        let comparison = workspace_git_compare_scoped(
+            &root,
+            Some(&local.to_string()),
+            &remote.to_string(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(comparison["includeBranches"], true);
+        assert_eq!(comparison["items"][0]["relativePath"], "notes.txt");
+        let patch = workspace_git_revision_patch_scoped(
+            &root,
+            Some(&local.to_string()),
+            &remote.to_string(),
+            "notes.txt",
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(patch["includeBranches"], true);
+        assert!(patch["patch"].as_str().unwrap().contains("+remote"));
+        assert!(workspace_git_compare_scoped(&root, None, &hidden.to_string(), true).is_err());
+        assert!(workspace_git_compare_scoped(&root, None, "refs/tags/hidden", true).is_err());
+        assert!(
+            workspace_git_revision_patch_scoped(
+                &root,
+                None,
+                &hidden.to_string(),
+                "notes.txt",
+                false,
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            MobileGitBranchScope::from_payload(&json!({"branchScope":"refs/heads/main"})).is_err()
         );
     }
 

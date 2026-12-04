@@ -17,12 +17,14 @@ class WorkspaceGitCompareScreen extends ConsumerStatefulWidget {
     required this.workspaceId,
     required this.baseCommit,
     required this.targetCommit,
+    this.includeBranches = false,
   });
 
   final String hostId;
   final String workspaceId;
   final String? baseCommit;
   final String targetCommit;
+  final bool includeBranches;
 
   @override
   ConsumerState<WorkspaceGitCompareScreen> createState() =>
@@ -52,12 +54,19 @@ class _WorkspaceGitCompareScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = await client.compareWorkspaceGitCommits(
-        workspaceId: widget.workspaceId,
-        baseCommit: widget.baseCommit,
-        targetCommit: widget.targetCommit,
-      );
-      if (result.baseCommit != widget.baseCommit ||
+      final result = widget.includeBranches
+          ? await client.compareWorkspaceGitBranchCommits(
+              workspaceId: widget.workspaceId,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+            )
+          : await client.compareWorkspaceGitCommits(
+              workspaceId: widget.workspaceId,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+            );
+      if (result.includeBranches != widget.includeBranches ||
+          result.baseCommit != widget.baseCommit ||
           result.targetCommit.toLowerCase() !=
               widget.targetCommit.toLowerCase()) {
         throw StateError('Git comparison identity changed.');
@@ -182,6 +191,7 @@ class _WorkspaceGitCompareScreenState
                           baseCommit: comparison.baseCommit,
                           targetCommit: comparison.targetCommit,
                           relativePath: file.relativePath,
+                          includeBranches: widget.includeBranches,
                           changedFiles: comparison.items,
                           changedFilesTruncated: comparison.truncated,
                         ),

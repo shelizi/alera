@@ -19,6 +19,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
     required this.baseCommit,
     required this.targetCommit,
     required this.relativePath,
+    this.includeBranches = false,
     this.changedFiles = const [],
     this.changedFilesTruncated = false,
   });
@@ -28,6 +29,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
   final String? baseCommit;
   final String targetCommit;
   final String relativePath;
+  final bool includeBranches;
   final List<MobileWorkspaceGitChangedFile> changedFiles;
   final bool changedFilesTruncated;
 
@@ -75,7 +77,15 @@ class _WorkspaceGitRevisionPatchScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = fullContext
+      final result = widget.includeBranches
+          ? await client.loadWorkspaceGitBranchRevisionPatch(
+              workspaceId: widget.workspaceId,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+              relativePath: path,
+              fullContext: fullContext,
+            )
+          : fullContext
           ? await client.loadWorkspaceGitRevisionFullContext(
               workspaceId: widget.workspaceId,
               baseCommit: widget.baseCommit,
@@ -88,7 +98,8 @@ class _WorkspaceGitRevisionPatchScreenState
               targetCommit: widget.targetCommit,
               relativePath: path,
             );
-      if (result.fullContext != fullContext ||
+      if (result.includeBranches != widget.includeBranches ||
+          result.fullContext != fullContext ||
           result.relativePath != path ||
           result.baseCommit != widget.baseCommit ||
           result.targetCommit.toLowerCase() !=

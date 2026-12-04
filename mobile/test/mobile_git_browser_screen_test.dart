@@ -31,9 +31,104 @@ class _GitClient implements MobileRuntimeClient {
   final pending = <String, Completer<MobileWorkspaceGitRevisionPatch>>{};
   bool deferPatches = false;
   bool fullContextSupported = false;
+  bool branchHistorySupported = false;
+  bool deferBranchHistory = false;
+  final branchScopes = <MobileGitBranchScope>[];
+  final pendingHistories =
+      <MobileGitBranchScope, Completer<MobileWorkspaceGitHistory>>{};
+  final branchComparisons = <(String?, String)>[];
+  final branchPatches = <(String, bool)>[];
   bool truncateFullContext = false;
   final fullRequests = <(String, String?, String?, String)>[];
   int compareCalls = 0;
+
+  @override
+  bool get supportsWorkspaceGitBranchHistory => branchHistorySupported;
+
+  MobileWorkspaceGitHistory scopedHistory(MobileGitBranchScope scope) =>
+      MobileWorkspaceGitHistory(
+        branch: 'main',
+        branchScope: scope.wireName,
+        commits: const [
+          MobileWorkspaceGitCommit(
+            id: _target,
+            summary: 'Branch commit',
+            message: 'Divergent change',
+            author: 'Alice',
+            timestamp: 10,
+            parents: [_base],
+          ),
+          MobileWorkspaceGitCommit(
+            id: _base,
+            summary: 'Common ancestor',
+            message: 'Base',
+            author: 'Bob',
+            timestamp: 1,
+            parents: [],
+          ),
+        ],
+        refs: [
+          MobileWorkspaceGitRef(
+            name: scope == MobileGitBranchScope.remote
+                ? 'origin/topic'
+                : 'feature/topic',
+            commitId: _target,
+            remote: scope == MobileGitBranchScope.remote,
+            favorite: scope == MobileGitBranchScope.favorites,
+          ),
+        ],
+        truncated: false,
+      );
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitBranchHistory(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    int limit = 60,
+  }) async {
+    branchScopes.add(scope);
+    if (deferBranchHistory) {
+      return (pendingHistories[scope] = Completer<MobileWorkspaceGitHistory>())
+          .future;
+    }
+    return scopedHistory(scope);
+  }
+
+  @override
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitBranchCommits({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    branchComparisons.add((baseCommit, targetCommit));
+    return MobileWorkspaceGitComparison(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      items: _files,
+      truncated: false,
+      includeBranches: true,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitBranchRevisionPatch({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    branchPatches.add((relativePath, fullContext));
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      relativePath: relativePath,
+      patch: '@@ -1,2 +1,2 @@\n before\n-old\n+new',
+      truncated: false,
+      includeBranches: true,
+      fullContext: fullContext,
+    );
+  }
 
   @override
   bool get supportsWorkspaceGitCompare => true;
@@ -187,6 +282,102 @@ Future<void> _mount(
 
 void main() {
   testWidgets(
+    'branch scopes and ref labels preserve comparison and full-file context',
+    (tester) async {
+      final client = _GitClient()
+        ..branchHistorySupported = true
+        ..fullContextSupported = true;
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitHistoryScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          workspaceName: 'Main',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Git branch scope'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remote branches'));
+      await tester.pumpAndSettle();
+      expect(find.text('origin/topic'), findsOneWidget);
+      expect(find.text('Remote branches · 1 refs · 2 commits'), findsOneWidget);
+      await tester.tap(find.text('Branch commit'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Changes'));
+      await tester.pumpAndSettle();
+      expect(client.branchComparisons, [(_base, _target)]);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.pumpAndSettle();
+      expect(client.branchPatches, [('src/a.dart', false)]);
+      await tester.tap(find.byTooltip('Show full file'));
+      await tester.pumpAndSettle();
+      expect(client.branchPatches, [
+        ('src/a.dart', false),
+        ('src/a.dart', true),
+      ]);
+      expect(find.text('Full-file context'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Git branch scope'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Favorite branches'));
+      await tester.pumpAndSettle();
+      expect(find.text('★ feature/topic'), findsOneWidget);
+      expect(client.branchScopes, [
+        MobileGitBranchScope.remote,
+        MobileGitBranchScope.favorites,
+      ]);
+    },
+  );
+
+  testWidgets('switching scope hides stale rows and ignores a late response', (
+    tester,
+  ) async {
+    final client = _GitClient()
+      ..branchHistorySupported = true
+      ..deferBranchHistory = true;
+    await _mount(
+      tester,
+      client,
+      const WorkspaceGitHistoryScreen(
+        hostId: 'host',
+        workspaceId: 'ws',
+        workspaceName: 'Main',
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> select(String scope) async {
+      await tester.tap(find.byTooltip('Git branch scope'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<MobileGitBranchScope>, scope),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    await select('Remote branches');
+    expect(find.text('Improve runtime'), findsNothing);
+    await select('Favorite branches');
+    client.pendingHistories[MobileGitBranchScope.favorites]!.complete(
+      client.scopedHistory(MobileGitBranchScope.favorites),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('★ feature/topic'), findsOneWidget);
+    client.pendingHistories[MobileGitBranchScope.remote]!.complete(
+      client.scopedHistory(MobileGitBranchScope.remote),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('origin/topic'), findsNothing);
+    expect(find.text('★ feature/topic'), findsOneWidget);
+  });
+
+  testWidgets(
     'history search is local and keeps loaded commit scope explicit',
     (tester) async {
       final client = _GitClient();
@@ -202,6 +393,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Improve runtime'), findsOneWidget);
       expect(find.text('Update graph'), findsOneWidget);
+      expect(find.byTooltip('Git branch scope'), findsNothing);
       await tester.enterText(find.byType(TextField), 'alice 修復');
       await tester.pumpAndSettle();
       expect(find.text('Improve runtime'), findsOneWidget);

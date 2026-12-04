@@ -184,12 +184,47 @@ class const MobileWorkspaceGitCommit({
   );
 }
 
+enum MobileGitBranchScope {
+  head('head', 'Current HEAD'),
+  all('all', 'All branches'),
+  local('local', 'Local branches'),
+  remote('remote', 'Remote branches'),
+  favorites('favorites', 'Favorite branches');
+
+  MobileGitBranchScope(this.wireName, this.label);
+  final String wireName;
+  final String label;
+}
+
+class const MobileWorkspaceGitRef({
+  required final String name,
+  required final String commitId,
+  required final bool remote,
+  final bool favorite = false,
+}) {
+  factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitRef(
+    name: json.requiredString('name'),
+    commitId: json.requiredString('commitId'),
+    remote: json['remote'] == true,
+    favorite: json['favorite'] == true,
+  );
+}
+
 class const MobileWorkspaceGitHistory({
   required final String branch,
   required final List<MobileWorkspaceGitCommit> commits,
+  final String branchScope = 'head',
+  final List<MobileWorkspaceGitRef> refs = const [],
+  final bool? truncated,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitHistory(
     branch: json['branch'] as String? ?? 'HEAD',
+    branchScope: json['branchScope'] as String? ?? 'head',
+    refs: [
+      for (final item in json['refs'] as List<Object?>? ?? const [])
+        if (item is Map) MobileWorkspaceGitRef.fromJson(asJsonMap(item)),
+    ],
+    truncated: json['truncated'] as bool?,
     commits: <MobileWorkspaceGitCommit>[
       for (final item in json['commits'] as List<Object?>? ?? const <Object?>[])
         if (item is Map) MobileWorkspaceGitCommit.fromJson(asJsonMap(item)),
@@ -216,10 +251,12 @@ class const MobileWorkspaceGitComparison({
   required final String targetCommit,
   required final List<MobileWorkspaceGitChangedFile> items,
   required final bool truncated,
+  final bool includeBranches = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitComparison(
     baseCommit: json.optionalString('baseCommit'),
     targetCommit: json.requiredString('targetCommit'),
+    includeBranches: json['includeBranches'] == true,
     items: <MobileWorkspaceGitChangedFile>[
       for (final item in json['items'] as List<Object?>? ?? const <Object?>[])
         if (item is Map)
@@ -236,6 +273,7 @@ class const MobileWorkspaceGitRevisionPatch({
   required final String patch,
   required final bool truncated,
   final bool fullContext = false,
+  final bool includeBranches = false,
 }) {
   factory fromJson(Map<String, Object?> json) =>
       MobileWorkspaceGitRevisionPatch(
@@ -245,6 +283,7 @@ class const MobileWorkspaceGitRevisionPatch({
         patch: json['patch'] as String? ?? '',
         truncated: json['truncated'] == true,
         fullContext: json['fullContext'] == true,
+        includeBranches: json['includeBranches'] == true,
       );
 }
 
