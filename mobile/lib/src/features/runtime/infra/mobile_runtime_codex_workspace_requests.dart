@@ -2,7 +2,14 @@ part of 'mobile_runtime_client.dart';
 
 const Duration _workspaceQuickOpenIndexTimeout = Duration(minutes: 5);
 
-mixin MobileRuntimeCodexWorkspaceRequests {
+mixin MobileRuntimeCodexWorkspaceRequests
+    implements
+        MobileWorkspaceGitCommitClient,
+        MobileWorkspaceGitSyncClient,
+        MobileWorkspaceGitStashClient,
+        MobileWorkspaceGitStashPreviewClient,
+        MobileWorkspaceGitStashManageClient,
+        MobileWorkspaceGitDiscardClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -204,6 +211,459 @@ mixin MobileRuntimeCodexWorkspaceRequests {
 
   bool get supportsWorkspaceGitStatus =>
       runtimeCapabilities.contains(mobileWorkspaceGitStatusCapability);
+
+  bool get supportsWorkspaceGitBatch =>
+      runtimeCapabilities.contains(mobileWorkspaceGitBatchCapability);
+
+  Future<void> stageWorkspaceFiles({
+    required String workspaceId,
+    required List<String> relativePaths,
+    required bool stage,
+  }) async {
+    if (!supportsWorkspaceGitBatch) {
+      throw UnsupportedError('Update the Host for batch staging.');
+    }
+    if (relativePaths.isEmpty ||
+        relativePaths.length > 200 ||
+        relativePaths.toSet().length != relativePaths.length ||
+        relativePaths.any((path) => path.isEmpty)) {
+      throw ArgumentError('Select distinct changed files.');
+    }
+    final json = await requestMap('mobile.workspaceGit.stageBatch', {
+      'workspaceId': workspaceId,
+      'relativePaths': relativePaths,
+      'stage': stage,
+    }, const Duration(minutes: 2));
+    final acknowledged = json['relativePaths'];
+    if (json['workspaceId'] != workspaceId ||
+        json['staged'] != stage ||
+        acknowledged is! List ||
+        acknowledged.length != relativePaths.length ||
+        Iterable<int>.generate(relativePaths.length)
+            .any((i) => acknowledged[i] != relativePaths[i])) {
+      throw StateError('Host did not confirm the selected batch.');
+    }
+  }
+
+  @override
+  bool get supportsWorkspaceGitStash =>
+      runtimeCapabilities.contains(mobileWorkspaceGitStashCapability);
+
+  @override
+  bool get supportsWorkspaceGitStashPreview =>
+      runtimeCapabilities.contains(mobileWorkspaceGitStashPreviewCapability);
+
+  @override
+  bool get supportsWorkspaceGitStashManage =>
+      supportsWorkspaceGitStash &&
+      runtimeCapabilities.contains(mobileWorkspaceGitStashManageCapability);
+
+  void _requireStashManagement(
+    MobileGitStashState observed,
+    String oid, {
+    required bool pop,
+  }) {
+    if (!supportsWorkspaceGitStashManage) {
+      throw UnsupportedError('Update the Host for stash Pop and Drop.');
+    }
+    if (!observed.canMutate ||
+        (pop && observed.trackedChanges) ||
+        !MobileGitCommitPreview.validOid(oid) ||
+        observed.items.where((item) => item.oid == oid).length != 1) {
+      throw ArgumentError(
+        'Select one unique stash and a valid workspace state.',
+      );
+    }
+  }
+
+  MobileGitStashState _checkedStashManagementState(
+    MobileGitStashState observed,
+    Map<String, Object?> response,
+  ) {
+    final state = MobileGitStashState.fromJson(response);
+    if (state.workspaceId != observed.workspaceId ||
+        state.branch != observed.branch ||
+        state.headOid != observed.headOid) {
+      throw StateError('Host did not confirm the selected workspace.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitStashState> dropWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  ) async {
+    _requireStashManagement(observed, oid, pop: false);
+    final response = await requestMap('mobile.workspaceGit.stashDrop', {
+      ...observed.toExpectedJson(),
+      'stashOid': oid,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    final state = _checkedStashManagementState(observed, response);
+    if (response['removedOid'] != oid ||
+        state.items.any((item) => item.oid == oid)) {
+      throw StateError('Host did not confirm removal of the selected stash.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitStashPopResult> popWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  ) async {
+    _requireStashManagement(observed, oid, pop: true);
+    final response = await requestMap('mobile.workspaceGit.stashPop', {
+      ...observed.toExpectedJson(),
+      'stashOid': oid,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    final state = _checkedStashManagementState(observed, response);
+    final confirmed = response['dropConfirmed'];
+    if (response['appliedOid'] != oid ||
+        confirmed is! bool ||
+        (confirmed &&
+            (response['removedOid'] != oid ||
+                state.items.any((item) => item.oid == oid))) ||
+        (!confirmed && response['removedOid'] != null)) {
+      throw StateError('Host did not confirm the selected stash pop result.');
+    }
+    return MobileGitStashPopResult(state: state, dropConfirmed: confirmed);
+  }
+
+  @override
+  bool get supportsWorkspaceGitDiscard =>
+      runtimeCapabilities.contains(mobileWorkspaceGitDiscardCapability);
+
+  @override
+  Future<MobileGitDiscardReview> reviewWorkspaceGitDiscard(
+    String workspaceId,
+    String relativePath,
+  ) async {
+    if (!supportsWorkspaceGitDiscard) {
+      throw UnsupportedError('Update the Host for discard changes.');
+    }
+    final review = MobileGitDiscardReview.fromJson(
+      await requestMap('mobile.workspaceGit.discardReview', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+      }),
+    );
+    if (review.workspaceId != workspaceId ||
+        review.relativePath != relativePath) {
+      throw StateError('Host did not review the selected file.');
+    }
+    return review;
+  }
+
+  @override
+  Future<void> discardWorkspaceGitChanges(
+    MobileGitDiscardReview observed,
+  ) async {
+    if (!supportsWorkspaceGitDiscard) {
+      throw UnsupportedError('Update the Host for discard changes.');
+    }
+    final result = await requestMap('mobile.workspaceGit.discard', {
+      'workspaceId': observed.workspaceId,
+      'relativePath': observed.relativePath,
+      'expectedToken': observed.token,
+      'confirmed': true,
+    });
+    if (result['workspaceId'] != observed.workspaceId ||
+        result['relativePath'] != observed.relativePath ||
+        result['discarded'] != true) {
+      throw StateError('Host did not confirm the selected discard.');
+    }
+  }
+
+  @override
+  Future<MobileGitStashPreview> previewWorkspaceGitStash(
+    String workspaceId,
+    String oid,
+  ) async {
+    if (!supportsWorkspaceGitStashPreview) {
+      throw UnsupportedError('Update the Host for stash preview.');
+    }
+    if (!MobileGitCommitPreview.validOid(oid)) {
+      throw ArgumentError('Select an exact stash identity.');
+    }
+    final preview = MobileGitStashPreview.fromJson(
+      await requestMap('mobile.workspaceGit.stashPreview', {
+        'workspaceId': workspaceId,
+        'stashOid': oid,
+      }),
+    );
+    if (preview.workspaceId != workspaceId || preview.oid != oid) {
+      throw StateError('Host did not return the selected stash.');
+    }
+    return preview;
+  }
+
+  void _requireStashCapability() {
+    if (!supportsWorkspaceGitStash) {
+      throw UnsupportedError('Update the Host for Git stash.');
+    }
+  }
+
+  @override
+  Future<MobileGitStashState> loadWorkspaceGitStashes(
+    String workspaceId,
+  ) async {
+    _requireStashCapability();
+    final state = MobileGitStashState.fromJson(
+      await requestMap('mobile.workspaceGit.stashList', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (state.workspaceId != workspaceId) {
+      throw StateError('Stash list belongs to a different workspace.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitStashState> saveWorkspaceGitStash(
+    MobileGitStashState observed,
+    String message,
+  ) async {
+    _requireStashCapability();
+    if (!observed.canMutate ||
+        !observed.trackedChanges ||
+        utf8.encode(message).length > 512 ||
+        message.contains(RegExp(r'[\r\n\x00]'))) {
+      throw ArgumentError(
+        'Select tracked changes and a single-line stash description.',
+      );
+    }
+    final json = await requestMap('mobile.workspaceGit.stashSave', {
+      ...observed.toExpectedJson(),
+      'message': message,
+    }, const Duration(minutes: 2));
+    final state = MobileGitStashState.fromJson(json);
+    final oid = json['savedOid'];
+    if (state.workspaceId != observed.workspaceId ||
+        state.branch != observed.branch ||
+        state.headOid != observed.headOid ||
+        oid is! String ||
+        !MobileGitCommitPreview.validOid(oid) ||
+        !state.items.any((item) => item.oid == oid)) {
+      throw StateError('Host did not confirm the saved stash.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitStashState> applyWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  ) async {
+    _requireStashCapability();
+    if (!observed.canMutate ||
+        observed.trackedChanges ||
+        !observed.items.any((item) => item.oid == oid)) {
+      throw ArgumentError(
+        'Select an existing stash and clean tracked working tree.',
+      );
+    }
+    final json = await requestMap('mobile.workspaceGit.stashApply', {
+      ...observed.toExpectedJson(),
+      'stashOid': oid,
+    }, const Duration(minutes: 2));
+    final state = MobileGitStashState.fromJson(json);
+    if (state.workspaceId != observed.workspaceId ||
+        state.branch != observed.branch ||
+        state.headOid != observed.headOid ||
+        json['appliedOid'] != oid) {
+      throw StateError('Host did not confirm the selected stash.');
+    }
+    return state;
+  }
+
+  @override
+  bool get supportsWorkspaceGitSync =>
+      runtimeCapabilities.contains(mobileWorkspaceGitSyncCapability);
+
+  void _requireSyncCapability() {
+    if (!supportsWorkspaceGitSync) {
+      throw UnsupportedError('Update the Host for remote Git synchronization.');
+    }
+  }
+
+  @override
+  Future<MobileGitSyncState> loadWorkspaceGitSyncState(
+    String workspaceId,
+  ) async {
+    _requireSyncCapability();
+    final state = MobileGitSyncState.fromJson(
+      await requestMap('mobile.workspaceGit.syncState', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (state.workspaceId != workspaceId) {
+      throw StateError('Git state belongs to a different workspace.');
+    }
+    return state;
+  }
+
+  @override
+  Future<MobileGitSyncState> syncWorkspaceGit(
+    MobileGitSyncState observed,
+    MobileGitSyncAction action, {
+    required String remote,
+    String? remoteBranch,
+  }) async {
+    _requireSyncCapability();
+    if (!observed.remotes.contains(remote)) {
+      throw ArgumentError('Select a configured remote.');
+    }
+    if (action != .fetch && !observed.canSyncBranch) {
+      throw StateError('Select an active local branch.');
+    }
+    final upstream = observed.upstream;
+    switch (action) {
+      case .fetch:
+        break;
+      case .pull:
+        if (upstream?.remote != remote || !observed.clean) {
+          throw StateError(
+            'Pull requires a clean working tree and configured upstream.',
+          );
+        }
+      case .push:
+        if (remoteBranch == null ||
+            remoteBranch.isEmpty ||
+            (upstream == null
+                ? remoteBranch != observed.branch
+                : !upstream.matches(
+                    MobileGitSyncTarget(remote: remote, branch: remoteBranch),
+                  ))) {
+          throw ArgumentError('Select the exact push destination.');
+        }
+      case .setUpstream:
+        if (!observed.remoteBranches.any(
+          (target) => target.remote == remote && target.branch == remoteBranch,
+        )) {
+          throw ArgumentError('Select a fetched remote-tracking branch.');
+        }
+    }
+    final json = await requestMap('mobile.workspaceGit.sync', {
+      ...observed.toExpectedJson(),
+      'action': action.wireName,
+      'remote': remote,
+      'remoteBranch': ?remoteBranch,
+    }, const Duration(minutes: 5));
+    final state = MobileGitSyncState.fromJson(json);
+    final expectedTarget =
+        action == .setUpstream || (action == .push && upstream == null)
+        ? MobileGitSyncTarget(remote: remote, branch: remoteBranch!)
+        : upstream;
+    if (json['action'] != action.wireName ||
+        state.workspaceId != observed.workspaceId ||
+        state.branch != observed.branch ||
+        (action != .pull && state.headOid != observed.headOid) ||
+        (expectedTarget == null
+            ? state.upstream != null
+            : !expectedTarget.matches(state.upstream))) {
+      throw StateError(
+        'Git synchronization result did not match the selected workspace and branch.',
+      );
+    }
+    return state;
+  }
+
+  @override
+  bool get supportsWorkspaceGitCommit =>
+      runtimeCapabilities.contains(mobileWorkspaceGitCommitCapability);
+
+  void _requireCommitCapability() {
+    if (!supportsWorkspaceGitCommit) {
+      throw UnsupportedError('Update the Host to commit from mobile.');
+    }
+  }
+
+  @override
+  Future<MobileGitCommitPreview> loadWorkspaceGitCommitPreview(
+    String workspaceId,
+  ) async {
+    _requireCommitCapability();
+    final preview = MobileGitCommitPreview.fromJson(
+      await requestMap('mobile.workspaceGit.commitPreview', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (preview.workspaceId != workspaceId) {
+      throw StateError('Host returned the wrong workspace.');
+    }
+    return preview;
+  }
+
+  @override
+  Future<MobileGitStagedPatch> loadWorkspaceGitStagedPatch(
+    MobileGitCommitPreview preview,
+    String path,
+  ) async {
+    _requireCommitCapability();
+    if (!preview.paths.contains(path)) {
+      throw ArgumentError('Select a reviewed staged file.');
+    }
+    final json = await requestMap('mobile.workspaceGit.commitPatch', {
+      ...preview.toExpectedJson(),
+      'relativePath': path,
+    });
+    if (!preview.matchesResponse(json) || json['relativePath'] != path) {
+      throw StateError('Staged patch no longer matches the reviewed tree.');
+    }
+    return MobileGitStagedPatch.fromJson(json);
+  }
+
+  @override
+  Future<String> generateWorkspaceGitCommitMessage(
+    MobileGitCommitPreview preview,
+  ) async {
+    _requireCommitCapability();
+    if (preview.stagedFiles == 0) {
+      throw StateError('Stage at least one file.');
+    }
+    final json = await requestMap(
+      'mobile.workspaceGit.commitMessage',
+      preview.toExpectedJson(),
+      const Duration(minutes: 15),
+    );
+    if (!preview.matchesResponse(json)) {
+      throw StateError('Staged changes changed during AI generation.');
+    }
+    final message = json.requiredString('text').trim();
+    if (message.isEmpty) {
+      throw const FormatException('AI returned an empty commit message.');
+    }
+    return message;
+  }
+
+  @override
+  Future<String> commitWorkspaceGitStaged(
+    MobileGitCommitPreview preview,
+    String message,
+  ) async {
+    _requireCommitCapability();
+    if (preview.stagedFiles == 0 ||
+        message.trim().isEmpty ||
+        utf8.encode(message).length > 65536) {
+      throw ArgumentError(
+        'A reviewed staged tree and commit message are required.',
+      );
+    }
+    final json = await requestMap('mobile.workspaceGit.commit', {
+      ...preview.toExpectedJson(),
+      'message': message.trim(),
+    }, const Duration(minutes: 2));
+    final oid = json.requiredString('commitOid');
+    if (!preview.matchesResponse(json, headKey: 'parentOid') ||
+        !MobileGitCommitPreview.validOid(oid)) {
+      throw StateError('Host did not confirm the exact reviewed commit.');
+    }
+    return oid;
+  }
 
   bool get supportsWorkspaceGitStage =>
       runtimeCapabilities.contains(mobileWorkspaceGitStageCapability);

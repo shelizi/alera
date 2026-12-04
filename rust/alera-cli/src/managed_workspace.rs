@@ -256,9 +256,25 @@ pub async fn create_managed_workspace(
     })
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ObservedWorkspaceBranch {
+    pub expected_project_id: String,
+    pub expected_path: String,
+    pub expected_branch: String,
+}
+
 pub async fn switch_managed_workspace_branch(
     store: &RuntimeStore,
     request: ManagedWorkspaceSwitchBranchRequest,
+) -> Result<Workspace> {
+    switch_observed_managed_workspace_branch(store, request, None).await
+}
+
+pub async fn switch_observed_managed_workspace_branch(
+    store: &RuntimeStore,
+    request: ManagedWorkspaceSwitchBranchRequest,
+    observed: Option<&ObservedWorkspaceBranch>,
 ) -> Result<Workspace> {
     let mut workspace = store
         .find_workspace(&request.id)
@@ -270,6 +286,24 @@ pub async fn switch_managed_workspace_branch(
         .ok_or_else(|| anyhow!("Project not found: {}", workspace.project_id))?;
     if project.kind != ProjectKind::GitRepository {
         bail!("Branch switching requires a Git repository project");
+    }
+    if let Some(observed) = observed {
+        if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some()
+            || workspace.project_id != observed.expected_project_id
+            || workspace.path != observed.expected_path
+            || workspace.branch.as_deref() != Some(observed.expected_branch.as_str())
+            || observed.expected_branch.is_empty()
+        {
+            bail!("Workspace or branch changed. Refresh before switching.");
+        }
+        let repository = git2::Repository::open(&workspace.path)?;
+        let workdir = repository.workdir().ok_or_else(|| anyhow!("Workspace has no Git working tree"))?;
+        if std::fs::canonicalize(workdir)? != std::fs::canonicalize(&workspace.path)? {
+            bail!("Registered workspace no longer matches the Git worktree root");
+        }
+        if core_git::current_branch(&workspace.path)? != observed.expected_branch {
+            bail!("Git HEAD changed outside Alera. Refresh the workspace before switching.");
+        }
     }
     let branch = require_trimmed(&request.branch, "Branch name is required")?;
     if !core_git::is_valid_branch_name(&branch)? {

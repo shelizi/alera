@@ -81,7 +81,7 @@ impl ServerActor {
             None => {}
         }
         let route_policy = request_route_policy(request_type);
-        if matches!(request_type, "mobile.agentHistory.search" | "mobile.agentHistory.preview") {
+        if matches!(request_type, "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate") {
             self.require_auth(client_id)?;
             self.require_request_allowed(client_id, request_type)?;
             self.start_mobile_history_read(client_id, request_id, request_type, payload)?;

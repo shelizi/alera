@@ -18,7 +18,8 @@ pub(super) async fn for_request(
             cascade_tabs: true,
         }
         | RuntimeMutationRequest::RemoveWorkspaceTabs { workspace_id }
-        | RuntimeMutationRequest::SleepWorkspace { workspace_id } => {
+        | RuntimeMutationRequest::SleepWorkspace { workspace_id }
+        | RuntimeMutationRequest::ArchiveWorkspace { workspace_id } => {
             hosted_review_retention::for_workspace(runtime_store, workspace_id).await
         }
         RuntimeMutationRequest::RemoveManagedWorkspace { request } => {

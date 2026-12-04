@@ -15,6 +15,7 @@ pub(super) enum SerializedRuntimeMutation {
     RemoveTab,
     RemoveWorkspaceTabs,
     SleepWorkspace,
+    ArchiveWorkspace,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,6 +176,21 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceFileDiff,
     WorkspaceGitStatus,
     WorkspaceGitStage,
+    WorkspaceGitStageBatch,
+    WorkspaceGitStashList,
+    WorkspaceGitStashPreview,
+    WorkspaceGitDiscardReview,
+    WorkspaceGitDiscard,
+    WorkspaceGitStashSave,
+    WorkspaceGitStashApply,
+    WorkspaceGitStashDrop,
+    WorkspaceGitStashPop,
+    WorkspaceGitCommitPreview,
+    WorkspaceGitCommitPatch,
+    WorkspaceGitCommitMessage,
+    WorkspaceGitCommit,
+    WorkspaceGitSyncState,
+    WorkspaceGitSync,
     WorkspaceGitHistory,
     WorkspaceGitCompare,
     WorkspaceGitRevisionPatch,
@@ -307,11 +323,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspaceTag.setForWorkspace"
         | "mobile.gitFavorites.compareAndSet"
         | "mobile.tab.pin.cas"
-        | "mobile.agentContext.summarize" => MOBILE_CONFLICT,
-        "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" => MOBILE,
-        "agentHistory.mobileAccess.set" => LOCAL,
+        | "mobile.agentContext.summarize"
+        | "mobile.agentHistory.resume" => MOBILE_CONFLICT,
+        "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
 
-        // Private opt-in transcript metadata is never exposed to remote/mobile.
+        // Desktop-local routes remain local; authenticated mobile uses its
+        // dedicated, redacted history projection.
         "agentHistory.search" => local_deferred(DeferredReadRoute::AgentHistorySearch),
         "agentHistory.clear" => local_deferred(DeferredReadRoute::AgentHistoryClear),
         "agentHistory.locateExact" => LOCAL,
@@ -393,6 +410,51 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.stage" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStage),
+        ),
+        "mobile.workspaceGit.stageBatch" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStageBatch),
+        ),
+        "mobile.workspaceGit.stashList" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashList),
+        ),
+        "mobile.workspaceGit.stashPreview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashPreview),
+        ),
+        "mobile.workspaceGit.discardReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitDiscardReview),
+        ),
+        "mobile.workspaceGit.discard" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitDiscard),
+        ),
+        "mobile.workspaceGit.stashSave" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashSave),
+        ),
+        "mobile.workspaceGit.stashApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashApply),
+        ),
+        "mobile.workspaceGit.stashDrop" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashDrop),
+        ),
+        "mobile.workspaceGit.stashPop" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitStashPop),
+        ),
+        "mobile.workspaceGit.commitPreview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCommitPreview),
+        ),
+        "mobile.workspaceGit.commitPatch" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCommitPatch),
+        ),
+        "mobile.workspaceGit.commitMessage" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCommitMessage),
+        ),
+        "mobile.workspaceGit.commit" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitCommit),
+        ),
+        "mobile.workspaceGit.syncState" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitSyncState),
+        ),
+        "mobile.workspaceGit.sync" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitSync),
         ),
         "mobile.workspaceGit.history" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHistory),
@@ -504,6 +566,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
             serialized_local(SerializedRuntimeMutation::RemoveManagedWorkspace)
         }
         "workspace.sleep" => serialized_mobile(SerializedRuntimeMutation::SleepWorkspace),
+        "workspace.archive" => serialized_mobile(SerializedRuntimeMutation::ArchiveWorkspace),
 
         "projectConfig.effective" => mobile_deferred(DeferredReadRoute::ProjectConfigEffective),
         "project.branches.list" => mobile_deferred(DeferredReadRoute::ProjectBranchesList),
@@ -548,6 +611,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         }
         "workspace.switchBranch" => {
             serialized_local(SerializedRuntimeMutation::SwitchWorkspaceBranch)
+        }
+        "mobile.workspace.switchBranch" => {
+            serialized_mobile(SerializedRuntimeMutation::SwitchWorkspaceBranch)
         }
 
         "agentPresence.list"

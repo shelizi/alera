@@ -2,6 +2,10 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
+import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_existing_tabs.dart';
@@ -12,8 +16,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-class const MobileExistingTabsScreen({super.key, required final String hostId})
-    extends ConsumerStatefulWidget {
+class const MobileExistingTabsScreen({
+  super.key,
+  required final String hostId,
+  final MobileHistoryLocation? historyLocation,
+}) extends ConsumerStatefulWidget {
   @override
   ConsumerState<MobileExistingTabsScreen> createState() =>
       _MobileExistingTabsScreenState();
@@ -36,6 +43,35 @@ class _MobileExistingTabsScreenState
     _opening = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
+      final located = widget.historyLocation;
+      if (located != null) {
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (_) => const AleraConfirmDialog(
+            title: 'Open verified saved Tab',
+            message: 'Opening the terminal may resume its stopped provider process. Continue only if you want to open the original saved Tab.',
+            confirmLabel: 'Open Tab',
+          ),
+        );
+        if (!mounted || approved != true) return;
+        final historyClient = await ref.read(
+          workspaceClientProvider(widget.hostId).future,
+        );
+        if (historyClient is! MobileAgentHistoryRecoveryClient) {
+          throw StateError('History recovery unavailable.');
+        }
+        final current =
+            await (historyClient as MobileAgentHistoryRecoveryClient)
+                .locateAgentHistory(located.source);
+        if (!current.found ||
+            current.tabId != located.tabId ||
+            current.sessionId != located.sessionId ||
+            current.conversationId != located.conversationId) {
+          throw StateError(
+            'The verified historical Tab changed. Locate it again.',
+          );
+        }
+      }
       final client = await ref.read(
         terminalClientProvider(widget.hostId).future,
       );
@@ -45,6 +81,12 @@ class _MobileExistingTabsScreenState
         entry,
       );
       if (!mounted) return;
+      if (located != null &&
+          (tab.id != located.tabId ||
+              tab.terminalSessionId != located.sessionId ||
+              tab.contextOwner?.conversationId != located.conversationId)) {
+        throw StateError('The verified Agent activation changed.');
+      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceTabsScreen(
@@ -52,6 +94,7 @@ class _MobileExistingTabsScreenState
             workspace: entry.workspace,
             initialTabId: tab.id,
             initialTerminalSessionId: tab.terminalSessionId,
+            initialAgentConversationId: located?.conversationId,
             selectFallbackTab: false,
           ),
         ),
@@ -96,14 +139,22 @@ class _MobileExistingTabsScreenState
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.all(AleraTokens.space12),
-              child: AleraSearchField(
-                controller: _query,
-                hintText: 'Search title, agent, project, workspace',
-                dense: true,
+            if (widget.historyLocation != null)
+              const Padding(
+                padding: EdgeInsets.all(AleraTokens.space12),
+                child: Text(
+                  'Showing only the verified historical Tab. Opening is a separate action.',
+                ),
               ),
-            ),
+            if (widget.historyLocation == null)
+              Padding(
+                padding: const EdgeInsets.all(AleraTokens.space12),
+                child: AleraSearchField(
+                  controller: _query,
+                  hintText: 'Search title, agent, project, workspace',
+                  dense: true,
+                ),
+              ),
             Expanded(
               child: switch (catalog) {
                 AsyncError(:final error) => AleraEmptyState(
@@ -117,8 +168,20 @@ class _MobileExistingTabsScreenState
                 AsyncData(:final value) => ValueListenableBuilder(
                   valueListenable: _query,
                   builder: (context, text, _) {
+                    final located = widget.historyLocation;
                     final matches = value.entries
-                        .where((entry) => entry.matches(text.text))
+                        .where(
+                          (entry) => located == null
+                              ? entry.matches(text.text)
+                              : located.found &&
+                                    entry.workspace.id ==
+                                        located.source.workspaceId &&
+                                    entry.tab.id == located.tabId &&
+                                    entry.tab.terminalSessionId ==
+                                        located.sessionId &&
+                                    entry.tab.contextOwner?.conversationId ==
+                                        located.conversationId,
+                        )
                         .toList(growable: false);
                     final failed = value.unavailableWorkspaces.length;
                     return Column(

@@ -65,6 +65,8 @@ void main() {
               'mobile.agentHistory.access',
               'mobile.agentHistory.search',
               'mobile.agentHistory.preview',
+              'mobile.agentHistory.locate',
+              'mobile.agentHistory.resume',
             ].contains(type)) {
               return;
             }
@@ -73,17 +75,20 @@ void main() {
               if (type == 'mobile.hello')
                 'runtimeCapabilities': [
                   if (advertised) mobileAgentHistoryCapability,
+                  if (advertised) mobileAgentHistoryGlobalCapability,
+                  if (advertised) mobileAgentHistoryRecoveryCapability,
                 ]
               else if (type == 'mobile.agentHistory.access') ...{
-                'workspaceId': wrongScope ? 'other' : 'ws',
+                'workspaceId': wrongScope
+                    ? 'other'
+                    : (msg['payload'] as Map)['workspaceId'],
                 'deviceId': 'phone',
                 'enabled': true,
-                'expiresAt': DateTime.now()
-                    .add(const Duration(hours: 1))
-                    .toUtc()
-                    .toIso8601String(),
+                'resumeEnabled': true,
+                'expiresAt': null,
+                'authorization': 'pairedDevice',
               } else if (type == 'mobile.agentHistory.search') ...{
-                'workspaceId': 'ws',
+                'workspaceId': (msg['payload'] as Map)['workspaceId'],
                 'readOnly': true,
                 'scanTruncated': true,
                 'items': [
@@ -94,6 +99,20 @@ void main() {
                     'goal': 'Repair runtime',
                   },
                 ],
+              } else if (type == 'mobile.agentHistory.locate' ||
+                  type == 'mobile.agentHistory.resume') ...{
+                'owner': {
+                  ..._source.toJson(),
+                  if (wrongScope) 'accountId': 'b' * 64,
+                },
+                if (type == 'mobile.agentHistory.locate') ...{
+                  'found': true,
+                  'noAgentStarted': true,
+                } else
+                  'confirmed': true,
+                'tabId': 'saved-tab',
+                'sessionId': 'saved-session',
+                'conversationId': 'activation',
               } else ...{
                 'owner': {
                   ..._source.toJson(),
@@ -138,11 +157,35 @@ void main() {
           expect(requests, hasLength(count));
           return;
         }
+        final resume = MobileHistoryResumeRequest.create(_source, 'profile');
+        wrongScope = true;
+        await expectLater(client.locateAgentHistory(_source), throwsStateError);
+        await expectLater(client.resumeAgentHistory(resume), throwsStateError);
+        wrongScope = false;
+        final located = await client.locateAgentHistory(_source);
+        expect(located.tabId, 'saved-tab');
+        expect(located.conversationId, 'activation');
+        expect(requests.last['payload'], _source.toJson());
+        final result = await client.resumeAgentHistory(resume);
+        expect(result.sessionId, 'saved-session');
+        expect(requests.last['payload'], resume.toJson());
+        await client.resumeAgentHistory(resume);
+        expect(requests.last['payload'], resume.toJson());
+        expect(resume.mutationId.length, 36);
         wrongScope = true;
         await expectLater(client.loadHistoryAccess('ws'), throwsStateError);
         wrongScope = false;
         expect((await client.loadHistoryAccess('ws')).usable, true);
         expect(requests.last['payload'], {'workspaceId': 'ws'});
+        final globalAccess = await client.loadHistoryAccess(null);
+        expect(globalAccess.usable, true);
+        expect(globalAccess.expiresAt, isNull);
+        expect(globalAccess.resumeEnabled, true);
+        expect(requests.last['payload'], isEmpty);
+        final global = await client.searchAgentHistory(text: 'repair');
+        expect(global.workspaceId, isNull);
+        expect(global.items.single.source.workspaceId, 'ws');
+        expect(requests.last['payload'], {'text': 'repair', 'maxResults': 100});
         wrongScope = true;
         await expectLater(
           client.searchAgentHistory(
@@ -164,8 +207,7 @@ void main() {
           'workspaceId': 'ws',
           'text': 'repair',
           'provider': 'codex',
-          'consentToIndexUserText': true,
-          'maxResults': 30,
+          'maxResults': 100,
         });
         wrongScope = true;
         await expectLater(
@@ -185,7 +227,6 @@ void main() {
         expect(requests.last['payload'], {
           ..._source.toJson(),
           'before': 100,
-          'consentToReadMessages': true,
           'maxMessages': 30,
         });
       },

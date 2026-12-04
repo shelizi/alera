@@ -26,6 +26,7 @@ import 'package:alera_mobile/src/features/workbench/application/workspace_search
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/create_workspace_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/archived_workspaces_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_section_header.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_actions_sheet.dart';
@@ -38,6 +39,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 enum _ScreenMenuAction {
   agents,
   existingTabs,
+  archivedWorkspaces,
   projects,
   quotas,
   settings,
@@ -96,6 +98,10 @@ class const RuntimeWorkspacesScreen({
               PopupMenuItem<_ScreenMenuAction>(
                 value: .existingTabs,
                 child: Text('Find Existing Tab'),
+              ),
+              PopupMenuItem<_ScreenMenuAction>(
+                value: .archivedWorkspaces,
+                child: Text('Archived Workspaces'),
               ),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .projects,
@@ -229,6 +235,14 @@ class const RuntimeWorkspacesScreen({
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => MobileExistingTabsScreen(hostId: host.id),
+            ),
+          );
+        }
+      case _ScreenMenuAction.archivedWorkspaces:
+        if (context.mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ArchivedWorkspacesScreen(hostId: host.id),
             ),
           );
         }

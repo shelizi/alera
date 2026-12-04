@@ -56,7 +56,7 @@ final class TabsControllerProvider
   }
 }
 
-String _$tabsControllerHash() => r'2c4b763d336d1a7eecb11527af29c4c276002e1d';
+String _$tabsControllerHash() => r'1902241adf3395b330d4425ee849cc488e38b4b0';
 
 /// Tabs of one workspace. The mobile app shows one tab at a time; splits stay
 /// a desktop concept.

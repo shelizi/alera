@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
+import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/chips/alera_chip.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
@@ -11,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/parent_picker_s
 import 'package:alera_mobile/src/features/workbench/presentation/sleep_workspace_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_tags_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_picker.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_browser_screen.dart';
@@ -37,9 +39,11 @@ enum _WorkspaceAction {
   openRepository,
   copyPath,
   openBranch,
+  switchBranch,
   browseFiles,
   sourceControl,
   sleep,
+  archive,
   delete,
 }
 
@@ -164,6 +168,21 @@ Future<void> showWorkspaceActionsSheet(
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.openBranch),
                   ),
+                  if (data.supportsWorkspaceBranchSwitch &&
+                      !workspace.isArchived &&
+                      workspace.branch != null &&
+                      data.projects.any(
+                        (project) =>
+                            project.id == workspace.projectId &&
+                            project.supportsLinkedWorkspaces,
+                      ))
+                    ListTile(
+                      leading: const Icon(Icons.swap_horiz, size: 20),
+                      title: const Text('Switch Branch in Place'),
+                      onTap: () =>
+                          Navigator.of(context)
+                              .pop(_WorkspaceAction.switchBranch),
+                    ),
                   if (data.supportsWorkspaceFiles)
                     ListTile(
                       leading: const Icon(AleraIcons.folderOpen, size: 20),
@@ -186,6 +205,15 @@ Future<void> showWorkspaceActionsSheet(
                     onTap: () =>
                         Navigator.of(context).pop(_WorkspaceAction.sleep),
                   ),
+                  if (!workspace.isMain &&
+                      !workspace.isArchived &&
+                      data.supportsWorkspaceArchive)
+                    ListTile(
+                      leading: const Icon(Icons.archive_outlined, size: 20),
+                      title: const Text('Archive Workspace'),
+                      onTap: () =>
+                          Navigator.of(context).pop(_WorkspaceAction.archive),
+                    ),
                   if (!workspace.isMain)
                     ListTile(
                       leading: Icon(
@@ -305,6 +333,13 @@ Future<void> showWorkspaceActionsSheet(
                 WorkspaceTabsScreen(hostId: hostId, workspace: destination),
           ),
         );
+      case _WorkspaceAction.switchBranch:
+        await showSwitchWorkspaceBranch(
+          context,
+          ref,
+          hostId: hostId,
+          workspace: workspace,
+        );
       case _WorkspaceAction.browseFiles:
         final client = await ref.read(
           hostConnectionControllerProvider(hostId).future,
@@ -356,6 +391,25 @@ Future<void> showWorkspaceActionsSheet(
         );
         if (confirmed) {
           await controller.sleepWorkspace(workspace.id);
+        }
+      case _WorkspaceAction.archive:
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (_) => AleraConfirmDialog(
+            title: 'Archive Workspace?',
+            message:
+                'Close all tabs and terminals in "${workspace.name}" and move it to Archived Workspaces. The workspace, branch, files, tags and section are preserved.',
+            confirmLabel: 'Archive',
+            destructive: true,
+          ),
+        );
+        if (confirmed == true && context.mounted) {
+          await controller.archiveWorkspace(workspace);
+          if (context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('Workspace archived')));
+          }
         }
       case _WorkspaceAction.delete:
         await _confirmAndDelete(context, controller, workspace, data);

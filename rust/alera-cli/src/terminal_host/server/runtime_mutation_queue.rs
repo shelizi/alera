@@ -265,7 +265,8 @@ impl ServerActor {
                     | RuntimeMutationRequest::RemoveProjectWorkspaces { .. }
                     | RuntimeMutationRequest::RemoveTab { .. }
                     | RuntimeMutationRequest::RemoveWorkspaceTabs { .. }
-                    | RuntimeMutationRequest::SleepWorkspace { .. } => {
+                    | RuntimeMutationRequest::SleepWorkspace { .. }
+                    | RuntimeMutationRequest::ArchiveWorkspace { .. } => {
                         let (completion, receiver) = tokio::sync::oneshot::channel();
                         let _ = inbox.send(ServerCommand::PrepareRuntimeMutation {
                             client_id: request.client_id,

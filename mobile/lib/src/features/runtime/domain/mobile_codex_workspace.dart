@@ -376,6 +376,297 @@ class const MobileWorkspaceGitRevisionPatch({
       );
 }
 
+/// Exact, bounded staged-tree review returned by the authenticated Host.
+class const MobileGitCommitPreview({
+  required final String workspaceId,
+  required final String branch,
+  required final String headOid,
+  required final String indexTreeOid,
+  required final int stagedFiles,
+  required final List<String> paths,
+}) {
+  static bool validOid(String value) =>
+      value.length == 40 && !RegExp(r'[^0-9a-f]').hasMatch(value);
+
+  factory fromJson(Map<String, Object?> json) {
+    final workspace = json.requiredString('workspaceId');
+    final branch = json.requiredString('branch');
+    final head = json.requiredString('headOid');
+    final tree = json.requiredString('indexTreeOid');
+    final count = json['stagedFiles'];
+    final raw = json['paths'];
+    if (workspace.isEmpty ||
+        branch.trim().isEmpty ||
+        !validOid(head) ||
+        !validOid(tree) ||
+        count is! int ||
+        count < 0 ||
+        raw is! List ||
+        raw.length > 200 ||
+        raw.length != (count < 200 ? count : 200) ||
+        raw.any((path) => path is! String || path.isEmpty)) {
+      throw const FormatException('Invalid staged commit preview.');
+    }
+    return MobileGitCommitPreview(
+      workspaceId: workspace,
+      branch: branch,
+      headOid: head,
+      indexTreeOid: tree,
+      stagedFiles: count,
+      paths: List.unmodifiable(raw.cast<String>()),
+    );
+  }
+
+  Map<String, Object?> toExpectedJson() => {
+    'workspaceId': workspaceId,
+    'expectedBranch': branch,
+    'expectedHeadOid': headOid,
+    'expectedIndexTreeOid': indexTreeOid,
+  };
+
+  bool matchesResponse(
+    Map<String, Object?> json, {
+    String headKey = 'headOid',
+  }) =>
+      json['workspaceId'] == workspaceId &&
+      json['branch'] == branch &&
+      json[headKey] == headOid &&
+      json['indexTreeOid'] == indexTreeOid;
+
+  bool get hasMorePaths => stagedFiles > paths.length;
+}
+
+class const MobileGitStagedPatch({
+  required final String relativePath,
+  required final String patch,
+  required final bool truncated,
+}) {
+  factory fromJson(Map<String, Object?> json) => MobileGitStagedPatch(
+    relativePath: json.requiredString('relativePath'),
+    patch: json['patch'] as String,
+    truncated: json['truncated'] == true,
+  );
+}
+
+enum MobileGitSyncAction {
+  fetch('fetch'),
+  pull('pull'),
+  push('push'),
+  setUpstream('setUpstream');
+
+  MobileGitSyncAction(this.wireName);
+  final String wireName;
+}
+
+class const MobileGitSyncTarget({
+  required final String remote,
+  required final String branch,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final remote = json.requiredString('remote');
+    final branch = json.requiredString('branch');
+    if (remote.isEmpty || branch.isEmpty) {
+      throw const FormatException('Invalid Git remote target.');
+    }
+    return MobileGitSyncTarget(remote: remote, branch: branch);
+  }
+  String get label => '$remote/$branch';
+  bool matches(MobileGitSyncTarget? other) =>
+      other?.remote == remote && other?.branch == branch;
+}
+
+class const MobileGitSyncState({
+  required final String workspaceId,
+  required final String? branch,
+  required final String? headOid,
+  required final MobileGitSyncTarget? upstream,
+  required final int? ahead,
+  required final int? behind,
+  required final bool clean,
+  required final bool operationInProgress,
+  required final List<String> remotes,
+  required final List<MobileGitSyncTarget> remoteBranches,
+  required final bool remoteBranchesTruncated,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final workspace = json.requiredString('workspaceId');
+    final branch = json.optionalString('branch');
+    final head = json.optionalString('headOid');
+    final rawRemotes = json['remotes'];
+    final rawBranches = json['remoteBranches'];
+    final ahead = json['ahead'];
+    final behind = json['behind'];
+    if (workspace.isEmpty ||
+        (branch != null && branch.isEmpty) ||
+        (head != null && !MobileGitCommitPreview.validOid(head)) ||
+        rawRemotes is! List ||
+        rawRemotes.any((item) => item is! String || item.isEmpty) ||
+        rawBranches is! List ||
+        rawBranches.length > 512 ||
+        (ahead != null && (ahead is! int || ahead < 0)) ||
+        (behind != null && (behind is! int || behind < 0)) ||
+        json['clean'] is! bool ||
+        json['operationInProgress'] is! bool ||
+        json['remoteBranchesTruncated'] is! bool) {
+      throw const FormatException('Invalid Git synchronization state.');
+    }
+    final remotes = List<String>.unmodifiable(rawRemotes.cast<String>());
+    final targets = rawBranches
+        .map((item) => MobileGitSyncTarget.fromJson(asJsonMap(item)))
+        .toList();
+    final upstream = json['upstream'] == null
+        ? null
+        : MobileGitSyncTarget.fromJson(asJsonMap(json['upstream']));
+    if (targets.any((target) => !remotes.contains(target.remote)) ||
+        (upstream != null && !remotes.contains(upstream.remote))) {
+      throw const FormatException('Git target refers to an unknown remote.');
+    }
+    return MobileGitSyncState(
+      workspaceId: workspace,
+      branch: branch,
+      headOid: head,
+      upstream: upstream,
+      ahead: ahead as int?,
+      behind: behind as int?,
+      clean: json['clean'] as bool,
+      operationInProgress: json['operationInProgress'] as bool,
+      remotes: remotes,
+      remoteBranches: List.unmodifiable(targets),
+      remoteBranchesTruncated: json['remoteBranchesTruncated'] as bool,
+    );
+  }
+
+  bool get canSyncBranch =>
+      branch != null && headOid != null && !operationInProgress;
+  Map<String, Object?> toExpectedJson() => {
+    'workspaceId': workspaceId,
+    'expectedBranch': branch,
+    'expectedHeadOid': headOid,
+    'expectedRemote': upstream?.remote,
+    'expectedRemoteBranch': upstream?.branch,
+  };
+}
+
+class const MobileGitStashItem({
+  required final String oid,
+  required final String message,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final oid = json.requiredString('oid');
+    if (!MobileGitCommitPreview.validOid(oid)) {
+      throw const FormatException('Invalid stash identity.');
+    }
+    return MobileGitStashItem(
+      oid: oid,
+      message: json.requiredString('message'),
+    );
+  }
+}
+
+class const MobileGitDiscardReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final token = json.requiredString('token');
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid discard review token.');
+    }
+    return MobileGitDiscardReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      token: token,
+    );
+  }
+}
+
+class const MobileGitStashPreview({
+  required final String workspaceId,
+  required final String oid,
+  required final String stagedPatch,
+  required final String unstagedPatch,
+  required final bool stagedTruncated,
+  required final bool unstagedTruncated,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final workspaceId = json.requiredString('workspaceId');
+    final oid = json.requiredString('oid');
+    final staged = json['stagedPatch'];
+    final unstaged = json['unstagedPatch'];
+    if (!MobileGitCommitPreview.validOid(oid) ||
+        staged is! String ||
+        unstaged is! String ||
+        staged.length > 256 * 1024 ||
+        unstaged.length > 256 * 1024 ||
+        json['stagedTruncated'] is! bool ||
+        json['unstagedTruncated'] is! bool) {
+      throw const FormatException('Invalid stash preview.');
+    }
+    return MobileGitStashPreview(
+      workspaceId: workspaceId,
+      oid: oid,
+      stagedPatch: staged,
+      unstagedPatch: unstaged,
+      stagedTruncated: json['stagedTruncated'] as bool,
+      unstagedTruncated: json['unstagedTruncated'] as bool,
+    );
+  }
+}
+
+/// Pop can apply successfully but fail to confirm removal of the stash.
+class const MobileGitStashPopResult({
+  required final MobileGitStashState state,
+  required final bool dropConfirmed,
+}) {}
+
+class const MobileGitStashState({
+  required final String workspaceId,
+  required final String? branch,
+  required final String? headOid,
+  required final bool trackedChanges,
+  required final bool operationInProgress,
+  required final List<MobileGitStashItem> items,
+  required final bool truncated,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final id = json.requiredString('workspaceId');
+    final branch = json.optionalString('branch');
+    final head = json.optionalString('headOid');
+    final raw = json['items'];
+    if (id.isEmpty ||
+        (head != null && !MobileGitCommitPreview.validOid(head)) ||
+        raw is! List ||
+        raw.length > 100 ||
+        json['trackedChanges'] is! bool ||
+        json['operationInProgress'] is! bool ||
+        json['truncated'] is! bool) {
+      throw const FormatException('Invalid stash state.');
+    }
+    return MobileGitStashState(
+      workspaceId: id,
+      branch: branch,
+      headOid: head,
+      trackedChanges: json['trackedChanges'] as bool,
+      operationInProgress: json['operationInProgress'] as bool,
+      items: List.unmodifiable(
+        raw.map((item) => MobileGitStashItem.fromJson(asJsonMap(item))),
+      ),
+      truncated: json['truncated'] as bool,
+    );
+  }
+  bool get canMutate =>
+      branch != null &&
+      branch!.isNotEmpty &&
+      headOid != null &&
+      !operationInProgress;
+  Map<String, Object?> toExpectedJson() => {
+    'workspaceId': workspaceId,
+    'expectedBranch': branch,
+    'expectedHeadOid': headOid,
+  };
+}
+
 class const MobileWorkspaceGitStatus({
   required final List<MobileWorkspaceGitStatusEntry> items,
   required final bool truncated,

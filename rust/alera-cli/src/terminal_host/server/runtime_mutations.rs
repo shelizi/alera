@@ -3,8 +3,8 @@ use serde_json::{json, Value};
 
 use crate::hosted_review_retention;
 use crate::managed_workspace::{
-    remove_managed_workspace, switch_managed_workspace_branch, validate_managed_workspace_removal,
-    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest,
+    remove_managed_workspace, switch_observed_managed_workspace_branch, validate_managed_workspace_removal,
+    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest, ObservedWorkspaceBranch,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
 
@@ -32,6 +32,7 @@ pub(crate) enum RuntimeMutationRequest {
     },
     SwitchWorkspaceBranch {
         request: ManagedWorkspaceSwitchBranchRequest,
+        observed: Option<ObservedWorkspaceBranch>,
     },
     RemoveTab {
         tab_id: String,
@@ -44,6 +45,9 @@ pub(crate) enum RuntimeMutationRequest {
         workspace_id: String,
     },
     SleepWorkspace {
+        workspace_id: String,
+    },
+    ArchiveWorkspace {
         workspace_id: String,
     },
 }
@@ -105,6 +109,10 @@ pub(super) enum RuntimeMutationEffect {
     },
     WorkspaceSlept {
         workspace_id: String,
+    },
+    WorkspaceArchived {
+        workspace_id: String,
+        changed: bool,
     },
 }
 
@@ -193,9 +201,9 @@ pub(super) async fn run_runtime_mutation(
                     closed_tab_ids: Vec::new(),
                 })
             }
-            RuntimeMutationRequest::SwitchWorkspaceBranch { request } => {
+            RuntimeMutationRequest::SwitchWorkspaceBranch { request, observed } => {
                 let workspace_id = request.id.clone();
-                let workspace = switch_managed_workspace_branch(&runtime_store, request)
+                let workspace = switch_observed_managed_workspace_branch(&runtime_store, request, observed.as_ref())
                     .await
                     .map_err(runtime_store_error)?;
                 let project_id = workspace.project_id.clone();
@@ -356,6 +364,14 @@ pub(super) async fn run_runtime_mutation(
                     closed_tab_ids: Vec::new(),
                 })
             }
+            RuntimeMutationRequest::ArchiveWorkspace { workspace_id } => {
+                let changed = runtime_store.archive_workspace(&workspace_id).await.map_err(runtime_store_error)?;
+                Ok(RuntimeMutationCompletion {
+                    response: json!({"workspaceId": workspace_id, "archived": true}),
+                    effect: RuntimeMutationEffect::WorkspaceArchived { workspace_id, changed },
+                    closed_tab_ids: Vec::new(),
+                })
+            }
             RuntimeMutationRequest::SleepWorkspace { workspace_id } => {
                 runtime_store
                     .sleep_workspace(&workspace_id)
@@ -374,7 +390,12 @@ pub(super) async fn run_runtime_mutation(
         }
     }
     .await;
-    if result.is_ok() || effect_on_error.is_some() {
+    // An already archived replay retains any tabs created since the original
+    // archive, including their hosted-review references.
+    let committed_cleanup = result.as_ref().is_ok_and(|completion| {
+        !matches!(&completion.effect, RuntimeMutationEffect::WorkspaceArchived { changed: false, .. })
+    });
+    if committed_cleanup || effect_on_error.is_some() {
         hosted_review_retention::release(hosted_review_retentions);
     }
     RuntimeMutationOutcome {

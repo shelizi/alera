@@ -24,8 +24,8 @@ class const WorkspaceSummary({
   bool get isMain => kind == 'main';
   bool get hasParent => parentWorkspaceId != null;
 
-  /// Archived workspaces stay registered on the host but the mobile list
-  /// hides them; `status` remains `active` either way.
+  /// Archived workspaces stay registered on the Host and are available in
+  /// the separate archive list; `status` remains `active` either way.
   bool get isArchived => archivedAt != null;
 
   factory fromJson(Map<String, Object?> json) {

@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::managed_workspace::{
-    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest,
+    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest, ObservedWorkspaceBranch,
 };
 use crate::terminal_host::host_error::HostResult;
 
@@ -60,6 +60,9 @@ impl ServerActor {
             SerializedRuntimeMutation::SwitchWorkspaceBranch => {
                 RuntimeMutationRequest::SwitchWorkspaceBranch {
                     request: parse_payload::<ManagedWorkspaceSwitchBranchRequest>(payload)?,
+                    observed: if request_type == "mobile.workspace.switchBranch" {
+                        Some(parse_payload::<ObservedWorkspaceBranch>(payload)?)
+                    } else { None },
                 }
             }
             SerializedRuntimeMutation::RemoveTab => {
@@ -88,6 +91,9 @@ impl ServerActor {
                     workspace_id: require_string_key(payload, "workspaceId")?,
                 }
             }
+            SerializedRuntimeMutation::ArchiveWorkspace => RuntimeMutationRequest::ArchiveWorkspace {
+                workspace_id: require_string_key(payload, "workspaceId")?,
+            },
             SerializedRuntimeMutation::SleepWorkspace => RuntimeMutationRequest::SleepWorkspace {
                 workspace_id: require_string_key(payload, "workspaceId")?,
             },
@@ -126,12 +132,14 @@ mod tests {
                 "workspace.switchBranch",
                 SerializedRuntimeMutation::SwitchWorkspaceBranch,
             ),
+            ("mobile.workspace.switchBranch", SerializedRuntimeMutation::SwitchWorkspaceBranch),
             ("tab.remove", SerializedRuntimeMutation::RemoveTab),
             (
                 "tab.removeForWorkspace",
                 SerializedRuntimeMutation::RemoveWorkspaceTabs,
             ),
             ("workspace.sleep", SerializedRuntimeMutation::SleepWorkspace),
+            ("workspace.archive", SerializedRuntimeMutation::ArchiveWorkspace),
         ];
 
         for (request_type, expected_kind) in expected {

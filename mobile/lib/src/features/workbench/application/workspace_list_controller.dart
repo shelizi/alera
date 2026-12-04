@@ -38,6 +38,8 @@ class const WorkspaceListData({
   final bool supportsPromptFileUpload = false,
   final bool supportsWorkspaceFiles = false,
   final bool supportsWorkspaceGitStatus = false,
+  final bool supportsWorkspaceArchive = false,
+  final bool supportsWorkspaceBranchSwitch = false,
   required final List<WorkspaceTagSummary> tags,
   required final Map<String, DateTime> activity,
   required final bool confirmWorkspaceRemoval,
@@ -99,6 +101,13 @@ class WorkspaceListController extends _$WorkspaceListController {
       supportsWorkspaceGitStatus:
           client is MobileCodexWorkspaceClient &&
           (client as MobileCodexWorkspaceClient).supportsWorkspaceGitStatus,
+      supportsWorkspaceBranchSwitch:
+          client is MobileWorkspaceBranchSwitchClient &&
+          (client as MobileWorkspaceBranchSwitchClient)
+              .supportsWorkspaceBranchSwitch,
+      supportsWorkspaceArchive:
+          client is MobileWorkspaceArchiveClient &&
+          (client as MobileWorkspaceArchiveClient).supportsWorkspaceArchive,
       tags: snapshot.tags,
       activity: snapshot.activity,
       confirmWorkspaceRemoval: snapshot.confirmWorkspaceRemoval,
@@ -251,6 +260,87 @@ class WorkspaceListController extends _$WorkspaceListController {
     final client = await ref.read(workspaceClientProvider(hostId).future);
     await client.renameWorkspace(workspaceId, name);
     _invalidateIfMounted();
+  }
+
+  Future<WorkspaceSummary> switchWorkspaceBranch(
+    WorkspaceSummary observed,
+    String branch,
+  ) async {
+    final keepAlive = ref.keepAlive();
+    try {
+      final client = await ref.read(workspaceClientProvider(hostId).future);
+      if (client is! MobileWorkspaceBranchSwitchClient ||
+          !(client as MobileWorkspaceBranchSwitchClient)
+              .supportsWorkspaceBranchSwitch) {
+        throw UnsupportedError(
+          'Update the Host for in-place branch switching.',
+        );
+      }
+      return await (client as MobileWorkspaceBranchSwitchClient)
+          .switchWorkspaceBranch(observed, branch);
+    } finally {
+      _invalidateIfMounted();
+      keepAlive.close();
+    }
+  }
+
+  Future<void> archiveWorkspace(WorkspaceSummary workspace) async {
+    final keepAlive = ref.keepAlive();
+    try {
+      final client = await ref.read(workspaceClientProvider(hostId).future);
+      if (client is! MobileWorkspaceArchiveClient ||
+          !(client as MobileWorkspaceArchiveClient).supportsWorkspaceArchive) {
+        throw UnsupportedError('Update the Host for workspace archive.');
+      }
+      final latest = (await client.listWorkspaces())
+          .where((item) => item.id == workspace.id)
+          .singleOrNull;
+      if (latest == null ||
+          latest.projectId != workspace.projectId ||
+          latest.isMain ||
+          latest.status != 'active') {
+        throw StateError('Workspace is no longer eligible for archive.');
+      }
+      if (!latest.isArchived) {
+        await (client as MobileWorkspaceArchiveClient).archiveWorkspace(
+          workspace.id,
+        );
+      }
+    } finally {
+      _invalidateIfMounted();
+      keepAlive.close();
+    }
+  }
+
+  Future<WorkspaceSummary> restoreWorkspace(WorkspaceSummary workspace) async {
+    final keepAlive = ref.keepAlive();
+    try {
+      final client = await ref.read(workspaceClientProvider(hostId).future);
+      if (client is! MobileWorkspaceArchiveClient ||
+          !(client as MobileWorkspaceArchiveClient).supportsWorkspaceArchive) {
+        throw UnsupportedError('Update the Host for workspace restore.');
+      }
+      final latest = (await client.listWorkspaces())
+          .where((item) => item.id == workspace.id)
+          .singleOrNull;
+      if (latest == null ||
+          latest.projectId != workspace.projectId ||
+          latest.status != 'active') {
+        throw StateError('Workspace is no longer eligible for restore.');
+      }
+      if (!latest.isArchived) return latest;
+      final restored = await (client as MobileWorkspaceArchiveClient)
+          .restoreWorkspace(workspace.id);
+      if (restored.id != workspace.id ||
+          restored.projectId != workspace.projectId ||
+          restored.isArchived) {
+        throw StateError('Restored workspace identity changed.');
+      }
+      return restored;
+    } finally {
+      _invalidateIfMounted();
+      keepAlive.close();
+    }
   }
 
   Future<void> sleepWorkspace(String workspaceId) async {

@@ -18,6 +18,25 @@ import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dar
 /// Capability advertised by runtimes whose mobile gateway accepts workspace
 /// mutations (pin, link/unlink, create/remove managed, tab removal).
 const String mobileWorkspaceMutationsCapability = 'mobileWorkspaceMutations';
+const String mobileWorkspaceArchiveCapability = 'mobileWorkspaceArchiveV1';
+const String mobileWorkspaceBranchSwitchCapability =
+    'mobileWorkspaceBranchSwitchV1';
+
+abstract interface class MobileWorkspaceBranchSwitchClient {
+  bool get supportsWorkspaceBranchSwitch;
+  Future<WorkspaceSummary> switchWorkspaceBranch(
+    WorkspaceSummary observed,
+    String branch,
+  );
+}
+
+/// Existing mobile authentication; capability only describes protocol support.
+abstract interface class MobileWorkspaceArchiveClient {
+  bool get supportsWorkspaceArchive;
+  Future<void> archiveWorkspace(String workspaceId);
+  Future<WorkspaceSummary> restoreWorkspace(String workspaceId);
+}
+
 const String mobileWorkspaceSidebarParityCapability =
     'mobileWorkspaceSidebarParityV1';
 const String mobileProjectManagementCapability = 'mobileProjectManagementV1';
@@ -42,12 +61,23 @@ const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
 const String mobileAgentContextCapability = 'mobileAgentContextV1';
 const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
+const String mobileAgentHistoryGlobalCapability = 'mobileAgentHistoryGlobalV1';
+const String mobileAgentHistoryRecoveryCapability =
+    'mobileAgentHistoryRecoveryV1';
+
+abstract interface class MobileAgentHistoryRecoveryClient {
+  bool get supportsAgentHistoryRecovery;
+  Future<MobileHistoryLocation> locateAgentHistory(MobileHistorySource source);
+  Future<MobileHistoryLocation> resumeAgentHistory(
+    MobileHistoryResumeRequest request,
+  );
+}
 
 abstract interface class MobileAgentHistoryClient {
   bool get supportsAgentHistory;
-  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId);
+  Future<MobileHistoryAccess> loadHistoryAccess(String? workspaceId);
   Future<MobileHistorySearchResult> searchAgentHistory({
-    required String workspaceId,
+    String? workspaceId,
     required String text,
     String? provider,
   });
@@ -172,6 +202,89 @@ const String mobileCodexWorkspaceFilesCapability =
 const String mobileWorkspaceFileDiffCapability = 'mobileWorkspaceFileDiffV1';
 const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
+const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';
+const String mobileWorkspaceGitSyncCapability = 'mobileWorkspaceGitSyncV1';
+const String mobileWorkspaceGitBatchCapability = 'mobileWorkspaceGitBatchV1';
+const String mobileWorkspaceGitStashCapability = 'mobileWorkspaceGitStashV1';
+const String mobileWorkspaceGitStashPreviewCapability =
+    'mobileWorkspaceGitStashPreviewV1';
+const String mobileWorkspaceGitDiscardCapability =
+    'mobileWorkspaceGitDiscardV1';
+
+abstract interface class MobileWorkspaceGitDiscardClient {
+  bool get supportsWorkspaceGitDiscard;
+  Future<MobileGitDiscardReview> reviewWorkspaceGitDiscard(
+    String workspaceId,
+    String relativePath,
+  );
+  Future<void> discardWorkspaceGitChanges(MobileGitDiscardReview observed);
+}
+
+abstract interface class MobileWorkspaceGitStashPreviewClient {
+  bool get supportsWorkspaceGitStashPreview;
+  Future<MobileGitStashPreview> previewWorkspaceGitStash(
+    String workspaceId,
+    String oid,
+  );
+}
+
+const String mobileWorkspaceGitStashManageCapability =
+    'mobileWorkspaceGitStashManageV1';
+
+abstract interface class MobileWorkspaceGitStashManageClient {
+  bool get supportsWorkspaceGitStashManage;
+  Future<MobileGitStashState> dropWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  );
+  Future<MobileGitStashPopResult> popWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  );
+}
+
+abstract interface class MobileWorkspaceGitStashClient {
+  bool get supportsWorkspaceGitStash;
+  Future<MobileGitStashState> loadWorkspaceGitStashes(String workspaceId);
+  Future<MobileGitStashState> saveWorkspaceGitStash(
+    MobileGitStashState observed,
+    String message,
+  );
+  Future<MobileGitStashState> applyWorkspaceGitStash(
+    MobileGitStashState observed,
+    String oid,
+  );
+}
+
+abstract interface class MobileWorkspaceGitSyncClient {
+  bool get supportsWorkspaceGitSync;
+  Future<MobileGitSyncState> loadWorkspaceGitSyncState(String workspaceId);
+  Future<MobileGitSyncState> syncWorkspaceGit(
+    MobileGitSyncState observed,
+    MobileGitSyncAction action, {
+    required String remote,
+    String? remoteBranch,
+  });
+}
+
+abstract interface class MobileWorkspaceGitCommitClient {
+  bool get supportsWorkspaceGitCommit;
+  Future<MobileGitCommitPreview> loadWorkspaceGitCommitPreview(
+    String workspaceId,
+  );
+  Future<MobileGitStagedPatch> loadWorkspaceGitStagedPatch(
+    MobileGitCommitPreview preview,
+    String path,
+  );
+  Future<String> generateWorkspaceGitCommitMessage(
+    MobileGitCommitPreview preview,
+  );
+  Future<String> commitWorkspaceGitStaged(
+    MobileGitCommitPreview preview,
+    String message,
+  );
+}
+
 const String mobileWorkspaceGitHistoryCapability =
     'mobileWorkspaceGitHistoryV1';
 const String mobileWorkspaceGitBranchHistoryCapability =

@@ -26,6 +26,8 @@ pub const RUNTIME_HOST_WORKSPACE_SECTIONS_CAPABILITY: &str = "workspaceSectionsV
 // create/remove managed, tab removal). Mobile apps feature-check this instead
 // of the strict-equality mobile protocol version.
 pub const RUNTIME_HOST_MOBILE_MUTATIONS_CAPABILITY: &str = "mobileWorkspaceMutations";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_ARCHIVE_CAPABILITY: &str = "mobileWorkspaceArchiveV1";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_BRANCH_SWITCH_CAPABILITY: &str = "mobileWorkspaceBranchSwitchV1";
 pub const RUNTIME_HOST_MOBILE_SIDEBAR_PARITY_CAPABILITY: &str = "mobileWorkspaceSidebarParityV1";
 pub const RUNTIME_HOST_MOBILE_PROJECT_MANAGEMENT_CAPABILITY: &str = "mobileProjectManagementV1";
 pub const RUNTIME_HOST_MOBILE_TAB_RENAME_CAPABILITY: &str = "mobileTabRenameV1";
@@ -62,6 +64,13 @@ pub const RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY: &str = "mobileWorkspaceTex
 pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceTextTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_CAPABILITY: &str = "mobileWorkspaceGitCommitV1";
+pub const RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY: &str = "mobileWorkspaceGitSyncV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY: &str = "mobileWorkspaceGitBatchV1";
+pub const RUNTIME_HOST_MOBILE_GIT_STASH_CAPABILITY: &str = "mobileWorkspaceGitStashV1";
+pub const RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitStashPreviewV1";
+pub const RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitStashManageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY: &str = "mobileWorkspaceGitDiscardV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY: &str =
     "mobileWorkspaceGitBranchHistoryV1";
@@ -74,6 +83,8 @@ pub const RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY: &str = "mobileTabPinV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY: &str = "mobileAgentInterruptV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY: &str = "mobileAgentContextV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_CAPABILITY: &str = "mobileAgentHistoryV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_GLOBAL_CAPABILITY: &str = "mobileAgentHistoryGlobalV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_RECOVERY_CAPABILITY: &str = "mobileAgentHistoryRecoveryV1";
 /// Retained name. Codex chat sessions are gone; older phones still feature-detect this string.
 #[allow(dead_code)]
 pub const RUNTIME_HOST_MOBILE_CODEX_SESSIONS_CAPABILITY: &str = "mobileCodexSessionsV1";

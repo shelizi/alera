@@ -1,12 +1,11 @@
-//! Consent-gated history search. Local search remains local-only; the mobile
-//! projection requires an explicit, expiring Host-local device/workspace grant.
+//! Shared bounded history search. Mobile uses the existing authenticated
+//! full-control connection; no second history-specific grant is required.
 //! This handler owns no PTYs and
 //! accepts no file paths or account roots from the RPC caller.
 use std::path::PathBuf;
 
 use alera_core::global_agent_search::AgentSessionSearchQuery;
-use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
-use chrono::{Duration, Utc};
+use alera_core::runtime::{RuntimeStore, MobileDevicePermission};
 use sha2::{Digest, Sha256};
 use super::{ClientKind, ServerActor};
 use serde_json::{json, Value};
@@ -120,127 +119,108 @@ impl AgentSessionHistoryRequestHandler {
     }
 }
 
-// Private metadata keys are scoped to the paired device and registered worktree.
-// A new token, changed workspace identity, archived workspace or expired grant
-// invalidates authorization. Remote callers cannot write these metadata keys.
+/// Account selectors remain opaque; clients never choose arbitrary file paths.
 pub(super) fn mobile_history_account_key(provider: &str, account: &str) -> String {
     hex::encode(Sha256::digest(serde_json::to_vec(&(provider, account)).expect("serializable account key")))
 }
 
-fn mobile_grant_key(device: &str, workspace: &str) -> String {
-    format!("history.mobileGrantV1.{}", hex::encode(Sha256::digest(
-        serde_json::to_vec(&(device, workspace)).expect("serializable grant key")
-    )))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum MobileHistoryConnection {
+    Paired(String),
+    Relay(String),
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-struct MobileHistoryGrant {
-    identity: String,
-    nonce: String,
-    expires_at: chrono::DateTime<Utc>,
-}
+impl MobileHistoryConnection {
+    // Recheck the ordinary paired-device record, not a history-specific grant.
+    // Relay authorization is owned by the existing authenticated relay session;
+    // the deferred scheduler drops responses when its client disconnects.
+    pub(super) async fn current_identity(&self, store: &RuntimeStore) -> HostResult<String> {
+        match self {
+            Self::Relay(id) => Ok(id.clone()),
+            Self::Paired(id) => {
+                let device = store.find_mobile_device(id).await
+                    .map_err(|_| HostError::state("Paired device unavailable"))?
+                    .filter(|device| device.revoked_at.is_none() && device.permission == MobileDevicePermission::FullControl)
+                    .ok_or_else(|| HostError::unauthorized("Paired device is no longer authorized"))?;
+                Ok(device.token_hash)
+            }
+        }
+    }
 
-async fn mobile_grant_identity(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<String> {
-    let device = store.find_mobile_device(device).await
-        .map_err(|_| HostError::state("Paired device unavailable"))?
-        .filter(|device| device.revoked_at.is_none())
-        .ok_or_else(|| HostError::unauthorized("A directly paired, non-revoked device is required"))?;
-    let workspace = store.find_workspace(workspace).await
-        .map_err(|_| HostError::state("Registered workspace unavailable"))?
-        .filter(|workspace| workspace.status == WorkspaceStatus::Active && workspace.archived_at.is_none()
-            && !workspace.instance_id.is_empty() && !workspace.project_id.is_empty())
-        .ok_or_else(|| HostError::state("An active, registered workspace is required"))?;
-    let identity = json!([device.id, device.token_hash, workspace.id, workspace.project_id, workspace.instance_id, workspace.host_id, workspace.path]);
-    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&identity)
-        .map_err(|_| HostError::state("Grant identity unavailable"))?)))
-}
-
-async fn read_mobile_history_grant(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<Option<MobileHistoryGrant>> {
-    let identity = mobile_grant_identity(store, device, workspace).await?;
-    let stored = store.get_metadata(&mobile_grant_key(device, workspace)).await
-        .map_err(|_| HostError::state("Mobile history authorization unavailable"))?;
-    Ok(stored.and_then(|value| serde_json::from_str::<MobileHistoryGrant>(&value).ok())
-        .filter(|grant| grant.identity == identity && grant.expires_at > Utc::now()))
-}
-
-async fn require_mobile_history_grant(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<MobileHistoryGrant> {
-    read_mobile_history_grant(store, device, workspace).await?
-        .ok_or_else(|| HostError::unauthorized("Enable mobile history access for this device and workspace on the Host first"))
-}
-
-fn required_scope(payload: &Value, key: &str) -> HostResult<String> {
-    optional_scope(payload, key, 256)?.ok_or_else(|| HostError::format(format!("{key} is required")))
+    fn id(&self) -> &str {
+        match self { Self::Paired(id) | Self::Relay(id) => id }
+    }
 }
 
 impl ServerActor {
-    fn mobile_history_device(&self, client_id: u64) -> HostResult<String> {
+    pub(super) fn mobile_history_connection(&self, client_id: u64, verb: &str) -> HostResult<MobileHistoryConnection> {
         self.require_auth(client_id)?;
+        self.require_request_allowed(client_id, verb)?;
         let client = self.clients.get(&client_id).ok_or_else(|| HostError::unauthorized("Device disconnected"))?;
-        if client.kind != ClientKind::Mobile || client.relay_client_id.is_some() {
-            return Err(HostError::unauthorized("History access requires a directly paired device (LAN or VPN)"));
+        if client.kind != ClientKind::Mobile {
+            return Err(HostError::unauthorized("Mobile history requires an authenticated mobile connection"));
         }
-        client.mobile_device_id.clone().filter(|id| !id.is_empty() && id.len() <= 256)
-            .ok_or_else(|| HostError::unauthorized("Paired device identity unavailable"))
-    }
-
-    pub(super) async fn set_mobile_history_access(&self, payload: &Value) -> HostResult<Value> {
-        let device = required_scope(payload, "deviceId")?;
-        let workspace = required_scope(payload, "workspaceId")?;
-        let key = mobile_grant_key(&device, &workspace);
-        if let Some(enabled) = payload.get("enabled") {
-            let enabled = enabled.as_bool().ok_or_else(|| HostError::format("enabled must be boolean"))?;
-            let value = if enabled {
-                let grant = MobileHistoryGrant {
-                    identity: mobile_grant_identity(&self.runtime_store, &device, &workspace).await?,
-                    nonce: uuid::Uuid::new_v4().to_string(),
-                    expires_at: Utc::now() + Duration::hours(24),
-                };
-                serde_json::to_string(&grant).map_err(|_| HostError::state("Could not encode history authorization"))?
-            } else { String::new() };
-            self.runtime_store.set_metadata(&key, &value).await
-                .map_err(|_| HostError::state("Could not save mobile history authorization"))?;
-            if !enabled { return Ok(json!({"enabled":false,"deviceId":device,"workspaceId":workspace})); }
+        let id = client.mobile_device_id.as_ref().filter(|id| !id.is_empty())
+            .ok_or_else(|| HostError::unauthorized("Mobile identity unavailable"))?;
+        if let Some(relay) = &client.relay_client_id {
+            if relay != id { return Err(HostError::unauthorized("Relay identity changed")); }
+            Ok(MobileHistoryConnection::Relay(id.clone()))
+        } else {
+            Ok(MobileHistoryConnection::Paired(id.clone()))
         }
-        mobile_history_access(&self.runtime_store, &device, &workspace).await
     }
 
     pub(super) async fn mobile_history_access(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
-        let device = self.mobile_history_device(client_id)?;
-        let workspace = required_scope(payload, "workspaceId")?;
-        mobile_history_access(&self.runtime_store, &device, &workspace).await
+        let connection = self.mobile_history_connection(client_id, "mobile.agentHistory.access")?;
+        connection.current_identity(&self.runtime_store).await?;
+        Ok(json!({"enabled":true,"deviceId":connection.id(),
+            "workspaceId":optional_scope(payload,"workspaceId",256)?,
+            "resumeEnabled":true,"expiresAt":null,"authorization":"pairedDevice"}))
     }
 
     pub(super) fn start_mobile_history_read(&self, client_id: u64, request_id: i64, verb: &str, payload: &Value) -> HostResult<()> {
-        let device = self.mobile_history_device(client_id)?;
+        let connection = self.mobile_history_connection(client_id, verb)?;
         let store = self.runtime_store.clone();
         let handler = AgentSessionHistoryRequestHandler::new(store.clone(), self.runtime_dir.clone(), self.history_search_state.clone());
-        let workspace = required_scope(payload, "workspaceId")?;
         let payload = payload.clone();
         let preview = verb == "mobile.agentHistory.preview";
+        let locate = verb == "mobile.agentHistory.locate";
         self.start_deferred_request(client_id, request_id, verb, async move {
-            let grant = require_mobile_history_grant(&store, &device, &workspace).await?;
+            let identity = connection.current_identity(&store).await?;
             let result = if preview {
                 super::agent_history_resume::preview_mobile_history(&store, &payload).await?
+            } else if locate {
+                super::agent_history_resume::locate_mobile_history(&store, &payload).await?
             } else {
-                if payload.get("accountId").is_some() || payload.get("projectId").is_some() {
-                    return Err(HostError::format("Mobile search accepts only a workspace and provider filter"));
+                let mut search = payload.clone();
+                // Local history retains its explicit indexing consent.
+                // Invoking mobile search on an authenticated connection is the
+                // user's opt-in; never require a separate per-search grant.
+                search["consentToIndexUserText"] = json!(true);
+                if let Some(account) = optional_scope(&search, "accountId", 64)? {
+                    let provider = optional_scope(&search, "provider", 32)?;
+                    let settings = store.agent_quota_settings().await
+                        .map_err(|_| HostError::state("History account unavailable"))?;
+                    let roots = search_roots(&settings).await;
+                    let mut matches = roots.iter().filter(|root| provider.as_ref().is_none_or(|p| p == &root.provider) &&
+                        mobile_history_account_key(&root.provider, &root.account_id) == account);
+                    let root = matches.next().ok_or_else(|| HostError::state("History account unavailable"))?;
+                    if matches.next().is_some() { return Err(HostError::state("History account is ambiguous")); }
+                    search["provider"] = json!(root.provider);
+                    search["accountId"] = json!(root.account_id);
                 }
-                let query = parse_history_search_query(&payload)?;
-                if query.workspace_id.as_deref() != Some(workspace.as_str()) {
-                    return Err(HostError::format("Exact workspace scope is required"));
-                }
-                let value = handler.search(&payload).await?;
-                // The shared index already checks registered native provenance.
-                // Return only bounded, scoped, previewable source identities.
+                let query = parse_history_search_query(&search)?;
+                let value = handler.search(&search).await?;
                 let hits = value["hits"].as_array().ok_or_else(|| HostError::state("Invalid history result"))?;
                 let items = hits.iter().filter_map(|hit| {
                     let session = &hit["session"];
-                    if session["workspaceId"].as_str() != Some(workspace.as_str()) { return None; }
+                    let workspace = session["workspaceId"].as_str()?;
+                    let project = session["projectId"].as_str()?;
+                    if query.workspace_id.as_deref().is_some_and(|id| id != workspace)
+                        || query.project_id.as_deref().is_some_and(|id| id != project) { return None; }
                     let provider = session["provider"].as_str()?;
                     let account = session["providerAccountId"].as_str()?;
                     let native = session["providerSessionId"].as_str()?;
-                    let project = session["projectId"].as_str()?;
                     if !matches!(provider, "claude" | "codex") || account.is_empty()
                         || uuid::Uuid::parse_str(native).ok().is_none_or(|id| id.to_string() != native) { return None; }
                     Some(json!({"workspaceId":workspace,"projectId":project,
@@ -248,22 +228,14 @@ impl ServerActor {
                         "title":session["title"],"goal":session["goal"],"updatedAtMs":session["updatedAtMs"],
                         "matchField":hit["matchField"]}))
                 }).collect::<Vec<_>>();
-                json!({"workspaceId":workspace,"items":items,"scanTruncated":value["scanTruncated"],"readOnly":true})
+                json!({"workspaceId":query.workspace_id,"items":items,"scanTruncated":value["scanTruncated"],"readOnly":true})
             };
-            // A revocation or replacement during a deferred read invalidates
-            // that result, including a request that waited behind the FTS lock.
-            if require_mobile_history_grant(&store, &device, &workspace).await? != grant {
-                return Err(HostError::unauthorized("Mobile history authorization changed"));
+            if connection.current_identity(&store).await? != identity {
+                return Err(HostError::unauthorized("Paired device authorization changed"));
             }
             Ok(result)
         })
     }
-}
-
-async fn mobile_history_access(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<Value> {
-    let grant = read_mobile_history_grant(store, device, workspace).await?;
-    Ok(json!({"enabled":grant.is_some(),"deviceId":device,"workspaceId":workspace,
-        "expiresAt":grant.map(|value| value.expires_at)}))
 }
 
 fn optional_scope(payload: &Value, key: &str, max: usize) -> HostResult<Option<String>> {
@@ -326,8 +298,8 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn mobile_history_grant_is_scoped_expiring_and_revocable() {
-        use alera_core::runtime::{MobileDevice, MobileDevicePermission, Project, ProjectKind, Workspace, WorkspaceKind};
+    async fn mobile_history_uses_existing_pairing_and_relay_without_grants() {
+        use alera_core::runtime::{MobileDevice, MobileDevicePermission};
         use crate::terminal_host::client::ClientHandle;
         use super::super::actor_test_harness::{mobile_client, local_client, test_actor};
         use std::collections::HashMap;
@@ -336,56 +308,32 @@ mod tests {
         let (phone_handle, _phone_rx) = ClientHandle::test_channels();
         let (other_handle, _other_rx) = ClientHandle::test_channels();
         let (relay_handle, _relay_rx) = ClientHandle::test_channels();
-        let mut relay = mobile_client(relay_handle, "phone");
+        let mut relay = mobile_client(relay_handle, "relay");
         relay.relay_client_id = Some("relay".into());
-        let actor = test_actor(&dir, HashMap::from([(1, local_client(local_handle)), (2, mobile_client(phone_handle, "phone")), (3, mobile_client(other_handle, "other")), (4, relay)]), HashMap::new()).await;
+        let actor = test_actor(&dir, HashMap::from([(1, local_client(local_handle)),
+            (2, mobile_client(phone_handle, "phone")), (3, mobile_client(other_handle, "other")), (4, relay)]), HashMap::new()).await;
         let store = &actor.runtime_store;
-        let now = Utc::now();
-        for id in ["phone", "other"] {
-            store.upsert_mobile_device(MobileDevice {
-                id:id.into(), display_name:id.into(), token_hash:format!("token-{id}"),
-                public_key_b64:None, permission:MobileDevicePermission::FullControl, paired_at:now,
-                last_seen_at:None, revoked_at:None,
-            }).await.unwrap();
-        }
-        store.upsert_project(Project {
-            id:"project".into(),name:"Project".into(),repo_path:dir.path().to_string_lossy().into_owned(),
-            created_at:now,updated_at:now,kind:ProjectKind::Folder,
+        store.upsert_mobile_device(MobileDevice {
+            id:"phone".into(), display_name:"Phone".into(), token_hash:"token".into(),
+            public_key_b64:None, permission:MobileDevicePermission::FullControl,
+            paired_at:chrono::Utc::now(), last_seen_at:None, revoked_at:None,
         }).await.unwrap();
-        for id in ["ws","other-ws"] {
-            store.upsert_workspace(Workspace {
-                id:id.into(),instance_id:"instance".into(),host_id:"host".into(),project_id:"project".into(),
-                name:id.into(),branch:None,path:dir.path().join(id).to_string_lossy().into_owned(),
-                created_at:now,updated_at:now,kind:WorkspaceKind::Main,status:WorkspaceStatus::Active,
-                source_branch:None,reuses_existing_branch:false,is_pinned:false,tag_ids:vec![],tag_names:vec![],
-                section_id:None,parent_workspace_id:None,child_count:0,archived_at:None,
-            }).await.unwrap();
-        }
-        let request=json!({"workspaceId":"ws","deviceId":"other"});
-        assert_eq!(actor.mobile_history_access(2,&request).await.unwrap()["enabled"],false);
-        assert!(require_mobile_history_grant(store,"phone","ws").await.is_err());
-        assert!(!dir.path().join("agent-session-search").exists());
-        assert!(actor.require_request_allowed(2,"agentHistory.mobileAccess.set").is_err());
-        assert!(actor.mobile_history_access(4,&request).await.is_err());
-        let grant_request=json!({"deviceId":"phone","workspaceId":"ws","enabled":true});
-        assert_eq!(actor.set_mobile_history_access(&grant_request).await.unwrap()["enabled"],true);
-        let initial=require_mobile_history_grant(store,"phone","ws").await.unwrap();
-        assert!(initial.expires_at > now + Duration::hours(23));
-        let access=actor.mobile_history_access(2,&request).await.unwrap();
-        assert_eq!(access["deviceId"],"phone");
+        let access=actor.mobile_history_access(2,&json!({})).await.unwrap();
         assert_eq!(access["enabled"],true);
-        assert_eq!(actor.mobile_history_access(3,&request).await.unwrap()["enabled"],false);
-        assert!(require_mobile_history_grant(store,"phone","other-ws").await.is_err());
-        actor.set_mobile_history_access(&grant_request).await.unwrap();
-        assert_ne!(require_mobile_history_grant(store,"phone","ws").await.unwrap(),initial);
-        let mut expired=initial;
-        expired.expires_at=now-Duration::seconds(1);
-        store.set_metadata(&mobile_grant_key("phone","ws"),&serde_json::to_string(&expired).unwrap()).await.unwrap();
-        assert!(require_mobile_history_grant(store,"phone","ws").await.is_err());
-        actor.set_mobile_history_access(&grant_request).await.unwrap();
-        actor.set_mobile_history_access(&json!({"deviceId":"phone","workspaceId":"ws","enabled":false})).await.unwrap();
-        assert!(require_mobile_history_grant(store,"phone","ws").await.is_err());
-        assert!(mobile_history_account_key("codex","C:/private/account").len()==64);
+        assert_eq!(access["resumeEnabled"],true);
+        assert!(access["expiresAt"].is_null());
+        assert!(access["workspaceId"].is_null());
+        assert_eq!(actor.mobile_history_access(2,&json!({"workspaceId":"any-workspace"})).await.unwrap()["enabled"],true);
+        assert!(actor.mobile_history_access(3,&json!({})).await.is_err());
+        assert!(actor.mobile_history_access(1,&json!({})).await.is_err());
+        assert_eq!(actor.mobile_history_access(4,&json!({})).await.unwrap()["enabled"],true);
+        for verb in ["mobile.agentHistory.search","mobile.agentHistory.preview","mobile.agentHistory.locate","mobile.agentHistory.resume"] {
+            assert!(actor.mobile_history_connection(2,verb).is_ok());
+            assert!(actor.mobile_history_connection(4,verb).is_ok());
+        }
+        store.revoke_mobile_device("phone").await.unwrap();
+        assert!(actor.mobile_history_access(2,&json!({})).await.is_err());
+        assert_eq!(mobile_history_account_key("codex","C:/private/account").len(),64);
         assert_ne!(mobile_history_account_key("codex","C:/private/account"),mobile_history_account_key("claude","C:/private/account"));
     }
 

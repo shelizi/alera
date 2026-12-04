@@ -73,6 +73,67 @@ async fn workspace_sleep_is_idempotent_for_retries() {
 }
 
 #[tokio::test]
+async fn workspace_archive_preserves_worktree_and_is_replay_safe() {
+    use alera_core::runtime::{WorkspaceKind, WorkspaceTabRecord};
+    let dir = tempfile::tempdir().unwrap();
+    let project_dir = tempfile::tempdir().unwrap();
+    let actor = test_actor(&dir, HashMap::new(), HashMap::new()).await;
+    let store = &actor.runtime_store;
+    let registration = crate::project_management::register_project(
+        store, project_dir.path().to_str().unwrap(), Some("Archive test"),
+    ).await.unwrap();
+    let main = registration.main_workspace;
+    assert!(run_runtime_mutation(store.clone(), RuntimeMutationRequest::ArchiveWorkspace {
+        workspace_id: main.id.clone(),
+    }).await.result.is_err());
+    assert!(store.find_workspace(&main.id).await.unwrap().unwrap().archived_at.is_none());
+
+    let mut linked = main.clone();
+    linked.id = "linked-archive".into();
+    linked.kind = WorkspaceKind::Linked;
+    linked.branch = Some("feature/archive".into());
+    linked.is_pinned = true;
+    let linked_dir = dir.path().join("linked");
+    std::fs::create_dir_all(&linked_dir).unwrap();
+    let file = linked_dir.join("keep.txt");
+    std::fs::write(&file, "preserve me").unwrap();
+    linked.path = linked_dir.to_string_lossy().into_owned();
+    store.upsert_workspace(linked.clone()).await.unwrap();
+    let now = chrono::Utc::now();
+    let mut tab = WorkspaceTabRecord {
+        id:"archive-tab".into(), workspace_id:linked.id.clone(), kind:"terminal".into(),
+        title:"Saved terminal".into(), payload:json!({}), created_at:now, updated_at:now,
+    };
+    store.upsert_workspace_tab(tab.clone()).await.unwrap();
+    store.upsert_workbench_layout(WorkbenchLayoutRecord {
+        workspace_id:linked.id.clone(), data:json!({}),
+    }).await.unwrap();
+    let archive = || RuntimeMutationRequest::ArchiveWorkspace { workspace_id:linked.id.clone() };
+    let first = run_runtime_mutation(store.clone(), archive()).await.result.unwrap();
+    assert_eq!(first.response["archived"], true);
+    let archived = store.find_workspace(&linked.id).await.unwrap().unwrap();
+    assert!(archived.archived_at.is_some());
+    assert_eq!(archived.branch, linked.branch);
+    assert_eq!(archived.path, linked.path);
+    assert!(archived.is_pinned);
+    assert!(store.list_workspace_tabs(&linked.id).await.unwrap().is_empty());
+    assert!(store.find_workbench_layout(&linked.id).await.unwrap().is_none());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "preserve me");
+
+    // A delayed duplicate must not delete a subsequently registered Tab.
+    tab.id = "late-tab".into();
+    store.upsert_workspace_tab(tab).await.unwrap();
+    assert!(run_runtime_mutation(store.clone(), archive()).await.result.is_ok());
+    assert!(store.find_workspace_tab("late-tab").await.unwrap().is_some());
+    assert_eq!(store.find_workspace(&linked.id).await.unwrap().unwrap().archived_at, archived.archived_at);
+    let restored = store.set_workspace_archived(&linked.id, false).await.unwrap();
+    assert!(restored.archived_at.is_none());
+    assert_eq!(restored.branch, linked.branch);
+    assert_eq!(restored.path, linked.path);
+    assert!(restored.is_pinned);
+}
+
+#[tokio::test]
 async fn workspace_rename_persists_when_change_broadcast_fails_then_restart_resyncs() {
     let dir = tempfile::tempdir().unwrap();
     let project_dir = tempfile::tempdir().unwrap();

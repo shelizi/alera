@@ -27,7 +27,10 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedViewLeaseTabRemoval,
         MobileObservedTabPinClient,
         MobileAgentContextClient,
-        MobileAgentHistoryClient {
+        MobileAgentHistoryClient,
+        MobileAgentHistoryRecoveryClient,
+        MobileWorkspaceArchiveClient,
+        MobileWorkspaceBranchSwitchClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -48,8 +51,153 @@ mixin MobileRuntimeWorkspaceClient
   ]);
 
   @override
+  bool get supportsWorkspaceBranchSwitch =>
+      runtimeCapabilities.contains(mobileWorkspaceBranchSwitchCapability);
+
+  @override
+  Future<WorkspaceSummary> switchWorkspaceBranch(
+    WorkspaceSummary observed,
+    String branch,
+  ) async {
+    if (!supportsWorkspaceBranchSwitch) {
+      throw UnsupportedError('Update the Host for in-place branch switching.');
+    }
+    if (observed.isArchived ||
+        observed.status != 'active' ||
+        observed.branch == null ||
+        observed.branch!.isEmpty ||
+        observed.id.isEmpty ||
+        observed.projectId.isEmpty ||
+        observed.path.isEmpty ||
+        branch.trim().isEmpty ||
+        branch != branch.trim()) {
+      throw ArgumentError(
+        'An active workspace and exact branch names are required.',
+      );
+    }
+    final switched = WorkspaceSummary.fromJson(
+      await requestMap('mobile.workspace.switchBranch', {
+        'id': observed.id,
+        'branch': branch,
+        'expectedProjectId': observed.projectId,
+        'expectedPath': observed.path,
+        'expectedBranch': observed.branch,
+      }, const Duration(minutes: 2)),
+    );
+    if (switched.id != observed.id ||
+        switched.projectId != observed.projectId ||
+        switched.path != observed.path ||
+        switched.branch != branch ||
+        switched.isArchived ||
+        switched.status != 'active') {
+      throw StateError('Host did not confirm the exact workspace and branch.');
+    }
+    return switched;
+  }
+
+  @override
+  bool get supportsWorkspaceArchive =>
+      runtimeCapabilities.contains(mobileWorkspaceArchiveCapability);
+
+  @override
+  Future<void> archiveWorkspace(String workspaceId) async {
+    if (!supportsWorkspaceArchive) {
+      throw UnsupportedError('Update the Host for workspace archive.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace identity is required.');
+    }
+    final response = await requestMap('workspace.archive', {
+      'workspaceId': workspaceId,
+    }, _managedWorkspaceRemoveTimeout);
+    if (response['workspaceId'] != workspaceId ||
+        response['archived'] != true) {
+      throw StateError('Host did not confirm the selected workspace archive.');
+    }
+  }
+
+  @override
+  Future<WorkspaceSummary> restoreWorkspace(String workspaceId) async {
+    if (!supportsWorkspaceArchive) {
+      throw UnsupportedError('Update the Host for workspace restore.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace identity is required.');
+    }
+    final restored = WorkspaceSummary.fromJson(
+      await requestMap('workspace.setArchived', {
+        'id': workspaceId,
+        'archived': false,
+      }),
+    );
+    if (restored.id != workspaceId ||
+        restored.isArchived ||
+        restored.status != 'active') {
+      throw StateError('Host did not confirm the selected workspace restore.');
+    }
+    return restored;
+  }
+
+  @override
   bool get supportsAgentHistory =>
-      runtimeCapabilities.contains(mobileAgentHistoryCapability);
+      runtimeCapabilities.contains(mobileAgentHistoryCapability) &&
+      runtimeCapabilities.contains(mobileAgentHistoryGlobalCapability);
+
+  @override
+  bool get supportsAgentHistoryRecovery =>
+      supportsAgentHistory &&
+      runtimeCapabilities.contains(mobileAgentHistoryRecoveryCapability);
+
+  void _requireRecoverySupport() {
+    if (!supportsAgentHistoryRecovery) {
+      throw UnsupportedError('Update the paired Host for history recovery.');
+    }
+  }
+
+  @override
+  Future<MobileHistoryLocation> locateAgentHistory(
+    MobileHistorySource source,
+  ) async {
+    _requireRecoverySupport();
+    if (!source.valid) {
+      throw ArgumentError('Invalid native history source.');
+    }
+    final result = MobileHistoryLocation.fromJson(
+      await requestMap(
+        'mobile.agentHistory.locate',
+        source.toJson(),
+        const Duration(seconds: 45),
+      ),
+    );
+    if (!source.matches(result.source)) {
+      throw StateError('Located historical source changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileHistoryLocation> resumeAgentHistory(
+    MobileHistoryResumeRequest request,
+  ) async {
+    _requireRecoverySupport();
+    if (!request.source.valid ||
+        request.profileId.trim().isEmpty ||
+        request.mutationId.length != 36) {
+      throw ArgumentError('Invalid exact history recovery request.');
+    }
+    final result = MobileHistoryLocation.fromJson(
+      await requestMap(
+        'mobile.agentHistory.resume',
+        request.toJson(),
+        const Duration(minutes: 2),
+      ),
+      resume: true,
+    );
+    if (!request.source.matches(result.source) || !result.found) {
+      throw StateError('Host did not confirm the exact recovered Tab.');
+    }
+    return result;
+  }
 
   void _requireHistorySupport() {
     if (!supportsAgentHistory) {
@@ -58,11 +206,11 @@ mixin MobileRuntimeWorkspaceClient
   }
 
   @override
-  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId) async {
+  Future<MobileHistoryAccess> loadHistoryAccess(String? workspaceId) async {
     _requireHistorySupport();
     final result = MobileHistoryAccess.fromJson(
       await requestMap('mobile.agentHistory.access', {
-        'workspaceId': workspaceId,
+        'workspaceId': ?workspaceId,
       }),
     );
     if (result.workspaceId != workspaceId) {
@@ -73,12 +221,12 @@ mixin MobileRuntimeWorkspaceClient
 
   @override
   Future<MobileHistorySearchResult> searchAgentHistory({
-    required String workspaceId,
+    String? workspaceId,
     required String text,
     String? provider,
   }) async {
     _requireHistorySupport();
-    if (workspaceId.trim().isEmpty ||
+    if ((workspaceId != null && workspaceId.trim().isEmpty) ||
         text.trim().isEmpty ||
         text.runes.length > 256 ||
         (provider != null && !const {'claude', 'codex'}.contains(provider))) {
@@ -86,11 +234,10 @@ mixin MobileRuntimeWorkspaceClient
     }
     final result = MobileHistorySearchResult.fromJson(
       await requestMap('mobile.agentHistory.search', {
-        'workspaceId': workspaceId,
+        'workspaceId': ?workspaceId,
         'text': text,
         'provider': ?provider,
-        'consentToIndexUserText': true,
-        'maxResults': 30,
+        'maxResults': 100,
       }, const Duration(seconds: 45)),
     );
     if (result.workspaceId != workspaceId ||
@@ -114,7 +261,6 @@ mixin MobileRuntimeWorkspaceClient
       await requestMap('mobile.agentHistory.preview', {
         ...source.toJson(),
         'before': ?before,
-        'consentToReadMessages': true,
         'maxMessages': 30,
       }, const Duration(seconds: 45)),
     );

@@ -23,6 +23,8 @@ mod merge_operations;
 #[path = "git_parity_tests.rs"]
 mod parity_tests;
 mod remote_operations;
+mod remote_sync;
+mod mobile_stash;
 mod repository_metadata;
 mod tag_operations;
 pub use archive_operations::{create_archive, GitArchiveFormat};
@@ -34,6 +36,7 @@ pub use branch_operations::{
     is_valid_branch_name, list_branches,
 };
 pub use commit_message_prompt::{
+    commit_reviewed_staged, staged_commit_snapshot, GitStagedCommitSnapshot,
     prepare_staged_commit_prompt, verify_staged_commit_prompt, GitStagedCommitPrompt,
 };
 pub use commit_operations::{checkout_commit, reset_to_commit, revert_commit, GitResetMode};
@@ -43,6 +46,11 @@ pub use merge_operations::{
     merge_ref, resolve_merge_conflict, GitMergeConflictPreview,
 };
 pub use remote_operations::{delete_remote_branch, push_tag};
+pub use mobile_stash::{
+    git_stash_state, git_stash_save_tracked, git_stash_apply_args, git_stash_preview,
+    git_stash_check_drop, git_stash_drop_exact, GitStashState, GitStashItem, GitStashPreview,
+};
+pub use remote_sync::{git_sync_state, verify_git_sync_state, git_sync_fetch_args, git_sync_push_args, git_sync_pull_args, git_sync_upstream_args, GitSyncState, GitSyncTarget};
 pub use repository_metadata::{current_branch, is_worktree_clean, repository_remote_url};
 pub use tag_operations::{create_tag, delete_tag};
 

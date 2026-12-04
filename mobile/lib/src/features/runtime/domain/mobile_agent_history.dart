@@ -1,25 +1,33 @@
+import 'dart:math';
+
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
 class const MobileHistoryAccess({
-  required final String workspaceId,
+  final String? workspaceId,
   required final String deviceId,
   required final bool enabled,
   final DateTime? expiresAt,
+  final bool resumeEnabled = false,
+  final bool pairedDevice = false,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final enabled = json['enabled'];
     final expiresAt = DateTime.tryParse(json.optionalString('expiresAt') ?? '');
-    if (enabled is! bool || (enabled && expiresAt == null)) {
+    final pairedDevice = json['authorization'] == 'pairedDevice';
+    if (enabled is! bool || (enabled && !pairedDevice && expiresAt == null)) {
       throw const FormatException('Invalid mobile history access response.');
     }
     return MobileHistoryAccess(
-      workspaceId: json.requiredString('workspaceId'),
+      workspaceId: json.optionalString('workspaceId'),
+      pairedDevice: pairedDevice,
       deviceId: json.requiredString('deviceId'),
       enabled: enabled,
       expiresAt: expiresAt,
+      resumeEnabled: enabled && json['resumeEnabled'] == true,
     );
   }
-  bool get usable => enabled && expiresAt?.isAfter(DateTime.now()) == true;
+  bool get usable =>
+      enabled && (pairedDevice || expiresAt?.isAfter(DateTime.now()) == true);
 }
 
 class const MobileHistorySource({
@@ -71,6 +79,79 @@ class const MobileHistorySource({
       providerSessionId == other.providerSessionId;
 }
 
+class const MobileHistoryLocation({
+  required final MobileHistorySource source,
+  final String? tabId,
+  final String? sessionId,
+  final String? conversationId,
+  final String? title,
+}) {
+  bool get found =>
+      tabId != null && sessionId != null && conversationId != null;
+
+  factory fromJson(Map<String, Object?> json, {bool resume = false}) {
+    final source = MobileHistorySource.fromJson(json.mapValue('owner'));
+    final found = resume ? json['confirmed'] : json['found'];
+    if (found is! bool ||
+        (resume ? found != true : json['noAgentStarted'] != true)) {
+      throw const FormatException('Invalid history recovery acknowledgement.');
+    }
+    if (!found) {
+      if (json['tabId'] != null ||
+          json['sessionId'] != null ||
+          json['conversationId'] != null) {
+        throw const FormatException('Unexpected historical Tab identity.');
+      }
+      return MobileHistoryLocation(source: source);
+    }
+    final tab = json.requiredString('tabId');
+    final session = json.requiredString('sessionId');
+    final conversation = json.requiredString('conversationId');
+    if (tab.trim().isEmpty ||
+        session.trim().isEmpty ||
+        conversation.trim().isEmpty) {
+      throw const FormatException('Incomplete recovered Tab identity.');
+    }
+    return MobileHistoryLocation(
+      source: source,
+      tabId: tab,
+      sessionId: session,
+      conversationId: conversation,
+      title: json.optionalString('title'),
+    );
+  }
+}
+
+class const MobileHistoryResumeRequest({
+  required final MobileHistorySource source,
+  required final String profileId,
+  required final String mutationId,
+}) {
+  factory create(MobileHistorySource source, String profileId) {
+    // RFC 4122 v4 UUID generated once, then retained for every retry.
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return MobileHistoryResumeRequest(
+      source: source,
+      profileId: profileId,
+      mutationId:
+          '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}',
+    );
+  }
+  Map<String, Object?> toJson() => {
+    ...source.toJson(),
+    'profileId': profileId,
+    'clientMutationId': mutationId,
+    'confirmResume': true,
+    'confirmProviderAccount': true,
+  };
+}
+
 class const MobileHistoryHit({
   required final MobileHistorySource source,
   required final String title,
@@ -88,7 +169,7 @@ class const MobileHistoryHit({
 }
 
 class const MobileHistorySearchResult({
-  required final String workspaceId,
+  final String? workspaceId,
   required final List<MobileHistoryHit> items,
   final bool scanTruncated = false,
 }) {
@@ -98,12 +179,13 @@ class const MobileHistorySearchResult({
         json.objectList('items').length > 100) {
       throw const FormatException('Invalid read-only history result.');
     }
-    final workspaceId = json.requiredString('workspaceId');
+    final workspaceId = json.optionalString('workspaceId');
     final items = <MobileHistoryHit>[
       for (final item in json.objectList('items'))
         MobileHistoryHit.fromJson(asJsonMap(item)),
     ];
-    if (items.any((item) => item.source.workspaceId != workspaceId)) {
+    if (workspaceId != null &&
+        items.any((item) => item.source.workspaceId != workspaceId)) {
       throw StateError('History result escaped its workspace scope.');
     }
     return MobileHistorySearchResult(
