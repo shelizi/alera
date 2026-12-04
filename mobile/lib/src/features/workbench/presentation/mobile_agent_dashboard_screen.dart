@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_agent_das
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
@@ -59,6 +60,7 @@ class _MobileAgentDashboardScreenState
             hostId: widget.hostId,
             workspace: entry.workspace,
             initialTabId: status.tabId,
+            initialTerminalSessionId: status.terminalSessionId,
             selectFallbackTab: false,
           ),
         ),
@@ -278,6 +280,18 @@ class _MobileAgentDashboardScreenState
       appBar: AppBar(
         title: const Text('Agent Dashboard'),
         actions: [
+          IconButton(
+            tooltip: 'Find Existing Tab',
+            onPressed: _mutating
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          MobileExistingTabsScreen(hostId: widget.hostId),
+                    ),
+                  ),
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: 'New Agent',
             onPressed: canLaunch && !_mutating && _pendingLaunch == null

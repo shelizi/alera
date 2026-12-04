@@ -29,6 +29,7 @@ class const WorkspaceTabsScreen({
   required final String hostId,
   required final WorkspaceSummary workspace,
   final String? initialTabId,
+  final String? initialTerminalSessionId,
   final bool selectFallbackTab = true,
 }) extends ConsumerStatefulWidget {
   @override
@@ -39,12 +40,14 @@ class const WorkspaceTabsScreen({
 class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   static final Logger _logger = Logger('WorkspaceTabsScreen');
   String? _selectedTabId;
+  String? _requiredInitialSessionId;
   bool _creating = false;
 
   @override
   void initState() {
     super.initState();
     _selectedTabId = widget.initialTabId;
+    _requiredInitialSessionId = widget.initialTerminalSessionId;
   }
 
   Future<void> _createTabOfKind(_NewTabAction action) async {
@@ -70,6 +73,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
       if (mounted) {
         setState(() {
           _selectedTabId = tabId;
+          _requiredInitialSessionId = null;
         });
       }
     } on Object catch (error, stackTrace) {
@@ -185,11 +189,14 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
       return null;
     }
     for (final tab in supported) {
-      if (tab.id == _selectedTabId) {
+      if (tab.id == _selectedTabId &&
+          tab.workspaceId == widget.workspace.id &&
+          (_requiredInitialSessionId == null ||
+              tab.terminalSessionId == _requiredInitialSessionId)) {
         return tab;
       }
     }
-    if (!widget.selectFallbackTab) {
+    if (!widget.selectFallbackTab || _requiredInitialSessionId != null) {
       return null;
     }
     return supported.first;
@@ -285,6 +292,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
                   onSelect: (tab) {
                     setState(() {
                       _selectedTabId = tab.id;
+                      _requiredInitialSessionId = null;
                     });
                   },
                   onClose: _closeTab,
