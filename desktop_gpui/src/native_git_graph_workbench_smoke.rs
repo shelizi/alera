@@ -507,9 +507,7 @@ fn current_range_head(view: &Workbench) -> Option<String> {
 /// ItemSize::item is the viewport, not a row.
 fn measured_graph_row_height(view:&Workbench,sidebar:bool)->Option<f32>{
     let cache=view.git_graph_render_cache.as_ref()?;
-    let more=!sidebar && !view.git_history_loading
-        && view.git_history.as_ref().is_some_and(|history|history.truncated && !history.scan_limit_reached)
-        && view.git_history_options.max_commits.max(HISTORY_PAGE_STEP)<MAX_HISTORY_PAGE;
+    let more=!sidebar && (view.git_graph_more_available() || view.git_graph_loading_older());
     let count=cache.projection.len()+usize::from(more);
     if count==0{return None;}
     let state=if sidebar{view.git_sidebar_commit_scroll.0.borrow()}else{view.git_center_graph_scroll.0.borrow()};
@@ -575,6 +573,12 @@ pub(super) struct Scenario {
     sidebar_indices:Option<Arc<Vec<usize>>>,
     sidebar_projection:Option<Arc<GraphViewportProjection>>,
     sidebar_filter_verified:bool,
+    auto_page_request:Option<u64>,
+    overflow_probe_stage:usize,
+    continuous_pages:Vec<usize>,
+    continuous_page_probe:Option<(u64,(String,f32,usize),(String,f32,usize))>,
+    auto_page_sidebar_anchor:Option<(String,f32,usize)>,
+    sidebar_refs:Option<Arc<GitRefProjection>>,
     scroll_fixture:Option<GraphScrollFixture>,
     rail_navigation_probe:Option<(Arc<PreparedGitGraph>,u64,gpui::Bounds<gpui::Pixels>,gpui::Pixels,native_git_graph_ui::GraphRailViewport)>,
     retained_refresh:Option<(Arc<PreparedGitGraph>,Arc<GraphViewportProjection>,native_git_commit_ops_ui::GraphCommitTarget,native_git_ref_menu_ui::GraphRefTarget)>,
@@ -600,6 +604,12 @@ impl Scenario {
             sidebar_indices:None,
             sidebar_projection:None,
             sidebar_filter_verified:false,
+            auto_page_request:None,
+            overflow_probe_stage:0,
+            continuous_pages:vec![],
+            continuous_page_probe:None,
+            auto_page_sidebar_anchor:None,
+            sidebar_refs:None,
             scroll_fixture:None,
             rail_navigation_probe:None,
             retained_refresh:None,
@@ -643,7 +653,7 @@ impl Scenario {
                     view.git_diff.as_deref().map(|s| s.chars().take(160).collect::<String>())));
             }
         }
-        Ok(self.step >= if self.parity_suite{if std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_some(){188}else{187}}else{118})
+        Ok(self.step >= if self.parity_suite{if std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_some(){193}else{192}}else{118})
     }
 
     fn advance(
@@ -3127,11 +3137,19 @@ impl Scenario {
             }
             61 => {
                 require(view.current_graph_range_anchor(cx).is_some_and(|anchor|anchor.oid==fixture.target),"cross-page base selection missing")?;
-                entity.update(cx,|view,cx|view.load_more_git_history(cx));
+                self.auto_page_request=Some(view.git_history_request);
+                let count=view.git_graph_render_cache.as_ref().ok_or("auto page graph missing")?.projection.len();
+                entity.update(cx,|view,cx|{
+                    view.git_center_graph_scroll.scroll_to_item_strict(count.saturating_sub(1),gpui::ScrollStrategy::Bottom);
+                    cx.notify();
+                });
             }
             62 => {
+                let request=self.auto_page_request.ok_or("auto page request baseline missing")?;
                 require(view.git_graph_range_anchor.as_ref().is_some_and(|anchor|anchor.oid==fixture.target),"page expansion discarded exact anchor")?;
-                if view.git_history_loading{return Ok(false);}
+                if view.git_history_request==request || view.git_history_loading{return Ok(false);}
+                require(view.git_history_request==request.wrapping_add(1),"center auto page dispatched duplicate requests")?;
+                println!("PASS native center scrolling automatically loads older history once and preserves exact range anchor");
                 require(view.current_graph_range_anchor(cx).is_some_and(|anchor|anchor.oid==fixture.target && anchor.request==view.git_history_request),"expanded page did not rebind exact anchor")?;
                 require(view.git_history.as_ref().is_some_and(|history|history.commits.len()>96 && history.commits.iter().any(|row|row.oid==fixture.base)),"older commit did not load")?;
                 let Some(index)=tracking_viewport_position(view,None,&fixture.base)else{return Ok(false);};
@@ -3210,7 +3228,13 @@ impl Scenario {
                 require(view.git_history_options.selected_ref.as_deref()==Some("refs/heads/fixture-base"),"sidebar badge did not open its exact Ref history action")?;
                 require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==1 && history.commits[0].oid==fixture.base),"sidebar ref menu installed wrong history")?;
                 require(!view.git_graph_compare_center,"sidebar Ref menu triggered parent commit comparison")?;
+                let plain=GraphRefTarget::from_label(view,"fixture-base",&fixture.base).ok_or("plain branch label lookup failed")?;
+                let full=GraphRefTarget::from_label(view,"refs/heads/fixture-base",&fixture.base).ok_or("full branch label lookup failed")?;
+                require(plain.current_in(view) && full.current_in(view),"native exact ref lookup lost current snapshot identity")?;
+                require(GraphRefTarget::from_label(view,"refs/heads/fixture-base","incorrect-oid").is_none(),"ref lookup accepted wrong commit")?;
+                require(GraphRefTarget::from_label(view,"refs/remotes/fixture-base",&fixture.base).is_none(),"local ref resolved as remote")?;
                 fixture.verify_untouched()?;
+                println!("PASS native indexed Ref badge lookup resolves exact plain/full branch labels and rejects stale SHA or incorrect ref category");
                 println!("PASS real Workbench sidebar Ref badge right-click and keyboard action selected exact branch history, not commit menu");
             }
             70 => {
@@ -3271,12 +3295,22 @@ impl Scenario {
                     require(cache.matching.examined()==603,"latest background filter did not examine complete candidate source")?;
                     let all=self.sidebar_indices.as_ref().unwrap().clone();
                     let base=self.sidebar_projection.as_ref().unwrap().clone();
-                    entity.update(cx,|view,cx|{
+                    self.sidebar_refs=Some(entity.update(cx,|view,cx|{
                         view.git_graph_search_input.update(cx,|input,cx|input.clear(cx));
                         let (_,restored,projection)=view.prepared_git_graph_for_filter("",false,cx);
                         require(Arc::ptr_eq(&restored,&all) && projection.as_ref().is_some_and(|p|Arc::ptr_eq(p,&base)) && !view.git_graph_local_filter_pending(),
-                            "clearing large local filter did not restore exact shared allocations")
-                    })?;
+                            "clearing large local filter did not restore exact shared allocations")?;
+                        let tab=view.git_graph_ref_tab;
+                        let refs=view.sidebar_git_ref_projection(tab,"").ok_or("sidebar refs absent")?;
+                        let same=view.sidebar_git_ref_projection(tab,"").ok_or("sidebar refs absent on repaint")?;
+                        require(Arc::ptr_eq(&refs,&same),"identical ref filter rebuilt projection")?;
+                        let filtered=view.sidebar_git_ref_projection(GitGraphRefTab::All,"branch:smoke-virtual-sidebar").ok_or("filtered refs absent")?;
+                        require(!Arc::ptr_eq(&refs,&filtered) && filtered.branch_indices().len()==1,
+                            "ref query did not rebuild exact matching indices")?;
+                        let restored=view.sidebar_git_ref_projection(tab,"").ok_or("cleared refs absent")?;
+                        require(restored.branch_indices()==refs.branch_indices() && restored.tag_indices()==refs.tag_indices(),"cleared ref query lost rows")?;
+                        Ok::<_,String>(restored)
+                    })?);
                     self.sidebar_filter_verified=true;
                     println!("PASS native 603-row background local filter cancels superseded query, installs one exact match, rejects old viewport, and clears by shared pointer");
                     fixture.verify_untouched()?;
@@ -3294,6 +3328,8 @@ impl Scenario {
                 require(self.sidebar_graph.as_ref().is_some_and(|graph|Arc::ptr_eq(graph,&cache.prepared)),"sidebar scroll rebuilt shared topology")?;
                 require(self.sidebar_indices.as_ref().is_some_and(|old|Arc::ptr_eq(old,indices)),"sidebar scroll rebuilt shared filter indices")?;
                 require(self.sidebar_projection.as_ref().is_some_and(|old|Arc::ptr_eq(old,&cache.projection)),"sidebar scroll rebuilt viewport projection")?;
+                require(self.sidebar_refs.as_ref().zip(view.git_sidebar_ref_projection.as_ref()).is_some_and(|(old,current)|Arc::ptr_eq(old,current)),
+                    "sidebar scroll or repaint rebuilt matching ref indices")?;
                 let handle=view.git_sidebar_commit_scroll.0.borrow();
                 let clip=handle.base_handle.bounds();
                 drop(handle);
@@ -3303,6 +3339,7 @@ impl Scenario {
                 let constructed=sidebar_constructed_rows();
                 require(constructed<=12,&format!("sidebar scroll eagerly built {constructed} rows"))?;
                 println!("PASS sidebar oldest visible commit beyond 512: {constructed} unique constructed rows / {} loaded; shared cache retained",indices.len());
+                println!("PASS native sidebar ref filtering and clearing preserves exact rows; repaint and scroll retain matching ref indices");
                 right_click(pos,window,cx);
             }
             73 => {key("down",window,cx);key("enter",window,cx);}
@@ -3434,8 +3471,8 @@ impl Scenario {
                 let repo=fixture_repo(fixture)?;
                 repo.find_reference("refs/heads/smoke-virtual-sidebar").map_err(|e|e.to_string())?.delete().map_err(|e|e.to_string())?;
                 let oid=git2::Oid::from_str(&fixture.base).map_err(|e|e.to_string())?;
-                for index in 0..20 {
-                    repo.reference(&format!("refs/tags/very-long-release-reference-for-responsive-graph-{index:02}"),oid,false,"isolated fixture").map_err(|e|e.to_string())?;
+                for index in 0..120 {
+                    repo.reference(&format!("refs/tags/very-long-release-reference-for-responsive-graph-{index:03}"),oid,false,"isolated fixture").map_err(|e|e.to_string())?;
                 }
                 entity.update(cx,|view,cx|{
                     view.git_history_options.selected_ref=None;
@@ -3471,11 +3508,37 @@ impl Scenario {
             90 => {
                 require(!window.has_active_dialog(cx),"Compare dialog did not dismiss")?;
                 let Some((overflow,_))=graph_overflow(&fixture.base)else{return Ok(false);};
+                native_git_ref_menu_ui::reset_overflow_builds();
                 click(gpui::point(overflow.left()+overflow.size.width/2.,overflow.top()+overflow.size.height/2.),window,cx);
             }
             91 => {
+                let (pages,actions)=native_git_ref_menu_ui::overflow_builds();
+                match self.overflow_probe_stage {
+                    0 => {
+                        require((pages,actions)==(0,0),"opening overflow eagerly built leaf or action menus")?;
+                        key("down",window,cx);
+                        self.overflow_probe_stage=1;
+                        return Ok(false);
+                    }
+                    1 => {
+                        if pages==0{return Ok(false);}
+                        require((pages,actions)==(1,0),"selecting first page eagerly built other leaves or actions")?;
+                        key("enter",window,cx);
+                        self.overflow_probe_stage=2;
+                        return Ok(false);
+                    }
+                    2 => {
+                        if actions==0{return Ok(false);}
+                        require((pages,actions)==(1,1),"entering lazy leaf constructed multiple action menus")?;
+                        key("enter",window,cx);
+                        self.overflow_probe_stage=3;
+                        return Ok(false);
+                    }
+                    _ => {}
+                }
                 // Escape closes the Kit dropdown, not the underlying history.
                 key("escape",window,cx);
+                println!("PASS native overflow keyboard navigation builds 0 leaf/0 action menus initially, then exactly 1 leaf and 1 action for selected refs");
                 require(!entity.read(cx).git_graph_compare_center,"Ref overflow propagated to commit click")?;
                 fixture.verify_untouched()?;
                 println!("PASS responsive Compare Modal and real Ref overflow hit target; Git unchanged");
@@ -4332,17 +4395,32 @@ impl Scenario {
                 probe.verify_reading(view,3)?;
                 probe.verify_untouched(&fixture.root)?;
                 println!("PASS actual 3 new Git commits preserve independent center 13->16 and sidebar 37->40 OID anchors, including 7px/11px offsets");
-                entity.update(cx,|view,cx|{
-                    view.load_more_git_history(cx);
+                let count=view.git_graph_render_cache.as_ref().ok_or("sidebar auto page missing")?.projection.len();
+                let position=count.saturating_sub(6);
+                self.auto_page_request=Some(view.git_history_request);
+                let ready=entity.update(cx,|view,cx|{
+                    let ready=set_graph_reading_offset(view,true,position,11.);
                     cx.notify();
+                    ready
                 });
+                if !ready{return Ok(false);}
+                let sidebar=graph_reading_probe(entity.read(cx),true).ok_or("sidebar auto page anchor missing")?;
+                self.auto_page_sidebar_anchor=Some(sidebar);
             }
             164 => {
-                if view.git_history_loading{return Ok(false);}
+                let request=self.auto_page_request.ok_or("sidebar auto page baseline missing")?;
+                if view.git_history_loading || view.git_history_request==request{return Ok(false);}
+                require(view.git_history_request==request.wrapping_add(1),"sidebar auto page dispatched duplicate requests")?;
                 if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
                 let probe=self.scroll_fixture.as_ref().ok_or("scroll anchor fixture absent")?;
                 require(view.git_history.as_ref().is_some_and(|history|history.commits.len()==163 && !history.truncated && history.revision_order_reused),"older history page did not grow to 163 using cached revision order")?;
-                probe.verify_reading(view,3)?;
+                let center=graph_reading_probe(view,false).ok_or("center reading anchor absent after sidebar auto page")?;
+                let sidebar=graph_reading_probe(view,true).ok_or("sidebar reading anchor absent after auto page")?;
+                let expected=self.auto_page_sidebar_anchor.as_ref().ok_or("sidebar requested reading anchor absent")?;
+                require(center.0==probe.center.0 && (center.1-probe.center.1).abs()<0.5 && center.2==probe.center.2+3,
+                    "sidebar auto page moved the independent central reading anchor")?;
+                require(sidebar.0==expected.0 && (sidebar.1-expected.1).abs()<0.5 && sidebar.2==expected.2,
+                    &format!("sidebar auto page moved its reading anchor: {sidebar:?} expected={expected:?}"))?;
                 probe.verify_untouched(&fixture.root)?;
                 let ready=entity.update(cx,|view,cx|{
                     let ready=set_graph_reading_offset(view,false,120,7.) && set_graph_reading_offset(view,true,140,11.);
@@ -4350,7 +4428,7 @@ impl Scenario {
                     ready
                 });
                 if !ready{return Ok(false);}
-                println!("PASS native Load Older reuses revision order, expands 96->163 commits without moving either reading anchor");
+                println!("PASS native sidebar auto page reuses revision order, expands 96->163 commits once without moving either reading anchor");
             }
             165 => {
                 let Some(center)=graph_reading_probe(view,false)else{return Ok(false);};
@@ -4600,6 +4678,123 @@ impl Scenario {
                 println!("PASS actual nested checkout confirmation changes only nested HEAD, index and tracked file, with local recovery ref");
             }
             187 => {
+                // Reuse the isolated scroll fixture, adding real commits only
+                // after its original independent-anchor checks have finished.
+                let probe=self.scroll_fixture.as_mut().ok_or("scroll fixture absent")?;
+                probe.verify_untouched(&fixture.root)?;
+                let repo=git2::Repository::open(fixture.root.join("scroll-anchor")).map_err(|e|e.to_string())?;
+                let sig=git2::Signature::now("Scroll Fixture","scroll@example.invalid").map_err(|e|e.to_string())?;
+                for index in 0..230 {
+                    let parent=repo.find_commit(probe.head).map_err(|e|e.to_string())?;
+                    let tree=parent.tree().map_err(|e|e.to_string())?;
+                    probe.head=repo.commit(Some("HEAD"),&sig,&sig,&format!("continuous scroll {index:03}"),&tree,&[&parent]).map_err(|e|e.to_string())?;
+                }
+                probe.verify_untouched(&fixture.root)?;
+                entity.update(cx,|view,cx|{
+                    view.git_graph_search_input.update(cx,|input,cx|input.clear(cx));
+                    view.git_history_options.git_diff_root=Some("scroll-anchor".into());
+                    view.git_history_options.selected_ref=None;
+                    view.git_history_options.search_query=None;
+                    view.git_history_options.file_path=None;
+                    view.git_history_options.all_branches=true;
+                    view.git_history_options.favorites_only=false;
+                    view.git_history_options.merged_visibility=GitMergedBranchVisibility::ShowAll;
+                    view.git_history_options.max_commits=96;
+                    view.git_history_sidebar_open=true;
+                    view.git_history_open=true;
+                    view.open_center_git_graph(cx);
+                    view.refresh_git_history(cx);
+                    view.git_center_graph_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
+                    view.git_sidebar_commit_scroll.scroll_to_item_strict(0,gpui::ScrollStrategy::Top);
+                    cx.notify();
+                });
+                window.resize(size(px(1600.),px(1100.)));
+            }
+            188 => {
+                if view.git_history_loading {
+                    if view.git_graph_loading_older(){
+                        require(!view.git_graph_more_available(),"page in flight still exposes an enabled manual load")?;
+                    }
+                    return Ok(false);
+                }
+                if measured_graph_row_height(view,false).is_none() || measured_graph_row_height(view,true).is_none(){return Ok(false);}
+                let history=view.git_history.as_ref().ok_or("continuous history missing")?;
+                let count=history.commits.len();
+                require(history.repository_relative_root==Some(Some("scroll-anchor".into())),"continuous auto page lost repository scope")?;
+                if let Some((request,center,sidebar))=self.continuous_page_probe.as_ref(){
+                    if view.git_history_request==*request{return Ok(false);}
+                    require(view.git_history_request==request.wrapping_add(1),"continuous auto page dispatched duplicate requests")?;
+                    let actual_center=graph_reading_probe(view,false).ok_or("continuous center anchor missing")?;
+                    let actual_sidebar=graph_reading_probe(view,true).ok_or("continuous sidebar anchor missing")?;
+                    let same=|actual:&(String,f32,usize),expected:&(String,f32,usize)|actual.0==expected.0 && (actual.1-expected.1).abs()<0.5 && actual.2==expected.2;
+                    require(same(&actual_center,center) && same(&actual_sidebar,sidebar),&format!("continuous auto page moved anchors: {actual_center:?}/{actual_sidebar:?} vs {center:?}/{sidebar:?}"))?;
+                    require(history.revision_order_reused,"continuous auto page discarded revision-order cache")?;
+                    let previous=*self.continuous_pages.last().ok_or("continuous page count missing")?;
+                    let expected=alera_gpui_desktop::git_history::next_history_limit(previous).unwrap_or(MAX_HISTORY_PAGE).min(393);
+                    require(count==expected,&format!("continuous auto page expected {expected}, got {count}"))?;
+                    self.continuous_pages.push(count);
+                    self.continuous_page_probe=None;
+                    return Ok(false);
+                }
+                if self.continuous_pages.is_empty(){
+                    require(count==96 && history.truncated,"continuous initial page was not bounded to 96")?;
+                    self.continuous_pages.push(count);
+                    return Ok(false);
+                }
+                require(self.continuous_pages.last()==Some(&count),"passive repaint loaded an unexpected page")?;
+                if !history.truncated{
+                    require(self.continuous_pages==[96,192,288,393] && !view.git_graph_more_available(),"continuous page sequence or terminal footer incorrect")?;
+                    self.scroll_fixture.as_ref().ok_or("scroll fixture absent")?.verify_untouched(&fixture.root)?;
+                    return Ok(true);
+                }
+                let sidebar=self.continuous_pages.len()%2==0;
+                let cache=view.git_graph_render_cache.as_ref().ok_or("continuous projection missing")?;
+                let rows=cache.projection.len();
+                let (height,viewport)=if sidebar {
+                    (44.,f32::from(view.git_sidebar_commit_scroll.0.borrow().base_handle.bounds().size.height))
+                }else{
+                    (28.,f32::from(view.git_center_graph_scroll.0.borrow().base_handle.bounds().size.height))
+                };
+                let position=rows.saturating_sub((viewport/height).ceil() as usize+2);
+                let request=view.git_history_request;
+                let ready=entity.update(cx,|view,cx|{
+                    let ready=set_graph_reading_offset(view,sidebar,position,7.);
+                    cx.notify();
+                    ready
+                });
+                if !ready{return Ok(false);}
+                let view=entity.read(cx);
+                let center=graph_reading_probe(view,false).ok_or("continuous center request anchor absent")?;
+                let sidebar=graph_reading_probe(view,true).ok_or("continuous sidebar request anchor absent")?;
+                self.continuous_page_probe=Some((request,center,sidebar));
+                return Ok(false);
+            }
+            189 => {
+                self.auto_page_request=Some(view.git_history_request);
+                let count=view.git_graph_render_cache.as_ref().ok_or("terminal page missing")?.projection.len();
+                entity.update(cx,|view,cx|{
+                    view.git_center_graph_scroll.scroll_to_item_strict(count.saturating_sub(1),gpui::ScrollStrategy::Bottom);
+                    view.git_sidebar_commit_scroll.scroll_to_item_strict(count.saturating_sub(1),gpui::ScrollStrategy::Bottom);
+                    cx.notify();
+                });
+            }
+            190 => {
+                if self.waited<4{return Ok(false);}
+                require(self.auto_page_request==Some(view.git_history_request) && !view.git_history_loading && !view.git_graph_more_available(),"scrolling completed history requested another page")?;
+                println!("PASS continuous native auto pages 96->192->288->393: one request per page, alternating center/sidebar, exact reading anchors, no terminal request");
+                entity.update(cx,|view,cx|{
+                    view.git_history_options.git_diff_root=Some("scoped-parity".into());
+                    view.git_history_options.max_commits=96;
+                    view.refresh_git_history(cx);
+                    cx.notify();
+                });
+            }
+            191 => {
+                if view.git_history_loading{return Ok(false);}
+                require(view.git_history.as_ref().is_some_and(|history|history.repository_relative_root==Some(Some("scoped-parity".into()))),"continuous paging scope failed to restore")?;
+                fixture.verify_untouched()?;
+            }
+            192 => {
                 // Opt-in, bounded capture dwell in the isolated fixture only.
                 // Let the UI keep painting so app-only PrintWindow can run.
                 if self.waited==0 {println!("GRAPH_CAPTURE_READY");}

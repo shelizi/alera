@@ -597,34 +597,27 @@ impl Workbench {
         let locale = self.settings_menu_locale;
         let count = graph_indices.len();
         let loading = self.git_history_loading;
-        let more = !loading
-            && self
-                .git_history
-                .as_ref()
-                .is_some_and(|history| history.truncated && !history.scan_limit_reached)
-            && self.git_history_options.max_commits.max(HISTORY_PAGE_STEP) < MAX_HISTORY_PAGE;
+        let more=self.git_graph_more_available();
+        let loading_older=self.git_graph_loading_older();
+        let footer=more || loading_older;
+        let auto_page=filter_text.trim().is_empty() && !full_search;
         let all_branches = self.git_history_options.all_branches;
         let favorite_scope = self.git_history_options.favorites_only;
         let selected_ref = self.git_history_options.selected_ref.clone();
-        let branch_choices = self
-            .git_history
-            .as_ref()
-            .map(|history| history.branches.clone())
-            .unwrap_or_default();
+        let branch_source = self.git_history.as_ref().map(Arc::downgrade);
+        let branch_count = self.git_history.as_ref().map_or(0, |history| history.branches.len());
         let perspective = if favorite_scope {
             GitGraphCenterPerspective::Favorites
         } else if all_branches {
             GitGraphCenterPerspective::AllBranches
         } else if let Some(reference) = selected_ref.as_deref() {
-            let selected = branch_choices.iter().find(|branch| {
-                let expected = if branch.remote {
-                    format!("refs/remotes/{}", branch.name)
+            let selected = self.git_history.as_ref().and_then(|history| history.branches.iter().find(|branch| {
+                if branch.remote {
+                    reference.strip_prefix("refs/remotes/") == Some(branch.name.as_str())
                 } else {
-                    branch.name.clone()
-                };
-                expected == reference
-                    || (!branch.remote && format!("refs/heads/{}", branch.name) == reference)
-            });
+                    reference == branch.name || reference.strip_prefix("refs/heads/") == Some(branch.name.as_str())
+                }
+            }));
             selected
                 .map(|branch| GitGraphCenterPerspective::Branch {
                     name: branch.name.clone(),
@@ -678,6 +671,8 @@ impl Workbench {
         // A narrow/merged toolbar must not hide loading and limit warnings.
         let status = if filtering {
             "Filtering loaded commits…".into()
+        } else if loading_older {
+            "Loading older commits…".into()
         } else if loading {
             if prepared.is_some(){"Refreshing Git history · previous snapshot (read-only)".into()}
             else{"Loading Git history…".into()}
@@ -711,12 +706,13 @@ impl Workbench {
             let lane_count = graph.lane_count;
             gpui::uniform_list(
                 "git-center-graph-virtual-commits",
-                entry_count + usize::from(more),
-                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                entry_count + usize::from(footer),
+                cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
                     let Some(interactive)=this.graph_viewport_interaction(&graph,&projection)else{
                         return range.map(|_|div().h(px(28.)).w_full().into_any_element()).collect();
                     };
-                    let show_more = more && range.contains(&entry_count);
+                    if more && interactive && show_history {this.observe_graph_auto_page(&graph,&projection,&range,false,window,cx);}
+                    let show_more = footer && range.contains(&entry_count);
                     let mut rows=projection.viewport(range).filter_map(|entry|match entry {
                         GraphViewportEntry::Commit(index)=>graph.rows.get(index).map(|row|this.render_git_graph_viewport_row(index,row,lane_count,geometry,interactive,cx)),
                         GraphViewportEntry::Boundary{anchor,boundary}=>graph.rows.get(anchor).map(|row|this.render_graph_tracking_boundary(boundary,row.topology.clone(),geometry.rail,false,interactive,cx)),
@@ -724,8 +720,11 @@ impl Workbench {
                         .collect::<Vec<_>>();
                     if show_more {
                         rows.push(div().id("git-center-load-older-row").h(px(28.)).w_full().flex().items_center().justify_center()
-                            .child(native_components::compact_action("git-center-load-older", "Load older commits…", interactive)
-                                .when(interactive,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx)))))
+                            .gap_2()
+                            .when(loading_older,|row|row.child(div().text_xs().text_color(rgb(MUTED)).child("Loading older commits…")))
+                            .when(more && auto_page,|row|row.child(div().text_xs().text_color(rgb(MUTED)).child("Scroll to load more")))
+                            .when(more,|row|row.child(native_components::compact_action("git-center-load-older", if auto_page{"Load now"}else{"Load older commits…"}, interactive)
+                                .when(interactive,|button|button.on_click(cx.listener(|view, _, _, cx| view.load_more_git_history(cx))))))
                             .into_any_element());
                     }
                     rows
@@ -781,7 +780,7 @@ impl Workbench {
                                 "git-center-merged-target-menu", target_label, false,
                             ).compact().h(px(32.)).flex_shrink_0().tooltip(format!("Merged into: {merged_target_display}"))
                                 .dropdown_menu(Self::kit_git_center_merged_target_menu(
-                                    cx.entity().downgrade(), branch_choices.clone(), current_branch_for_merge,
+                                    cx.entity().downgrade(), branch_source.clone(), current_branch_for_merge,
                                     merged_target.clone(), graph_generation,
                                 )))
                         })
@@ -796,20 +795,20 @@ impl Workbench {
                                 .child(icon(UiIcon::GitCompare,16.,TEXT))
                                 .when(!compact_graph,|content|content.child("Compare Branches")))
                             .flex_shrink_0().tooltip("Compare any two committed branches in a pinned tab")
-                            .disabled(loading || branch_choices.len()<2)
+                            .disabled(loading || branch_count<2)
                             .on_click(cx.listener(move |view,_,window,cx|{
                                 if view.workspace_generation==graph_generation{view.open_branch_range_dialog(None,window,cx);}
                             }));
                         #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
                         if std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"){
-                            native_components::probe_review_action("graph-toolbar-compare",!loading && branch_choices.len()>=2,button)
+                            native_components::probe_review_action("graph-toolbar-compare",!loading && branch_count>=2,button)
                         }else{button.into_any_element()}
                         #[cfg(not(all(feature="workbench-graph-smoke",debug_assertions)))]
                         {button.into_any_element()}
                     })
                     .child(
                         icon_button("git-center-compare-menu", UiIcon::ChevronDown, "Compare with HEAD (committed tips)", false).flex_shrink_0()
-                            .dropdown_menu(Self::kit_git_center_compare_menu(cx.entity().downgrade(), branch_choices, selected_ref, graph_generation)),
+                            .dropdown_menu(Self::kit_git_center_compare_menu(cx.entity().downgrade(), branch_source, selected_ref, graph_generation)),
                     )
                     .when(more, |bar| {
                         bar.child(

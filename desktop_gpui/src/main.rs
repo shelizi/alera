@@ -107,7 +107,7 @@ use alera_gpui_desktop::git_compare_tabs::GitFileCompareTabs;
 use alera_gpui_desktop::git_comparison_discovery::{ComparisonIntent, DiscoveryQueue, DiscoveryRequest};
 use alera_gpui_desktop::git_file_interop::{preferred_visible_selection, selected_worktree_paths};
 use alera_gpui_desktop::git_graph_render::{GraphViewportProjection, GraphViewportEntry, PreparedGitGraph, PreparedGitGraphRow};
-use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch};
+use alera_gpui_desktop::git_graph_search::{GitGraphRefTab, GitGraphSearch, GitRefLookup, GitRefProjection};
 use alera_gpui_desktop::git_history::{
     compare_git_refs, GitBranchRow, GitTagRow, GitHistoryOptions, GitGraphBoundary, GitGraphBoundaryKind,
     GitHistorySnapshot, GitMergedBranchVisibility, HISTORY_PAGE_STEP,
@@ -1207,6 +1207,8 @@ struct Workbench {
     git_sidebar_branch_scroll: UniformListScrollHandle,
     git_sidebar_tag_scroll: UniformListScrollHandle,
     git_sidebar_ref_filter: Option<(GitGraphRefTab, String)>,
+    git_sidebar_ref_projection: Option<Arc<GitRefProjection>>,
+    git_ref_lookup: std::cell::RefCell<Option<GitRefLookup>>,
     git_diff_loading: bool,
     git_diff_request: u64,
     git_file_diff_paging: Option<GitFileDiffPaging>,
@@ -3561,6 +3563,8 @@ impl Workbench {
                         view.git_graph_range_anchor=None;
                         view.git_sidebar_commit_inspector.close();
                         view.git_history = None;
+                        view.git_sidebar_ref_projection = None;
+                        view.git_ref_lookup.get_mut().take();
                         view.git_graph_render_cache = None;
                         view.git_history_error = Some(error);
                     }
@@ -7238,6 +7242,8 @@ impl Workbench {
         self.git_loading = false;
         self.git_refresh_gate.reset();
         self.git_history = None;
+        self.git_sidebar_ref_projection = None;
+        self.git_ref_lookup.get_mut().take();
         self.git_graph_render_cache = None;
         self.git_graph_rail_navigation=Default::default();
         self.git_sidebar_graph_scroll=gpui::ScrollHandle::new();
@@ -13754,13 +13760,10 @@ impl Render for Workbench {
             .is_some_and(|query| query != &git_graph_current_query);
         let git_branch_compare = self.git_branch_comparison.clone().filter(|_| !self.git_graph_compare_center);
         let git_branch_compare_loading = self.git_branch_compare_loading && !self.git_graph_compare_center;
-        let git_history_more_available = !self.git_history_loading
-            && self
-                .git_history
-                .as_ref()
-                .is_some_and(|history| history.truncated && !history.scan_limit_reached)
-            && self.git_history_options.max_commits.max(HISTORY_PAGE_STEP) < MAX_HISTORY_PAGE;
-        let git_history_status = if self.git_history_loading {
+        let git_history_more_available = self.git_graph_more_available();
+        let git_history_status = if self.git_graph_loading_older() {
+            "Loading older commits…".to_owned()
+        } else if self.git_history_loading {
             if self.retains_git_graph_while_loading(){
                 "Refreshing history · previous snapshot (read-only)".to_owned()
             } else if git_graph_full_search_active {
@@ -13800,43 +13803,18 @@ impl Render for Workbench {
                 .clone()
                 .unwrap_or_else(|| "Open Git Graph to load history".into())
         };
-        let graph_query = GitGraphSearch::parse(
-            git_graph_full_search
-                .as_deref()
-                .unwrap_or(&git_graph_current_query),
-        );
-        let filter_key = (git_graph_ref_tab, git_graph_full_search.as_deref().unwrap_or(&git_graph_current_query).to_owned());
+        let ref_filter = git_graph_full_search.as_deref().unwrap_or(&git_graph_current_query);
+        let filter_key = (git_graph_ref_tab, ref_filter.to_owned());
         if self.git_sidebar_ref_filter.as_ref() != Some(&filter_key) {
             self.git_sidebar_ref_filter = Some(filter_key);
             self.git_sidebar_branch_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
             self.git_sidebar_tag_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
         }
-        let git_branch_rows = self
-            .git_history
-            .as_ref()
-            .map(|history| {
-                history
-                    .branches
-                    .iter()
-                    .filter(|row| self.git_history_sidebar_open && git_graph_ref_tab.shows_branch(row) && graph_query.branch(row))
-                    .cloned()
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let git_tag_rows = self
-            .git_history
-            .as_ref()
-            .map(|history| {
-                history
-                    .tags
-                    .iter()
-                    .filter(|row| self.git_history_sidebar_open && git_graph_ref_tab.shows_tag() && graph_query.tag(row))
-                    .cloned()
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let ref_projection = self.sidebar_git_ref_projection(git_graph_ref_tab, ref_filter);
+        let git_branch_rows = ref_projection.as_ref().filter(|p| !p.branch_indices().is_empty()).cloned();
+        let git_tag_rows = ref_projection.filter(|p| !p.tag_indices().is_empty());
         let git_ref_results_empty =
-            self.git_history.is_some() && git_branch_rows.is_empty() && git_tag_rows.is_empty();
+            self.git_history.is_some() && git_branch_rows.is_none() && git_tag_rows.is_none();
         let (sidebar_history_view,git_graph_topology_note)=self.render_sidebar_git_history(&git_graph_current_query,git_graph_full_search_active,(context_width-24.).max(0.),cx);
         let git_conflict_armed = self.git_conflict_confirm_armed;
         let git_conflict_count = self
@@ -15886,8 +15864,8 @@ impl Render for Workbench {
                                         div().text_xs().text_color(rgb(MUTED))
                                             .child("No matching refs in this tab. Try another tab or clear search.")
                                     ))
-                                    .when(!git_branch_rows.is_empty(), |panel| panel.child(self.render_graph_sidebar_branches(git_branch_rows, cx)))
-                                    .when(!git_tag_rows.is_empty(), |panel| panel.child(self.render_graph_sidebar_tags(git_tag_rows, cx)))
+                                    .when_some(git_branch_rows, |panel, projection| panel.child(self.render_graph_sidebar_branches(projection, cx)))
+                                    .when_some(git_tag_rows, |panel, projection| panel.child(self.render_graph_sidebar_tags(projection, cx)))
                                     .when(git_branch_compare_loading, |panel| panel.child(
                                         div().text_xs().text_color(rgb(MUTED)).child("Comparing branch files…")
                                     ))
@@ -18867,6 +18845,8 @@ fn main() {
                             git_sidebar_branch_scroll: UniformListScrollHandle::new(),
                             git_sidebar_tag_scroll: UniformListScrollHandle::new(),
                             git_sidebar_ref_filter: None,
+                            git_sidebar_ref_projection: None,
+                            git_ref_lookup: std::cell::RefCell::new(None),
                             git_diff_loading: false,
                             git_diff_request: 0,
                             git_file_diff_paging: None,
