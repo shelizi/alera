@@ -307,8 +307,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspaceTag.setForWorkspace"
         | "mobile.gitFavorites.compareAndSet"
         | "mobile.tab.pin.cas"
-        | "mobile.agentContext.summarize" => MOBILE_CONFLICT,
-        "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" => MOBILE,
+        | "mobile.agentContext.summarize"
+        | "mobile.agentHistory.resume" => MOBILE_CONFLICT,
+        "mobile.agentContext.get" | "mobile.agentHistory.access" | "mobile.agentHistory.search" | "mobile.agentHistory.preview" | "mobile.agentHistory.locate" => MOBILE,
         "agentHistory.mobileAccess.set" => LOCAL,
 
         // Private opt-in transcript metadata is never exposed to remote/mobile.

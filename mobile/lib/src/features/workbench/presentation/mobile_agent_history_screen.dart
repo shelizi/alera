@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart'
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_recovery_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -440,8 +441,31 @@ class _MobileHistoryPreviewScreenState
 
   @override
   Widget build(BuildContext context) {
+    final client = ref.watch(workspaceClientProvider(widget.hostId)).value;
+    final supportsRecovery = client is MobileAgentHistoryRecoveryClient &&
+        (client as MobileAgentHistoryRecoveryClient).supportsAgentHistoryRecovery;
     return Scaffold(
-      appBar: AppBar(title: const Text('Historical messages')),
+      appBar: AppBar(
+        title: const Text('Historical messages'),
+        actions: [
+          if (!_expired &&
+              _error == null &&
+              !_loading &&
+              supportsRecovery)
+            IconButton(
+              tooltip: 'Locate or recover session',
+              icon: const Icon(Icons.restore),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MobileAgentHistoryRecoveryScreen(
+                    hostId: widget.hostId,
+                    source: widget.hit.source,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [

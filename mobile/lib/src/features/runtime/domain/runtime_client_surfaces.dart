@@ -42,6 +42,16 @@ const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
 const String mobileAgentContextCapability = 'mobileAgentContextV1';
 const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
+const String mobileAgentHistoryRecoveryCapability =
+    'mobileAgentHistoryRecoveryV1';
+
+abstract interface class MobileAgentHistoryRecoveryClient {
+  bool get supportsAgentHistoryRecovery;
+  Future<MobileHistoryLocation> locateAgentHistory(MobileHistorySource source);
+  Future<MobileHistoryLocation> resumeAgentHistory(
+    MobileHistoryResumeRequest request,
+  );
+}
 
 abstract interface class MobileAgentHistoryClient {
   bool get supportsAgentHistory;

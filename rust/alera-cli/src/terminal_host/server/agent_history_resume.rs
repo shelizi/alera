@@ -487,11 +487,7 @@ fn parse_messages_request(payload: &Value) -> HostResult<(String, String, Option
     Ok((workspace, tab_id, before, limit))
 }
 
-pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
-    if payload["consentToReadMessages"] != true {
-        return Err(HostError::state("Explicit consent to preview historical messages is required"));
-    }
-    let mut target = ExactResumeRequest::parse_source(payload)?;
+async fn resolve_mobile_history_account(store: &RuntimeStore, mut target: ExactResumeRequest) -> HostResult<(ExactResumeRequest, String)> {
     let opaque_account = target.account.clone();
     let settings = store.agent_quota_settings().await
         .map_err(|_| HostError::state("History account unavailable"))?;
@@ -501,6 +497,18 @@ pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value
     let account = accounts.next().ok_or_else(|| HostError::state("History account is no longer configured"))?;
     if accounts.next().is_some() { return Err(HostError::state("History account is ambiguous")); }
     target.account = account.account_id.clone();
+    Ok((target, opaque_account))
+}
+
+fn mobile_history_owner(target: &ExactResumeRequest, opaque_account: &str) -> Value {
+    json!({"workspaceId":target.workspace,"projectId":target.project,"provider":target.provider,"accountId":opaque_account,"providerSessionId":target.native_id})
+}
+
+pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    if payload["consentToReadMessages"] != true {
+        return Err(HostError::state("Explicit consent to preview historical messages is required"));
+    }
+    let (target, opaque_account) = resolve_mobile_history_account(store, ExactResumeRequest::parse_source(payload)?).await?;
     let mut page_payload = payload.clone();
     // The existing bounded cursor parser requires a Tab id for resumed Tabs.
     // Preview instead uses the independently verified native source identity.
@@ -513,10 +521,59 @@ pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value
     let page = tokio::task::spawn_blocking(move || super::agent_history_transcript::read_visible_page(&path, &provider, &native, before, limit))
         .await.map_err(|_| HostError::state("Historical transcript reader failed"))?
         .map_err(|_| HostError::state("Historical transcript could not be read"))?;
-    Ok(json!({"owner":{"workspaceId":target.workspace,"projectId":target.project,"provider":target.provider,"accountId":opaque_account,"providerSessionId":target.native_id},"page":page}))
+    Ok(json!({"owner":mobile_history_owner(&target, &opaque_account),"page":page}))
+}
+
+async fn locate_verified_mobile_tab(store: &RuntimeStore, target: &ExactResumeRequest, verified: &VerifiedHistoryResume, opaque_account: &str) -> HostResult<Value> {
+    let tabs = store.list_workspace_tabs(&target.workspace).await
+        .map_err(|_| HostError::state("Saved Agent Tabs unavailable"))?;
+    let mut matches = tabs.iter().filter(|tab| tab_is_verified_exact_history_owner(tab, target, verified));
+    let tab = matches.next();
+    if matches.next().is_some() { return Err(HostError::state("Multiple saved Tabs claim the same native history")); }
+    let owner = mobile_history_owner(target, opaque_account);
+    let Some(tab) = tab else { return Ok(json!({"owner":owner,"found":false,"noAgentStarted":true})); };
+    if !super::terminal_startup_commands::user_agent_recovery_allowed(tab) {
+        return Err(HostError::state("The selected Tab is not eligible for persistent recovery"));
+    }
+    let session_id = super::requests::terminal_session_id_from_tab(tab).filter(|id| !id.is_empty())
+        .unwrap_or_else(|| tab.id.clone());
+    let conversation = super::agent_title_state::AgentTitleState::read(tab)
+        .filter(|state| !state.conversation_id.is_empty())
+        .ok_or_else(|| HostError::state("Saved Agent activation unavailable"))?;
+    Ok(json!({"owner":owner,"found":true,"tabId":tab.id,"sessionId":session_id,"conversationId":conversation.conversation_id,"title":tab.title,"noAgentStarted":true}))
+}
+
+pub(super) async fn locate_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    let (target, opaque_account) = resolve_mobile_history_account(store, ExactResumeRequest::parse_source(payload)?).await?;
+    let verified = verify_native_source(store, &target).await?;
+    locate_verified_mobile_tab(store, &target, &verified, &opaque_account).await
 }
 
 impl ServerActor {
+    pub(super) async fn resume_mobile_history(&mut self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        use super::agent_session_history_requests::require_mobile_history_resume_grant;
+        let device = self.mobile_history_device(client_id)?;
+        let target = ExactResumeRequest::parse(payload)?;
+        let grant = require_mobile_history_resume_grant(&self.runtime_store, &device, &target.workspace).await?;
+        let (target, opaque_account) = resolve_mobile_history_account(&self.runtime_store, target).await?;
+        let verified = verify_native_source(&self.runtime_store, &target).await?;
+        if require_mobile_history_resume_grant(&self.runtime_store, &device, &target.workspace).await? != grant {
+            return Err(HostError::unauthorized("Mobile history resume authorization changed"));
+        }
+        let result = self.launch_agent_profile_with_verified_history(client_id, &json!({
+            "workspaceId":target.workspace,"profileId":target.profile,
+            "prompt":"Resume historical Agent conversation","clientMutationId":target.client_mutation_id,
+        }), verified.clone()).await?;
+        // A replayed receipt may refer to a removed or replaced Tab. Never
+        // navigate by receipt alone. Re-read the exact current saved owner.
+        let located = locate_verified_mobile_tab(&self.runtime_store, &target, &verified, &opaque_account).await?;
+        if located["found"] != true || located["tabId"] != result["tab"]["id"] {
+            return Err(HostError::state("Resume receipt exists, but its exact saved Tab could not be confirmed. Locate it before retrying."));
+        }
+        Ok(json!({"owner":mobile_history_owner(&target, &opaque_account),"confirmed":true,
+            "tabId":located["tabId"],"sessionId":located["sessionId"],"conversationId":located["conversationId"]}))
+    }
+
     /// Read-only recovery after a client restart or a lost Resume ACK. It
     /// never starts a PTY and never guesses an owner's account from its UUID.
     pub(super) async fn locate_exact_agent_history(
@@ -985,6 +1042,16 @@ mod tests {
             "accountId":account_id,
             "sourceDirectoryFingerprint":source_directory_fingerprint(&proof.config_directory),
         });
+        let missing = locate_mobile_history(&store,&preview).await.unwrap();
+        assert_eq!(missing["found"],false);
+        tab.payload["terminalSessionId"] = json!("saved-session");
+        store.upsert_workspace_tab(tab.clone()).await.unwrap();
+        let located = locate_mobile_history(&store,&preview).await.unwrap();
+        assert_eq!(located["found"],true);
+        assert_eq!(located["tabId"],"tab");
+        assert_eq!(located["sessionId"],"saved-session");
+        assert_eq!(located["noAgentStarted"],true);
+        assert!(!located.to_string().contains(&account_id));
         let env = verified_history_launch_environment(&store, &tab)
             .await
             .unwrap()

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
 class const MobileHistoryAccess({
@@ -5,6 +7,7 @@ class const MobileHistoryAccess({
   required final String deviceId,
   required final bool enabled,
   final DateTime? expiresAt,
+  final bool resumeEnabled = false,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final enabled = json['enabled'];
@@ -17,6 +20,7 @@ class const MobileHistoryAccess({
       deviceId: json.requiredString('deviceId'),
       enabled: enabled,
       expiresAt: expiresAt,
+      resumeEnabled: enabled && json['resumeEnabled'] == true,
     );
   }
   bool get usable => enabled && expiresAt?.isAfter(DateTime.now()) == true;
@@ -69,6 +73,79 @@ class const MobileHistorySource({
       provider == other.provider &&
       accountId == other.accountId &&
       providerSessionId == other.providerSessionId;
+}
+
+class const MobileHistoryLocation({
+  required final MobileHistorySource source,
+  final String? tabId,
+  final String? sessionId,
+  final String? conversationId,
+  final String? title,
+}) {
+  bool get found =>
+      tabId != null && sessionId != null && conversationId != null;
+
+  factory fromJson(Map<String, Object?> json, {bool resume = false}) {
+    final source = MobileHistorySource.fromJson(json.mapValue('owner'));
+    final found = resume ? json['confirmed'] : json['found'];
+    if (found is! bool ||
+        (resume ? found != true : json['noAgentStarted'] != true)) {
+      throw const FormatException('Invalid history recovery acknowledgement.');
+    }
+    if (!found) {
+      if (json['tabId'] != null ||
+          json['sessionId'] != null ||
+          json['conversationId'] != null) {
+        throw const FormatException('Unexpected historical Tab identity.');
+      }
+      return MobileHistoryLocation(source: source);
+    }
+    final tab = json.requiredString('tabId');
+    final session = json.requiredString('sessionId');
+    final conversation = json.requiredString('conversationId');
+    if (tab.trim().isEmpty ||
+        session.trim().isEmpty ||
+        conversation.trim().isEmpty) {
+      throw const FormatException('Incomplete recovered Tab identity.');
+    }
+    return MobileHistoryLocation(
+      source: source,
+      tabId: tab,
+      sessionId: session,
+      conversationId: conversation,
+      title: json.optionalString('title'),
+    );
+  }
+}
+
+class const MobileHistoryResumeRequest({
+  required final MobileHistorySource source,
+  required final String profileId,
+  required final String mutationId,
+}) {
+  factory create(MobileHistorySource source, String profileId) {
+    // RFC 4122 v4 UUID generated once, then retained for every retry.
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return MobileHistoryResumeRequest(
+      source: source,
+      profileId: profileId,
+      mutationId:
+          '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}',
+    );
+  }
+  Map<String, Object?> toJson() => {
+    ...source.toJson(),
+    'profileId': profileId,
+    'clientMutationId': mutationId,
+    'confirmResume': true,
+    'confirmProviderAccount': true,
+  };
 }
 
 class const MobileHistoryHit({

@@ -31,6 +31,7 @@ class const WorkspaceTabsScreen({
   required final WorkspaceSummary workspace,
   final String? initialTabId,
   final String? initialTerminalSessionId,
+  final String? initialAgentConversationId,
   final bool selectFallbackTab = true,
 }) extends ConsumerStatefulWidget {
   @override
@@ -42,6 +43,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   static final Logger _logger = Logger('WorkspaceTabsScreen');
   String? _selectedTabId;
   String? _requiredInitialSessionId;
+  String? _requiredInitialConversationId;
   bool _creating = false;
   bool _pinning = false;
 
@@ -50,6 +52,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     super.initState();
     _selectedTabId = widget.initialTabId;
     _requiredInitialSessionId = widget.initialTerminalSessionId;
+    _requiredInitialConversationId = widget.initialAgentConversationId;
   }
 
   Future<void> _createTabOfKind(_NewTabAction action) async {
@@ -76,6 +79,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         setState(() {
           _selectedTabId = tabId;
           _requiredInitialSessionId = null;
+          _requiredInitialConversationId = null;
         });
       }
     } on Object catch (error, stackTrace) {
@@ -259,11 +263,16 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
       if (tab.id == _selectedTabId &&
           tab.workspaceId == widget.workspace.id &&
           (_requiredInitialSessionId == null ||
-              tab.terminalSessionId == _requiredInitialSessionId)) {
+              tab.terminalSessionId == _requiredInitialSessionId) &&
+          (_requiredInitialConversationId == null ||
+              tab.contextOwner?.conversationId ==
+                  _requiredInitialConversationId)) {
         return tab;
       }
     }
-    if (!widget.selectFallbackTab || _requiredInitialSessionId != null) {
+    if (!widget.selectFallbackTab ||
+        _requiredInitialSessionId != null ||
+        _requiredInitialConversationId != null) {
       return null;
     }
     return supported.first;
@@ -363,6 +372,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
                     setState(() {
                       _selectedTabId = tab.id;
                       _requiredInitialSessionId = null;
+                      _requiredInitialConversationId = null;
                     });
                   },
                   onClose: _closeTab,

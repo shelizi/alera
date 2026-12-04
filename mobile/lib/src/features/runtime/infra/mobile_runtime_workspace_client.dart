@@ -27,7 +27,8 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedViewLeaseTabRemoval,
         MobileObservedTabPinClient,
         MobileAgentContextClient,
-        MobileAgentHistoryClient {
+        MobileAgentHistoryClient,
+        MobileAgentHistoryRecoveryClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -50,6 +51,62 @@ mixin MobileRuntimeWorkspaceClient
   @override
   bool get supportsAgentHistory =>
       runtimeCapabilities.contains(mobileAgentHistoryCapability);
+
+  @override
+  bool get supportsAgentHistoryRecovery =>
+      supportsAgentHistory &&
+      runtimeCapabilities.contains(mobileAgentHistoryRecoveryCapability);
+
+  void _requireRecoverySupport() {
+    if (!supportsAgentHistoryRecovery) {
+      throw UnsupportedError('Update the paired Host for history recovery.');
+    }
+  }
+
+  @override
+  Future<MobileHistoryLocation> locateAgentHistory(
+    MobileHistorySource source,
+  ) async {
+    _requireRecoverySupport();
+    if (!source.valid) {
+      throw ArgumentError('Invalid native history source.');
+    }
+    final result = MobileHistoryLocation.fromJson(
+      await requestMap(
+        'mobile.agentHistory.locate',
+        source.toJson(),
+        const Duration(seconds: 45),
+      ),
+    );
+    if (!source.matches(result.source)) {
+      throw StateError('Located historical source changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileHistoryLocation> resumeAgentHistory(
+    MobileHistoryResumeRequest request,
+  ) async {
+    _requireRecoverySupport();
+    if (!request.source.valid ||
+        request.profileId.trim().isEmpty ||
+        request.mutationId.length != 36) {
+      throw ArgumentError('Invalid exact history recovery request.');
+    }
+    final result = MobileHistoryLocation.fromJson(
+      await requestMap(
+        'mobile.agentHistory.resume',
+        request.toJson(),
+        const Duration(minutes: 2),
+      ),
+      resume: true,
+    );
+    if (!request.source.matches(result.source) || !result.found) {
+      throw StateError('Host did not confirm the exact recovered Tab.');
+    }
+    return result;
+  }
 
   void _requireHistorySupport() {
     if (!supportsAgentHistory) {

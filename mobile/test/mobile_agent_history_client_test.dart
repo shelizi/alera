@@ -65,6 +65,8 @@ void main() {
               'mobile.agentHistory.access',
               'mobile.agentHistory.search',
               'mobile.agentHistory.preview',
+              'mobile.agentHistory.locate',
+              'mobile.agentHistory.resume',
             ].contains(type)) {
               return;
             }
@@ -73,11 +75,13 @@ void main() {
               if (type == 'mobile.hello')
                 'runtimeCapabilities': [
                   if (advertised) mobileAgentHistoryCapability,
+                  if (advertised) mobileAgentHistoryRecoveryCapability,
                 ]
               else if (type == 'mobile.agentHistory.access') ...{
                 'workspaceId': wrongScope ? 'other' : 'ws',
                 'deviceId': 'phone',
                 'enabled': true,
+                'resumeEnabled': true,
                 'expiresAt': DateTime.now()
                     .add(const Duration(hours: 1))
                     .toUtc()
@@ -94,6 +98,20 @@ void main() {
                     'goal': 'Repair runtime',
                   },
                 ],
+              } else if (type == 'mobile.agentHistory.locate' ||
+                  type == 'mobile.agentHistory.resume') ...{
+                'owner': {
+                  ..._source.toJson(),
+                  if (wrongScope) 'accountId': 'b' * 64,
+                },
+                if (type == 'mobile.agentHistory.locate') ...{
+                  'found': true,
+                  'noAgentStarted': true,
+                } else
+                  'confirmed': true,
+                'tabId': 'saved-tab',
+                'sessionId': 'saved-session',
+                'conversationId': 'activation',
               } else ...{
                 'owner': {
                   ..._source.toJson(),
@@ -138,6 +156,21 @@ void main() {
           expect(requests, hasLength(count));
           return;
         }
+        final resume = MobileHistoryResumeRequest.create(_source, 'profile');
+        wrongScope = true;
+        await expectLater(client.locateAgentHistory(_source), throwsStateError);
+        await expectLater(client.resumeAgentHistory(resume), throwsStateError);
+        wrongScope = false;
+        final located = await client.locateAgentHistory(_source);
+        expect(located.tabId, 'saved-tab');
+        expect(located.conversationId, 'activation');
+        expect(requests.last['payload'], _source.toJson());
+        final result = await client.resumeAgentHistory(resume);
+        expect(result.sessionId, 'saved-session');
+        expect(requests.last['payload'], resume.toJson());
+        await client.resumeAgentHistory(resume);
+        expect(requests.last['payload'], resume.toJson());
+        expect(resume.mutationId.length, 36);
         wrongScope = true;
         await expectLater(client.loadHistoryAccess('ws'), throwsStateError);
         wrongScope = false;

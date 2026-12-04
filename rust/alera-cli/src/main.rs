@@ -494,6 +494,7 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
         TerminalAction::HistoryMobileAccess(args) => {
             let mut payload = json!({"deviceId":args.device_id,"workspaceId":args.workspace_id});
             if args.enable || args.disable { payload["enabled"] = json!(args.enable); }
+            if args.allow_resume { payload["allowResume"] = json!(true); }
             match client.request_value("agentHistory.mobileAccess.set", &payload).await {
                 Ok(value) => { print_value(&value, command.output.json, "Mobile history access"); 0 }
                 Err(error) => print_error(error),

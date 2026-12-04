@@ -135,10 +135,12 @@ fn mobile_grant_key(device: &str, workspace: &str) -> String {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct MobileHistoryGrant {
+pub(super) struct MobileHistoryGrant {
     identity: String,
     nonce: String,
     expires_at: chrono::DateTime<Utc>,
+    #[serde(default)]
+    allow_resume: bool,
 }
 
 async fn mobile_grant_identity(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<String> {
@@ -164,7 +166,7 @@ async fn read_mobile_history_grant(store: &RuntimeStore, device: &str, workspace
         .filter(|grant| grant.identity == identity && grant.expires_at > Utc::now()))
 }
 
-async fn require_mobile_history_grant(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<MobileHistoryGrant> {
+pub(super) async fn require_mobile_history_grant(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<MobileHistoryGrant> {
     read_mobile_history_grant(store, device, workspace).await?
         .ok_or_else(|| HostError::unauthorized("Enable mobile history access for this device and workspace on the Host first"))
 }
@@ -174,7 +176,7 @@ fn required_scope(payload: &Value, key: &str) -> HostResult<String> {
 }
 
 impl ServerActor {
-    fn mobile_history_device(&self, client_id: u64) -> HostResult<String> {
+    pub(super) fn mobile_history_device(&self, client_id: u64) -> HostResult<String> {
         self.require_auth(client_id)?;
         let client = self.clients.get(&client_id).ok_or_else(|| HostError::unauthorized("Device disconnected"))?;
         if client.kind != ClientKind::Mobile || client.relay_client_id.is_some() {
@@ -190,11 +192,18 @@ impl ServerActor {
         let key = mobile_grant_key(&device, &workspace);
         if let Some(enabled) = payload.get("enabled") {
             let enabled = enabled.as_bool().ok_or_else(|| HostError::format("enabled must be boolean"))?;
+            let allow_resume = match payload.get("allowResume") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(HostError::format("allowResume must be boolean")),
+            };
+            if allow_resume && !enabled { return Err(HostError::format("Resume permission requires an enabled grant")); }
             let value = if enabled {
                 let grant = MobileHistoryGrant {
                     identity: mobile_grant_identity(&self.runtime_store, &device, &workspace).await?,
                     nonce: uuid::Uuid::new_v4().to_string(),
                     expires_at: Utc::now() + Duration::hours(24),
+                    allow_resume,
                 };
                 serde_json::to_string(&grant).map_err(|_| HostError::state("Could not encode history authorization"))?
             } else { String::new() };
@@ -218,10 +227,13 @@ impl ServerActor {
         let workspace = required_scope(payload, "workspaceId")?;
         let payload = payload.clone();
         let preview = verb == "mobile.agentHistory.preview";
+        let locate = verb == "mobile.agentHistory.locate";
         self.start_deferred_request(client_id, request_id, verb, async move {
             let grant = require_mobile_history_grant(&store, &device, &workspace).await?;
             let result = if preview {
                 super::agent_history_resume::preview_mobile_history(&store, &payload).await?
+            } else if locate {
+                super::agent_history_resume::locate_mobile_history(&store, &payload).await?
             } else {
                 if payload.get("accountId").is_some() || payload.get("projectId").is_some() {
                     return Err(HostError::format("Mobile search accepts only a workspace and provider filter"));
@@ -263,7 +275,14 @@ impl ServerActor {
 async fn mobile_history_access(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<Value> {
     let grant = read_mobile_history_grant(store, device, workspace).await?;
     Ok(json!({"enabled":grant.is_some(),"deviceId":device,"workspaceId":workspace,
+        "resumeEnabled":grant.as_ref().is_some_and(|grant| grant.allow_resume),
         "expiresAt":grant.map(|value| value.expires_at)}))
+}
+
+pub(super) async fn require_mobile_history_resume_grant(store: &RuntimeStore, device: &str, workspace: &str) -> HostResult<MobileHistoryGrant> {
+    let grant = require_mobile_history_grant(store, device, workspace).await?;
+    if !grant.allow_resume { return Err(HostError::unauthorized("The Host grant permits preview only; exact resume is not authorized")); }
+    Ok(grant)
 }
 
 fn optional_scope(payload: &Value, key: &str, max: usize) -> HostResult<Option<String>> {
@@ -370,6 +389,13 @@ mod tests {
         let grant_request=json!({"deviceId":"phone","workspaceId":"ws","enabled":true});
         assert_eq!(actor.set_mobile_history_access(&grant_request).await.unwrap()["enabled"],true);
         let initial=require_mobile_history_grant(store,"phone","ws").await.unwrap();
+        assert!(require_mobile_history_resume_grant(store,"phone","ws").await.is_err());
+        assert!(!initial.allow_resume);
+        assert_eq!(actor.set_mobile_history_access(&json!({"deviceId":"phone","workspaceId":"ws","enabled":true,"allowResume":true})).await.unwrap()["resumeEnabled"],true);
+        assert!(require_mobile_history_resume_grant(store,"phone","ws").await.is_ok());
+        assert!(require_mobile_history_resume_grant(store,"phone","other-ws").await.is_err());
+        actor.set_mobile_history_access(&grant_request).await.unwrap();
+        assert!(require_mobile_history_resume_grant(store,"phone","ws").await.is_err());
         assert!(initial.expires_at > now + Duration::hours(23));
         let access=actor.mobile_history_access(2,&request).await.unwrap();
         assert_eq!(access["deviceId"],"phone");

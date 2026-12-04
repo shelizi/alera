@@ -311,6 +311,9 @@ pub struct TerminalHistoryMobileAccessArgs {
     pub enable: bool,
     #[arg(long, conflicts_with = "enable")]
     pub disable: bool,
+    /// Separately authorize exact native Session resume (not just preview).
+    #[arg(long = "allow-resume", requires = "enable")]
+    pub allow_resume: bool,
 }
 
 #[derive(Debug, Args)]

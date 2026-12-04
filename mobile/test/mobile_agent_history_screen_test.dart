@@ -1,4 +1,6 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
+import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_recovery_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -13,8 +15,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/fake_terminal_client.dart';
 
 class _HistoryClient extends FakeTerminalClient
-    implements MobileAgentHistoryClient {
+    implements MobileAgentHistoryClient, MobileAgentHistoryRecoveryClient {
   bool allowed = false;
+  bool resumeAllowed = false;
+  bool found = false;
+  bool failFirst = false;
+  final resumeRequests = <MobileHistoryResumeRequest>[];
+
+  @override
+  bool get supportsAgentHistoryRecovery => true;
+
+  @override
+  Future<List<AgentProfileSummary>> listAgentProfiles() async => const [
+    AgentProfileSummary(id: 'codex-profile', name: 'Codex', agentType: 'codex'),
+    AgentProfileSummary(
+      id: 'claude-profile',
+      name: 'Claude',
+      agentType: 'claude',
+    ),
+  ];
+
+  @override
+  Future<MobileHistoryLocation> locateAgentHistory(
+    MobileHistorySource source,
+  ) async => found
+      ? MobileHistoryLocation(
+          source: source,
+          tabId: 'saved-tab',
+          sessionId: 'saved-session',
+          conversationId: 'activation',
+        )
+      : MobileHistoryLocation(source: source);
+
+  @override
+  Future<MobileHistoryLocation> resumeAgentHistory(
+    MobileHistoryResumeRequest request,
+  ) async {
+    resumeRequests.add(request);
+    if (failFirst && resumeRequests.length == 1) {
+      throw StateError('lost acknowledgement');
+    }
+    found = true;
+    return locateAgentHistory(request.source);
+  }
+
   final source = MobileHistorySource(
     workspaceId: 'ws',
     projectId: 'p',
@@ -50,6 +94,7 @@ class _HistoryClient extends FakeTerminalClient
         workspaceId: workspaceId,
         deviceId: 'phone',
         enabled: allowed,
+        resumeEnabled: resumeAllowed,
         expiresAt: allowed
             ? DateTime.now().add(const Duration(hours: 1))
             : null,
@@ -94,6 +139,56 @@ class _HistoryClient extends FakeTerminalClient
 }
 
 void main() {
+  testWidgets(
+    'recovery separately authorizes resume and retries identical mutation after lookup',
+    (tester) async {
+      final client = _HistoryClient()
+        ..allowed = true
+        ..failFirst = true;
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            workspaceClientProvider('host').overrideWith((ref) async => client),
+          ],
+          child: MaterialApp(
+            home: MobileAgentHistoryRecoveryScreen(
+              hostId: 'host',
+              source: client.source,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Resume exact session'), findsNothing);
+      client.resumeAllowed = true;
+      await tester.tap(find.byTooltip('Locate existing Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resume exact session'));
+      await tester.pumpAndSettle();
+      expect(client.resumeRequests, isEmpty);
+      await tester.tap(find.text('Resume'));
+      await tester.pumpAndSettle();
+      expect(client.resumeRequests, hasLength(1));
+      expect(client.resumeRequests.single.profileId, 'codex-profile');
+      await tester.tap(find.byTooltip('Locate existing Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry same resume'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(client.resumeRequests, hasLength(2));
+      expect(
+        client.resumeRequests.first.mutationId,
+        client.resumeRequests.last.mutationId,
+      );
+      expect(find.text('Find existing Tab'), findsOneWidget);
+      expect(find.text('Resume exact session'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
   testWidgets(
     'history requires local grant and explicit consent, then opens read-only pages',
     (tester) async {
