@@ -96,6 +96,7 @@ pub async fn run(
         | TerminalAction::Write(_)
         | TerminalAction::ControlAgentVerified(_)
         | TerminalAction::CloseVerified(_)
+        | TerminalAction::HistoryMobileAccess(_)
         | TerminalAction::HistorySearch(_)
         | TerminalAction::HistoryResume(_)
         | TerminalAction::HistoryLocate(_)

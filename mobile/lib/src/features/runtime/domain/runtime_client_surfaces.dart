@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/prompt_image_upload.dart';
@@ -40,6 +41,21 @@ const String mobileTabRenameCapability = 'mobileTabRenameV1';
 const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
 const String mobileAgentContextCapability = 'mobileAgentContextV1';
+const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
+
+abstract interface class MobileAgentHistoryClient {
+  bool get supportsAgentHistory;
+  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId);
+  Future<MobileHistorySearchResult> searchAgentHistory({
+    required String workspaceId,
+    required String text,
+    String? provider,
+  });
+  Future<MobileHistoryPage> previewAgentHistory(
+    MobileHistorySource source, {
+    int? before,
+  });
+}
 
 abstract interface class MobileAgentContextClient {
   bool get supportsAgentContext;

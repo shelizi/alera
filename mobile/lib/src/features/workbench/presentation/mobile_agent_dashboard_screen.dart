@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
@@ -303,6 +304,20 @@ class _MobileAgentDashboardScreenState
       appBar: AppBar(
         title: const Text('Agent Dashboard'),
         actions: [
+          if (client is MobileAgentHistoryClient &&
+              (client as MobileAgentHistoryClient).supportsAgentHistory)
+            IconButton(
+              tooltip: 'Agent History',
+              icon: const Icon(Icons.history),
+              onPressed: _mutating
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            MobileAgentHistoryScreen(hostId: widget.hostId),
+                      ),
+                    ),
+            ),
           IconButton(
             tooltip: 'Find Existing Tab',
             onPressed: _mutating

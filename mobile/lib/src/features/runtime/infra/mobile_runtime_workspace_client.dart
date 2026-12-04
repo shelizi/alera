@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
 
 import 'dart:convert';
 
@@ -25,7 +26,8 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedTabRemoval,
         MobileObservedViewLeaseTabRemoval,
         MobileObservedTabPinClient,
-        MobileAgentContextClient {
+        MobileAgentContextClient,
+        MobileAgentHistoryClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -44,6 +46,86 @@ mixin MobileRuntimeWorkspaceClient
     String type, [
     Map<String, Object?> payload = const <String, Object?>{},
   ]);
+
+  @override
+  bool get supportsAgentHistory =>
+      runtimeCapabilities.contains(mobileAgentHistoryCapability);
+
+  void _requireHistorySupport() {
+    if (!supportsAgentHistory) {
+      throw UnsupportedError('Update the paired Host for history search.');
+    }
+  }
+
+  @override
+  Future<MobileHistoryAccess> loadHistoryAccess(String workspaceId) async {
+    _requireHistorySupport();
+    final result = MobileHistoryAccess.fromJson(
+      await requestMap('mobile.agentHistory.access', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (result.workspaceId != workspaceId) {
+      throw StateError('History access scope changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileHistorySearchResult> searchAgentHistory({
+    required String workspaceId,
+    required String text,
+    String? provider,
+  }) async {
+    _requireHistorySupport();
+    if (workspaceId.trim().isEmpty ||
+        text.trim().isEmpty ||
+        text.runes.length > 256 ||
+        (provider != null && !const {'claude', 'codex'}.contains(provider))) {
+      throw ArgumentError('Invalid scoped history search.');
+    }
+    final result = MobileHistorySearchResult.fromJson(
+      await requestMap('mobile.agentHistory.search', {
+        'workspaceId': workspaceId,
+        'text': text,
+        'provider': ?provider,
+        'consentToIndexUserText': true,
+        'maxResults': 30,
+      }, const Duration(seconds: 45)),
+    );
+    if (result.workspaceId != workspaceId ||
+        (provider != null &&
+            result.items.any((hit) => hit.source.provider != provider))) {
+      throw StateError('History search scope changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileHistoryPage> previewAgentHistory(
+    MobileHistorySource source, {
+    int? before,
+  }) async {
+    _requireHistorySupport();
+    if (!source.valid || (before != null && before <= 0)) {
+      throw ArgumentError('Invalid native history identity or cursor.');
+    }
+    final result = MobileHistoryPage.fromJson(
+      await requestMap('mobile.agentHistory.preview', {
+        ...source.toJson(),
+        'before': ?before,
+        'consentToReadMessages': true,
+        'maxMessages': 30,
+      }, const Duration(seconds: 45)),
+    );
+    if (!source.matches(result.source) ||
+        (before != null &&
+            result.nextBefore != null &&
+            result.nextBefore! >= before)) {
+      throw StateError('Historical message source or cursor changed.');
+    }
+    return result;
+  }
 
   @override
   bool get supportsAgentContext =>

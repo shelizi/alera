@@ -487,6 +487,35 @@ fn parse_messages_request(payload: &Value) -> HostResult<(String, String, Option
     Ok((workspace, tab_id, before, limit))
 }
 
+pub(super) async fn preview_mobile_history(store: &RuntimeStore, payload: &Value) -> HostResult<Value> {
+    if payload["consentToReadMessages"] != true {
+        return Err(HostError::state("Explicit consent to preview historical messages is required"));
+    }
+    let mut target = ExactResumeRequest::parse_source(payload)?;
+    let opaque_account = target.account.clone();
+    let settings = store.agent_quota_settings().await
+        .map_err(|_| HostError::state("History account unavailable"))?;
+    let roots = search_roots(&settings).await;
+    let mut accounts = roots.iter().filter(|root| root.provider == target.provider &&
+        super::agent_session_history_requests::mobile_history_account_key(&root.provider, &root.account_id) == opaque_account);
+    let account = accounts.next().ok_or_else(|| HostError::state("History account is no longer configured"))?;
+    if accounts.next().is_some() { return Err(HostError::state("History account is ambiguous")); }
+    target.account = account.account_id.clone();
+    let mut page_payload = payload.clone();
+    // The existing bounded cursor parser requires a Tab id for resumed Tabs.
+    // Preview instead uses the independently verified native source identity.
+    page_payload["tabId"] = json!("preview-only");
+    let (_, _, before, limit) = parse_messages_request(&page_payload)?;
+    let verified = verify_native_source(store, &target).await?;
+    let path = verified.source_file;
+    let provider = target.provider.clone();
+    let native = target.native_id.clone();
+    let page = tokio::task::spawn_blocking(move || super::agent_history_transcript::read_visible_page(&path, &provider, &native, before, limit))
+        .await.map_err(|_| HostError::state("Historical transcript reader failed"))?
+        .map_err(|_| HostError::state("Historical transcript could not be read"))?;
+    Ok(json!({"owner":{"workspaceId":target.workspace,"projectId":target.project,"provider":target.provider,"accountId":opaque_account,"providerSessionId":target.native_id},"page":page}))
+}
+
 impl ServerActor {
     /// Read-only recovery after a client restart or a lost Resume ACK. It
     /// never starts a PTY and never guesses an owner's account from its UUID.
@@ -920,6 +949,19 @@ mod tests {
         let mut request = ExactResumeRequest::parse(&valid_payload()).unwrap();
         request.account = account_id.clone();
         let proof = verify_native_source(&store, &request).await.unwrap();
+        let preview = json!({"workspaceId":"workspace","projectId":"project","provider":"codex",
+            "accountId":super::super::agent_session_history_requests::mobile_history_account_key("codex",&account_id),
+            "providerSessionId":native,"consentToReadMessages":true});
+        let page = preview_mobile_history(&store,&preview).await.unwrap();
+        assert_eq!(page["owner"]["accountId"],preview["accountId"]);
+        assert_eq!(page["page"]["readOnly"],true);
+        assert!(!page.to_string().contains(&account_id));
+        let mut wrong=preview.clone();
+        wrong["accountId"]=json!(account_id);
+        assert!(preview_mobile_history(&store,&wrong).await.is_err());
+        wrong=preview.clone();
+        wrong["consentToReadMessages"]=json!(false);
+        assert!(preview_mobile_history(&store,&wrong).await.is_err());
         assert_eq!(proof.account_id, account_id);
         assert_eq!(
             proof.config_directory,
