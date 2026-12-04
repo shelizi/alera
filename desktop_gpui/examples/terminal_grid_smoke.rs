@@ -12,8 +12,12 @@ use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 type Viewport = Option<(u16, u16)>;
 
+// Exact printable answer rows captured from an actual free SWE-2.1
+// Medium interactive reply. Keep the original spaces and Unicode intact.
+const DEVIN_REPLY: &str = "│ ASCII123 │ OK    │ ALERA_DEVIN_ALPHA │\r\n│ 繁體中文 │ ✅    │ ALERA_DEVIN_BETA  │\r\n│ 😀 é     │ OK    │ ALERA_DEVIN_OMEGA │";
+
 #[cfg(feature = "terminal-visual-smoke")]
-fn verify_grid_pixels(window: &Window, cell: f32, line: f32, split: u8) -> Result<(), String> {
+fn verify_grid_pixels(window: &Window, cell: f32, line: f32, split: u8, devin_replay: bool) -> Result<(), String> {
     let image = window.render_to_image().map_err(|error| format!("DirectX readback: {error:#}"))?;
     let (width, height) = image.dimensions();
     let scale = window.scale_factor();
@@ -24,7 +28,7 @@ fn verify_grid_pixels(window: &Window, cell: f32, line: f32, split: u8) -> Resul
     // Count continuous vertical border runs, allowing a one-pixel
     // anti-aliasing or fractional-coordinate seam. The two borders must
     // be exactly seven VT cells apart across ALL three mixed-width rows.
-    let minimum = (4.0 * line * scale).floor() as u32 - 3;
+    let minimum = ((if devin_replay { 3.0 } else { 4.0 }) * line * scale).floor() as u32 - 3;
     let mut candidates = Vec::new();
     for x in 0..width {
         let mut start = None;
@@ -43,6 +47,30 @@ fn verify_grid_pixels(window: &Window, cell: f32, line: f32, split: u8) -> Resul
         if let Some(s) = start {
             if last - s + 1 >= minimum { candidates.push((x, s, last)); }
         }
+    }
+    if devin_replay {
+        let mut tables: Vec<(u32, u32)> = Vec::new();
+        for &(x, top, bottom) in &candidates {
+            let mut measured = vec![x];
+            for column in [11, 19, 39] {
+                let expected_x = x as f32 + column as f32 * cell * scale;
+                let Some(&(other_x, _, _)) = candidates.iter().find(|&&(other_x, other_top, other_bottom)| {
+                    (other_x as f32 - expected_x).abs() <= 2.0
+                        && top.abs_diff(other_top) <= 2
+                        && bottom.abs_diff(other_bottom) <= 2
+                }) else { break; };
+                measured.push(other_x);
+            }
+            if measured.len() == 4 && !tables.iter().any(|&(px, py)| px.abs_diff(x) <= 2 && py.abs_diff(top) <= 2) {
+                tables.push((x, top));
+                println!("DEVIN_GPU_GRID borders={measured:?} y={top}..{bottom} expected_cols=[0,11,19,39]");
+            }
+        }
+        let expected = if split == 0 { 1 } else { 2 };
+        println!("DEVIN_GPU_GRID capture={width}x{height} scale={scale:.2} split={split} tables={} expected={expected}", tables.len());
+        return if tables.len() == expected { Ok(()) } else {
+            Err(format!("expected {expected} captured Devin reply tables, found {}", tables.len()))
+        };
     }
     let expected_distance = 7.0 * cell * scale;
     let mut pairs = Vec::new();
@@ -114,6 +142,7 @@ impl Render for Harness {
 }
 
 fn main() {
+    let devin_replay = std::env::args().any(|arg| arg == "--devin-replay");
     let result = Rc::new(Cell::new(1));
     let exit = result.clone();
     gpui_kit::application()
@@ -126,7 +155,15 @@ fn main() {
                 cx,
                 |_, cx| {
                     let mut screen = VtScreen::new(40, 160);
-                    screen.feed("\x1b[38;2;255;0;255m┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘\x1b[0m");
+                    if devin_replay {
+                        screen.feed(&format!("\x1b[38;2;255;0;255m{DEVIN_REPLY}\x1b[0m"));
+                        for row in screen.styled_rows().iter().take(3) {
+                            let borders: Vec<_> = row.cells.iter().filter(|cell| &row.text[cell.range.clone()] == "│").map(|cell| cell.column).collect();
+                            assert_eq!(borders, vec![0, 11, 19, 39]);
+                        }
+                    } else {
+                        screen.feed("\x1b[38;2;255;0;255m┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘\x1b[0m");
+                    }
                     cx.new(|_| Harness {
                         sidebar: 100.0, split: 0,
                         observed: Rc::new(RefCell::new([None, None])),
@@ -166,7 +203,7 @@ fn main() {
                         let actual = *this.observed.borrow();
                         println!("split={split} viewport={viewport:?} pane={width}x{height} expected={expected:?} actual={actual:?}");
                         #[cfg(feature = "terminal-visual-smoke")]
-                        if let Err(error) = verify_grid_pixels(window, cell, line, split) {
+                        if let Err(error) = verify_grid_pixels(window, cell, line, split, devin_replay) {
                             eprintln!("FAIL GPU pixel acceptance: {error}");
                             return false;
                         }
