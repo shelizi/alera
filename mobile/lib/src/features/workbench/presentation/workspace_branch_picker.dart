@@ -1,9 +1,12 @@
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
+import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:flutter/material.dart';
 
-/// Only offer local branches here. The managed-workspace API's
-/// `reuseExistingBranch` flag expects a local branch, not a remote ref.
+/// Only offer local branches here. Managed workspaces cannot reuse a remote ref.
 List<String> findWorkspaceBranches(
   Iterable<String> localBranches,
   String query,
@@ -14,7 +17,10 @@ List<String> findWorkspaceBranches(
       if (branch.trim().isNotEmpty && branch.toLowerCase().contains(needle))
         branch,
   }.toList();
-  matches.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  matches.sort((a, b) {
+    final order = a.toLowerCase().compareTo(b.toLowerCase());
+    return order == 0 ? a.compareTo(b) : order;
+  });
   return matches;
 }
 
@@ -26,11 +32,77 @@ WorkspaceSummary? findExistingBranchWorkspace(
   for (final workspace in workspaces) {
     if (workspace.projectId == projectId &&
         workspace.branch == branch &&
-        !workspace.isArchived) {
+        !workspace.isArchived &&
+        workspace.status == 'active') {
       return workspace;
     }
   }
   return null;
+}
+
+class const WorkspaceBranchTreeRow({
+  required final String path,
+  required final String label,
+  required final int depth,
+  required final bool folder,
+});
+
+class _BranchNode {
+  final children = <String, _BranchNode>{};
+  String? branch;
+}
+
+/// Tree rows are a projection of full branch names. Searching expands only
+/// matching paths without changing the user's persisted expansion state.
+List<WorkspaceBranchTreeRow> buildWorkspaceBranchTree(
+  Iterable<String> localBranches, {
+  required String query,
+  required Set<String> expandedFolders,
+}) {
+  final root = _BranchNode();
+  for (final branch in findWorkspaceBranches(localBranches, query)) {
+    var node = root;
+    for (final segment in branch.split('/')) {
+      node = node.children.putIfAbsent(segment, _BranchNode.new);
+    }
+    node.branch = branch;
+  }
+
+  final rows = <WorkspaceBranchTreeRow>[];
+  final revealMatches = query.trim().isNotEmpty;
+  void visit(_BranchNode node, String prefix, int depth) {
+    for (final folder in [true, false]) {
+      for (final entry in node.children.entries) {
+        final path = prefix.isEmpty ? entry.key : '$prefix/${entry.key}';
+        final child = entry.value;
+        if (folder && child.children.isNotEmpty) {
+          rows.add(
+            WorkspaceBranchTreeRow(
+              path: path,
+              label: entry.key,
+              depth: depth,
+              folder: true,
+            ),
+          );
+          if (revealMatches || expandedFolders.contains(path)) {
+            visit(child, path, depth + 1);
+          }
+        } else if (!folder && child.branch != null) {
+          rows.add(
+            WorkspaceBranchTreeRow(
+              path: child.branch!,
+              label: entry.key,
+              depth: depth,
+              folder: false,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  visit(root, '', 0);
+  return rows;
 }
 
 Future<String?> chooseWorkspaceBranch(
@@ -38,76 +110,318 @@ Future<String?> chooseWorkspaceBranch(
   required String projectId,
   required List<String> localBranches,
   required List<WorkspaceSummary> workspaces,
-}) async {
-  return showSearch<String?>(
-    context: context,
-    delegate: _WorkspaceBranchSearch(
-      projectId: projectId,
-      localBranches: localBranches,
-      workspaces: workspaces,
+  String? currentBranch,
+  MobileProjectBranchFavoritesClient? favoritesClient,
+}) {
+  return Navigator.of(context).push<String>(
+    MaterialPageRoute(
+      builder: (_) => WorkspaceBranchPickerScreen(
+        projectId: projectId,
+        localBranches: localBranches,
+        workspaces: workspaces,
+        currentBranch: currentBranch,
+        favoritesClient: favoritesClient,
+      ),
     ),
   );
 }
 
-class _WorkspaceBranchSearch extends SearchDelegate<String?> {
-  _WorkspaceBranchSearch({
-    required this.projectId,
-    required this.localBranches,
-    required this.workspaces,
-  }) : super(searchFieldLabel: 'Search local branches');
+class const WorkspaceBranchPickerScreen({
+  super.key,
+  required final String projectId,
+  required final List<String> localBranches,
+  required final List<WorkspaceSummary> workspaces,
+  final String? currentBranch,
+  final MobileProjectBranchFavoritesClient? favoritesClient,
+}) extends StatefulWidget {
+  @override
+  State<WorkspaceBranchPickerScreen> createState() =>
+      _WorkspaceBranchPickerScreenState();
+}
 
-  final String projectId;
-  final List<String> localBranches;
-  final List<WorkspaceSummary> workspaces;
+class _WorkspaceBranchPickerScreenState
+    extends State<WorkspaceBranchPickerScreen> {
+  final _expanded = <String>{};
+  String _query = '';
+  MobileProjectBranchFavorites? _favorites;
+  bool _loading = false;
+  bool _saving = false;
+  bool _favoritesOnly = false;
+  String? _error;
+
+  MobileProjectBranchFavoritesClient? get _client {
+    final client = widget.favoritesClient;
+    return client?.supportsProjectGitFavorites == true ? client : null;
+  }
 
   @override
-  List<Widget> buildActions(BuildContext context) => <Widget>[
-    if (query.isNotEmpty)
-      IconButton(
-        tooltip: 'Clear search',
-        onPressed: () => query = '',
-        icon: const Icon(Icons.clear),
-      ),
-  ];
-
-  @override
-  Widget buildLeading(BuildContext context) => IconButton(
-    tooltip: 'Back',
-    onPressed: () => close(context, null),
-    icon: const Icon(Icons.arrow_back),
-  );
-
-  @override
-  Widget buildResults(BuildContext context) => _results(context);
-
-  @override
-  Widget buildSuggestions(BuildContext context) => _results(context);
-
-  Widget _results(BuildContext context) {
-    final matches = findWorkspaceBranches(localBranches, query);
-    if (matches.isEmpty) {
-      return const Center(child: Text('No matching local branches'));
+  void initState() {
+    super.initState();
+    final segments = widget.currentBranch?.split('/') ?? [];
+    for (var index = 1; index < segments.length; index++) {
+      _expanded.add(segments.take(index).join('/'));
     }
-    return ListView.builder(
-      itemCount: matches.length,
-      itemBuilder: (context, index) {
-        final branch = matches[index];
-        final existing = findExistingBranchWorkspace(
-          workspaces,
-          projectId,
-          branch,
-        );
-        return ListTile(
-          leading: const Icon(AleraIcons.gitBranch),
-          title: Text(branch, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-            existing == null
-                ? 'Open in a new workspace'
-                : 'Open existing workspace: ${existing.name}',
-          ),
-          onTap: () => close(context, branch),
-        );
-      },
+    if (_client != null) _refreshFavorites();
+  }
+
+  Future<void> _refreshFavorites() async {
+    final client = _client;
+    if (client == null || _loading || _saving) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await client.loadProjectGitFavorites(widget.projectId);
+      if (mounted) setState(() => _favorites = result);
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _favorites = null;
+          _favoritesOnly = false;
+          _error = 'Could not load shared favorites. Refresh to retry.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggleFavorite(String branch) async {
+    final client = _client;
+    final expected = _favorites;
+    if (client == null || expected == null || _loading || _saving) return;
+    // Preserve other desktop favorites, including refs unavailable on this
+    // phone. Never overwrite with only the visible local branch list.
+    final next = [...expected.branches];
+    if (!next.remove(branch)) next.add(branch);
+    if (next.length > 80) {
+      setState(() => _error = 'The Host supports up to 80 favorite branches.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final result = await client.compareAndSetProjectGitFavorites(
+        projectId: widget.projectId,
+        expected: expected,
+        value: next,
+      );
+      if (mounted) setState(() => _favorites = result);
+    } on Object {
+      // A conflict or ambiguous network failure must not silently overwrite
+      // newer desktop changes. Disable editing until a fresh snapshot exists.
+      if (mounted) {
+        setState(() {
+          _favorites = null;
+          _favoritesOnly = false;
+          _error = 'Favorite change not confirmed. Refresh before retrying.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _branchTile(
+    String branch,
+    String label,
+    int depth, {
+    required bool shortcut,
+    required Map<String, WorkspaceSummary> existing,
+    required Set<String> favorites,
+  }) {
+    final workspace = existing[branch];
+    final current = widget.currentBranch == branch;
+    final favorite = favorites.contains(branch);
+    return ListTile(
+      key: ValueKey('${shortcut ? 'favorite' : 'branch'}-$branch'),
+      contentPadding: EdgeInsets.only(
+        left: AleraTokens.space12 + depth.clamp(0, 8) * 14.0,
+        right: AleraTokens.space8,
+      ),
+      leading: Icon(
+        current ? Icons.check_circle_outline : AleraIcons.gitBranch,
+      ),
+      title: Text(label, maxLines: 1, overflow: .ellipsis),
+      subtitle: Text(
+        current
+            ? 'Current branch'
+            : workspace == null
+            ? 'Open in a new workspace'
+            : 'Open existing workspace: ${workspace.name}',
+        maxLines: 1,
+        overflow: .ellipsis,
+      ),
+      trailing: _client == null
+          ? null
+          : IconButton(
+              tooltip: favorite
+                  ? 'Remove favorite $branch'
+                  : 'Favorite $branch',
+              icon: Icon(favorite ? Icons.star : Icons.star_border),
+              onPressed: _favorites == null || _saving || _loading
+                  ? null
+                  : () => _toggleFavorite(branch),
+            ),
+      onTap: _saving ? null : () => Navigator.of(context).pop(branch),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final favorites = _favorites?.branches.toSet() ?? const <String>{};
+    final matching = findWorkspaceBranches(widget.localBranches, _query);
+    final pinned = matching.where(favorites.contains).toList();
+    final rows = buildWorkspaceBranchTree(
+      matching,
+      query: _query,
+      expandedFolders: _expanded,
+    );
+    final existing = <String, WorkspaceSummary>{};
+    for (final workspace in widget.workspaces) {
+      if (workspace.projectId == widget.projectId &&
+          !workspace.isArchived &&
+          workspace.status == 'active' &&
+          workspace.branch != null) {
+        existing.putIfAbsent(workspace.branch!, () => workspace);
+      }
+    }
+    final search = _query.trim().isNotEmpty;
+    final showPinned = pinned.isNotEmpty && (!search || _favoritesOnly);
+    final showTree = !_favoritesOnly;
+    final children = <Object>[
+      if (showPinned) 'Favorite branches',
+      if (showPinned) ...pinned,
+      if (showTree) 'Local branches',
+      if (showTree) ...rows,
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Open Another Branch'),
+        actions: [
+          if (_client != null)
+            IconButton(
+              tooltip: 'Refresh shared favorites',
+              onPressed: _loading || _saving ? null : _refreshFavorites,
+              icon: const Icon(Icons.refresh),
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: AleraTokens.contentPadding,
+              child: AleraSearchField(
+                hintText: 'Search local branches',
+                dense: true,
+                onChanged: (query) => setState(() => _query = query),
+              ),
+            ),
+            if (_loading || _saving) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: AleraTokens.contentPadding,
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (_favorites != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.space12,
+                ),
+                child: Row(
+                  children: [
+                    FilterChip(
+                      label: const Text('Favorites only'),
+                      selected: _favoritesOnly,
+                      onSelected: _saving
+                          ? null
+                          : (value) => setState(() => _favoritesOnly = value),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${pinned.length} favorites · ${matching.length} branches',
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: (matching.isEmpty || (_favoritesOnly && pinned.isEmpty))
+                  ? const Center(child: Text('No matching local branches'))
+                  : ListView.builder(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: children.length,
+                      itemBuilder: (context, index) {
+                        final item = children[index];
+                        if (item is String) {
+                          if (item == 'Favorite branches' ||
+                              item == 'Local branches') {
+                            // Section rows cannot collide with Git ref names
+                            // because valid refs cannot contain spaces.
+                            return Padding(
+                              padding: AleraTokens.contentPadding,
+                              child: Text(
+                                item,
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            );
+                          }
+                          return _branchTile(
+                            item,
+                            item,
+                            0,
+                            shortcut: true,
+                            existing: existing,
+                            favorites: favorites,
+                          );
+                        }
+                        final row = item as WorkspaceBranchTreeRow;
+                        if (!row.folder) {
+                          return _branchTile(
+                            row.path,
+                            row.label,
+                            row.depth,
+                            shortcut: false,
+                            existing: existing,
+                            favorites: favorites,
+                          );
+                        }
+                        final open = search || _expanded.contains(row.path);
+                        return ListTile(
+                          key: ValueKey('folder-${row.path}'),
+                          contentPadding: EdgeInsets.only(
+                            left:
+                                AleraTokens.space12 +
+                                row.depth.clamp(0, 8) * 14.0,
+                          ),
+                          leading: Icon(
+                            open ? Icons.folder_open : Icons.folder_outlined,
+                          ),
+                          title: Text(row.label),
+                          trailing: Icon(
+                            open ? Icons.expand_less : Icons.expand_more,
+                          ),
+                          onTap: search
+                              ? null
+                              : () => setState(() {
+                                  if (!_expanded.remove(row.path)) {
+                                    _expanded.add(row.path);
+                                  }
+                                }),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

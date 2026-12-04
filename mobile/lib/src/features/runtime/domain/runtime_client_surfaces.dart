@@ -19,6 +19,22 @@ const String mobileWorkspaceMutationsCapability = 'mobileWorkspaceMutations';
 const String mobileWorkspaceSidebarParityCapability =
     'mobileWorkspaceSidebarParityV1';
 const String mobileProjectManagementCapability = 'mobileProjectManagementV1';
+const String mobileProjectGitFavoritesCapability =
+    'mobileProjectGitFavoritesV1';
+
+/// Optional project-scoped shared favorites. Legacy Hosts do not expose it.
+abstract interface class MobileProjectBranchFavoritesClient {
+  bool get supportsProjectGitFavorites;
+  Future<MobileProjectBranchFavorites> loadProjectGitFavorites(
+    String projectId,
+  );
+  Future<MobileProjectBranchFavorites> compareAndSetProjectGitFavorites({
+    required String projectId,
+    required MobileProjectBranchFavorites expected,
+    required List<String> value,
+  });
+}
+
 const String mobileTabRenameCapability = 'mobileTabRenameV1';
 
 /// Optional V2 close operations use the tab observed by the caller rather

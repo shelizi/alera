@@ -869,6 +869,41 @@ impl ServerActor {
                 self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
                 Ok(result)
             }
+            "mobile.gitFavorites.get" | "mobile.gitFavorites.compareAndSet" => {
+                self.require_auth(client_id)?;
+                // Phones supply only a registered project ID, never a local path
+                // or arbitrary scope. The shared store resolves the repository.
+                let project_id = require_string_key(payload, "projectId")?;
+                let project = self.runtime_store.find_project(&project_id).await
+                    .map_err(git_favorites_error)?
+                    .filter(|project| project.kind == alera_core::runtime::ProjectKind::GitRepository)
+                    .ok_or_else(|| HostError::state("Registered Git project not found."))?;
+                let scope = serde_json::to_string(&(&project.id, Option::<String>::None))
+                    .map_err(|error| HostError::state(error.to_string()))?;
+                let current = self.runtime_store.git_favorites_for_workspace(&project.repo_path)
+                    .await.map_err(git_favorites_error)?;
+                if current["scopeKey"].as_str() != Some(scope.as_str()) {
+                    return Err(HostError::state("Registered Git project identity changed."));
+                }
+                if request_type == "mobile.gitFavorites.get" {
+                    return Ok(current);
+                }
+                let reviewed_scope = require_string_key(payload, "expectedScopeKey")?;
+                if reviewed_scope != scope {
+                    return Err(HostError::conflict("git_favorites_revision_conflict",
+                        "Git favorites repository changed. Refresh and retry.", json!({})));
+                }
+                let expected: Vec<String> = serde_json::from_value(payload["expected"].clone())
+                    .map_err(|_| HostError::state("Invalid prior Git favorites"))?;
+                let next: Vec<String> = serde_json::from_value(payload["value"].clone())
+                    .map_err(|_| HostError::state("Invalid next Git favorites"))?;
+                let result = self.runtime_store.git_favorites_compare_and_set(&scope, &expected, &next)
+                    .await.map_err(git_favorites_error)?;
+                if result["changed"] == true {
+                    self.broadcast_authenticated(event("gitFavoritesChanged", json!({})));
+                }
+                Ok(result)
+            }
             "gitFavorites.get" => {
                 self.require_auth(client_id)?;
                 self.runtime_store

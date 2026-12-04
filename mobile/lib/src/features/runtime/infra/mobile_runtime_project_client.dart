@@ -3,7 +3,7 @@ import 'package:alera_mobile/src/features/projects/domain/project_management_mod
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 
-mixin MobileRuntimeProjectClient {
+mixin MobileRuntimeProjectClient implements MobileProjectBranchFavoritesClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -25,6 +25,47 @@ mixin MobileRuntimeProjectClient {
 
   bool get supportsProjectManagement =>
       runtimeCapabilities.contains(mobileProjectManagementCapability);
+
+  @override
+  bool get supportsProjectGitFavorites =>
+      runtimeCapabilities.contains(mobileProjectGitFavoritesCapability);
+
+  @override
+  Future<MobileProjectBranchFavorites> loadProjectGitFavorites(
+    String projectId,
+  ) async {
+    if (!supportsProjectGitFavorites) {
+      throw UnsupportedError(
+        'Update the paired Host to use shared branch favorites.',
+      );
+    }
+    return MobileProjectBranchFavorites.fromJson(
+      await requestMap('mobile.gitFavorites.get', {'projectId': projectId}),
+      projectId,
+    );
+  }
+
+  @override
+  Future<MobileProjectBranchFavorites> compareAndSetProjectGitFavorites({
+    required String projectId,
+    required MobileProjectBranchFavorites expected,
+    required List<String> value,
+  }) async {
+    if (!supportsProjectGitFavorites) {
+      throw UnsupportedError(
+        'Update the paired Host to use shared branch favorites.',
+      );
+    }
+    return MobileProjectBranchFavorites.fromJson(
+      await requestMap('mobile.gitFavorites.compareAndSet', {
+        'projectId': projectId,
+        'expectedScopeKey': expected.scopeKey,
+        'expected': expected.branches,
+        'value': value,
+      }),
+      projectId,
+    );
+  }
 
   Future<List<HostDirectoryRoot>> hostDirectoryRoots() async {
     final payload = await requestMap('hostDirectory.roots');

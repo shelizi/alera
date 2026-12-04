@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/chips/alera_chip.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/delete_workspace_dialog.dart';
@@ -279,6 +280,10 @@ Future<void> showWorkspaceActionsSheet(
           projectId: workspace.projectId,
           localBranches: branches.localBranches,
           workspaces: data.workspaces,
+          currentBranch: workspace.branch,
+          favoritesClient: client is MobileProjectBranchFavoritesClient
+              ? client as MobileProjectBranchFavoritesClient
+              : null,
         );
         if (selectedBranch == null || !context.mounted) return;
         final existing = findExistingBranchWorkspace(

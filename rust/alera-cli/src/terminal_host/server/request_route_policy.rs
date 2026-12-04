@@ -303,7 +303,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspaceSection.setForWorkspace"
         | "workspaceTag.create"
         | "workspaceTag.remove"
-        | "workspaceTag.setForWorkspace" => MOBILE_CONFLICT,
+        | "workspaceTag.setForWorkspace"
+        | "mobile.gitFavorites.compareAndSet" => MOBILE_CONFLICT,
 
         // Private opt-in transcript metadata is never exposed to remote/mobile.
         "agentHistory.search" => local_deferred(DeferredReadRoute::AgentHistorySearch),
@@ -577,6 +578,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.cloudSubscriptions.refresh"
         | "mobile.relayAuthorization.renew"
         | "mobile.runtimeSettings.get"
+        | "mobile.gitFavorites.get"
         | "mobile.workspaceQuickOpen.stop"
         | "project.clone.cancel"
         | "project.clone.list"

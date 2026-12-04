@@ -23,7 +23,8 @@ use crate::terminal_host::protocol::{
     RUNTIME_HOST_MOBILE_CLOUD_ENROLLMENT_CAPABILITY,
     RUNTIME_HOST_MOBILE_CODEX_WORKSPACE_FILES_CAPABILITY,
     RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY, RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY,
-    RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY, RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY,
+    RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY, RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY,
+    RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY, RUNTIME_HOST_MOBILE_HOST_TOOLS_CAPABILITY,
     RUNTIME_HOST_MOBILE_MUTATIONS_CAPABILITY, RUNTIME_HOST_MOBILE_PORTABLE_SETTINGS_CAPABILITY,
     RUNTIME_HOST_MOBILE_PROJECT_MANAGEMENT_CAPABILITY,
@@ -93,6 +94,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY,
+    RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY,
     RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY,
@@ -194,6 +196,19 @@ mod mobile_codex_file_surface_tests {
             "mobile.promptAttachment.read",
         ] {
             assert!(mobile_request_allowed(request), "{request}");
+        }
+    }
+
+    #[test]
+    fn mobile_favorites_expose_only_registered_project_scoped_routes() {
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.gitFavorites.get"));
+        assert!(mobile_request_allowed("mobile.gitFavorites.compareAndSet"));
+        for local in ["gitFavorites.get", "gitFavorites.forWorkspace", "gitFavorites.forDirectory",
+            "gitFavorites.compareAndSet", "gitFavorites.casForWorkspace",
+            "gitFavorites.casForDirectory", "gitFavorites.seedClassic", "gitFavorites.seedNative",
+            "workspace.switchBranch"] {
+            assert!(!mobile_request_allowed(local), "{local}");
         }
     }
 
