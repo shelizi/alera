@@ -1,4 +1,6 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
@@ -33,12 +35,19 @@ class _WorkspaceGitHistoryScreenState
   static final Logger _logger = Logger('WorkspaceGitHistoryScreen');
   late Future<MobileWorkspaceGitHistory> _history;
   int _limit = 60;
+  final _search = TextEditingController();
   String? _comparisonBase;
 
   @override
   void initState() {
     super.initState();
     _history = _fetch();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<MobileWorkspaceGitHistory> _fetch() async {
@@ -196,6 +205,10 @@ class _WorkspaceGitHistoryScreenState
             if (history == null) {
               return const Center(child: CircularProgressIndicator());
             }
+            final commits = filterMobileGitCommits(
+              history.commits,
+              _search.text,
+            );
             return RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
@@ -208,6 +221,24 @@ class _WorkspaceGitHistoryScreenState
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AleraTokens.space12,
+                    ),
+                    child: AleraSearchField(
+                      controller: _search,
+                      hintText: 'Search commits, author, SHA',
+                      dense: true,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  if (_search.text.trim().isNotEmpty)
+                    Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        '${commits.length} / ${history.commits.length} loaded commits',
+                      ),
+                    ),
                   if (canCompare && _comparisonBase != null)
                     ListTile(
                       leading: const Icon(Icons.compare_arrows),
@@ -227,7 +258,9 @@ class _WorkspaceGitHistoryScreenState
                       leading: Icon(Icons.history),
                       title: Text('No commits'),
                     ),
-                  for (final commit in history.commits)
+                  if (history.commits.isNotEmpty && commits.isEmpty)
+                    const ListTile(title: Text('No matching loaded commits')),
+                  for (final commit in commits)
                     ListTile(
                       key: ValueKey<String>(commit.id),
                       leading: const Icon(Icons.commit),

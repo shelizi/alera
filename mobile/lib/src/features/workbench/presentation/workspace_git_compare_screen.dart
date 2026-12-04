@@ -1,4 +1,6 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_browser_search.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
@@ -31,6 +33,7 @@ class _WorkspaceGitCompareScreenState
     extends ConsumerState<WorkspaceGitCompareScreen> {
   static final Logger _logger = Logger('WorkspaceGitCompareScreen');
   late Future<MobileWorkspaceGitComparison> _changes;
+  final _search = TextEditingController();
 
   @override
   void initState() {
@@ -38,16 +41,28 @@ class _WorkspaceGitCompareScreenState
     _changes = _fetch();
   }
 
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   Future<MobileWorkspaceGitComparison> _fetch() async {
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await client.compareWorkspaceGitCommits(
+      final result = await client.compareWorkspaceGitCommits(
         workspaceId: widget.workspaceId,
         baseCommit: widget.baseCommit,
         targetCommit: widget.targetCommit,
       );
+      if (result.baseCommit != widget.baseCommit ||
+          result.targetCommit.toLowerCase() !=
+              widget.targetCommit.toLowerCase()) {
+        throw StateError('Git comparison identity changed.');
+      }
+      return result;
     } on Object catch (error, trace) {
       _logger.warning('Could not read Git commit changes', error, trace);
       rethrow;
@@ -86,6 +101,9 @@ class _WorkspaceGitCompareScreenState
       child: FutureBuilder<MobileWorkspaceGitComparison>(
         future: _changes,
         builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (snapshot.hasError) {
             return Center(
               child: Padding(
@@ -98,6 +116,10 @@ class _WorkspaceGitCompareScreenState
           if (comparison == null) {
             return const Center(child: CircularProgressIndicator());
           }
+          final files = filterMobileGitChangedFiles(
+            comparison.items,
+            _search.text,
+          );
           return RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(
@@ -110,6 +132,23 @@ class _WorkspaceGitCompareScreenState
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AleraTokens.space12,
+                  ),
+                  child: AleraSearchField(
+                    controller: _search,
+                    hintText: 'Search changed files',
+                    dense: true,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    '${files.length} / ${comparison.items.length} loaded files',
+                  ),
+                ),
                 if (comparison.truncated)
                   const Padding(
                     padding: AleraTokens.contentPadding,
@@ -120,7 +159,9 @@ class _WorkspaceGitCompareScreenState
                     leading: Icon(Icons.check_circle_outline),
                     title: Text('No file changes between commits'),
                   ),
-                for (final file in comparison.items)
+                if (comparison.items.isNotEmpty && files.isEmpty)
+                  const ListTile(title: Text('No matching changed files')),
+                for (final file in files)
                   ListTile(
                     key: ValueKey<String>(
                       '${file.status}:${file.relativePath}',
@@ -141,6 +182,8 @@ class _WorkspaceGitCompareScreenState
                           baseCommit: comparison.baseCommit,
                           targetCommit: comparison.targetCommit,
                           relativePath: file.relativePath,
+                          changedFiles: comparison.items,
+                          changedFilesTruncated: comparison.truncated,
                         ),
                       ),
                     ),
