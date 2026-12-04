@@ -21,7 +21,7 @@ struct DetachedTerminalView {
     focus: gpui::FocusHandle,
     feedback: Option<String>,
     last_title: String,
-    last_proposed_viewport: Option<(u16, u16)>,
+    last_proposed_viewport: std::rc::Rc<std::cell::Cell<Option<(u16, u16)>>>,
 }
 
 impl Workbench {
@@ -568,7 +568,7 @@ impl DetachedTerminalView {
             focus,
             feedback: None,
             last_title: String::new(),
-            last_proposed_viewport: None,
+            last_proposed_viewport: Default::default(),
         }
     }
 
@@ -795,45 +795,21 @@ impl Render for DetachedTerminalView {
             self.last_title = caption;
         }
         let line_px = font_size * line_height;
-        let cell_width = {
-            let mut text_style = window.text_style();
-            text_style.font_family = font_family.clone().into();
-            let line = window.text_system().shape_line(
-                "0".into(),
-                px(font_size),
-                &[text_style.to_run(1)],
-                None,
-            );
-            let measured = f32::from(line.x_for_index(1));
-            if (3.0..=64.0).contains(&measured) {
-                measured
-            } else {
-                font_size * 0.62
-            }
-        };
+        let cell_width = native_terminal_grid_ui::cell_width(window, &font_family, font_size);
         let viewport = window.viewport_size();
-        let desired = original_exists
-            .then(|| {
-                estimate_terminal_viewport_with_cell_metrics(
-                    f32::from(viewport.width),
-                    (f32::from(viewport.height) - 38.0).max(0.0),
-                    cell_width,
-                    line_px,
-                )
-            })
-            .flatten();
-        if self.last_proposed_viewport != desired {
-            self.last_proposed_viewport = desired;
-            let placement = self.placement.clone();
-            let owner = self.owner.clone();
-            // Child renders may be triggered by a main entity notification.
-            // Publish changed geometry outside render and avoid repaint loops.
-            cx.defer(move |cx| {
-                let _ = owner.update(cx, |view, cx| {
-                    view.observe_detached_viewport(&placement, desired, cx)
+        let last_proposed_viewport = self.last_proposed_viewport.clone();
+        let placement = self.placement.clone();
+        let owner = self.owner.clone();
+        let probe = native_terminal_grid_ui::viewport_probe(cell_width, line_px, move |size, cx| {
+            let desired = if original_exists { size } else { None };
+            if last_proposed_viewport.replace(desired) != desired {
+                cx.defer(move |cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        view.observe_detached_viewport(&placement, desired, cx)
+                    });
                 });
-            });
-        }
+            }
+        });
         let anchor = terminal_ime_anchor_with_cell_metrics(
             cursor,
             f32::from(viewport.width),
@@ -902,6 +878,7 @@ impl Render for DetachedTerminalView {
                 div()
                     .id("detached-terminal-viewport")
                     .relative()
+                    .child(probe)
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
@@ -947,31 +924,8 @@ impl Render for DetachedTerminalView {
                             .flex_shrink_0()
                             .h(px(line_px))
                             .line_height(px(line_px))
-                            .child(gpui::StyledText::new(row.text).with_highlights(
-                                row.spans.into_iter().map(|span| {
-                                    let style = span.style;
-                                    (
-                                        span.range,
-                                        gpui::HighlightStyle {
-                                            color: Some(rgb(style.fg).into()),
-                                            background_color: Some(rgb(style.bg).into()),
-                                            font_weight: style
-                                                .bold
-                                                .then_some(gpui::FontWeight::BOLD),
-                                            font_style: style
-                                                .italic
-                                                .then_some(gpui::FontStyle::Italic),
-                                            underline: style.underline.then_some(
-                                                gpui::UnderlineStyle {
-                                                    thickness: px(1.0),
-                                                    color: Some(rgb(style.fg).into()),
-                                                    wavy: false,
-                                                },
-                                            ),
-                                            ..Default::default()
-                                        },
-                                    )
-                                }),
+                            .child(native_terminal_grid_ui::row(
+                                row, cell_width, line_px, font_size, theme.background, false,
                             ))
                     })),
             )

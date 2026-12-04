@@ -1,0 +1,125 @@
+//! Native, hidden-window acceptance for the production VT row and auto-fit probe.
+extern crate gpui_kit as gpui;
+#[path = "../src/native_terminal_grid_ui.rs"]
+mod native_terminal_grid_ui;
+
+use alera_gpui_desktop::terminal::estimate_terminal_viewport_with_cell_metrics;
+use alera_gpui_desktop::vt_screen::{StyledRow, VtScreen, TERMINAL_DEFAULT_BG};
+use gpui::{
+    div, prelude::*, px, rgb, size, Bounds, Context, Render, Window, WindowBounds, WindowOptions,
+};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
+
+type Viewport = Option<(u16, u16)>;
+struct Harness {
+    sidebar: f32,
+    split: u8, // 0 = single; 1 = horizontal; 2 = vertical.
+    observed: Rc<RefCell<[Viewport; 2]>>,
+    metrics: Rc<Cell<(f32, f32)>>,
+    rows: Vec<StyledRow>,
+}
+
+impl Render for Harness {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let font_size = 13.0;
+        let cell = native_terminal_grid_ui::cell_width(window, "JetBrains Mono", font_size);
+        let height = font_size * 1.3;
+        self.metrics.set((cell, height));
+        *self.observed.borrow_mut() = [None, None];
+        let pane = |slot: usize| {
+            let observed = self.observed.clone();
+            div()
+                .id(("terminal-smoke", slot))
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_x_scroll()
+                .overflow_y_scroll()
+                .p_3()
+                .font_family("JetBrains Mono")
+                .text_size(px(font_size))
+                .bg(rgb(TERMINAL_DEFAULT_BG))
+                .child(native_terminal_grid_ui::viewport_probe(cell, height, move |size, _| {
+                    observed.borrow_mut()[slot] = size;
+                }))
+                .children(self.rows.iter().cloned().map(|row| {
+                    div().h(px(height)).flex_shrink_0().child(native_terminal_grid_ui::row(
+                        row, cell, height, font_size, TERMINAL_DEFAULT_BG, false,
+                    ))
+                }))
+        };
+        div().size_full().flex().flex_col()
+            .child(div().h(px(40.0)).flex_shrink_0())
+            .child(div().flex_1().min_h_0().flex().flex_row()
+                .child(div().w(px(self.sidebar)).flex_shrink_0())
+                .child(div().flex_1().min_w_0().min_h_0().flex()
+                    .when(self.split == 2, |view| view.flex_col())
+                    .when(self.split != 2, |view| view.flex_row())
+                    .child(pane(0))
+                    .when(self.split != 0, |view| view.child(pane(1)))))
+    }
+}
+
+fn main() {
+    let result = Rc::new(Cell::new(1));
+    let exit = result.clone();
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            let bounds = Bounds::centered(None, size(px(900.0), px(600.0)), cx);
+            let (handle, model) = gpui_kit::open_window(
+                WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), show: false, focus: false, ..Default::default() },
+                cx,
+                |_, cx| {
+                    let mut screen = VtScreen::new(40, 160);
+                    screen.feed("┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘");
+                    cx.new(|_| Harness {
+                        sidebar: 100.0, split: 0,
+                        observed: Rc::new(RefCell::new([None, None])),
+                        metrics: Rc::new(Cell::new((0.0, 0.0))),
+                        rows: screen.styled_rows(),
+                    })
+                },
+            ).expect("hidden native terminal window");
+            cx.spawn(async move |cx| {
+                let mut passed = true;
+                for (w, h, sidebar, split) in [
+                    (900.0, 600.0, 100.0, 0u8),
+                    (900.0, 600.0, 280.0, 0),
+                    (1100.0, 700.0, 200.0, 1),
+                    (800.0, 520.0, 150.0, 2),
+                ] {
+                    let update = handle.update(cx, |_, window, cx| {
+                        window.resize(size(px(w), px(h)));
+                        model.update(cx, |this, cx| {
+                            this.sidebar = sidebar;
+                            this.split = split;
+                            cx.notify();
+                        });
+                    });
+                    if update.is_err() { passed = false; break; }
+                    cx.background_executor().timer(Duration::from_millis(220)).await;
+                    let checked = handle.update(cx, |_, window, cx| {
+                        window.draw(cx).clear(cx);
+                        let viewport = window.viewport_size();
+                        let this = model.read(cx);
+                        let (cell, line) = this.metrics.get();
+                        let (width, height) = (
+                            (f32::from(viewport.width) - sidebar) / if split == 1 { 2.0 } else { 1.0 },
+                            (f32::from(viewport.height) - 40.0) / if split == 2 { 2.0 } else { 1.0 },
+                        );
+                        let expected = estimate_terminal_viewport_with_cell_metrics(width, height, cell, line);
+                        let actual = *this.observed.borrow();
+                        println!("split={split} viewport={viewport:?} pane={width}x{height} expected={expected:?} actual={actual:?}");
+                        actual[0] == expected && actual[1] == if split == 0 { None } else { expected }
+                    });
+                    if !matches!(checked, Ok(true)) { passed = false; break; }
+                }
+                if passed { println!("PASS native terminal fixed-grid paint and actual viewport auto-fit"); exit.set(0); }
+                cx.update(|cx| cx.quit());
+            }).detach();
+        });
+    std::process::exit(result.get());
+}

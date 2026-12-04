@@ -24,6 +24,10 @@ required-features = ["kit-interaction-smoke"]
 name = "git_compare_find_smoke"
 required-features = ["kit-interaction-smoke"]
 
+[[example]]
+name = "terminal_grid_smoke"
+required-features = ["kit-interaction-smoke"]
+
 # Deliberately separate from rust/Cargo.toml: Flutter, mobile, and the
 # production CLI/host must not acquire GPUI dependencies in this experiment.
 [workspace]

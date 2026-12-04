@@ -33,6 +33,7 @@ mod native_host_pins_ui;
 mod native_host_title_ui;
 mod native_external_terminal_ui;
 mod native_detached_terminal_ui;
+mod native_terminal_grid_ui;
 mod native_detached_editor_ui;
 mod native_popup_ui;
 mod native_project_sidebar_ui;
@@ -162,13 +163,12 @@ use alera_gpui_desktop::session::{
 };
 use alera_gpui_desktop::sidebar_manual_order::{order_project_groups, SidebarOrderPrefs, SidebarSortContext};
 use alera_gpui_desktop::terminal::{
-    encode_terminal_key, estimate_terminal_viewport_with_cell_metrics, raw_key_reply_may_drain,
+    encode_terminal_key, raw_key_reply_may_drain,
     resolve_registered_host_workspace_path, select_registered_host_workspace,
     terminal_clipboard_payload, terminal_ime_anchor_with_cell_metrics, terminal_key_dispatch,
     TerminalAutoResizeGate, TerminalClipboardShortcut, TerminalCreateFlow, TerminalCreateTick,
     TerminalDock, TerminalKeyDispatch, TerminalLineSelection, TerminalPollCadence,
     TerminalPollGate, TerminalResizeOutcome, TerminalSession, TerminalTabContextTarget, TerminalViewMode,
-    TerminalViewportProposal,
 };
 use alera_gpui_desktop::terminal_panes::{TerminalPaneLayout, TerminalSplitDirection};
 use alera_gpui_desktop::terminal_stream_bridge::{
@@ -177,7 +177,7 @@ use alera_gpui_desktop::terminal_stream_bridge::{
 };
 use alera_gpui_desktop::visual_tokens::{
     clamp_context_sidebar_width, clamp_projects_sidebar_width,
-    inner_secondary_terminal_render_height, primary_inner_terminal_render_size,
+    primary_inner_terminal_render_size,
     mixed_pane_content_heights, ACTIVE, AGENT_BLOCKED, AGENT_DONE,
     AGENT_WAITING, BG, BORDER, BORDER_ACTIVE, EDITOR_TOOLBAR_HEIGHT, ELEVATED, MUTED, PANEL,
     PROJECTS_COLLAPSED_WIDTH, RESIZE_CHROME, SECTION_HEADER_HEIGHT, SIDEBAR_RESIZE_HANDLE_WIDTH,
@@ -1490,6 +1490,7 @@ struct Workbench {
     terminal_key_queue_target: Option<TerminalTabContextTarget>,
     terminal_key_sending: bool,
     terminal_auto_resize: TerminalAutoResizeGate,
+    terminal_viewport_observations: native_terminal_grid_ui::ViewportObservations,
     // Outstanding legacy main-window resize calls must finish before the
     // same Host handle can move to the independent observed viewport.
     main_terminal_resize_inflight: Vec<String>,
@@ -7368,6 +7369,7 @@ impl Workbench {
         self.terminals
             .set_scrollback_lines(self.native_settings.terminal_scrollback_lines as usize);
         self.terminal_auto_resize.clear();
+        self.terminal_viewport_observations.borrow_mut().clear();
         self.terminal_line_selection = None;
         self.terminal_panes.reset();
         self.terminal_create_flow.cancel();
@@ -9484,6 +9486,7 @@ impl Workbench {
             .active_tab
             .and_then(|index| self.terminals.context_target_at(index))
         {
+            self.terminal_auto_resize.observe(self.terminal_viewport_observations.borrow().clone(), Instant::now());
             self.terminal_auto_resize.suspend_until_changed(&target);
         }
         self.main_terminal_resize_inflight.push(handle.clone());
@@ -9545,7 +9548,9 @@ impl Workbench {
         let Some(bridge) = self.runtime_bridge.clone() else {
             return;
         };
-        for change in self.terminal_auto_resize.take_ready(Instant::now()) {
+        let now = Instant::now();
+        self.terminal_auto_resize.observe(self.terminal_viewport_observations.borrow().clone(), now);
+        for change in self.terminal_auto_resize.take_ready_excluding(now, &self.main_terminal_resize_inflight) {
             if self.host_tab_is_detached(&change.target)
                 || !self.terminals.context_target_is_live(&change.target)
                 || !self
@@ -9569,6 +9574,7 @@ impl Workbench {
                 }).await;
                 view.update(cx, |view, cx| {
                     view.finish_main_terminal_resize(&target.handle);
+                    view.terminal_auto_resize.observe(view.terminal_viewport_observations.borrow().clone(), Instant::now());
                     if view.workspace_generation != generation
                         || view.host_tab_is_detached(&target)
                         || !view.terminals.context_target_is_live(&target)
@@ -12658,7 +12664,7 @@ impl Workbench {
         // housekeeping timer fires (a common normal new-Tab UX gap).
         cx.spawn(async move |view, cx| loop {
             cx.background_executor()
-                .timer(Duration::from_millis(400))
+                .timer(Duration::from_millis(150))
                 .await;
             if view
                 .update(cx, |view, cx| view.flush_auto_terminal_resizes(cx))
@@ -12820,25 +12826,9 @@ impl Render for Workbench {
             .get("terminal.lineHeight")
             .and_then(serde_json::Value::as_f64)
             .unwrap_or(1.3) as f32;
-        // StyledText uses GPUI's font shaper, not an assumed 0.62em cell.
-        // Read one zero glyph in the configured Terminal font to calculate
-        // exactly the same cell advance used for PTY column count and IME.
-        let terminal_cell_width_px = {
-            let mut text_style = window.text_style();
-            text_style.font_family = terminal_font_family.clone().into();
-            let zero = window.text_system().shape_line(
-                "0".into(),
-                px(terminal_font_size),
-                &[text_style.to_run(1)],
-                None,
-            );
-            let measured = f32::from(zero.x_for_index(1));
-            if (3.0..=64.0).contains(&measured) {
-                measured
-            } else {
-                terminal_font_size * 0.62
-            }
-        };
+        let terminal_cell_width_px = native_terminal_grid_ui::cell_width(
+            window, &terminal_font_family, terminal_font_size,
+        );
         let terminal_row_height_px = terminal_font_size * terminal_line_height;
         let mixed_tabs = self.mixed_tabs.entries().to_vec();
         let git_original_tabs = self.git_original_tabs.entries().to_vec();
@@ -13492,88 +13482,27 @@ impl Render for Workbench {
                 )
             })
             .unwrap_or((12.0, 12.0));
-        let mut proposed_viewports = Vec::new();
-        if self.settings_section.is_none() && !center_is_editor {
-            if let Some((target, tab)) = current_primary_host.as_ref().zip(primary_terminal) {
-                if tab.running && self.terminals.context_target_is_live(target) {
-                    let width = primary_terminal_width;
-                    let height = primary_terminal_height;
-                    if let Some((cols, rows)) = estimate_terminal_viewport_with_cell_metrics(
-                        width,
-                        height,
-                        terminal_cell_width_px,
-                        terminal_row_height_px,
-                    ) {
-                        proposed_viewports.push(TerminalViewportProposal {
-                            target: target.clone(),
-                            cols,
-                            rows,
-                        });
-                    }
-                }
-            }
-            if terminal_split_exists {
-                if let Some((index, tab)) = self
-                    .terminal_panes
-                    .secondary_index(&self.terminals)
-                    .and_then(|index| self.terminals.tabs.get(index).map(|tab| (index, tab)))
-                {
-                    if let Some(target) = self.terminals.context_target_at(index).filter(|target| {
-                        tab.running && self.terminals.context_target_is_live(target)
-                    }) {
-                        let width =
-                            primary_width / if terminal_split_horizontal { 2.0 } else { 1.0 };
-                        let height = inner_secondary_terminal_render_height(
-                            primary_height,
-                            terminal_split_horizontal,
-                        );
-                        if let Some((cols, rows)) = estimate_terminal_viewport_with_cell_metrics(
-                            width,
-                            height,
-                            terminal_cell_width_px,
-                            terminal_row_height_px,
-                        ) {
-                            proposed_viewports.push(TerminalViewportProposal {
-                                target,
-                                cols,
-                                rows,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        if self.settings_section.is_none() {
-            if let Some(target) = mixed_secondary_host
-                .as_ref()
-                .filter(|target| self.terminals.context_target_is_live(target))
-            {
-                if let Some(tab) = self
-                    .terminals
-                    .index_for_context(target)
-                    .and_then(|index| self.terminals.tabs.get(index))
-                {
-                    if tab.running {
-                        let width = content_width / if split_width { 2.0 } else { 1.0 };
-                        let height = secondary_workbench_height;
-                        if let Some((cols, rows)) = estimate_terminal_viewport_with_cell_metrics(
-                            width,
-                            height,
-                            terminal_cell_width_px,
-                            terminal_row_height_px,
-                        ) {
-                            proposed_viewports.push(TerminalViewportProposal {
-                                target: target.clone(),
-                                cols,
-                                rows,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        self.terminal_auto_resize
-            .observe(proposed_viewports, Instant::now());
+        // Observe actual scroll viewport masks in the paint pass, rather
+        // than inferring pane sizes from the outer window's chrome.
+        let viewport_observations = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        self.terminal_viewport_observations = viewport_observations.clone();
+        let primary_fit_visible = self.settings_section.is_none()
+            && !center_is_editor && !graph_in_primary && compare_in_primary.is_none()
+            && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
+            && !show_center_git_diff && !show_center_git_conflict;
+        let primary_fit_target = current_primary_host.as_ref().zip(primary_terminal)
+            .filter(|(target, tab)| primary_fit_visible && tab.running && self.terminals.context_target_is_live(target))
+            .map(|(target, _)| target.clone());
+        let inner_fit_target = self.terminal_panes.secondary_index(&self.terminals)
+            .filter(|index| self.detached_index() != Some(*index))
+            .and_then(|index| self.terminals.tabs.get(index).filter(|tab| tab.running)
+                .and_then(|_| self.terminals.context_target_at(index)))
+            .filter(|target| primary_fit_visible && self.terminals.context_target_is_live(target));
+        let mixed_fit_target = mixed_secondary_host.as_ref()
+            .filter(|target| self.settings_section.is_none() && self.terminals.context_target_is_live(target))
+            .filter(|target| self.terminals.index_for_context(target)
+                .and_then(|index| self.terminals.tabs.get(index)).is_some_and(|tab| tab.running))
+            .cloned();
         let index_loading = self.file_index_loading;
         let content_query = self.content_query.clone();
         let content_loading = self.content_loading;
@@ -16702,6 +16631,7 @@ impl Render for Workbench {
                                         div()
                                             .id("terminal-colored-grid")
                                             .relative()
+                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
                                             .min_w_0()
                                             .bg(rgb(terminal_theme_bg))
                                             .key_context("AleraGpuiTerminalRaw")
@@ -16768,31 +16698,18 @@ impl Render for Workbench {
                                                             this.extend_terminal_line_selection(row_index, cx);
                                                         }))
                                                         .child(
-                                                            gpui::StyledText::new(row.text)
-                                                                .with_highlights(row.spans.into_iter().map(|span| {
-                                                                    let style = span.style;
-                                                                    (
-                                                                        span.range,
-                                                                        gpui::HighlightStyle {
-                                                                            color: Some(rgb(style.fg).into()),
-                                                                            background_color: Some(rgb(if selected { terminal_theme_selection } else { style.bg }).into()),
-                                                                            font_weight: style.bold.then_some(gpui::FontWeight::BOLD),
-                                                                            font_style: style.italic.then_some(gpui::FontStyle::Italic),
-                                                                            underline: style.underline.then_some(gpui::UnderlineStyle {
-                                                                                thickness: px(1.0),
-                                                                                color: Some(rgb(style.fg).into()),
-                                                                                wavy: false,
-                                                                            }),
-                                                                            ..Default::default()
-                                                                        },
-                                                                    )
-                                                                })),
+                                                            native_terminal_grid_ui::row(
+                                                                row, terminal_cell_width_px, terminal_row_height_px,
+                                                                terminal_font_size, terminal_theme_bg, selected,
+                                                            ),
                                                         )
                                                 },
                                             ))
                                     } else {
                                         div()
                                             .id("terminal-output-scroll")
+                                            .relative()
+                                            .child(native_terminal_grid_ui::probe(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
                                             .min_w_0()
                                             .min_h_0()
                                             .bg(rgb(terminal_theme_bg))
@@ -16880,6 +16797,8 @@ impl Render for Workbench {
                                                         })))
                                                     .child(div()
                                                         .id("terminal-secondary-scroll")
+                                                        .relative()
+                                                        .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
                                                         .flex_1()
                                                         .min_h_0()
                                                         .min_w_0()
@@ -16907,25 +16826,10 @@ impl Render for Workbench {
                                                                         .line_height(px(terminal_font_size * terminal_line_height))
                                                                         .bg(rgb(terminal_theme_bg))
                                                                         .child(
-                                                                            gpui::StyledText::new(row.text)
-                                                                                .with_highlights(row.spans.into_iter().map(|span| {
-                                                                                    let style = span.style;
-                                                                                    (
-                                                                                        span.range,
-                                                                                        gpui::HighlightStyle {
-                                                                                            color: Some(rgb(style.fg).into()),
-                                                                                            background_color: Some(rgb(style.bg).into()),
-                                                                                            font_weight: style.bold.then_some(gpui::FontWeight::BOLD),
-                                                                                            font_style: style.italic.then_some(gpui::FontStyle::Italic),
-                                                                                            underline: style.underline.then_some(gpui::UnderlineStyle {
-                                                                                                thickness: px(1.0),
-                                                                                                color: Some(rgb(style.fg).into()),
-                                                                                                wavy: false,
-                                                                                            }),
-                                                                                            ..Default::default()
-                                                                                        },
-                                                                                    )
-                                                                                })),
+                                                                            native_terminal_grid_ui::row(
+                                                                                row, terminal_cell_width_px, terminal_row_height_px,
+                                                                                terminal_font_size, terminal_theme_bg, false,
+                                                                            ),
                                                                         )
                                                                 }))
                                                                 .into_any_element()
@@ -17148,6 +17052,7 @@ impl Render for Workbench {
                                                 div()
                                                     .id("mixed-secondary-content")
                                                     .relative()
+                                                    .child(native_terminal_grid_ui::probe(mixed_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
                                                     .flex_1()
                                                     .min_h_0()
                                                     .min_w_0()
@@ -17243,25 +17148,10 @@ impl Render for Workbench {
                                                                         this.finish_terminal_line_selection(cx);
                                                                     }))
                                                                     .child(
-                                                                        gpui::StyledText::new(row.text)
-                                                                            .with_highlights(row.spans.into_iter().map(|span| {
-                                                                                let style = span.style;
-                                                                                (
-                                                                                    span.range,
-                                                                                    gpui::HighlightStyle {
-                                                                                        color: Some(rgb(style.fg).into()),
-                                                                                        background_color: Some(rgb(if selected { terminal_theme_selection } else { style.bg }).into()),
-                                                                                        font_weight: style.bold.then_some(gpui::FontWeight::BOLD),
-                                                                                        font_style: style.italic.then_some(gpui::FontStyle::Italic),
-                                                                                        underline: style.underline.then_some(gpui::UnderlineStyle {
-                                                                                            thickness: px(1.0),
-                                                                                            color: Some(rgb(style.fg).into()),
-                                                                                            wavy: false,
-                                                                                        }),
-                                                                                        ..Default::default()
-                                                                                    },
-                                                                                )
-                                                                            })),
+                                                                        native_terminal_grid_ui::row(
+                                                                            row, terminal_cell_width_px, terminal_row_height_px,
+                                                                            terminal_font_size, terminal_theme_bg, selected,
+                                                                        ),
                                                                     )
                                                             }))
                                                             .into_any_element()
@@ -19257,6 +19147,7 @@ fn main() {
                             terminal_key_queue_target: None,
                             terminal_key_sending: false,
                             terminal_auto_resize: TerminalAutoResizeGate::default(),
+                            terminal_viewport_observations: Default::default(),
                             main_terminal_resize_inflight: Vec::new(),
                             terminal_line_selection: None,
                             terminal_create_flow: TerminalCreateFlow::default(),
