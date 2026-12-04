@@ -2,9 +2,13 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
+import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard_actions.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
@@ -28,6 +32,8 @@ class _MobileAgentDashboardScreenState
   static final _logger = Logger('MobileAgentDashboardScreen');
   final _query = TextEditingController();
   bool _opening = false;
+  bool _mutating = false;
+  DashboardAgentLaunchRequest? _pendingLaunch;
 
   @override
   void dispose() {
@@ -36,7 +42,7 @@ class _MobileAgentDashboardScreenState
   }
 
   Future<void> _openAgent(MobileAgentDashboardEntry entry) async {
-    if (_opening) return;
+    if (_opening || _mutating) return;
     _opening = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -45,16 +51,7 @@ class _MobileAgentDashboardScreenState
       );
       final tabs = await client.listTabs(entry.workspace.id);
       final status = entry.presence;
-      final matches = tabs.where(
-        (tab) =>
-            tab.isTerminal &&
-            tab.id == status.tabId &&
-            tab.workspaceId == status.workspaceId &&
-            tab.terminalSessionId == status.terminalSessionId,
-      );
-      if (matches.length != 1) {
-        throw StateError('Agent terminal changed. Refresh the dashboard.');
-      }
+      requireDashboardAgentTab(tabs, status);
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -78,10 +75,196 @@ class _MobileAgentDashboardScreenState
     }
   }
 
+  Future<void> _closeAgent(MobileAgentDashboardEntry entry) async {
+    if (_mutating || _opening) return;
+    setState(() => _mutating = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => AleraConfirmDialog(
+          title: 'Close Agent Terminal',
+          message:
+              'Stop ${entry.agentName} in ${entry.workspace.name} and close its terminal? Unsaved terminal work may be lost.',
+          confirmLabel: 'Close Terminal',
+          destructive: true,
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final terminal = await ref.read(
+        terminalClientProvider(widget.hostId).future,
+      );
+      if (!mounted) return;
+      final workspace = await ref.read(
+        workspaceClientProvider(widget.hostId).future,
+      );
+      if (!mounted) return;
+      await closeDashboardAgent(
+        terminalClient: terminal,
+        workspaceClient: workspace,
+        presence: entry.presence,
+      );
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(widget.hostId));
+      }
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Agent terminal closed')),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not close dashboard agent.', error, stackTrace);
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not close agent: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
+  Future<void> _launchAgent(WorkspaceListData data) async {
+    if (_mutating || _opening) return;
+    setState(() => _mutating = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final client = await ref.read(
+        workspaceClientProvider(widget.hostId).future,
+      );
+      if (!mounted) return;
+      if (!client.supportsWorkspaceMutations ||
+          !client.supportsIdempotentAgentProfileLaunch) {
+        throw UnsupportedError(
+          'Update Alera on this Host for safe agent launch.',
+        );
+      }
+      final request = _pendingLaunch;
+      if (request == null) {
+        final profiles = await client.listAgentProfiles();
+        if (!mounted) return;
+        if (profiles.isEmpty) {
+          throw StateError('Create an Agent Profile on the desktop first.');
+        }
+        final draft = await showDashboardAgentLaunchDialog(
+          context,
+          data: data,
+          profiles: profiles,
+        );
+        if (draft == null || !mounted) return;
+        _pendingLaunch = draft;
+      }
+      final launch = await _pendingLaunch!.submit(client);
+      _pendingLaunch = null;
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(widget.hostId));
+      }
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Agent started: ${agentDisplayName(launch.agentType)}',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not launch dashboard agent.', error, stackTrace);
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(widget.hostId));
+      }
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not confirm launch: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
+  Future<void> _discardPendingLaunch() async {
+    if (_mutating || _pendingLaunch == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const AleraConfirmDialog(
+        title: 'Discard pending launch?',
+        message: 'The Host may already have started the agent. Refresh and check its terminals before starting another. This only discards the retry request.',
+        confirmLabel: 'Discard',
+        destructive: true,
+      ),
+    );
+    if (mounted && confirmed == true && !_mutating) {
+      setState(() => _pendingLaunch = null);
+    }
+  }
+
+  Future<void> _showContext(MobileAgentDashboardEntry entry) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('${entry.agentName} · Context'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: .start,
+            mainAxisSize: .min,
+            children: [
+              Text('${entry.projectName} / ${entry.workspace.name}'),
+              const SizedBox(height: AleraTokens.space12),
+              Text(agentRunStateLabel(entry.presence)),
+              if (entry.presence.updatedAt case final updated?) ...[
+                const SizedBox(height: AleraTokens.space8),
+                Text('Updated: ${updated.toLocal()}'),
+              ],
+              for (final field in [
+                ('Current prompt', entry.presence.prompt),
+                ('Current tool', entry.presence.toolName ?? ''),
+                ('Tool input', entry.presence.toolInput ?? ''),
+                ('Latest response', entry.presence.lastAssistantMessage ?? ''),
+              ])
+                if (field.$2.trim().isNotEmpty) ...[
+                  const SizedBox(height: AleraTokens.space16),
+                  Text(field.$1, style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: AleraTokens.space4),
+                  SelectableText(field.$2),
+                ],
+              if (entry.presence.prompt.trim().isEmpty &&
+                  (entry.presence.toolName ?? '').trim().isEmpty &&
+                  (entry.presence.toolInput ?? '').trim().isEmpty &&
+                  (entry.presence.lastAssistantMessage ?? '').trim().isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: AleraTokens.space12),
+                  child: Text('No live context reported by this agent.'),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = workspaceListControllerProvider(widget.hostId);
     final snapshot = ref.watch(provider);
+    final data = snapshot.asData?.value;
+    final client = ref
+        .watch(workspaceClientProvider(widget.hostId))
+        .asData
+        ?.value;
+    final canLaunch =
+        client?.supportsWorkspaceMutations == true &&
+        client?.supportsIdempotentAgentProfileLaunch == true &&
+        data != null &&
+        data.workspaces.any(
+          (workspace) => !workspace.isArchived && workspace.status == 'active',
+        );
     Future<void> refresh() async {
       try {
         ref.invalidate(provider);
@@ -96,6 +279,13 @@ class _MobileAgentDashboardScreenState
         title: const Text('Agent Dashboard'),
         actions: [
           IconButton(
+            tooltip: 'New Agent',
+            onPressed: canLaunch && !_mutating && _pendingLaunch == null
+                ? () => _launchAgent(data)
+                : null,
+            icon: const Icon(Icons.add),
+          ),
+          IconButton(
             tooltip: 'Refresh agents',
             onPressed: refresh,
             icon: const Icon(AleraIcons.refresh),
@@ -105,6 +295,25 @@ class _MobileAgentDashboardScreenState
       body: SafeArea(
         child: Column(
           children: [
+            if (_mutating) const LinearProgressIndicator(),
+            if (_pendingLaunch != null)
+              MaterialBanner(
+                content: const Text(
+                  'Launch not yet confirmed. Retry the same request or discard it after checking the Host.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: _mutating || !canLaunch
+                        ? null
+                        : () => _launchAgent(data),
+                    child: const Text('Retry'),
+                  ),
+                  TextButton(
+                    onPressed: _mutating ? null : _discardPendingLaunch,
+                    child: const Text('Discard'),
+                  ),
+                ],
+              ),
             Padding(
               padding: const EdgeInsets.all(AleraTokens.space12),
               child: AleraSearchField(
@@ -170,6 +379,10 @@ class _MobileAgentDashboardScreenState
                                 key: ValueKey(entry.presence.terminalSessionId),
                                 entry: entry,
                                 onTap: () => _openAgent(entry),
+                                onContext: () => _showContext(entry),
+                                onClose: value.supportsMutations && !_mutating
+                                    ? () => _closeAgent(entry)
+                                    : null,
                               ),
                             _ => const SizedBox.shrink(),
                           };
@@ -200,6 +413,8 @@ class const _AgentDashboardTile({
   super.key,
   required final MobileAgentDashboardEntry entry,
   required final VoidCallback onTap,
+  required final VoidCallback onContext,
+  final VoidCallback? onClose,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -243,7 +458,28 @@ class const _AgentDashboardTile({
               ),
           ],
         ),
-        trailing: const Icon(AleraIcons.chevronRight),
+        trailing: PopupMenuButton<String>(
+          tooltip: 'Agent actions',
+          onSelected: (action) {
+            switch (action) {
+              case 'open':
+                onTap();
+              case 'context':
+                onContext();
+              case 'close':
+                onClose?.call();
+            }
+          },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'open', child: Text('Open Terminal')),
+            const PopupMenuItem(value: 'context', child: Text('View Context')),
+            PopupMenuItem(
+              value: 'close',
+              enabled: onClose != null,
+              child: const Text('Close Terminal'),
+            ),
+          ],
+        ),
       ),
     );
   }
