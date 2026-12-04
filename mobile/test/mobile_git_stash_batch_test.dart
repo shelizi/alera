@@ -71,6 +71,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Preview stash diff'), findsNothing);
       expect(
         tester
             .widget<TextButton>(find.widgetWithText(TextButton, 'Apply'))

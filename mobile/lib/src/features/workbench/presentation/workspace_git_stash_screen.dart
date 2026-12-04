@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart'
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_preview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,6 +28,7 @@ class _WorkspaceGitStashScreenState
   String? _notice;
   bool _busy = true;
   bool _confirming = false;
+  bool _previewSupported = false;
   @override
   void initState() {
     super.initState();
@@ -55,12 +57,20 @@ class _WorkspaceGitStashScreenState
       _busy = true;
       _state = null;
       _notice = null;
+      _previewSupported = false;
     });
     try {
-      final state = await (await _client()).loadWorkspaceGitStashes(
-        widget.workspaceId,
-      );
-      if (mounted) setState(() => _state = state);
+      final client = await _client();
+      final state = await client.loadWorkspaceGitStashes(widget.workspaceId);
+      if (mounted) {
+        setState(() {
+          _state = state;
+          _previewSupported =
+              client is MobileWorkspaceGitStashPreviewClient &&
+              (client as MobileWorkspaceGitStashPreviewClient)
+                  .supportsWorkspaceGitStashPreview;
+        });
+      }
     } on Object {
       if (mounted) {
         setState(
@@ -70,6 +80,27 @@ class _WorkspaceGitStashScreenState
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _preview(MobileGitStashItem item) async {
+    if (_busy || _confirming || !_previewSupported) return;
+    final workspaceId = widget.workspaceId;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkspaceGitStashPreviewScreen(
+          workspaceId: workspaceId,
+          item: item,
+          load: () async {
+            final client = await _client();
+            if (client is! MobileWorkspaceGitStashPreviewClient) {
+              throw UnsupportedError('Update the Host for stash preview.');
+            }
+            return (client as MobileWorkspaceGitStashPreviewClient)
+                .previewWorkspaceGitStash(workspaceId, item.oid);
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _mutate({String? oid}) async {
@@ -200,11 +231,27 @@ class _WorkspaceGitStashScreenState
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: Text(item.oid.substring(0, 8)),
-                        trailing: TextButton(
-                          onPressed: ready && !state.trackedChanges
-                              ? () => _mutate(oid: item.oid)
-                              : null,
-                          child: const Text('Apply'),
+                        onTap: _previewSupported && !_busy && !_confirming
+                            ? () => _preview(item)
+                            : null,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_previewSupported)
+                              IconButton(
+                                tooltip: 'Preview stash diff',
+                                onPressed: _busy || _confirming
+                                    ? null
+                                    : () => _preview(item),
+                                icon: const Icon(Icons.difference_outlined),
+                              ),
+                            TextButton(
+                              onPressed: ready && !state.trackedChanges
+                                  ? () => _mutate(oid: item.oid)
+                                  : null,
+                              child: const Text('Apply'),
+                            ),
+                          ],
                         ),
                       ),
                   ],

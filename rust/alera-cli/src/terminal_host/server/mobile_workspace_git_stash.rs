@@ -3,7 +3,7 @@ use super::{
     spawn_blocking_workspace, workspace_for_mobile_file_request, HostError, HostResult,
     MobileWorkspaceFileOperation,
 };
-use alera_core::git::{git_stash_apply_args, git_stash_save_tracked, git_stash_state};
+use alera_core::git::{git_stash_apply_args, git_stash_preview, git_stash_save_tracked, git_stash_state};
 use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
 use serde_json::{json, Value};
 
@@ -32,6 +32,17 @@ pub(super) async fn handle(
         Ok(root.canonical_path().to_path_buf())
     })
     .await?;
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitStashPreview {
+        let oid = require_string_key(payload, "stashOid")?;
+        let preview = spawn_blocking_workspace("Preview stash snapshots", move || {
+            git_stash_preview(&root, &oid).map_err(git_error)
+        })
+        .await?;
+        let mut response = serde_json::to_value(preview)
+            .map_err(|_| HostError::state("Stash preview unavailable"))?;
+        response["workspaceId"] = json!(workspace.id);
+        return Ok(response);
+    }
     let mut saved_oid = None;
     let mut applied_oid = None;
     if operation != MobileWorkspaceFileOperation::WorkspaceGitStashList {

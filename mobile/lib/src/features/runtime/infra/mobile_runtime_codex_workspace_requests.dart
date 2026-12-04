@@ -6,7 +6,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
     implements
         MobileWorkspaceGitCommitClient,
         MobileWorkspaceGitSyncClient,
-        MobileWorkspaceGitStashClient {
+        MobileWorkspaceGitStashClient,
+        MobileWorkspaceGitStashPreviewClient,
+        MobileWorkspaceGitDiscardClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -245,6 +247,78 @@ mixin MobileRuntimeCodexWorkspaceRequests
   @override
   bool get supportsWorkspaceGitStash =>
       runtimeCapabilities.contains(mobileWorkspaceGitStashCapability);
+
+  @override
+  bool get supportsWorkspaceGitStashPreview =>
+      runtimeCapabilities.contains(mobileWorkspaceGitStashPreviewCapability);
+
+  @override
+  bool get supportsWorkspaceGitDiscard =>
+      runtimeCapabilities.contains(mobileWorkspaceGitDiscardCapability);
+
+  @override
+  Future<MobileGitDiscardReview> reviewWorkspaceGitDiscard(
+    String workspaceId,
+    String relativePath,
+  ) async {
+    if (!supportsWorkspaceGitDiscard) {
+      throw UnsupportedError('Update the Host for discard changes.');
+    }
+    final review = MobileGitDiscardReview.fromJson(
+      await requestMap('mobile.workspaceGit.discardReview', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+      }),
+    );
+    if (review.workspaceId != workspaceId ||
+        review.relativePath != relativePath) {
+      throw StateError('Host did not review the selected file.');
+    }
+    return review;
+  }
+
+  @override
+  Future<void> discardWorkspaceGitChanges(
+    MobileGitDiscardReview observed,
+  ) async {
+    if (!supportsWorkspaceGitDiscard) {
+      throw UnsupportedError('Update the Host for discard changes.');
+    }
+    final result = await requestMap('mobile.workspaceGit.discard', {
+      'workspaceId': observed.workspaceId,
+      'relativePath': observed.relativePath,
+      'expectedToken': observed.token,
+      'confirmed': true,
+    });
+    if (result['workspaceId'] != observed.workspaceId ||
+        result['relativePath'] != observed.relativePath ||
+        result['discarded'] != true) {
+      throw StateError('Host did not confirm the selected discard.');
+    }
+  }
+
+  @override
+  Future<MobileGitStashPreview> previewWorkspaceGitStash(
+    String workspaceId,
+    String oid,
+  ) async {
+    if (!supportsWorkspaceGitStashPreview) {
+      throw UnsupportedError('Update the Host for stash preview.');
+    }
+    if (!MobileGitCommitPreview.validOid(oid)) {
+      throw ArgumentError('Select an exact stash identity.');
+    }
+    final preview = MobileGitStashPreview.fromJson(
+      await requestMap('mobile.workspaceGit.stashPreview', {
+        'workspaceId': workspaceId,
+        'stashOid': oid,
+      }),
+    );
+    if (preview.workspaceId != workspaceId || preview.oid != oid) {
+      throw StateError('Host did not return the selected stash.');
+    }
+    return preview;
+  }
 
   void _requireStashCapability() {
     if (!supportsWorkspaceGitStash) {

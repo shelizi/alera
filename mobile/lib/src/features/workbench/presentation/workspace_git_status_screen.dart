@@ -54,8 +54,69 @@ class _WorkspaceGitStatusScreenState
 
   Future<void> _refresh() async {
     final next = _fetchStatus();
-    setState(() => _status = next);
+    setState(() {
+      _status = next;
+    });
     await next;
+  }
+
+  Future<void> _discard(MobileWorkspaceGitStatusEntry item) async {
+    if (_mutating || !item.unstaged || item.status != 'modified') return;
+    setState(() => _mutating = true);
+    var attempted = false;
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      final review = await client.reviewWorkspaceGitDiscard(
+        widget.workspaceId,
+        item.relativePath,
+      );
+      if (!mounted) return;
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (_) => AleraConfirmDialog(
+          title: 'Discard unstaged changes?',
+          message:
+              'Permanently discard the current unstaged edits to ${item.relativePath}? The staged version will be restored and the index will stay unchanged.',
+          confirmLabel: 'Discard',
+        ),
+      );
+      if (!mounted || approved != true) return;
+      attempted = true;
+      await client.discardWorkspaceGitChanges(review);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unstaged changes discarded')),
+        );
+      }
+    } on Object catch (error, trace) {
+      _logger.warning(
+        'Git discard not confirmed (${error.runtimeType})',
+        null,
+        trace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              attempted
+                  ? 'Discard not confirmed. Review Git status before retrying.'
+                  : 'Cannot review this file for discard. Refresh or use desktop Git.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        try {
+          await _refresh();
+        } on Object {
+          /* FutureBuilder displays the error. */
+        }
+        if (mounted) setState(() => _mutating = false);
+      }
+    }
   }
 
   void _openFile(MobileWorkspaceGitStatusEntry item) {
@@ -295,6 +356,12 @@ class _WorkspaceGitStatusScreenState
             .value
             ?.supportsWorkspaceGitSync ==
         true;
+    final canDiscard =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitDiscard ==
+        true;
     final canCommit =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -394,21 +461,27 @@ class _WorkspaceGitStatusScreenState
                             )
                           : null,
                     ),
-                  if (canSync)
-                    ListTile(
-                      leading: const Icon(Icons.sync),
-                      title: const Text('Remote Sync'),
-                      subtitle: const Text('Fetch · Pull · Push · Upstream'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: _mutating ? null : _openSync,
-                    ),
-                  if (canStash)
-                    ListTile(
-                      leading: const Icon(Icons.inventory_2_outlined),
-                      title: const Text('Git Stash'),
-                      subtitle: const Text('Save and apply tracked changes'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: _mutating ? null : _openStash,
+                  if (canSync || canStash)
+                    Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (canSync)
+                            OutlinedButton.icon(
+                              onPressed: _mutating ? null : _openSync,
+                              icon: const Icon(Icons.sync),
+                              label: const Text('Remote Sync'),
+                            ),
+                          if (canStash)
+                            OutlinedButton.icon(
+                              onPressed: _mutating ? null : _openStash,
+                              icon: const Icon(Icons.inventory_2_outlined),
+                              label: const Text('Git Stash'),
+                            ),
+                        ],
+                      ),
                     ),
                   if (_mutating) const LinearProgressIndicator(),
                   if (canCommit)
@@ -481,25 +554,45 @@ class _WorkspaceGitStatusScreenState
                           '${_statusLabel(item.status)}${item.staged ? ' · staged' : ''}${item.unstaged ? ' · unstaged' : ''}',
                         ),
                         trailing:
-                            canStage &&
-                                !_mutating &&
-                                (item.staged || item.unstaged) &&
-                                item.status != 'conflict' &&
-                                item.status != 'renamed'
-                            ? PopupMenuButton<bool>(
+                            !_mutating &&
+                                ((canStage &&
+                                        (item.staged || item.unstaged) &&
+                                        item.status != 'conflict' &&
+                                        item.status != 'renamed') ||
+                                    (canDiscard &&
+                                        group.stage &&
+                                        item.unstaged &&
+                                        item.status == 'modified'))
+                            ? PopupMenuButton<String>(
                                 tooltip: 'Git staging actions',
-                                onSelected: (value) => _setStaged(item, value),
+                                onSelected: (value) {
+                                  if (value == 'discard') {
+                                    _discard(item);
+                                  } else {
+                                    _setStaged(item, value == 'stage');
+                                  }
+                                },
                                 itemBuilder: (context) =>
-                                    <PopupMenuEntry<bool>>[
-                                      if (item.unstaged)
-                                        const PopupMenuItem<bool>(
-                                          value: true,
+                                    <PopupMenuEntry<String>>[
+                                      if (canStage && item.unstaged)
+                                        const PopupMenuItem<String>(
+                                          value: 'stage',
                                           child: Text('Stage current changes'),
                                         ),
-                                      if (item.staged)
-                                        const PopupMenuItem<bool>(
-                                          value: false,
+                                      if (canStage && item.staged)
+                                        const PopupMenuItem<String>(
+                                          value: 'unstage',
                                           child: Text('Unstage changes'),
+                                        ),
+                                      if (canDiscard &&
+                                          group.stage &&
+                                          item.unstaged &&
+                                          item.status == 'modified')
+                                        const PopupMenuItem<String>(
+                                          value: 'discard',
+                                          child: Text(
+                                            'Discard unstaged changes',
+                                          ),
                                         ),
                                     ],
                               )

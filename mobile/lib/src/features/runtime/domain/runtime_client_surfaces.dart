@@ -206,6 +206,27 @@ const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';
 const String mobileWorkspaceGitSyncCapability = 'mobileWorkspaceGitSyncV1';
 const String mobileWorkspaceGitBatchCapability = 'mobileWorkspaceGitBatchV1';
 const String mobileWorkspaceGitStashCapability = 'mobileWorkspaceGitStashV1';
+const String mobileWorkspaceGitStashPreviewCapability =
+    'mobileWorkspaceGitStashPreviewV1';
+const String mobileWorkspaceGitDiscardCapability =
+    'mobileWorkspaceGitDiscardV1';
+
+abstract interface class MobileWorkspaceGitDiscardClient {
+  bool get supportsWorkspaceGitDiscard;
+  Future<MobileGitDiscardReview> reviewWorkspaceGitDiscard(
+    String workspaceId,
+    String relativePath,
+  );
+  Future<void> discardWorkspaceGitChanges(MobileGitDiscardReview observed);
+}
+
+abstract interface class MobileWorkspaceGitStashPreviewClient {
+  bool get supportsWorkspaceGitStashPreview;
+  Future<MobileGitStashPreview> previewWorkspaceGitStash(
+    String workspaceId,
+    String oid,
+  );
+}
 
 abstract interface class MobileWorkspaceGitStashClient {
   bool get supportsWorkspaceGitStash;

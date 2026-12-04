@@ -99,6 +99,8 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STASH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_HISTORY_PAGING_CAPABILITY,
@@ -175,6 +177,11 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.stashList"));
         assert!(mobile_request_allowed("mobile.workspaceGit.stashSave"));
         assert!(mobile_request_allowed("mobile.workspaceGit.stashApply"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.stashPreview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.discardReview"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.discard"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.history"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY));

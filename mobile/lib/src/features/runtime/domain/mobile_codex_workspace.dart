@@ -563,6 +563,57 @@ class const MobileGitStashItem({
   }
 }
 
+class const MobileGitDiscardReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final token = json.requiredString('token');
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid discard review token.');
+    }
+    return MobileGitDiscardReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      token: token,
+    );
+  }
+}
+
+class const MobileGitStashPreview({
+  required final String workspaceId,
+  required final String oid,
+  required final String stagedPatch,
+  required final String unstagedPatch,
+  required final bool stagedTruncated,
+  required final bool unstagedTruncated,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final workspaceId = json.requiredString('workspaceId');
+    final oid = json.requiredString('oid');
+    final staged = json['stagedPatch'];
+    final unstaged = json['unstagedPatch'];
+    if (!MobileGitCommitPreview.validOid(oid) ||
+        staged is! String ||
+        unstaged is! String ||
+        staged.length > 256 * 1024 ||
+        unstaged.length > 256 * 1024 ||
+        json['stagedTruncated'] is! bool ||
+        json['unstagedTruncated'] is! bool) {
+      throw const FormatException('Invalid stash preview.');
+    }
+    return MobileGitStashPreview(
+      workspaceId: workspaceId,
+      oid: oid,
+      stagedPatch: staged,
+      unstagedPatch: unstaged,
+      stagedTruncated: json['stagedTruncated'] as bool,
+      unstagedTruncated: json['unstagedTruncated'] as bool,
+    );
+  }
+}
+
 class const MobileGitStashState({
   required final String workspaceId,
   required final String? branch,

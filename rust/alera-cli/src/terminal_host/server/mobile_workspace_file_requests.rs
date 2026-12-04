@@ -30,6 +30,8 @@ use super::{ServerActor, ServerCommand};
 mod mobile_workspace_git_sync;
 #[path = "mobile_workspace_git_stash.rs"]
 mod mobile_workspace_git_stash;
+#[path = "mobile_workspace_git_discard.rs"]
+mod mobile_workspace_git_discard;
 
 // Serialize mobile Git writes across devices, including linked worktrees.
 static MOBILE_GIT_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -109,7 +111,7 @@ async fn handle_mobile_workspace_file_request(
     let _git_write = if matches!(operation, MobileWorkspaceFileOperation::WorkspaceGitStage |
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
-        MobileWorkspaceFileOperation::WorkspaceGitStashApply) {
+        MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard) {
         Some(MOBILE_GIT_WRITE_LOCK.try_lock().map_err(|_| HostError::state("Another mobile Git operation is in progress; refresh before retrying"))?)
     } else { None };
     match operation {
@@ -176,7 +178,10 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch => {
             update_mobile_workspace_git_stage_batch(&runtime_store, payload).await
         }
-        MobileWorkspaceFileOperation::WorkspaceGitStashList | MobileWorkspaceFileOperation::WorkspaceGitStashSave | MobileWorkspaceFileOperation::WorkspaceGitStashApply => {
+        MobileWorkspaceFileOperation::WorkspaceGitDiscardReview | MobileWorkspaceFileOperation::WorkspaceGitDiscard => {
+            mobile_workspace_git_discard::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitStashList | MobileWorkspaceFileOperation::WorkspaceGitStashPreview | MobileWorkspaceFileOperation::WorkspaceGitStashSave | MobileWorkspaceFileOperation::WorkspaceGitStashApply => {
             mobile_workspace_git_stash::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCommitPreview | MobileWorkspaceFileOperation::WorkspaceGitCommitPatch | MobileWorkspaceFileOperation::WorkspaceGitCommitMessage | MobileWorkspaceFileOperation::WorkspaceGitCommit => {
@@ -2431,7 +2436,8 @@ mod tests {
         let original = repo.head().unwrap().peel_to_tree().unwrap().id();
         let paths = vec!["a.txt".to_owned(),"b.txt".to_owned()];
         assert!(super::mutate_mobile_git_stage_batch(&root,&["a.txt".into(),"../outside".into()],true).is_err());
-        let mut fresh = git2::Repository::open(&root).unwrap().index().unwrap();
+        let fresh_repo = git2::Repository::open(&root).unwrap();
+        let mut fresh = fresh_repo.index().unwrap();
         assert_eq!(fresh.write_tree().unwrap(),original);
         super::mutate_mobile_git_stage_batch(&root,&paths,true).unwrap();
         let changed = alera_core::git::staged_commit_snapshot(&root).unwrap();

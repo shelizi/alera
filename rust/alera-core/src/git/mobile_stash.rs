@@ -1,6 +1,6 @@
 //! Stash exact tracked worktree changes without deleting untracked files.
 use super::{GitError, GitErrorKind};
-use git2::{Oid, Repository, RepositoryState, Status, StatusOptions};
+use git2::{Diff, DiffFormat, Oid, Repository, RepositoryState, Status, StatusOptions};
 use serde::Serialize;
 use std::path::Path;
 
@@ -20,6 +20,94 @@ pub struct GitStashState {
     pub operation_in_progress: bool,
     pub items: Vec<GitStashItem>,
     pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStashPreview {
+    pub oid: String,
+    pub staged_patch: String,
+    pub unstaged_patch: String,
+    pub staged_truncated: bool,
+    pub unstaged_truncated: bool,
+}
+
+const MAX_STASH_PATCH_BYTES: usize = 256 * 1024;
+
+fn bounded_patch(diff: &Diff<'_>) -> Result<(String, bool), GitError> {
+    let mut patch = Vec::new();
+    let mut truncated = false;
+    let result = diff.print(DiffFormat::Patch, |_, _, line| {
+        let prefix = matches!(line.origin(), ' ' | '+' | '-');
+        if line.content().len().saturating_add(usize::from(prefix))
+            > MAX_STASH_PATCH_BYTES.saturating_sub(patch.len())
+        {
+            truncated = true;
+            return false;
+        }
+        if prefix {
+            patch.push(line.origin() as u8);
+        }
+        patch.extend_from_slice(line.content());
+        true
+    });
+    if !truncated {
+        result.map_err(GitError::from_git2)?;
+    }
+    Ok((String::from_utf8_lossy(&patch).into_owned(), truncated))
+}
+
+/// Inspect a currently listed stash by exact object ID. Separate the index
+/// and worktree snapshots so staged changes are not hidden by later edits.
+/// Never apply the stash or read/write the current worktree or index.
+pub fn git_stash_preview(root: &Path, oid: &str) -> Result<GitStashPreview, GitError> {
+    let mut repo = open_exact(root)?;
+    let id = Oid::from_str(oid).map_err(|_| conflict("Invalid stash identity"))?;
+    if id.to_string() != oid {
+        return Err(conflict("Invalid stash identity"));
+    }
+    let mut exists = false;
+    repo.stash_foreach(|_, _, candidate| {
+        if candidate == &id {
+            exists = true;
+            return false;
+        }
+        true
+    })
+    .map_err(GitError::from_git2)?;
+    if !exists {
+        return Err(conflict(
+            "Stash no longer exists; refresh before previewing",
+        ));
+    }
+    let stash = repo.find_commit(id).map_err(GitError::from_git2)?;
+    if stash.parent_count() < 2 {
+        return Err(conflict("Invalid stash snapshots"));
+    }
+    let base = stash
+        .parent(0)
+        .and_then(|c| c.tree())
+        .map_err(GitError::from_git2)?;
+    let index = stash
+        .parent(1)
+        .and_then(|c| c.tree())
+        .map_err(GitError::from_git2)?;
+    let worktree = stash.tree().map_err(GitError::from_git2)?;
+    let staged = repo
+        .diff_tree_to_tree(Some(&base), Some(&index), None)
+        .map_err(GitError::from_git2)?;
+    let unstaged = repo
+        .diff_tree_to_tree(Some(&index), Some(&worktree), None)
+        .map_err(GitError::from_git2)?;
+    let (staged_patch, staged_truncated) = bounded_patch(&staged)?;
+    let (unstaged_patch, unstaged_truncated) = bounded_patch(&unstaged)?;
+    Ok(GitStashPreview {
+        oid: oid.to_owned(),
+        staged_patch,
+        unstaged_patch,
+        staged_truncated,
+        unstaged_truncated,
+    })
 }
 
 fn conflict(message: &str) -> GitError {
@@ -206,6 +294,17 @@ mod tests {
         assert_eq!(list.items[0].oid, second);
         assert_eq!(list.items[1].oid, first);
         assert!(!list.tracked_changes);
+        let preview = git_stash_preview(root, &first).unwrap();
+        assert_eq!(preview.oid, first);
+        assert!(preview.staged_patch.contains("-original"));
+        assert!(preview.staged_patch.contains("+staged"));
+        assert!(preview.unstaged_patch.contains("-staged"));
+        assert!(preview.unstaged_patch.contains("+working"));
+        assert!(!preview.staged_truncated && !preview.unstaged_truncated);
+        assert!(!git_stash_state(root).unwrap().tracked_changes);
+        assert_eq!(git_stash_state(root).unwrap().items.len(), 2);
+        assert!(git_stash_preview(root, &head).is_err());
+        assert!(git_stash_preview(root, "stash@{0}").is_err());
         assert!(git_stash_apply_args(root, "main", &head, &"f".repeat(40)).is_err());
         let args = git_stash_apply_args(root, "main", &head, &first).unwrap();
         git(&args.iter().map(String::as_str).collect::<Vec<_>>());
