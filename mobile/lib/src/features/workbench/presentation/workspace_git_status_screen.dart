@@ -7,12 +7,13 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_branc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-/// Mobile source control permits guarded per-file staging and read-only history.
-/// Commit, Reset and Push remain unavailable on a paired phone.
+/// Mobile source control supports guarded staging, reviewed staged commits,
+/// branch switching and read-only history.
 class const WorkspaceGitStatusScreen({
   super.key,
   required final String hostId,
@@ -124,6 +125,25 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _openCommit() async {
+    if (_mutating) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkspaceGitCommitScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+        ),
+      ),
+    );
+    if (mounted) {
+      try {
+        await _refresh();
+      } on Object {
+        /* FutureBuilder displays the error. */
+      }
+    }
+  }
+
   Future<void> _switchBranch(WorkspaceSummary workspace) async {
     if (_mutating) return;
     setState(() => _mutating = true);
@@ -161,6 +181,12 @@ class _WorkspaceGitStatusScreenState
             .watch(hostConnectionControllerProvider(widget.hostId))
             .value
             ?.supportsWorkspaceGitStage ==
+        true;
+    final canCommit =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitCommit ==
         true;
     final canHistory =
         ref
@@ -246,6 +272,20 @@ class _WorkspaceGitStatusScreenState
                           : null,
                     ),
                   if (_mutating) const LinearProgressIndicator(),
+                  if (canCommit)
+                    Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: FilledButton.icon(
+                        onPressed:
+                            _mutating ||
+                                (!status.truncated &&
+                                    !status.items.any((item) => item.staged))
+                            ? null
+                            : _openCommit,
+                        icon: const Icon(Icons.check),
+                        label: const Text('Review & Commit Staged'),
+                      ),
+                    ),
                   if (status.truncated)
                     const Padding(
                       padding: AleraTokens.contentPadding,

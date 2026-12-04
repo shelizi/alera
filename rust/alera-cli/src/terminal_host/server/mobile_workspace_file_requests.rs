@@ -159,6 +159,9 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitStage => {
             update_mobile_workspace_git_stage(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitCommitPreview | MobileWorkspaceFileOperation::WorkspaceGitCommitPatch | MobileWorkspaceFileOperation::WorkspaceGitCommitMessage | MobileWorkspaceFileOperation::WorkspaceGitCommit => {
+            mobile_reviewed_git_commit(&runtime_store, operation, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitHistory => {
             read_mobile_workspace_git_history(&runtime_store, payload).await
         }
@@ -850,6 +853,110 @@ fn mutate_mobile_git_stage(root: &Path, relative_path: &str, stage: bool) -> Hos
         .write()
         .map_err(|error| HostError::state(format!("Git index write failed: {error}")))?;
     Ok(json!({"relativePath": relative_path, "staged": stage}))
+}
+
+async fn mobile_reviewed_git_commit(
+    store: &RuntimeStore, operation: MobileWorkspaceFileOperation, payload: &Value,
+) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != alera_core::runtime::WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace before committing."));
+    }
+    let roots = known_workspace_paths(store).await?;
+    let path = workspace.path.clone();
+    let root = spawn_blocking_workspace("Commit workspace validation", move || {
+        let root = open_validated_mobile_workspace_root(&path, roots)?;
+        open_mobile_git_repository(root.canonical_path())?;
+        Ok(root.canonical_path().to_path_buf())
+    }).await?;
+    let workspace_id = workspace.id;
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitCommitPreview {
+        return spawn_blocking_workspace("Staged commit preview", move || {
+            let preview = alera_core::git::staged_commit_snapshot(&root)
+                .map_err(|error| HostError::state(error.to_string()))?;
+            Ok(json!({"workspaceId": workspace_id, "branch":preview.branch,
+                "headOid":preview.head_oid,"indexTreeOid":preview.index_tree_oid,
+                "stagedFiles":preview.staged_files,"paths":preview.paths}))
+        }).await;
+    }
+    let branch = require_string_key(payload, "expectedBranch")?;
+    let head = require_string_key(payload, "expectedHeadOid")?;
+    let index = require_string_key(payload, "expectedIndexTreeOid")?;
+    if branch.is_empty() || branch.len() > 255 ||
+        [&head,&index].iter().any(|id| id.len()!=40 || !id.bytes().all(|byte| byte.is_ascii_hexdigit())) {
+        return Err(HostError::format("An exact reviewed branch, HEAD and index tree are required."));
+    }
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitCommitPatch {
+        let path = require_string_key(payload, "relativePath")?;
+        return spawn_blocking_workspace("Reviewed staged file patch", move || {
+            let mut result = workspace_reviewed_staged_patch(&root, &branch, &head, &index, &path)?;
+            result["workspaceId"] = json!(workspace_id);
+            Ok(result)
+        }).await;
+    }
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitCommitMessage {
+        let settings = store.effective_ai_assist_settings().await
+            .map_err(|_| HostError::state("AI Assist settings unavailable"))?;
+        // Reuse Native's isolated Codex/Claude read-only runner. A retained
+        // control stream keeps the generation alive until its bounded timeout.
+        let (controller, keepalive) = tokio::io::duplex(1);
+        let mut result = crate::ai_commit_commands::generate_reviewed_commit_message(
+            settings, &root, &branch, &head, &index, controller,
+        ).await.map_err(|error| HostError::state(error.to_string()))?;
+        drop(keepalive);
+        result["workspaceId"] = json!(workspace_id);
+        return Ok(result);
+    }
+    let message = require_string_key(payload, "message")?;
+    spawn_blocking_workspace("Reviewed Git commit", move || {
+        let oid = alera_core::git::commit_reviewed_staged(&root, &branch, &head, &index, &message)
+            .map_err(|error| HostError::state(error.to_string()))?;
+        Ok(json!({"workspaceId":workspace_id,"branch":branch,"parentOid":head,
+            "indexTreeOid":index,"commitOid":oid}))
+    }).await
+}
+
+fn workspace_reviewed_staged_patch(
+    root: &Path, branch: &str, head: &str, index: &str, relative_path: &str,
+) -> HostResult<Value> {
+    let path = Path::new(relative_path);
+    if path.as_os_str().is_empty() || path.components().any(|part| !matches!(part, Component::Normal(_)))
+        || is_protected_workspace_path(path) {
+        return Err(HostError::state("Staged patch requires one workspace-relative file."));
+    }
+    let observed = alera_core::git::staged_commit_snapshot(root)
+        .map_err(|error| HostError::state(error.to_string()))?;
+    if observed.branch != branch || observed.head_oid != head || observed.index_tree_oid != index {
+        return Err(HostError::state("Staged changes or HEAD changed. Refresh the review."));
+    }
+    let repo = open_mobile_git_repository(root)?;
+    let base = repo.find_commit(Oid::from_str(head).map_err(|_| HostError::format("Invalid HEAD"))?)
+        .and_then(|commit| commit.tree()).map_err(|_| HostError::state("Reviewed HEAD unavailable"))?;
+    let target = repo.find_tree(Oid::from_str(index).map_err(|_| HostError::format("Invalid index tree"))?)
+        .map_err(|_| HostError::state("Reviewed index tree unavailable"))?;
+    let mut options = mobile_git_diff_options(relative_path, false);
+    let diff = repo.diff_tree_to_tree(Some(&base), Some(&target), Some(&mut options))
+        .map_err(|error| HostError::state(format!("Staged diff failed: {error}")))?;
+    validate_mobile_full_context_deltas(&diff, path, true)?;
+    if diff.deltas().len() == 0 {
+        return Err(HostError::state("File has no changes in the reviewed staged tree."));
+    }
+    let mut bytes = Vec::new();
+    let mut truncated = false;
+    let printed = diff.print(DiffFormat::Patch, |_,_,line| {
+        let prefix = matches!(line.origin(), '+' | '-' | ' ');
+        let needed = line.content().len().saturating_add(usize::from(prefix));
+        let available = MAX_MOBILE_GIT_DIFF_BYTES.saturating_sub(bytes.len());
+        if prefix && available > 0 { bytes.push(line.origin() as u8); }
+        let content_len = line.content().len().min(available.saturating_sub(usize::from(prefix)));
+        bytes.extend_from_slice(&line.content()[..content_len]);
+        if needed > available { truncated = true; false } else { true }
+    });
+    if let Err(error) = printed {
+        if !truncated { return Err(HostError::state(format!("Staged patch failed: {error}"))); }
+    }
+    Ok(json!({"branch":branch,"headOid":head,"indexTreeOid":index,"relativePath":relative_path,
+        "patch":String::from_utf8_lossy(&bytes),"truncated":truncated}))
 }
 
 const MAX_MOBILE_GIT_HISTORY_COMMITS: usize = 100;
@@ -1725,7 +1832,7 @@ mod tests {
         mutate_mobile_git_stage, prompt_attachment_root, validated_mobile_workspace_root,
         workspace_git_compare, workspace_git_history, workspace_git_patch,
         workspace_git_patch_with_context, workspace_git_revision_patch,
-        workspace_git_revision_patch_with_context, workspace_git_status,
+        workspace_git_revision_patch_with_context, workspace_git_status, workspace_reviewed_staged_patch,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -2247,6 +2354,34 @@ mod tests {
         assert!(mutate_mobile_git_stage(&root, "../outside.txt", true).is_err());
         assert!(mutate_mobile_git_stage(&root, ".git/config", true).is_err());
         assert!(mutate_mobile_git_stage(&root, "untracked-directory", true).is_err());
+    }
+
+    #[test]
+    fn reviewed_staged_patch_excludes_worktree_edits_and_rejects_stale_or_directory_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(directory.path()).unwrap();
+        let path = Path::new("tracked.txt");
+        std::fs::write(directory.path().join(path), "initial\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "init", &tree, &[]).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        std::fs::write(root.join(path), "staged version\n").unwrap();
+        mutate_mobile_git_stage(&root, "tracked.txt", true).unwrap();
+        let preview = alera_core::git::staged_commit_snapshot(&root).unwrap();
+        std::fs::write(root.join(path), "working-only secret\n").unwrap();
+        let read = |path: &str| workspace_reviewed_staged_patch(&root, &preview.branch, &preview.head_oid, &preview.index_tree_oid, path);
+        let patch = read("tracked.txt").unwrap();
+        assert!(patch["patch"].as_str().unwrap().contains("+staged version"));
+        assert!(!patch["patch"].as_str().unwrap().contains("working-only secret"));
+        assert!(read(".git/config").is_err());
+        assert!(read("../tracked.txt").is_err());
+        assert!(read("missing.txt").is_err());
+        mutate_mobile_git_stage(&root, "tracked.txt", true).unwrap();
+        assert!(read("tracked.txt").is_err());
     }
 
     #[test]

@@ -376,6 +376,78 @@ class const MobileWorkspaceGitRevisionPatch({
       );
 }
 
+/// Exact, bounded staged-tree review returned by the authenticated Host.
+class const MobileGitCommitPreview({
+  required final String workspaceId,
+  required final String branch,
+  required final String headOid,
+  required final String indexTreeOid,
+  required final int stagedFiles,
+  required final List<String> paths,
+}) {
+  static bool validOid(String value) =>
+      value.length == 40 && !RegExp(r'[^0-9a-f]').hasMatch(value);
+
+  factory fromJson(Map<String, Object?> json) {
+    final workspace = json.requiredString('workspaceId');
+    final branch = json.requiredString('branch');
+    final head = json.requiredString('headOid');
+    final tree = json.requiredString('indexTreeOid');
+    final count = json['stagedFiles'];
+    final raw = json['paths'];
+    if (workspace.isEmpty ||
+        branch.trim().isEmpty ||
+        !validOid(head) ||
+        !validOid(tree) ||
+        count is! int ||
+        count < 0 ||
+        raw is! List ||
+        raw.length > 200 ||
+        raw.length != (count < 200 ? count : 200) ||
+        raw.any((path) => path is! String || path.isEmpty)) {
+      throw const FormatException('Invalid staged commit preview.');
+    }
+    return MobileGitCommitPreview(
+      workspaceId: workspace,
+      branch: branch,
+      headOid: head,
+      indexTreeOid: tree,
+      stagedFiles: count,
+      paths: List.unmodifiable(raw.cast<String>()),
+    );
+  }
+
+  Map<String, Object?> toExpectedJson() => {
+    'workspaceId': workspaceId,
+    'expectedBranch': branch,
+    'expectedHeadOid': headOid,
+    'expectedIndexTreeOid': indexTreeOid,
+  };
+
+  bool matchesResponse(
+    Map<String, Object?> json, {
+    String headKey = 'headOid',
+  }) =>
+      json['workspaceId'] == workspaceId &&
+      json['branch'] == branch &&
+      json[headKey] == headOid &&
+      json['indexTreeOid'] == indexTreeOid;
+
+  bool get hasMorePaths => stagedFiles > paths.length;
+}
+
+class const MobileGitStagedPatch({
+  required final String relativePath,
+  required final String patch,
+  required final bool truncated,
+}) {
+  factory fromJson(Map<String, Object?> json) => MobileGitStagedPatch(
+    relativePath: json.requiredString('relativePath'),
+    patch: json['patch'] as String,
+    truncated: json['truncated'] == true,
+  );
+}
+
 class const MobileWorkspaceGitStatus({
   required final List<MobileWorkspaceGitStatusEntry> items,
   required final bool truncated,

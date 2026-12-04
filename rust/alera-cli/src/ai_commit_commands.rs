@@ -184,10 +184,6 @@ async fn terminate_agent_process_tree(child: &mut tokio::process::Child) {
     let _ = child.kill().await;
 }
 
-async fn call_read_only_agent(plan: AgentPlan, prompt: String) -> Result<String> {
-    call_read_only_agent_with_controller(plan, prompt, tokio::io::stdin()).await
-}
-
 // Injecting the control pipe lets cancellation and timeout tests exercise a
 // real child process without a live Host, account login or workspace mutation.
 async fn call_read_only_agent_with_controller<R: AsyncRead + Unpin>(
@@ -390,6 +386,20 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
     }
     let settings: RuntimeAiAssistSettings = serde_json::from_value(encoded.clone())
         .context("Invalid authoritative AI Assist settings")?;
+    let workspace = dunce::canonicalize(&workspace).context("Workspace is unavailable")?;
+    generate_reviewed_commit_message(settings, &workspace, &expected_branch, &expected_head, &expected_index, tokio::io::stdin()).await
+}
+
+/// Shared GPUI/Host staged-only AI executor. The caller retains the control
+/// stream until completion, and the runner always has its own timeout.
+pub(crate) async fn generate_reviewed_commit_message<R: AsyncRead + Unpin>(
+    settings: RuntimeAiAssistSettings,
+    workspace: &std::path::Path,
+    expected_branch: &str,
+    expected_head: &str,
+    expected_index: &str,
+    controller: R,
+) -> Result<Value> {
     let settings = settings.normalized();
     let plan = configured_agent_plan(&settings)?;
     let instructions = settings
@@ -397,8 +407,7 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
         .get("commitMessage")
         .map(String::as_str)
         .unwrap_or("");
-    let workspace = dunce::canonicalize(&workspace).context("Workspace is unavailable")?;
-    let prepared = prepare_staged_commit_prompt(&workspace, instructions)
+    let prepared = prepare_staged_commit_prompt(workspace, instructions)
         .map_err(|e| anyhow!(e.to_string()))?;
     if prepared.branch != expected_branch
         || prepared.head_oid != expected_head
@@ -407,10 +416,10 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
         bail!("Staged changes changed after Native preview; regenerate before running AI");
     }
     let agent_label = plan.agent_label;
-    let generated = call_read_only_agent(plan, prepared.prompt.clone()).await?;
-    verify_staged_commit_prompt(&workspace, &prepared).map_err(|e| anyhow!(e.to_string()))?;
+    let generated = call_read_only_agent_with_controller(plan, prepared.prompt.clone(), controller).await?;
+    verify_staged_commit_prompt(workspace, &prepared).map_err(|e| anyhow!(e.to_string()))?;
     Ok(json!({
-        "text": generated, "agentLabel": agent_label,
+        "text": generated, "agentLabel": agent_label, "branch": prepared.branch,
         "headOid": prepared.head_oid, "indexTreeOid": prepared.index_tree_oid
     }))
 }

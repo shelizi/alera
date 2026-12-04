@@ -34,6 +34,7 @@ pub use branch_operations::{
     is_valid_branch_name, list_branches,
 };
 pub use commit_message_prompt::{
+    commit_reviewed_staged, staged_commit_snapshot, GitStagedCommitSnapshot,
     prepare_staged_commit_prompt, verify_staged_commit_prompt, GitStagedCommitPrompt,
 };
 pub use commit_operations::{checkout_commit, reset_to_commit, revert_commit, GitResetMode};

@@ -2,7 +2,8 @@ part of 'mobile_runtime_client.dart';
 
 const Duration _workspaceQuickOpenIndexTimeout = Duration(minutes: 5);
 
-mixin MobileRuntimeCodexWorkspaceRequests {
+mixin MobileRuntimeCodexWorkspaceRequests
+    implements MobileWorkspaceGitCommitClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -204,6 +205,99 @@ mixin MobileRuntimeCodexWorkspaceRequests {
 
   bool get supportsWorkspaceGitStatus =>
       runtimeCapabilities.contains(mobileWorkspaceGitStatusCapability);
+
+  @override
+  bool get supportsWorkspaceGitCommit =>
+      runtimeCapabilities.contains(mobileWorkspaceGitCommitCapability);
+
+  void _requireCommitCapability() {
+    if (!supportsWorkspaceGitCommit) {
+      throw UnsupportedError('Update the Host to commit from mobile.');
+    }
+  }
+
+  @override
+  Future<MobileGitCommitPreview> loadWorkspaceGitCommitPreview(
+    String workspaceId,
+  ) async {
+    _requireCommitCapability();
+    final preview = MobileGitCommitPreview.fromJson(
+      await requestMap('mobile.workspaceGit.commitPreview', {
+        'workspaceId': workspaceId,
+      }),
+    );
+    if (preview.workspaceId != workspaceId) {
+      throw StateError('Host returned the wrong workspace.');
+    }
+    return preview;
+  }
+
+  @override
+  Future<MobileGitStagedPatch> loadWorkspaceGitStagedPatch(
+    MobileGitCommitPreview preview,
+    String path,
+  ) async {
+    _requireCommitCapability();
+    if (!preview.paths.contains(path)) {
+      throw ArgumentError('Select a reviewed staged file.');
+    }
+    final json = await requestMap('mobile.workspaceGit.commitPatch', {
+      ...preview.toExpectedJson(),
+      'relativePath': path,
+    });
+    if (!preview.matchesResponse(json) || json['relativePath'] != path) {
+      throw StateError('Staged patch no longer matches the reviewed tree.');
+    }
+    return MobileGitStagedPatch.fromJson(json);
+  }
+
+  @override
+  Future<String> generateWorkspaceGitCommitMessage(
+    MobileGitCommitPreview preview,
+  ) async {
+    _requireCommitCapability();
+    if (preview.stagedFiles == 0) {
+      throw StateError('Stage at least one file.');
+    }
+    final json = await requestMap(
+      'mobile.workspaceGit.commitMessage',
+      preview.toExpectedJson(),
+      const Duration(minutes: 15),
+    );
+    if (!preview.matchesResponse(json)) {
+      throw StateError('Staged changes changed during AI generation.');
+    }
+    final message = json.requiredString('text').trim();
+    if (message.isEmpty) {
+      throw const FormatException('AI returned an empty commit message.');
+    }
+    return message;
+  }
+
+  @override
+  Future<String> commitWorkspaceGitStaged(
+    MobileGitCommitPreview preview,
+    String message,
+  ) async {
+    _requireCommitCapability();
+    if (preview.stagedFiles == 0 ||
+        message.trim().isEmpty ||
+        utf8.encode(message).length > 65536) {
+      throw ArgumentError(
+        'A reviewed staged tree and commit message are required.',
+      );
+    }
+    final json = await requestMap('mobile.workspaceGit.commit', {
+      ...preview.toExpectedJson(),
+      'message': message.trim(),
+    }, const Duration(minutes: 2));
+    final oid = json.requiredString('commitOid');
+    if (!preview.matchesResponse(json, headKey: 'parentOid') ||
+        !MobileGitCommitPreview.validOid(oid)) {
+      throw StateError('Host did not confirm the exact reviewed commit.');
+    }
+    return oid;
+  }
 
   bool get supportsWorkspaceGitStage =>
       runtimeCapabilities.contains(mobileWorkspaceGitStageCapability);

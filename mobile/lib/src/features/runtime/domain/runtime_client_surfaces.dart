@@ -202,6 +202,26 @@ const String mobileCodexWorkspaceFilesCapability =
 const String mobileWorkspaceFileDiffCapability = 'mobileWorkspaceFileDiffV1';
 const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
+const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';
+
+abstract interface class MobileWorkspaceGitCommitClient {
+  bool get supportsWorkspaceGitCommit;
+  Future<MobileGitCommitPreview> loadWorkspaceGitCommitPreview(
+    String workspaceId,
+  );
+  Future<MobileGitStagedPatch> loadWorkspaceGitStagedPatch(
+    MobileGitCommitPreview preview,
+    String path,
+  );
+  Future<String> generateWorkspaceGitCommitMessage(
+    MobileGitCommitPreview preview,
+  );
+  Future<String> commitWorkspaceGitStaged(
+    MobileGitCommitPreview preview,
+    String message,
+  );
+}
+
 const String mobileWorkspaceGitHistoryCapability =
     'mobileWorkspaceGitHistoryV1';
 const String mobileWorkspaceGitBranchHistoryCapability =
