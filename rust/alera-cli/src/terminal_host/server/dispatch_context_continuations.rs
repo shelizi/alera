@@ -125,7 +125,15 @@ impl ServerActor {
                     self.remove_dispatch_context(&handle);
                     return;
                 }
-                if !self.sessions.get(&handle).is_some_and(Session::running) {
+                let writable = match self.sessions.get(&handle) {
+                    Some(session) => self.permits_coordinator_terminal_during_mutation(session).await,
+                    None => false,
+                };
+                let run_scope_valid = match self.coordinators.get(&run_id) {
+                    Some(run) => self.permits_coordinator_dispatch_scope(&run.config).await,
+                    None => false,
+                };
+                if !writable || !run_scope_valid {
                     self.remove_dispatch_context(&handle);
                     let _ = self
                         .runtime_store

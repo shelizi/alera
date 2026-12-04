@@ -168,6 +168,7 @@ impl ServerActor {
                     &self.runtime_store,
                     crate::managed_workspace::ManagedWorkspaceRemoveRequest {
                         id: workspace_id.clone(),
+                        expected_clean_path: None,
                         delete_branch: Some(true),
                         active_workspace_id: None,
                         close_sessions: false,

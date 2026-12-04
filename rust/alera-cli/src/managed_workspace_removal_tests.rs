@@ -55,6 +55,7 @@ async fn rejects_main_workspace_during_removal_validation() {
         &store,
         &ManagedWorkspaceRemoveRequest {
             id: "main-workspace".to_string(),
+            expected_clean_path: None,
             delete_branch: None,
             active_workspace_id: None,
             close_sessions: false,
@@ -171,6 +172,7 @@ async fn confirmed_external_registered_worktree_can_be_removed() {
         &fixture.store,
         ManagedWorkspaceRemoveRequest {
             id: fixture.workspace_id.clone(),
+            expected_clean_path: None,
             delete_branch: Some(false),
             active_workspace_id: None,
             close_sessions: true,
@@ -382,6 +384,7 @@ impl RemovalFixture {
             &self.store,
             ManagedWorkspaceRemoveRequest {
                 id: self.workspace_id.clone(),
+                expected_clean_path: None,
                 delete_branch,
                 active_workspace_id: None,
                 close_sessions: false,

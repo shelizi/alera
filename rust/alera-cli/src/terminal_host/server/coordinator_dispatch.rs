@@ -35,6 +35,39 @@ enum CoordinatorDispatchPlan {
 }
 
 impl ServerActor {
+    pub(super) async fn permits_coordinator_dispatch_scope(&self, config: &CoordinatorConfig) -> bool {
+        if !self.mutation_queue.has_runtime_mutations() {
+            return true;
+        }
+        let Some(workspace_id) = config.workspace_id.as_deref() else {
+            return false;
+        };
+        if !self.mutation_queue.permits_workspace_execution(
+            &self.runtime_store, workspace_id, None,
+        ).await {
+            return false;
+        }
+        // A run controlled from a Terminal in the deleted checkout must
+        // not dispatch just because its worker lives somewhere else.
+        if let Some(session) = config.coordinator_handle.as_deref()
+            .and_then(|handle| self.sessions.get(handle))
+        {
+            return self.permits_coordinator_terminal_during_mutation(session).await;
+        }
+        true
+    }
+
+    pub(super) async fn permits_coordinator_terminal_during_mutation(&self, session: &Session) -> bool {
+        if !self.mutation_queue.has_runtime_mutations() {
+            return session.running();
+        }
+        self.mutation_queue.allows_existing_terminal_io(session)
+            && session.moved_workspace_fence.is_empty()
+            && self.mutation_queue.permits_workspace_execution(
+                &self.runtime_store, &session.workspace_id, Some(&session.working_directory),
+            ).await
+    }
+
     pub(super) async fn coordinator_dispatch_ready_tasks(
         &mut self,
         config: &CoordinatorConfig,
@@ -67,6 +100,9 @@ impl ServerActor {
         &mut self,
         config: &CoordinatorConfig,
     ) -> anyhow::Result<Option<CoordinatorDispatchPlan>> {
+        if !self.permits_coordinator_dispatch_scope(config).await {
+            return Ok(None);
+        }
         // A proposed but unresolved execution policy holds scheduling: the whole
         // point of the plan is that the user approves it before work starts. A
         // run with no policy is unaffected and schedules as it always did.
@@ -76,7 +112,7 @@ impl ServerActor {
         {
             return Ok(None);
         }
-        let ready = self
+        let mut ready = self
             .runtime_store
             .list_scoped_orchestration_tasks(
                 Some(OrchestrationTaskStatus::Ready),
@@ -84,6 +120,19 @@ impl ServerActor {
                 config.workspace_id.as_deref(),
             )
             .await?;
+        if self.mutation_queue.has_runtime_mutations() {
+            // The global gate repair pass is deferred. Never dispatch a
+            // task with a pending gate even if its status is stale.
+            let mut eligible = Vec::with_capacity(ready.len());
+            for task in ready {
+                if self.runtime_store.list_orchestration_gates(
+                    Some(&task.id), Some(OrchestrationGateStatus::Pending),
+                ).await?.is_empty() {
+                    eligible.push(task);
+                }
+            }
+            ready = eligible;
+        }
         if ready.is_empty() {
             return Ok(None);
         }
@@ -168,16 +217,13 @@ impl ServerActor {
     }
 
     /// A drift probe finished off the actor; resume the parked dispatch round
-    /// only if the run is still live and no runtime mutation is interleaving.
+    /// only if the run and its execution scope are still eligible.
     pub(super) async fn handle_coordinator_drift_probed(
         &mut self,
         run_id: String,
         drift: Option<GitBaseDrift>,
     ) {
         self.pending_drift_probes.remove(&run_id);
-        if self.mutation_queue.has_runtime_mutations() {
-            return;
-        }
         let Some(config) = self
             .coordinators
             .get(&run_id)
@@ -270,6 +316,17 @@ impl ServerActor {
             .active_orchestration_dispatch_handles(&candidates)
             .await?;
         candidates.retain(|handle| !busy.contains(handle));
+        if self.mutation_queue.has_runtime_mutations() {
+            let mut eligible = Vec::with_capacity(candidates.len());
+            for handle in candidates {
+                if let Some(session) = self.sessions.get(&handle) {
+                    if self.permits_coordinator_terminal_during_mutation(session).await {
+                        eligible.push(handle);
+                    }
+                }
+            }
+            return Ok(eligible);
+        }
         Ok(candidates)
     }
 

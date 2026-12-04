@@ -82,7 +82,9 @@ impl RuntimeMutationQueue {
         let Ok(Some(workspace)) = store.find_workspace(workspace_id).await else {
             return false;
         };
-        if workspace.status != alera_core::runtime::WorkspaceStatus::Active {
+        if workspace.status != alera_core::runtime::WorkspaceStatus::Active
+            || workspace.host_id != alera_core::runtime::LOCAL_HOST_ID
+        {
             return false;
         }
         let mut paths = Vec::with_capacity(targets.len());

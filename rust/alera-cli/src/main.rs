@@ -961,6 +961,11 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
             }
         }
         WorkspaceAction::Remove(args) => {
+            let request_type = if args.expected_clean_path.is_some() {
+                "workspace.removeManagedClean"
+            } else {
+                "workspace.removeManaged"
+            };
             let delete_branch = if args.delete_branch {
                 Some(true)
             } else if args.keep_branch {
@@ -971,10 +976,12 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
             let payload = json!({
                 "id": args.id,
                 "deleteBranch": delete_branch,
+                "expectedCleanPath": args.expected_clean_path,
+                "closeSessions": args.close_sessions,
             });
             let value: Value = match runtime_host_required(&runtime).await {
                 Ok(mut client) => match client
-                    .request_value("workspace.removeManaged", &payload)
+                    .request_value(request_type, &payload)
                     .await
                 {
                     Ok(value) => value,

@@ -249,13 +249,19 @@ impl ServerActor {
     /// process messages -> re-assert gate blocks -> warn stale dispatches ->
     /// dispatch ready tasks -> check convergence.
     pub(super) async fn handle_coordinator_tick(&mut self, run_id: String) {
-        if self.mutation_queue.has_runtime_mutations() {
-            return;
-        }
         let Some(handle) = self.coordinators.get(&run_id) else {
             return;
         };
         let config = handle.config.clone();
+        if self.mutation_queue.has_runtime_mutations() {
+            // The regular maintenance passes inspect global task/dispatch
+            // collections. Do not run those during cleanup. A provably
+            // unrelated, scoped dispatch round can still make progress.
+            if let Err(error) = self.coordinator_dispatch_ready_tasks(&config).await {
+                self.coordinator_log(&format!("dispatch failed: {error}"));
+            }
+            return;
+        }
 
         if let Err(error) = self.coordinator_process_messages(&config).await {
             self.coordinator_log(&format!("message processing failed: {error}"));

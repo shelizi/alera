@@ -54,6 +54,10 @@ pub(super) enum SidebarWorkspaceAction {
     },
 }
 
+pub(super) fn remove_confirmation_key(id: &str, target: &Path) -> String {
+    format!("remove:{id}:{target:?}")
+}
+
 impl Workbench {
     pub(super) fn drop_sidebar_order(
         &mut self,
@@ -218,7 +222,7 @@ impl Workbench {
         }
         let key = match &action {
             SidebarWorkspaceAction::Sleep { id } => Some(format!("sleep:{id}")),
-            SidebarWorkspaceAction::Remove { id, .. } => Some(format!("remove:{id}")),
+            SidebarWorkspaceAction::Remove { id, target, .. } => Some(remove_confirmation_key(id, target)),
             SidebarWorkspaceAction::DeleteTag { id } => Some(format!("tag:{id}")),
             SidebarWorkspaceAction::DeleteSection { id } => Some(format!("section:{id}")),
             _ => None,
@@ -233,7 +237,7 @@ impl Workbench {
                 } else if key.starts_with("section:") {
                     "Deleting this section moves its members to Others. Right-click to confirm."
                 } else {
-                    "Remove Worktree keeps the branch but removes its checkout. Right-click and confirm again."
+                    "Remove Worktree closes only its sessions, keeps the branch and removes its clean checkout. Confirm again."
                 });
                 cx.notify();
                 return;
@@ -1081,11 +1085,11 @@ impl Workbench {
                         },
                     ));
                 }
-                let armed = confirmation.as_deref() == Some(&format!("remove:{id}"));
+                let armed = confirmation.as_deref() == Some(remove_confirmation_key(id, &target).as_str());
                 menu = menu.item(
                     action_item(
                         if armed {
-                            "Confirm Remove Worktree"
+                            "Confirm Close Sessions & Remove"
                         } else {
                             "Remove…"
                         },

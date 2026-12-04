@@ -70,6 +70,9 @@ pub struct ManagedWorkspaceCreateRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ManagedWorkspaceRemoveRequest {
     pub id: String,
+    /// Exact checkout observed by a client requesting non-forced removal.
+    #[serde(default)]
+    pub expected_clean_path: Option<String>,
     #[serde(default)]
     pub delete_branch: Option<bool>,
     #[serde(default)]

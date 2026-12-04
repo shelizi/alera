@@ -500,6 +500,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "workspace.removeManaged" => {
             serialized_mobile(SerializedRuntimeMutation::RemoveManagedWorkspace)
         }
+        "workspace.removeManagedClean" => {
+            serialized_local(SerializedRuntimeMutation::RemoveManagedWorkspace)
+        }
         "workspace.sleep" => serialized_mobile(SerializedRuntimeMutation::SleepWorkspace),
 
         "projectConfig.effective" => mobile_deferred(DeferredReadRoute::ProjectConfigEffective),

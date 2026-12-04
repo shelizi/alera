@@ -157,6 +157,12 @@ pub struct WorkspaceRemoveArgs {
     pub delete_branch: bool,
     #[arg(long = "keep-branch", conflicts_with = "delete_branch")]
     pub keep_branch: bool,
+    /// Non-forced removal of this exact observed checkout; keeps its branch.
+    #[arg(long, conflicts_with = "delete_branch")]
+    pub expected_clean_path: Option<String>,
+    /// Stop only this workspace's sessions before removing it.
+    #[arg(long)]
+    pub close_sessions: bool,
 }
 
 #[derive(Debug, Args)]

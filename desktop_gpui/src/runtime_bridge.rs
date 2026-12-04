@@ -1889,8 +1889,8 @@ impl RuntimeCliBridge {
     }
 
     /// Host-managed cleanup of a *registered* worktree, never a direct Git
-    /// prune. A local clean check is mandatory because Host removal uses a
-    /// force-capable Git API internally. Branches are always kept.
+    /// prune. The Host revalidates the exact checkout and removes it without
+    /// force. Branches are always kept.
     pub fn remove_registered_worktree(
         &self,
         workspace_id: &str,
@@ -1933,17 +1933,21 @@ impl RuntimeCliBridge {
             .arg("--id")
             .arg(workspace_id)
             .arg("--keep-branch")
+            .arg("--expected-clean-path")
+            .arg(&target)
+            .arg("--close-sessions")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
+            .stderr(Stdio::piped());
         // A dedicated deletion worker owns this wait. Do not kill the CLI
         // and release the local target fence while the Host still removes files.
-        let status = child.wait()?;
-        if !status.success() {
-            return Err(io::Error::other(
-                "Classic Host refused managed Worktree removal",
-            ));
+        let output = command.output()?;
+        if !output.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            let reason: String = reason.trim().chars().take(1024).collect();
+            return Err(io::Error::other(format!(
+                "Classic Host refused clean Worktree removal: {reason}"
+            )));
         }
         Ok(())
     }

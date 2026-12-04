@@ -6975,7 +6975,7 @@ impl Workbench {
         if self.worktree_delete_pending.as_deref() != Some(target.as_path()) {
             self.worktree_delete_pending = Some(target);
             self.model.set_status(
-                "Click Remove again to confirm. Only a clean, registered worktree may be removed.",
+                "Click Remove again to close only this Worktree's sessions and remove its clean checkout. The branch is kept.",
             );
             cx.notify();
             return;

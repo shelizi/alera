@@ -7,6 +7,9 @@ use std::path::Path;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
+#[path = "worktree_removal_native_windows.rs"]
+mod worktree_removal;
+
 fn own_creation() -> u64 {
     let (mut creation, mut exit, mut kernel, mut user) = (
         FILETIME::default(),
@@ -75,6 +78,10 @@ impl Client {
 }
 
 fn isolated_host(root: &Path, token: &str, native: bool) -> (HostGuard, u16) {
+    isolated_host_with_worker_mode(root, token, native, false)
+}
+
+fn isolated_host_with_worker_mode(root: &Path, token: &str, native: bool, worker: bool) -> (HostGuard, u16) {
     let control = root.join("runtime-host.json");
     let home = root.join("agent-integration-home");
     let roaming = home.join("AppData/Roaming");
@@ -108,7 +115,7 @@ fn isolated_host(root: &Path, token: &str, native: bool) -> (HostGuard, u16) {
             "ALERA_HOST_LOG",
             "warn,resource_conformance=debug,alera::terminal_host::resources::windows_native=debug",
         )
-        .env("ALERA_TERMINAL_WORKER_PROCESS", "0")
+        .env("ALERA_TERMINAL_WORKER_PROCESS", if worker { "1" } else { "0" })
         .env("APPDATA", &roaming)
         .env("LOCALAPPDATA", &local)
         .env("XDG_CONFIG_HOME", &roaming)

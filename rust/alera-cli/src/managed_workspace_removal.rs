@@ -24,10 +24,24 @@ pub async fn remove_managed_workspace(
     let workspace = removal.workspace;
     let project = removal.project;
     let branch_to_delete = removal.branch_to_delete;
+    let clean_only = request.expected_clean_path.is_some();
     // libgit2 recursively removes files synchronously. Keep that work off
     // Tokio's async workers so unrelated Host I/O can continue under load.
     let checkout_path = workspace.path.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
+        if clean_only {
+            // Git rechecks cleanliness and locks after target-session shutdown.
+            // Never fall back to force prune or delete the branch.
+            if filesystem_entry_is_missing(&checkout_path)?
+                && !core_git::list_worktrees(&project.repo_path)?
+                    .iter()
+                    .any(|entry| path_equals(&entry.path, &checkout_path))
+            {
+                return Ok(());
+            }
+            run_git_checked(&project.repo_path, &["worktree", "remove", "--", &checkout_path])?;
+            return Ok(());
+        }
         match core_git::remove_worktree(&project.repo_path, &checkout_path, true) {
             Ok(()) => {}
             Err(error)
@@ -113,6 +127,16 @@ async fn managed_workspace_removal(
     if workspace.host_id != LOCAL_HOST_ID {
         bail!("Workspace is not owned by the local host");
     }
+    if let Some(expected) = request.expected_clean_path.as_deref() {
+        if !std::path::Path::new(expected).is_absolute()
+            || !path_equals(expected, &workspace.path)
+        {
+            bail!("Workspace path changed since confirmation; refresh before removing");
+        }
+        if request.delete_branch != Some(false) || request.allow_external_worktree_removal {
+            bail!("Clean Worktree removal requires managed storage and keeping its branch");
+        }
+    }
     let project = store
         .find_project(&workspace.project_id)
         .await?
@@ -164,11 +188,36 @@ async fn managed_workspace_removal(
             }
         }
     }
+    if request.expected_clean_path.is_some() && !filesystem_entry_is_missing(&workspace.path)? {
+        let directory = workspace.path.clone();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let status = run_git_checked(&directory, &["status", "--porcelain", "--untracked-files=all"])?;
+            if !status.is_empty() {
+                bail!("Worktree has uncommitted or untracked files");
+            }
+            Ok(())
+        }).await.context("Worktree clean preflight failed")??;
+    }
     Ok(ManagedWorkspaceRemoval {
         workspace,
         project,
         branch_to_delete,
     })
+}
+
+fn run_git_checked(directory: &str, args: &[&str]) -> Result<Vec<u8>> {
+    let output = alera_core::child_process::windowless_command("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .context("Cannot run Git Worktree cleanup")?;
+    if !output.status.success() {
+        bail!("Git Worktree cleanup refused: {}", String::from_utf8_lossy(&output.stderr).trim());
+    }
+    Ok(output.stdout)
 }
 
 fn filesystem_entry_is_missing(path: &str) -> Result<bool> {

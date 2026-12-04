@@ -130,6 +130,69 @@ impl CoordinatorFixture {
             .unwrap()
             .map(|dispatch| dispatch.status)
     }
+
+    async fn register_removal_scopes(&mut self) {
+        use alera_core::runtime::{Project, ProjectKind, Workspace};
+        let now = chrono::Utc::now();
+        let root = self._dir.path().join("scopes");
+        std::fs::create_dir_all(&root).unwrap();
+        self.actor.runtime_store.upsert_project(Project {
+            id: "test-project".into(),
+            name: "Test project".into(),
+            repo_path: root.to_string_lossy().into_owned(),
+            created_at: now,
+            updated_at: now,
+            kind: ProjectKind::Folder,
+        }).await.unwrap();
+        for id in ["workspace-1", "remove-workspace"] {
+            let path = root.join(id);
+            std::fs::create_dir_all(&path).unwrap();
+            let workspace: Workspace = serde_json::from_value(json!({
+                "id": id, "instanceId": format!("{id}-instance"),
+                "hostId": alera_core::runtime::LOCAL_HOST_ID,
+                "projectId": "test-project", "name": id,
+                "path": path.to_string_lossy(), "createdAt": now, "updatedAt": now,
+                "kind": "linked", "status": "active", "reusesExistingBranch": false
+            })).unwrap();
+            self.actor.runtime_store.upsert_workspace(workspace).await.unwrap();
+        }
+        self.actor.sessions.get_mut("worker-1").unwrap().working_directory =
+            root.join("workspace-1").to_string_lossy().into_owned();
+    }
+
+    fn park_managed_removal(&mut self, target: &str) {
+        self.actor.park_runtime_mutations();
+        self.actor.start_runtime_mutation(
+            1, 9, RuntimeMutationRequest::RemoveManagedWorkspace {
+                request: serde_json::from_value(json!({
+                    "id": target, "closeSessions": true
+                })).unwrap(),
+            },
+        );
+    }
+}
+
+#[tokio::test]
+async fn coordinator_dispatch_resumes_during_unrelated_managed_removal() {
+    let mut fixture = CoordinatorFixture::new().await;
+    fixture.register_removal_scopes().await;
+    fixture.park_managed_removal("remove-workspace");
+    fixture.tick().await;
+    assert!(fixture.actor.pending_drift_probes.contains(&fixture.run_id));
+    fixture.release_probe().await;
+    assert_eq!(fixture.active_dispatch().await, Some(OrchestrationDispatchStatus::AwaitingAcceptance));
+}
+
+#[tokio::test]
+async fn coordinator_probe_cannot_dispatch_into_removal_target() {
+    let mut fixture = CoordinatorFixture::new().await;
+    fixture.register_removal_scopes().await;
+    fixture.tick().await;
+    fixture.park_managed_removal("workspace-1");
+    fixture.release_probe().await;
+    assert_eq!(fixture.active_dispatch().await, None);
+    fixture.tick().await;
+    assert!(!fixture.actor.pending_drift_probes.contains(&fixture.run_id));
 }
 
 #[tokio::test]

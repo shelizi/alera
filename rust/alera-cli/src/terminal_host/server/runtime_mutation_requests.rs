@@ -47,8 +47,14 @@ impl ServerActor {
                 }
             }
             SerializedRuntimeMutation::RemoveManagedWorkspace => {
+                let mut request = parse_payload::<ManagedWorkspaceRemoveRequest>(payload)?;
+                if request_type == "workspace.removeManagedClean" {
+                    request.expected_clean_path = Some(require_string_key(payload, "expectedCleanPath")?);
+                    request.delete_branch = Some(false);
+                    request.allow_external_worktree_removal = false;
+                }
                 RuntimeMutationRequest::RemoveManagedWorkspace {
-                    request: parse_payload::<ManagedWorkspaceRemoveRequest>(payload)?,
+                    request,
                 }
             }
             SerializedRuntimeMutation::SwitchWorkspaceBranch => {
@@ -110,6 +116,10 @@ mod tests {
             ),
             (
                 "workspace.removeManaged",
+                SerializedRuntimeMutation::RemoveManagedWorkspace,
+            ),
+            (
+                "workspace.removeManagedClean",
                 SerializedRuntimeMutation::RemoveManagedWorkspace,
             ),
             (

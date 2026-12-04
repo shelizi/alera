@@ -61,6 +61,15 @@ impl ServerActor {
             }
             DispatchInstallOrigin::Internal => {}
         }
+        if !self.mutation_queue.permits_workspace_execution(
+            &self.runtime_store, &workspace_id, None,
+        ).await {
+            self.fail_spawn_install(
+                origin, &id, dispatch_id.as_deref(),
+                HostError::state("Worker workspace is fenced by runtime mutation"),
+            ).await;
+            return;
+        }
         let command = resolved.command.clone().unwrap_or_else(|| {
             if resolved.managed_launch.is_some() {
                 String::new()

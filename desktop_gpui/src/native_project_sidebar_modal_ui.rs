@@ -665,13 +665,13 @@ impl Workbench {
                 .destructive(),
             );
             if path != project_root {
-                let key = format!("remove:{id}");
+                let key = native_project_sidebar_ui::remove_confirmation_key(&id, path);
                 let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
                         if confirmed {
-                            "Confirm Remove Worktree"
+                            "Confirm Close Sessions & Remove"
                         } else {
                             "Remove Worktree (confirm)"
                         },

@@ -247,6 +247,42 @@ async fn managed_workspace_removal_closes_only_owned_sessions_before_deleting_re
 }
 
 #[tokio::test]
+async fn clean_managed_removal_checks_path_and_dirty_state_before_session_shutdown() {
+    let mut fixture = Fixture::new().await;
+    let target = fixture.workspace.path.clone();
+    let wrong = fixture._root.path().join("repo");
+    let response = fixture.request("workspace.removeManagedClean", json!({
+        "id": "workspace", "expectedCleanPath": wrong, "closeSessions": true
+    })).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert!(response["error"].as_str().unwrap().contains("path changed"));
+    assert!(fixture.actor.sessions["terminal"].running());
+    let dirty = std::path::Path::new(&target).join("uncommitted.txt");
+    std::fs::write(&dirty, b"preserve these changes").unwrap();
+    let response = fixture.request("workspace.removeManagedClean", json!({
+        "id": "workspace", "expectedCleanPath": target, "closeSessions": true
+    })).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert!(response["error"].as_str().unwrap().contains("uncommitted"));
+    assert!(fixture.actor.sessions["terminal"].running());
+    assert!(fixture.actor.sessions["other"].running());
+    assert_eq!(std::fs::read(&dirty).unwrap(), b"preserve these changes");
+    std::fs::remove_file(dirty).unwrap();
+    // Even an old caller's contradictory deleteBranch flag cannot cause
+    // the clean-only verb to delete a branch.
+    let response = fixture.request("workspace.removeManagedClean", json!({
+        "id": "workspace", "expectedCleanPath": target, "closeSessions": true,
+        "deleteBranch": true
+    })).await;
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(!std::path::Path::new(&target).exists());
+    let repo = git2::Repository::open(fixture._root.path().join("repo")).unwrap();
+    assert!(repo.find_branch("feature/remove", git2::BranchType::Local).is_ok());
+    assert!(!fixture.actor.sessions.contains_key("terminal"));
+    assert!(fixture.actor.sessions["other"].running());
+}
+
+#[tokio::test]
 async fn managed_workspace_legacy_removal_keeps_live_sessions() {
     let mut fixture = Fixture::new().await;
     let response = fixture
