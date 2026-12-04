@@ -11,6 +11,58 @@ use gpui::{
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 type Viewport = Option<(u16, u16)>;
+
+#[cfg(feature = "terminal-visual-smoke")]
+fn verify_grid_pixels(window: &Window, cell: f32, line: f32, split: u8) -> Result<(), String> {
+    let image = window.render_to_image().map_err(|error| format!("DirectX readback: {error:#}"))?;
+    let (width, height) = image.dimensions();
+    let scale = window.scale_factor();
+    let magenta = |x: u32, y: u32| {
+        let p = image.get_pixel(x, y).0;
+        p[0] > 135 && p[2] > 135 && p[1] < 120 && p[0].min(p[2]) > p[1].saturating_add(45)
+    };
+    // Count continuous vertical border runs, allowing a one-pixel
+    // anti-aliasing or fractional-coordinate seam. The two borders must
+    // be exactly seven VT cells apart across ALL three mixed-width rows.
+    let minimum = (4.0 * line * scale).floor() as u32 - 3;
+    let mut candidates = Vec::new();
+    for x in 0..width {
+        let mut start = None;
+        let mut last = 0;
+        for y in 0..height {
+            if magenta(x, y) {
+                if start.is_none() || y > last + 2 {
+                    if let Some(s) = start {
+                        if last - s + 1 >= minimum { candidates.push((x, s, last)); }
+                    }
+                    start = Some(y);
+                }
+                last = y;
+            }
+        }
+        if let Some(s) = start {
+            if last - s + 1 >= minimum { candidates.push((x, s, last)); }
+        }
+    }
+    let expected_distance = 7.0 * cell * scale;
+    let mut pairs = Vec::new();
+    for &(x, top, bottom) in &candidates {
+        for &(right, other_top, other_bottom) in &candidates {
+            if right > x && ((right - x) as f32 - expected_distance).abs() <= 2.0
+                && top.abs_diff(other_top) <= 2 && bottom.abs_diff(other_bottom) <= 2
+                && !pairs.iter().any(|&(px, py): &(u32, u32)| px.abs_diff(x) <= 2 && py.abs_diff(top) <= 2) {
+                pairs.push((x, top));
+                println!("GPU_GRID border_x={x},{right} y={top}..{bottom} expected_distance={expected_distance:.2}");
+            }
+        }
+    }
+    let expected = if split == 0 { 1 } else { 2 };
+    println!("GPU_GRID capture={width}x{height} scale={scale:.2} split={split} tables={} expected={expected}", pairs.len());
+    if pairs.len() != expected {
+        return Err(format!("expected {expected} pixel-aligned tables, found {}", pairs.len()));
+    }
+    Ok(())
+}
 struct Harness {
     sidebar: f32,
     split: u8, // 0 = single; 1 = horizontal; 2 = vertical.
@@ -74,7 +126,7 @@ fn main() {
                 cx,
                 |_, cx| {
                     let mut screen = VtScreen::new(40, 160);
-                    screen.feed("┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘");
+                    screen.feed("\x1b[38;2;255;0;255m┌──────┐\r\n│ABC   │\r\n│中文AB│\r\n│😀e\u{301}XYZ│\r\n└──────┘\x1b[0m");
                     cx.new(|_| Harness {
                         sidebar: 100.0, split: 0,
                         observed: Rc::new(RefCell::new([None, None])),
@@ -113,6 +165,11 @@ fn main() {
                         let expected = estimate_terminal_viewport_with_cell_metrics(width, height, cell, line);
                         let actual = *this.observed.borrow();
                         println!("split={split} viewport={viewport:?} pane={width}x{height} expected={expected:?} actual={actual:?}");
+                        #[cfg(feature = "terminal-visual-smoke")]
+                        if let Err(error) = verify_grid_pixels(window, cell, line, split) {
+                            eprintln!("FAIL GPU pixel acceptance: {error}");
+                            return false;
+                        }
                         actual[0] == expected && actual[1] == if split == 0 { None } else { expected }
                     });
                     if !matches!(checked, Ok(true)) { passed = false; break; }
