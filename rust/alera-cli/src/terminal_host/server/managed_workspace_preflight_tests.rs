@@ -34,6 +34,63 @@ async fn managed_workspace_preflight_does_not_block_status_or_stop_sessions() {
     let status = fixture.wait_for_response(2).await;
     assert_eq!(status["ok"], true, "{status}");
 
+    // A pending Git preflight must not stall unrelated terminal input.
+    // Empty input is an acknowledged no-op, so the driver stub does not
+    // need a real PTY writer for this routing test.
+    fixture
+        .actor
+        .handle_line(
+            1,
+            json!({"id": 3, "type": "write", "payload": {"sessionId": "other", "dataBase64": ""}}).to_string(),
+        )
+        .await;
+    let other_write = fixture.wait_for_response(3).await;
+    assert_eq!(other_write["ok"], true, "{other_write}");
+
+    // Native viewport operations on an already attached, unrelated PTY
+    // keep working and actually apply the requested dimensions.
+    let other = fixture.actor.sessions.get_mut("other").unwrap();
+    other.tab_id = "other-tab".into();
+    other.attach(1);
+    assert!(other.register_view_lease(1, "other-view"));
+    fixture.actor.handle_line(1, json!({
+        "id": 4, "type": "terminal.resizeObserved", "payload": {
+            "sessionId": "other", "workspaceId": "another-workspace",
+            "tabId": "other-tab", "viewLeaseId": "other-view", "cols": 100, "rows": 30
+        }
+    }).to_string()).await;
+    let resize = fixture.wait_for_response(4).await;
+    assert_eq!(resize["ok"], true, "{resize}");
+    assert_eq!(fixture.actor.sessions["other"].current_dims, (100, 30));
+
+    // The actual deletion target remains fenced even before shutdown.
+    fixture.actor.handle_line(1, json!({
+        "id": 5, "type": "write", "payload": {"sessionId": "terminal", "dataBase64": ""}
+    }).to_string()).await;
+    let target_write = fixture.wait_for_response(5).await;
+    assert_eq!(target_write["ok"], false, "{target_write}");
+    assert!(target_write["error"].as_str().unwrap().contains("runtime mutation"));
+
+    // A moved PTY may display in another workspace while retaining the
+    // deletion target as an original execution scope; never bypass it.
+    fixture.actor.sessions.get_mut("other").unwrap().moved_workspace_fence
+        .insert("blocked-preflight-workspace".into());
+    fixture.actor.handle_line(1, json!({
+        "id": 6, "type": "write", "payload": {"sessionId": "other", "dataBase64": ""}
+    }).to_string()).await;
+    let moved_write = fixture.wait_for_response(6).await;
+    assert_eq!(moved_write["ok"], false, "{moved_write}");
+    assert!(moved_write["error"].as_str().unwrap().contains("runtime mutation"));
+    fixture.actor.sessions.get_mut("other").unwrap().moved_workspace_fence.clear();
+
+    // Unscoped writers must still respect the catalog-wide mutation fence.
+    fixture.actor.handle_line(1, json!({
+        "id": 7, "type": "tab.upsert", "payload": {}
+    }).to_string()).await;
+    let catalog_write = fixture.wait_for_response(7).await;
+    assert_eq!(catalog_write["ok"], false, "{catalog_write}");
+    assert!(catalog_write["error"].as_str().unwrap().contains("runtime mutation"));
+
     gate.release();
     let response = fixture.wait_for_response(1).await;
     assert_eq!(response["ok"], true, "{response}");
@@ -46,6 +103,90 @@ async fn managed_workspace_preflight_does_not_block_status_or_stop_sessions() {
         .unwrap()
         .is_none());
     assert!(!fixture.actor.mutation_queue.has_runtime_mutations());
+}
+
+#[tokio::test]
+async fn unrelated_workspace_can_register_and_admit_terminal_launch_during_removal() {
+    let mut fixture = Fixture::new_with_workspace_id("scoped-delete-workspace").await;
+    let keep = create_managed_workspace(
+        &fixture.actor.runtime_store,
+        serde_json::from_value::<ManagedWorkspaceCreateRequest>(json!({
+            "id": "scoped-keep-workspace", "projectId": "project",
+            "branch": "feature/keep", "sourceBranch": "main", "skipSetup": true
+        })).unwrap(),
+    ).await.unwrap().workspace;
+    let gate = crate::managed_workspace::managed_workspace_removal_test_gate::install(
+        "scoped-delete-workspace",
+    );
+    fixture.actor.handle_line(1, json!({
+        "id": 1, "type": "workspace.removeManaged",
+        "payload": {"id": "scoped-delete-workspace", "closeSessions": true}
+    }).to_string()).await;
+    tokio::time::timeout(Duration::from_secs(5), gate.wait_until_entered()).await.unwrap();
+    let now = Utc::now();
+    let tab = WorkspaceTabRecord {
+        id: "keep-tab".into(),
+        workspace_id: keep.id.clone(),
+        kind: "terminal".into(),
+        title: "Independent Terminal".into(),
+        created_at: now,
+        updated_at: now,
+        payload: json!({"terminalSessionId": "keep-session"}),
+    };
+    fixture.actor.handle_line(1, json!({
+        "id": 2, "type": "tab.upsert", "payload": tab
+    }).to_string()).await;
+    let registered = fixture.wait_for_response(2).await;
+    assert_eq!(registered["ok"], true, "{registered}");
+    assert!(fixture.actor.permits_scoped_terminal_launch(
+        &keep.id, "keep-tab", "keep-session", &keep.path,
+    ).await);
+    assert!(!fixture.actor.permits_scoped_terminal_launch(
+        &keep.id, "keep-tab", "keep-session", &fixture.workspace.path,
+    ).await);
+    assert!(!fixture.actor.permits_scoped_terminal_launch(
+        &keep.id, "keep-tab", "wrong-session", &keep.path,
+    ).await);
+    let mut forbidden = tab.clone();
+    forbidden.workspace_id = fixture.workspace.id.clone();
+    fixture.actor.handle_line(1, json!({
+        "id": 3, "type": "tab.upsert", "payload": forbidden
+    }).to_string()).await;
+    assert_eq!(fixture.wait_for_response(3).await["ok"], false);
+    let fresh_automation: AutomationDefinition = serde_json::from_value(json!({
+        "id": "unrelated-scheduler", "slug": "unrelated-scheduler", "name": "Independent run",
+        "promptTemplate": "Run", "schedule": {"recurring": {"cron": "0 0 * * *", "timezone": "UTC"}},
+        "target": {"freshTab": {"workspace_id": keep.id, "agent_profile_id": "profile"}},
+        "state": "draft", "revision": 1,
+        "createdBy": {"kind": "localCli"}, "modifiedBy": {"kind": "localCli"},
+        "createdAt": now.to_rfc3339(), "updatedAt": now.to_rfc3339()
+    })).unwrap();
+    assert!(fixture.actor.permits_automation_during_mutation(&fresh_automation).await);
+    let mut target_automation = fresh_automation.clone();
+    target_automation.target = alera_core::runtime::AutomationTarget::FreshTab {
+        workspace_id: fixture.workspace.id.clone(),
+        agent_profile_id: "profile".into(),
+    };
+    assert!(!fixture.actor.permits_automation_during_mutation(&target_automation).await);
+    gate.release();
+    assert_eq!(fixture.wait_for_response(1).await["ok"], true);
+    assert!(std::path::Path::new(&keep.path).exists());
+    assert!(fixture.actor.runtime_store.find_workspace_tab("keep-tab").await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn foreign_terminal_launch_path_prevents_removal_without_stopping_either_owner() {
+    let mut fixture = Fixture::new().await;
+    fixture.actor.sessions.get_mut("other").unwrap().working_directory =
+        fixture.workspace.path.clone();
+    let response = fixture.request("workspace.removeManaged", json!({
+        "id": "workspace", "closeSessions": true
+    })).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert!(response["error"].as_str().unwrap().contains("unrelated Terminal"));
+    assert!(fixture.actor.sessions["other"].running());
+    assert!(fixture.actor.sessions["terminal"].running());
+    assert!(std::path::Path::new(&fixture.workspace.path).exists());
 }
 
 #[tokio::test]

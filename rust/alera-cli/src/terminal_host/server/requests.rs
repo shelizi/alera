@@ -76,6 +76,120 @@ pub(super) use runtime_settings_validation::validate_mobile_runtime_settings_pay
 pub(super) use runtime_settings_validation::validate_text_actions_settings;
 
 impl ServerActor {
+    /// Only allow new owners with verified, unrelated checkout paths. All
+    /// store-wide/project mutations and ambiguous legacy requests stay fenced.
+    async fn allow_unrelated_workspace_request(
+        &self,
+        client_id: u64,
+        request_type: &str,
+        payload: &Value,
+    ) -> bool {
+        if self.require_auth(client_id).is_err()
+            || self.require_request_allowed(client_id, request_type).is_err()
+        {
+            return false;
+        }
+        let Some(workspace_id) = payload.get("workspaceId").and_then(Value::as_str) else {
+            return false;
+        };
+        match request_type {
+            "terminal.create" | "terminal.ensureInitial" => {
+                self.mutation_queue.permits_workspace_execution(
+                    &self.runtime_store, workspace_id, None,
+                ).await
+            }
+            "createOrAttach" => {
+                let (Some(tab_id), Some(session_id), Some(cwd)) = (
+                    payload.get("tabId").and_then(Value::as_str),
+                    payload.get("sessionId").and_then(Value::as_str),
+                    payload.get("workingDirectory").and_then(Value::as_str),
+                ) else { return false };
+                self.permits_scoped_terminal_launch(workspace_id, tab_id, session_id, cwd).await
+            }
+            "tab.upsert" => {
+                let Ok(tab) = parse_payload::<WorkspaceTabRecord>(payload) else { return false };
+                if super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab) {
+                    return false;
+                }
+                let Ok(prior) = self.runtime_store.find_workspace_tab(&tab.id).await else {
+                    return false;
+                };
+                if prior.as_ref().is_some_and(|stored| {
+                    stored.workspace_id != workspace_id
+                        || super::terminal_tab_transfer::has_transfer_recovery_evidence(stored)
+                }) {
+                    return false;
+                }
+                let session_id = super::terminal_startup_commands::terminal_session_id(&tab);
+                if self.sessions.values().any(|session| {
+                    (session.tab_id == tab.id || session.id == session_id)
+                        && (session.workspace_id != workspace_id || session.tab_id != tab.id
+                            || session.id != session_id
+                            || !session.moved_workspace_fence.is_empty())
+                }) {
+                    return false;
+                }
+                self.mutation_queue.permits_workspace_execution(
+                    &self.runtime_store, workspace_id, None,
+                ).await
+            }
+            "tab.pin.cas" | "mobile.tab.pin.cas" | "tab.title.cas" => {
+                let Some(tab_id) = payload.get("id").and_then(Value::as_str) else { return false };
+                let Ok(Some(tab)) = self.runtime_store.find_workspace_tab(tab_id).await else {
+                    return false;
+                };
+                tab.workspace_id == workspace_id
+                    && !super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab)
+                    && self.mutation_queue.permits_workspace_execution(
+                        &self.runtime_store, workspace_id, None,
+                    ).await
+            }
+            _ => false,
+        }
+    }
+
+    /// A managed worktree removal fences its own PTYs, not the input or
+    /// attachment of already-running PTYs in unrelated workspaces. Keep
+    /// owner creation and ambiguous/store-wide mutations fail-closed.
+    fn allow_unrelated_existing_terminal_request(
+        &self,
+        request_type: &str,
+        payload: &Value,
+    ) -> bool {
+        let attachment = matches!(
+            request_type,
+            "createOrAttach" | "terminal.observeExisting" | "terminal.recoverExistingWorker"
+        );
+        if !attachment
+            && !matches!(
+                request_type,
+                "write"
+                    | "agent.writeVerified"
+                    | "agent.interruptVerified"
+                    | "mobile.agent.interruptVerified"
+                    | "terminal.writeObserved"
+                    | "terminal.resizeObserved"
+                    | "terminal.externalAttach.inspect"
+                    | "terminal.externalAttach.write"
+                    | "terminal.externalAttach.resize"
+            )
+        {
+            return false;
+        }
+        payload
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .and_then(|id| self.sessions.get(id))
+            .is_some_and(|session| {
+                (!attachment
+                    || (payload.get("workspaceId").and_then(Value::as_str)
+                        == Some(session.workspace_id.as_str())
+                        && payload.get("tabId").and_then(Value::as_str)
+                            == Some(session.tab_id.as_str())))
+                    && self.mutation_queue.allows_existing_terminal_io(session)
+            })
+    }
+
     /// Parse and dispatch one client line, then write the response. Malformed
     /// messages without a request id drop the connection because there is no
     /// response target.
@@ -104,6 +218,8 @@ impl ServerActor {
                 if let Some(id) = request_id {
                     if self.mutation_queue.has_runtime_mutations()
                         && conflicts_with_runtime_mutation(&request_type)
+                        && !self.allow_unrelated_existing_terminal_request(&request_type, &payload)
+                        && !self.allow_unrelated_workspace_request(client_id, &request_type, &payload).await
                     {
                         self.client_write(
                             client_id,

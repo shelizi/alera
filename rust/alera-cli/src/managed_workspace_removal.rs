@@ -24,22 +24,30 @@ pub async fn remove_managed_workspace(
     let workspace = removal.workspace;
     let project = removal.project;
     let branch_to_delete = removal.branch_to_delete;
-    match core_git::remove_worktree(&project.repo_path, &workspace.path, true) {
-        Ok(()) => {}
-        Err(error)
-            if error.kind == GitErrorKind::WorktreeNotFound
-                && filesystem_entry_is_missing(&workspace.path)? => {}
-        Err(error) => return Err(error).context("git worktree remove failed"),
-    }
-    if let Some(branch) = branch_to_delete {
-        match core_git::delete_branch(&project.repo_path, &branch, true) {
+    // libgit2 recursively removes files synchronously. Keep that work off
+    // Tokio's async workers so unrelated Host I/O can continue under load.
+    let checkout_path = workspace.path.clone();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        match core_git::remove_worktree(&project.repo_path, &checkout_path, true) {
             Ok(()) => {}
-            Err(error) if error.kind == GitErrorKind::BranchNotFound => {}
-            Err(error) => {
-                return Err(error).with_context(|| format!("git branch -D {branch} failed"));
+            Err(error)
+                if error.kind == GitErrorKind::WorktreeNotFound
+                    && filesystem_entry_is_missing(&checkout_path)? => {}
+            Err(error) => return Err(error).context("git worktree remove failed"),
+        }
+        if let Some(branch) = branch_to_delete {
+            match core_git::delete_branch(&project.repo_path, &branch, true) {
+                Ok(()) => {}
+                Err(error) if error.kind == GitErrorKind::BranchNotFound => {}
+                Err(error) => {
+                    return Err(error).with_context(|| format!("git branch -D {branch} failed"));
+                }
             }
         }
-    }
+        Ok(())
+    })
+    .await
+    .context("Worktree filesystem cleanup worker failed")??;
     store.remove_workspace(&workspace.id, true).await?;
     Ok(workspace)
 }
@@ -135,6 +143,14 @@ async fn managed_workspace_removal(
         bail!("Workspace is owned by an active automation");
     }
     if !filesystem_entry_is_missing(&workspace.path)? {
+        let target = dunce::canonicalize(&workspace.path)?;
+        for location in [std::env::current_exe(), std::env::current_dir()] {
+            if let Ok(path) = location.and_then(dunce::canonicalize) {
+                if path.starts_with(&target) {
+                    bail!("Worktree contains the running Runtime Host or its working directory");
+                }
+            }
+        }
         let registered = core_git::list_worktrees(&project.repo_path)?
             .into_iter()
             .find(|entry| path_equals(&entry.path, &workspace.path))

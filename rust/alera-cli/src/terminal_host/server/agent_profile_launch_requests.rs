@@ -68,6 +68,11 @@ impl ServerActor {
         verified_history: Option<VerifiedHistoryResume>,
     ) -> HostResult<Value> {
         let workspace_id = required_non_blank(payload, "workspaceId")?;
+        if !self.mutation_queue.permits_workspace_execution(
+            &self.runtime_store, &workspace_id, None,
+        ).await {
+            return Err(HostError::state("A runtime mutation is in progress for this execution scope."));
+        }
         let profile_id = required_non_blank(payload, "profileId")?;
         let prompt = required_non_blank(payload, "prompt")?;
         // Validate the requested account before idempotency lookup. Nondefault

@@ -2,7 +2,7 @@ use super::ServerActor;
 use alera_core::runtime::{
     next_occurrence, AutomationActor, AutomationActorKind, AutomationDefinition,
     AutomationOccurrence, AutomationRunStatus, AutomationRunTrigger, AutomationSchedule,
-    AutomationState,
+    AutomationState, AutomationTarget,
 };
 use chrono::Utc;
 use std::time::{Duration as StdDuration, Instant};
@@ -30,11 +30,53 @@ fn next_due_occurrence(
 }
 
 impl ServerActor {
+    pub(super) async fn permits_automation_during_mutation(
+        &self,
+        definition: &AutomationDefinition,
+    ) -> bool {
+        if !self.mutation_queue.has_runtime_mutations() {
+            return true;
+        }
+        match &definition.target {
+            AutomationTarget::FreshTab { workspace_id, .. } => {
+                self.mutation_queue.permits_workspace_execution(
+                    &self.runtime_store, workspace_id, None,
+                ).await
+            }
+            AutomationTarget::ExistingTab { workspace_id, tab_id, .. } => {
+                let Ok(Some(tab)) = self.runtime_store.find_workspace_tab(tab_id).await else {
+                    return false;
+                };
+                if tab.workspace_id != *workspace_id
+                    || super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab)
+                {
+                    return false;
+                }
+                let session_id = super::terminal_startup_commands::terminal_session_id(&tab);
+                let Some(session) = self.sessions.get(&session_id) else {
+                    return false;
+                };
+                if session.workspace_id != *workspace_id || session.tab_id != *tab_id
+                    || !session.moved_workspace_fence.is_empty()
+                    || !self.mutation_queue.allows_existing_terminal_io(session)
+                {
+                    return false;
+                }
+                self.mutation_queue.permits_workspace_execution(
+                    &self.runtime_store, workspace_id, Some(&session.working_directory),
+                ).await
+            }
+            // Worktree creation also mutates shared Git state.
+            AutomationTarget::ManagedWorkspace { .. } => false,
+        }
+    }
+
     pub(super) async fn handle_automation_tick(&mut self) {
         // Runtime mutations may delete a workspace on a worker while this
         // actor remains responsive. Do not create a new durable run or owner
         // after the mutation's ownership checks have started.
-        if self.mutation_queue.has_runtime_mutations() {
+        let mutating = self.mutation_queue.has_runtime_mutations();
+        if mutating && self.mutation_queue.managed_removal_targets().is_none() {
             return;
         }
         let maintenance_now = Utc::now();
@@ -83,10 +125,12 @@ impl ServerActor {
             for definition in definitions.into_iter().filter(|definition| {
                 definition.state == AutomationState::Active && definition.is_approved()
             }) {
-                self.evaluate_automation(definition).await;
+                if self.permits_automation_during_mutation(&definition).await {
+                    self.evaluate_automation(definition).await;
+                }
             }
         }
-        if self.automations_active {
+        if self.automations_active && !mutating {
             self.expire_inactive_automation_runs().await;
         }
         self.schedule_shutdown_if_idle();

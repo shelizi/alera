@@ -1901,7 +1901,28 @@ impl RuntimeCliBridge {
         let manager = crate::worktree_manager::WorktreeManager::discover(project_root)?;
         // Require the exact managed checkout under primary/.worktrees, a clean
         // status, and no locked/stale checkout, without deleting anything yet.
-        manager.preflight_remove(target)?;
+        let target = manager.preflight_remove(target)?;
+        // Never remove the checkout that hosts this UI or its CLI binary.
+        for location in [std::env::current_exe(), dunce::canonicalize(&self.executable)] {
+            if let Ok(path) = location.and_then(|path| dunce::canonicalize(path)) {
+                if path.starts_with(&target) {
+                    return Err(io::Error::other("Worktree contains the running Alera executable"));
+                }
+            }
+        }
+        let catalog = crate::runtime_catalog::parse_runtime_catalog(
+            &self.catalog_list_json("project")?,
+            &self.catalog_list_json("workspace")?,
+        )?;
+        let mut matches = catalog.workspaces.iter().filter(|entry| entry.path == target);
+        let workspace = matches.next().ok_or_else(|| io::Error::other("Worktree registration changed"))?;
+        if workspace.id != workspace_id || matches.next().is_some() {
+            return Err(io::Error::other("Worktree registration is ambiguous or changed"));
+        }
+        let root = dunce::canonicalize(project_root)?;
+        if !catalog.projects.iter().any(|project| project.id == workspace.project_id && project.root == root) {
+            return Err(io::Error::other("Worktree project changed"));
+        }
         let mut command = windowless_command(&self.executable);
         command
             .arg("workspace")
@@ -1916,7 +1937,9 @@ impl RuntimeCliBridge {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         let mut child = command.spawn()?;
-        let status = wait_with_timeout(&mut child, Duration::from_secs(120))?;
+        // A dedicated deletion worker owns this wait. Do not kill the CLI
+        // and release the local target fence while the Host still removes files.
+        let status = child.wait()?;
         if !status.success() {
             return Err(io::Error::other(
                 "Classic Host refused managed Worktree removal",

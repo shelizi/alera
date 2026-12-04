@@ -245,6 +245,11 @@ impl Workbench {
             cx.notify();
             return;
         };
+        if let SidebarWorkspaceAction::Remove { id, root, target } = &action {
+            self.sidebar_pending_action = None;
+            self.begin_registered_worktree_removal(id.clone(), root.clone(), target.clone(), cx);
+            return;
+        }
         self.worktree_busy = true;
         self.sidebar_pending_action = None;
         let generation = self.workspace_generation;
@@ -271,9 +276,7 @@ impl Workbench {
                         SidebarWorkspaceAction::Sleep { id } => {
                             bridge.sleep_registered_workspace(&id)
                         }
-                        SidebarWorkspaceAction::Remove { id, root, target } => {
-                            bridge.remove_registered_worktree(&id, &root, &target)
-                        }
+                        SidebarWorkspaceAction::Remove { .. } => Err(std::io::Error::other("Worktree removal must use its checkout-specific operation")),
                     }
                 })
                 .await;

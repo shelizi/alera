@@ -216,6 +216,25 @@ impl ServerActor {
         // the actor must reject even fully detached moved sessions.
         self.ensure_no_live_moved_terminal_for_cleanup(&request.id)
             .await?;
+        // Older clients can open a shell with a custom cwd. Workspace ID
+        // alone does not prove that its unrelated PTY can survive deletion.
+        let workspace = self.runtime_store.find_workspace(&request.id).await
+            .map_err(|error| HostError::state(error.to_string()))?
+            .ok_or_else(|| HostError::state("Workspace no longer exists"))?;
+        let foreign_paths: Vec<String> = self.sessions.values()
+            .filter(|session| session.running() && session.workspace_id != request.id)
+            .map(|session| session.working_directory.clone()).collect();
+        let uses_target = tokio::task::spawn_blocking(move || {
+            let Ok(target) = dunce::canonicalize(workspace.path) else { return false };
+            foreign_paths.into_iter().any(|cwd| {
+                dunce::canonicalize(cwd).is_ok_and(|path| path.starts_with(&target))
+            })
+        }).await.map_err(|error| HostError::state(error.to_string()))?;
+        if uses_target {
+            return Err(HostError::state(
+                "An unrelated Terminal was launched inside this Worktree. Close that specific Terminal before removing its checkout.",
+            ));
+        }
         if request.close_sessions {
             let mut shutdown = WorkspaceShutdown::capture(
                 self.sessions
@@ -360,9 +379,12 @@ impl ServerActor {
             RuntimeMutationEffect::ManagedWorkspaceRemoved {
                 project_id,
                 workspace_id,
+                tab_ids,
             } => {
                 if let Some(server) = self.codex.as_ref() {
-                    server.clear_thread_hydrations().await;
+                    for tab_id in &tab_ids {
+                        server.forget_thread_hydration(tab_id).await;
+                    }
                 }
                 self.terminate_terminal_sessions_for_workspace(&workspace_id)
                     .await;

@@ -121,6 +121,45 @@ impl<'a> TerminalSpawnPersistence<'a> {
 }
 
 impl ServerActor {
+    /// During checkout deletion, prove the new PTY's actual execution scope
+    /// and owner. Do not recover an unknown worker or resurrect a moved tab.
+    pub(super) async fn permits_scoped_terminal_launch(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        session_id: &str,
+        cwd: &str,
+    ) -> bool {
+        if !self.mutation_queue.has_runtime_mutations() {
+            return true;
+        }
+        let Ok(Some(tab)) = self.runtime_store.find_workspace_tab(tab_id).await else {
+            return false;
+        };
+        if tab.workspace_id != workspace_id
+            || !matches!(tab.kind.as_str(), "terminal" | "codex")
+            || terminal_session_id(&tab) != session_id
+            || super::terminal_tab_transfer::has_transfer_recovery_evidence(&tab)
+            || self.sessions.values().any(|session| {
+                (session.id == session_id || session.tab_id == tab_id)
+                    && (session.workspace_id != workspace_id || session.tab_id != tab_id
+                        || session.id != session_id
+                        || !session.moved_workspace_fence.is_empty())
+            })
+        {
+            return false;
+        }
+        #[cfg(any(windows, unix))]
+        if crate::terminal_host::session::pty_worker::has_recoverable_worker(
+            &self.runtime_dir, session_id, tab_id,
+        ) {
+            return false;
+        }
+        self.mutation_queue.permits_workspace_execution(
+            &self.runtime_store, workspace_id, Some(cwd),
+        ).await
+    }
+
     pub(super) async fn reconcile_spawn_on_create_tabs(&mut self) {
         let workspaces = match TerminalSpawnPersistence::new(&self.runtime_store)
             .list_workspaces()
@@ -576,9 +615,11 @@ impl ServerActor {
     ) -> HostResult<()> {
         // This is the final owner-creation boundary for client, automation,
         // and orchestration launches. Runtime mutations perform filesystem
-        // cleanup concurrently with the actor, so no new terminal owner may
-        // cross this fence while one is outstanding.
-        if self.mutation_queue.has_runtime_mutations() {
+        // cleanup concurrently with the actor. Permit only independently
+        // verified registered owners outside the deletion's checkout scope.
+        if !self.permits_scoped_terminal_launch(
+            &workspace_id, &tab_id, &session_id, &working_directory,
+        ).await {
             return Err(HostError::state(
                 "A runtime mutation is in progress. Wait for it to finish and retry.",
             ));

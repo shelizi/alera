@@ -90,6 +90,7 @@ pub(super) enum RuntimeMutationEffect {
     ManagedWorkspaceRemoved {
         project_id: String,
         workspace_id: String,
+        tab_ids: Vec<String>,
     },
     WorkspaceBranchSwitched {
         project_id: String,
@@ -175,6 +176,9 @@ pub(super) async fn run_runtime_mutation(
             }
             RuntimeMutationRequest::RemoveManagedWorkspace { request } => {
                 let workspace_id = request.id.clone();
+                let tab_ids = runtime_store.list_workspace_tabs(&workspace_id).await
+                    .map_err(runtime_store_error)?
+                    .into_iter().map(|tab| tab.id).collect();
                 let workspace = remove_managed_workspace(&runtime_store, request)
                     .await
                     .map_err(managed_workspace_removal_error)?;
@@ -184,6 +188,7 @@ pub(super) async fn run_runtime_mutation(
                     effect: RuntimeMutationEffect::ManagedWorkspaceRemoved {
                         project_id,
                         workspace_id,
+                        tab_ids,
                     },
                     closed_tab_ids: Vec::new(),
                 })

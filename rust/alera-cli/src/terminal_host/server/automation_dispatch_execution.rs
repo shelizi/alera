@@ -19,6 +19,22 @@ impl ServerActor {
         mut run: AutomationRun,
         run_precheck: bool,
     ) {
+        if !self.permits_automation_during_mutation(definition).await {
+            return;
+        }
+        if self.mutation_queue.has_runtime_mutations() {
+            let workspace_id = match &definition.target {
+                AutomationTarget::ExistingTab { workspace_id, .. }
+                | AutomationTarget::FreshTab { workspace_id, .. } => workspace_id.as_str(),
+                AutomationTarget::ManagedWorkspace { .. } => return,
+            };
+            if run.workspace_id.as_deref().is_some_and(|id| id != workspace_id)
+                || run.target_identity.as_ref().and_then(|identity| identity.workspace_id.as_deref())
+                    .is_some_and(|id| id != workspace_id)
+            {
+                return;
+            }
+        }
         self.automations_active = true;
         self.cancel_shutdown_timer();
         let active_runs = self

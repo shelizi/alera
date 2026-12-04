@@ -3,6 +3,7 @@ use std::collections::{HashMap, VecDeque};
 use crate::terminal_host::host_error::HostError;
 use crate::terminal_host::protocol::error_response;
 use crate::terminal_host::session::workspace_shutdown::WorkspaceShutdown;
+use crate::terminal_host::session::Session;
 
 use super::runtime_mutations::{
     preflight_runtime_mutation, run_runtime_mutation, RuntimeMutationFinished,
@@ -22,6 +23,7 @@ struct QueuedMutation {
 pub(super) struct RuntimeMutationQueue {
     active: bool,
     active_tab_removal: Option<String>,
+    active_managed_workspace_removal: Option<String>,
     #[cfg(test)]
     parked: bool,
     pending: VecDeque<QueuedMutation>,
@@ -36,6 +38,112 @@ impl RuntimeMutationQueue {
 
     pub(super) fn has_runtime_mutations(&self) -> bool {
         self.in_flight > 0
+    }
+
+    /// A scope is provable only when every admitted mutation is a managed
+    /// checkout removal. Keep all other mutation kinds globally serialized.
+    pub(super) fn managed_removal_targets(&self) -> Option<Vec<String>> {
+        let mut targets = Vec::new();
+        if self.active {
+            targets.push(self.active_managed_workspace_removal.clone()?);
+        }
+        for queued in &self.pending {
+            match &queued.mutation {
+                RuntimeMutationRequest::RemoveManagedWorkspace { request } => {
+                    targets.push(request.id.clone());
+                }
+                _ => return None,
+            }
+        }
+        targets.extend(self.pending_workspace_shutdowns.keys().cloned());
+        targets.sort();
+        targets.dedup();
+        Some(targets)
+    }
+
+    /// Check the durable workspace owner and the actual launch directory,
+    /// not just a caller-supplied Workspace ID. A legacy terminal can start
+    /// in a different checkout, so a path alias must not bypass the fence.
+    pub(super) async fn permits_workspace_execution(
+        &self,
+        store: &alera_core::runtime::RuntimeStore,
+        workspace_id: &str,
+        working_directory: Option<&str>,
+    ) -> bool {
+        if !self.has_runtime_mutations() {
+            return true;
+        }
+        let Some(targets) = self.managed_removal_targets() else {
+            return false;
+        };
+        if workspace_id.is_empty() || targets.iter().any(|id| id == workspace_id) {
+            return false;
+        }
+        let Ok(Some(workspace)) = store.find_workspace(workspace_id).await else {
+            return false;
+        };
+        if workspace.status != alera_core::runtime::WorkspaceStatus::Active {
+            return false;
+        }
+        let mut paths = Vec::with_capacity(targets.len());
+        for id in targets {
+            let Ok(Some(target)) = store.find_workspace(&id).await else {
+                // During the final Store/actor handoff, wait for completion
+                // rather than guess which checkout was deleted.
+                return false;
+            };
+            paths.push(target.path);
+        }
+        let root = workspace.path;
+        let cwd = working_directory.unwrap_or(&root).to_owned();
+        tokio::task::spawn_blocking(move || {
+            let Ok(root) = dunce::canonicalize(root) else { return false };
+            let Ok(cwd) = dunce::canonicalize(cwd) else { return false };
+            if !cwd.is_dir() || !cwd.starts_with(&root) {
+                return false;
+            }
+            paths.into_iter().all(|path| {
+                dunce::canonicalize(path).is_ok_and(|target| {
+                    !root.starts_with(&target) && !cwd.starts_with(&target)
+                })
+            })
+        }).await.unwrap_or(false)
+    }
+
+    /// Existing PTYs in unrelated workspaces may continue accepting input
+    /// and views while managed worktree deletion waits for process exit or
+    /// filesystem cleanup. Other mutation kinds keep the global fence.
+    /// Include queued removals and original execution scopes of moved PTYs.
+    pub(super) fn allows_existing_terminal_io(&self, session: &Session) -> bool {
+        if !session.running() || session.workspace_id.is_empty() {
+            return false;
+        }
+        let unrelated = |workspace_id: &str| {
+            session.workspace_id != workspace_id
+                && !session.moved_workspace_fence.contains(workspace_id)
+        };
+        if self
+            .pending_workspace_shutdowns
+            .contains_key(&session.workspace_id)
+            || session
+                .moved_workspace_fence
+                .iter()
+                .any(|id| self.pending_workspace_shutdowns.contains_key(id))
+        {
+            return false;
+        }
+        if self.active
+            && !self
+                .active_managed_workspace_removal
+                .as_deref()
+                .is_some_and(|id| unrelated(id))
+        {
+            return false;
+        }
+        self.pending.iter().all(|queued| match &queued.mutation {
+            RuntimeMutationRequest::RemoveManagedWorkspace { request } => unrelated(&request.id),
+            _ => false,
+        })
     }
 
     /// The actor must reject new viewers while a transferred tab is being
@@ -83,6 +191,7 @@ impl ServerActor {
         self.mutation_queue.in_flight = self.mutation_queue.in_flight.saturating_sub(1);
         self.mutation_queue.active = false;
         self.mutation_queue.active_tab_removal = None;
+        self.mutation_queue.active_managed_workspace_removal = None;
         self.start_next_runtime_mutation();
         self.schedule_shutdown_if_idle();
     }
@@ -127,6 +236,12 @@ impl ServerActor {
             }
             self.mutation_queue.active_tab_removal = match &request.mutation {
                 RuntimeMutationRequest::RemoveTab { tab_id, .. } => Some(tab_id.clone()),
+                _ => None,
+            };
+            self.mutation_queue.active_managed_workspace_removal = match &request.mutation {
+                RuntimeMutationRequest::RemoveManagedWorkspace { request } => {
+                    Some(request.id.clone())
+                }
                 _ => None,
             };
             self.mutation_queue.active = true;

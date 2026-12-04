@@ -1057,6 +1057,8 @@ struct Workbench {
     worktree_error: Option<String>,
     worktree_loading: bool,
     worktree_busy: bool,
+    // Checkout-specific deletion state survives workspace switches.
+    worktree_removals: HashSet<PathBuf>,
     worktree_create_input: Option<Entity<QuickOpenInput>>,
     worktree_create_root: Option<PathBuf>,
     worktree_create_from_existing: bool,
@@ -6967,55 +6969,119 @@ impl Workbench {
     }
 
     fn remove_worktree(&mut self, target: PathBuf, cx: &mut Context<Self>) {
-        if self.worktree_busy || self.mcp_workspace_create_busy {
+        if self.worktree_busy || self.mcp_workspace_create_busy || self.worktree_removals.contains(&target) {
             return;
         }
         if self.worktree_delete_pending.as_deref() != Some(target.as_path()) {
             self.worktree_delete_pending = Some(target);
             self.model.set_status(
-                "Click Remove again to confirm. Only a clean, managed worktree may be removed.",
+                "Click Remove again to confirm. Only a clean, registered worktree may be removed.",
             );
             cx.notify();
             return;
         }
         self.worktree_delete_pending = None;
-        // Removal affects only the selected, inactive managed checkout.
-        // The Git WorktreeManager independently refuses a dirty TARGET,
-        // primary/active worktree, locked checkout or unmanaged path.
-        // Dirty buffers in this unrelated current Workspace are not a
-        // reason to refuse removal of a clean, inactive worktree.
+        // Raw Git cannot prove that a background checkout has no Host PTY.
+        let registered = self.runtime_catalog.as_ref().and_then(|catalog| {
+            let mut matches = catalog.workspaces.iter().filter(|workspace| workspace.path == target);
+            let workspace = matches.next()?;
+            if matches.next().is_some() {
+                return None;
+            }
+            let project = catalog.projects.iter().find(|project| project.id == workspace.project_id)?;
+            Some((workspace.id.clone(), project.root.clone()))
+        });
+        let Some((id, root)) = registered else {
+            self.model.set_status("Worktree must have a unique Host registration before removal");
+            cx.notify();
+            return;
+        };
+        self.begin_registered_worktree_removal(id, root, target, cx);
+    }
+
+    fn begin_registered_worktree_removal(
+        &mut self,
+        id: String,
+        root: PathBuf,
+        target: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        if self.worktree_busy || self.mcp_workspace_create_busy {
+            return;
+        }
+        let target = match dunce::canonicalize(&target) {
+            Ok(target) => target,
+            Err(error) => {
+                self.model.set_status(format!("Cannot inspect Worktree: {error}"));
+                cx.notify();
+                return;
+            }
+        };
         if self.model.root().starts_with(&target) {
-            self.model
-                .set_status("Cannot remove the active Worktree; switch Workspace first");
+            self.model.set_status("Cannot remove the active Worktree; switch Workspace first");
             cx.notify();
             return;
         }
-        let root = self.model.root().to_path_buf();
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            self.model.set_status("Classic Host unavailable; Worktree removal refused");
+            cx.notify();
+            return;
+        };
+        if self.worktree_removals.len() >= 4 {
+            self.model.set_status("Four Worktree removals are already pending");
+            cx.notify();
+            return;
+        }
+        if !self.worktree_removals.insert(target.clone()) {
+            return;
+        }
         let generation = self.workspace_generation;
-        self.worktree_busy = true;
+        let completed_target = target.clone();
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("alera-worktree-removal".into())
+            .spawn(move || {
+                let _ = sender.send(bridge.remove_registered_worktree(&id, &root, &target));
+            });
+        if let Err(error) = worker {
+            self.worktree_removals.remove(&completed_target);
+            self.model.set_status(format!("Cannot start Worktree removal: {error}"));
+            cx.notify();
+            return;
+        }
+        self.model.set_status("Removing selected Worktree...");
+        cx.notify();
         cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    WorktreeManager::discover(&root)
-                        .and_then(|manager| manager.remove(&target, true))
-                })
-                .await;
-            view.update(cx, |view, cx| {
-                if view.workspace_generation != generation {
-                    return;
+            // No blocking Git/CLI wait on the executor that drives other
+            // background services such as Terminal output and search.
+            let result = loop {
+                match receiver.try_recv() {
+                    Ok(result) => break result,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        break Err(std::io::Error::other("Worktree removal worker exited"));
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        cx.background_executor().timer(Duration::from_millis(100)).await;
+                    }
                 }
-                view.worktree_busy = false;
+            };
+            view.update(cx, |view, cx| {
+                // A workspace switch never cancels or forgets this operation.
+                view.worktree_removals.remove(&completed_target);
                 match result {
                     Ok(()) => {
-                        view.model
-                            .set_status("Clean managed Worktree removed (Git branch kept)");
+                        if view.workspace_generation == generation {
+                            view.model.set_status("Clean managed Worktree removed (Git branch kept)");
+                        }
                         view.refresh_worktrees(cx);
                         view.refresh_project_tree(cx);
                     }
                     Err(error) => {
-                        view.worktree_error = Some(error.to_string());
-                        view.model
-                            .set_status(format!("Worktree removal refused: {error}"));
+                        if view.workspace_generation == generation {
+                            view.worktree_error = Some(error.to_string());
+                        }
+                        view.model.set_status(format!("Worktree removal refused: {error}"));
+                        view.refresh_project_tree(cx);
                     }
                 }
                 cx.notify();
@@ -7091,6 +7157,11 @@ impl Workbench {
                 return;
             }
         };
+        if self.worktree_removals.iter().any(|target| canonical.starts_with(target)) {
+            self.model.set_status("This Worktree is being removed");
+            cx.notify();
+            return;
+        }
         if canonical == self.model.root() {
             self.initial_terminal_pending = true;
             self.show_recent_workspaces = true;
@@ -17768,6 +17839,7 @@ impl Render for Workbench {
                                         let open_path = target.clone();
                                         let remove_path = target.clone();
                                         let is_active = workspace_root == target;
+                                        let removing = self.worktree_removals.contains(&target);
                                         let removable = !entry.is_primary && !entry.locked && !entry.prunable && !is_active;
                                         let is_confirm = worktree_delete_pending.as_deref() == Some(target.as_path());
                                         let label = entry.branch.unwrap_or_else(|| {
@@ -17797,9 +17869,9 @@ impl Render for Workbench {
                                                     .child(if removable {
                                                         native_components::action_button(
                                                             ("worktree-remove", index),
-                                                            if is_confirm { "Confirm" } else { "Remove" },
+                                                            if removing { "Removing..." } else if is_confirm { "Confirm" } else { "Remove" },
                                                             false, is_confirm,
-                                                        ).disabled(worktree_busy || self.mcp_workspace_create_busy)
+                                                        ).disabled(removing || worktree_busy || self.mcp_workspace_create_busy)
                                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.remove_worktree(remove_path.clone(), cx);
                                                             }))
@@ -18509,6 +18581,7 @@ fn main() {
                             worktree_error: None,
                             worktree_loading: false,
                             worktree_busy: false,
+                            worktree_removals: HashSet::new(),
                             worktree_create_input: None,
                             worktree_create_root: None,
                             worktree_create_from_existing: false,
