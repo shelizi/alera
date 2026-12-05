@@ -18,6 +18,8 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/presentation/host_dashboard_screen.dart';
 import 'package:alera_mobile/src/features/settings/presentation/host_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_rows.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
@@ -36,35 +38,209 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_view_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum _ScreenMenuAction {
-  agents,
-  existingTabs,
-  archivedWorkspaces,
-  projects,
-  quotas,
-  settings,
-  hostDetails,
-  renameHost,
+enum _ScreenMenuAction { archivedWorkspaces, settings, hostDetails, renameHost }
+
+enum _HostSection {
+  workspaces('Workspace', 'Workspaces', AleraIcons.workspaces),
+  agents('Agents', 'Agent Dashboard', Icons.smart_toy_outlined),
+  tabs('Tabs', 'Find Existing Tab', Icons.tab),
+  projects('Projects', 'Projects', Icons.folder_outlined),
+  quotas('Quotas', 'Quotas', Icons.speed);
+
+  _HostSection(this.label, this.tooltip, this.icon);
+  final String label;
+  final String tooltip;
+  final IconData icon;
 }
 
-/// Host detail screen: the workspace list mirroring the desktop sidebar,
-/// with pinning, project grouping, and the parent/child tree.
+/// One route per paired host, with five independently retained sections.
+/// A visited section stays mounted; unvisited sections do not request data.
 class const RuntimeWorkspacesScreen({
   super.key,
   required final PairedHostProfile host,
-}) extends ConsumerWidget {
+}) extends ConsumerStatefulWidget {
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final data = ref.watch(workspaceListControllerProvider(host.id));
-    final prefs = ref.watch(mobileViewPrefsControllerProvider(host.id));
-    final connection = ref.watch(hostConnectionControllerProvider(host.id));
-    final currentHost =
+  ConsumerState<RuntimeWorkspacesScreen> createState() =>
+      _RuntimeWorkspacesScreenState();
+}
+
+class _RuntimeWorkspacesScreenState
+    extends ConsumerState<RuntimeWorkspacesScreen> {
+  _HostSection _selected = _HostSection.workspaces;
+  final _visited = <_HostSection>{_HostSection.workspaces};
+
+  @override
+  void didUpdateWidget(RuntimeWorkspacesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.host.id != widget.host.id) {
+      _selected = _HostSection.workspaces;
+      _visited
+        ..clear()
+        ..add(_selected);
+    }
+  }
+
+  void _select(_HostSection section) {
+    if (!mounted ||
+        section == _selected ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _selected = section;
+      _visited.add(section);
+    });
+  }
+
+  void _swipe(int direction) {
+    final next = _selected.index + direction;
+    if (next >= 0 && next < _HostSection.values.length) {
+      _select(_HostSection.values[next]);
+    }
+  }
+
+  Widget _page(_HostSection section, PairedHostProfile host) =>
+      switch (section) {
+        _HostSection.workspaces => _WorkspaceOverview(host: host),
+        _HostSection.agents => MobileAgentDashboardScreen(
+          hostId: host.id,
+          onFindExistingTab: () => _select(_HostSection.tabs),
+        ),
+        _HostSection.tabs => MobileExistingTabsScreen(hostId: host.id),
+        _HostSection.projects => ProjectsScreen(host: host),
+        _HostSection.quotas => AgentQuotasScreen(host: host),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final host =
         ref
             .watch(pairedHostsControllerProvider)
             .value
-            ?.where((profile) => profile.id == host.id)
+            ?.where((profile) => profile.id == widget.host.id)
             .firstOrNull ??
-        host;
+        widget.host;
+    return Scaffold(
+      body: WorkspaceTabSwipeRegion(
+        canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
+        onSwitch: _swipe,
+        child: _HostSectionPages(
+          key: ValueKey(host.id),
+          selected: _selected,
+          visited: _visited,
+          builder: (section) => _page(section, host),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: _HostSectionBar(selected: _selected, onSelected: _select),
+      ),
+    );
+  }
+}
+
+/// Each section owns its primary scroll controller. A single host route
+/// must not share one PrimaryScrollController among five mounted lists.
+class const _HostSectionPages({
+  super.key,
+  required final _HostSection selected,
+  required final Set<_HostSection> visited,
+  required final Widget Function(_HostSection) builder,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => IndexedStack(
+    index: selected.index,
+    sizing: StackFit.expand,
+    children: [
+      for (final section in _HostSection.values)
+        if (visited.contains(section))
+          _RetainedHostSection(
+            key: ValueKey(section),
+            active: section == selected,
+            child: builder(section),
+          )
+        else
+          SizedBox.shrink(key: ValueKey(section)),
+    ],
+  );
+}
+
+class const _RetainedHostSection({
+  super.key,
+  required final bool active,
+  required final Widget child,
+}) extends StatefulWidget {
+  @override
+  State<_RetainedHostSection> createState() => _RetainedHostSectionState();
+}
+
+class _RetainedHostSectionState extends State<_RetainedHostSection> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => HostSectionActivity(
+    active: widget.active,
+    child: TickerMode(
+      enabled: widget.active,
+      child: HeroMode(
+        enabled: widget.active,
+        child: ExcludeFocus(
+          excluding: !widget.active,
+          child: ExcludeSemantics(
+            excluding: !widget.active,
+            child: PrimaryScrollController(
+              controller: _scroll,
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The original workspace list, now one of the five Host sections.
+class const _WorkspaceOverview({required final PairedHostProfile host})
+    extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_WorkspaceOverview> createState() => _WorkspaceOverviewState();
+}
+
+class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
+  PairedHostProfile get host => widget.host;
+  late final _query = TextEditingController(
+    text: ref.read(workspaceSearchControllerProvider(host.id)),
+  );
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Keep the draft even when the floating search toolbar is recycled by
+    // the sliver or a sidebar refresh temporarily shows an empty state.
+    ref.listen(workspaceSearchControllerProvider(host.id), (_, value) {
+      if (_query.text != value) {
+        _query.value = TextEditingValue(
+          text: value,
+          selection: TextSelection.collapsed(offset: value.length),
+        );
+      }
+    });
+    final data = ref.watch(workspaceListControllerProvider(host.id));
+    final prefs = ref.watch(mobileViewPrefsControllerProvider(host.id));
+    final connection = ref.watch(hostConnectionControllerProvider(host.id));
+    final currentHost = host;
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -124,7 +300,11 @@ class const RuntimeWorkspacesScreen({
               when listData.workspaces.isEmpty =>
             Column(
               children: <Widget>[
-                _WorkspaceToolbar(hostId: host.id, data: listData),
+                _WorkspaceToolbar(
+                  hostId: host.id,
+                  data: listData,
+                  query: _query,
+                ),
                 const Expanded(
                   child: AleraEmptyState(
                     title: 'No workspaces',
@@ -142,10 +322,15 @@ class const RuntimeWorkspacesScreen({
               hostId: host.id,
               data: listData,
               prefs: viewPrefs,
+              query: _query,
             ),
           (AsyncError(:final error), _) => Column(
             children: <Widget>[
-              _WorkspaceToolbar(hostId: host.id, data: data.value),
+              _WorkspaceToolbar(
+                hostId: host.id,
+                data: data.value,
+                query: _query,
+              ),
               Expanded(
                 child: _ConnectionError(
                   error: error,
@@ -158,18 +343,15 @@ class const RuntimeWorkspacesScreen({
           ),
           _ => Column(
             children: <Widget>[
-              _WorkspaceToolbar(hostId: host.id, data: data.value),
+              _WorkspaceToolbar(
+                hostId: host.id,
+                data: data.value,
+                query: _query,
+              ),
               const Expanded(child: Center(child: CircularProgressIndicator())),
             ],
           ),
         },
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: _HostQuickActions(
-          onSelected: (action) =>
-              _handleMenu(context, ref, action, currentHost),
-        ),
       ),
       floatingActionButton: data.value?.supportsMutations == true
           ? FloatingActionButton(
@@ -220,22 +402,6 @@ class const RuntimeWorkspacesScreen({
     PairedHostProfile currentHost,
   ) async {
     switch (action) {
-      case _ScreenMenuAction.agents:
-        if (context.mounted) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileAgentDashboardScreen(hostId: host.id),
-            ),
-          );
-        }
-      case _ScreenMenuAction.existingTabs:
-        if (context.mounted) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileExistingTabsScreen(hostId: host.id),
-            ),
-          );
-        }
       case _ScreenMenuAction.archivedWorkspaces:
         if (context.mounted) {
           Navigator.of(context).push(
@@ -249,22 +415,6 @@ class const RuntimeWorkspacesScreen({
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => HostDashboardScreen(host: currentHost),
-            ),
-          );
-        }
-      case _ScreenMenuAction.projects:
-        if (context.mounted) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ProjectsScreen(host: currentHost),
-            ),
-          );
-        }
-      case _ScreenMenuAction.quotas:
-        if (context.mounted) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => AgentQuotasScreen(host: currentHost),
             ),
           );
         }
@@ -284,72 +434,116 @@ class const RuntimeWorkspacesScreen({
   }
 }
 
-/// The four destinations are visible without opening the management menu.
-class const _HostQuickActions({
-  required final ValueChanged<_ScreenMenuAction> onSelected,
-}) extends StatelessWidget {
+/// Five compact destinations, with an accessible selected state. Normal
+/// phone widths show all five; large text or narrow windows scroll instead.
+class const _HostSectionBar({
+  required final _HostSection selected,
+  required final ValueChanged<_HostSection> onSelected,
+}) extends StatefulWidget {
+  @override
+  State<_HostSectionBar> createState() => _HostSectionBarState();
+}
+
+class _HostSectionBarState extends State<_HostSectionBar> {
+  final _scroll = ScrollController();
+  final _keys = {
+    for (final section in _HostSection.values) section: GlobalKey(),
+  };
+  int _revision = 0;
+
+  @override
+  void didUpdateWidget(_HostSectionBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected == widget.selected) return;
+    final revision = ++_revision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || revision != _revision || !_scroll.hasClients) return;
+      final context = _keys[widget.selected]?.currentContext;
+      if (context == null || _scroll.position.maxScrollExtent == 0) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          alignment: .5,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    const destinations = [
-      (
-        _ScreenMenuAction.agents,
-        'Agents',
-        'Agent Dashboard',
-        Icons.smart_toy_outlined,
-      ),
-      (_ScreenMenuAction.existingTabs, 'Tabs', 'Find Existing Tab', Icons.tab),
-      (
-        _ScreenMenuAction.projects,
-        'Projects',
-        'Projects',
-        Icons.folder_outlined,
-      ),
-      (_ScreenMenuAction.quotas, 'Quotas', 'Quotas', Icons.speed),
-    ];
+    final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AleraTokens.border)),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: const Border(top: BorderSide(color: AleraTokens.border)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Four labeled destinations on normal phones, horizontal scrolling
-          // on unusually narrow windows or when text is enlarged.
           final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final width = (constraints.maxWidth / destinations.length).clamp(
-            AleraTokens.space48 + AleraTokens.space24 * scale,
-            double.infinity,
-          );
+          final width = (constraints.maxWidth / _HostSection.values.length)
+              .clamp(56.0 * scale.clamp(1.0, double.infinity), double.infinity);
           return SingleChildScrollView(
+            controller: _scroll,
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final (action, label, tooltip, icon) in destinations)
+                for (final section in _HostSection.values)
                   SizedBox(
+                    key: _keys[section],
                     width: width,
-                    child: Tooltip(
-                      message: tooltip,
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, AleraTokens.minTapTarget),
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AleraTokens.space6,
-                            horizontal: AleraTokens.space4,
-                          ),
-                          shape: const RoundedRectangleBorder(),
-                        ),
-                        onPressed: () => onSelected(action),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(icon, size: AleraTokens.space20),
-                            const SizedBox(height: AleraTokens.space2),
-                            Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall,
+                    child: Semantics(
+                      selected: widget.selected == section,
+                      child: Tooltip(
+                        message: section.tooltip,
+                        child: TextButton(
+                          key: ValueKey('host-section-${section.name}'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: widget.selected == section
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                            backgroundColor: widget.selected == section
+                                ? colors.primaryContainer.withValues(alpha: .30)
+                                : Colors.transparent,
+                            minimumSize: const Size(
+                              0,
+                              AleraTokens.minTapTarget,
                             ),
-                          ],
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AleraTokens.space6,
+                              horizontal: AleraTokens.space2,
+                            ),
+                            shape: const RoundedRectangleBorder(),
+                          ),
+                          onPressed: () => widget.onSelected(section),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(section.icon, size: AleraTokens.space20),
+                              const SizedBox(height: AleraTokens.space2),
+                              Text(
+                                section.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: widget.selected == section
+                                          ? colors.primary
+                                          : colors.onSurfaceVariant,
+                                      fontWeight: widget.selected == section
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -367,6 +561,7 @@ class const _WorkspaceListBody({
   required final String hostId,
   required final WorkspaceListData data,
   required final MobileViewPrefs prefs,
+  required final TextEditingController query,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -409,7 +604,11 @@ class const _WorkspaceListBody({
             centerTitle: false,
             title: SizedBox(
               width: .infinity,
-              child: _WorkspaceToolbar(hostId: hostId, data: data),
+              child: _WorkspaceToolbar(
+                hostId: hostId,
+                data: data,
+                query: query,
+              ),
             ),
           ),
           SliverPadding(
@@ -536,6 +735,7 @@ class const _WorkspaceListBody({
 class const _WorkspaceToolbar({
   required final String hostId,
   required final WorkspaceListData? data,
+  required final TextEditingController query,
 }) extends ConsumerWidget {
   static const double searchExtent =
       AleraTextField.denseHeight + AleraTokens.spaceSm * 2;
@@ -604,6 +804,7 @@ class const _WorkspaceToolbar({
                     child: AleraSearchField(
                       dense: true,
                       hintText: 'Search workspaces',
+                      controller: query,
                       onChanged: controller.setQuery,
                     ),
                   ),

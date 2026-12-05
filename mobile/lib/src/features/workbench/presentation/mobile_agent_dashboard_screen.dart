@@ -17,6 +17,7 @@ import 'package:alera_mobile/src/features/workbench/application/workspace_agent_
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -25,6 +26,7 @@ import 'package:logging/logging.dart';
 class const MobileAgentDashboardScreen({
   super.key,
   required final String hostId,
+  final VoidCallback? onFindExistingTab,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<MobileAgentDashboardScreen> createState() =>
@@ -56,7 +58,7 @@ class _MobileAgentDashboardScreenState
       final tabs = await client.listTabs(entry.workspace.id);
       final status = entry.presence;
       requireDashboardAgentTab(tabs, status);
-      if (!mounted) return;
+      if (!mounted || !HostSectionActivity.canNavigate(context)) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceTabsScreen(
@@ -196,7 +198,7 @@ class _MobileAgentDashboardScreenState
       final request = _pendingLaunch;
       if (request == null) {
         final profiles = await client.listAgentProfiles();
-        if (!mounted) return;
+        if (!mounted || !HostSectionActivity.canNavigate(context)) return;
         if (profiles.isEmpty) {
           throw StateError('Create an Agent Profile on the desktop first.');
         }
@@ -322,12 +324,13 @@ class _MobileAgentDashboardScreenState
             tooltip: 'Find Existing Tab',
             onPressed: _mutating
                 ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          MobileExistingTabsScreen(hostId: widget.hostId),
-                    ),
-                  ),
+                : widget.onFindExistingTab ??
+                      () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              MobileExistingTabsScreen(hostId: widget.hostId),
+                        ),
+                      ),
             icon: const Icon(Icons.search),
           ),
           IconButton(
