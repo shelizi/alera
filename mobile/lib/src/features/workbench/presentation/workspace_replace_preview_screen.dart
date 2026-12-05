@@ -8,19 +8,22 @@ import 'package:flutter/services.dart';
 typedef MobileReplaceSnapshotReader =
     Future<MobileWorkspaceTextPreview> Function(String path);
 
-/// Select existing search matches, then prepare an immutable read-only preview.
-/// No save callback is accepted by this screen.
+/// Select search matches, review immutable plans, then explicitly apply them.
 class WorkspaceReplacePreviewScreen extends StatefulWidget {
   const WorkspaceReplacePreviewScreen({
     super.key,
     required this.hits,
     required this.read,
     required this.partialSearch,
+    this.write,
+    this.onWriteAttempted,
   });
 
   final List<MobileWorkspaceContentHit> hits;
   final MobileReplaceSnapshotReader read;
   final bool partialSearch;
+  final MobileReplaceFileWriter? write;
+  final VoidCallback? onWriteAttempted;
 
   @override
   State<WorkspaceReplacePreviewScreen> createState() =>
@@ -47,6 +50,13 @@ class _WorkspaceReplacePreviewScreenState
   int _generation = 0;
   int _completed = 0;
   String? _error;
+  bool _applying = false;
+  bool _confirming = false;
+  bool _stopWrites = false;
+  List<MobileReplaceWriteOutcome>? _outcomes;
+  int _writeCompleted = 0;
+  int get _writeTotal =>
+      _preview?.files.where((f) => f.changedCount > 0).length ?? 0;
 
   Map<String, List<int>> _groupIndexes() {
     final grouped = <String, List<int>>{};
@@ -125,9 +135,100 @@ class _WorkspaceReplacePreviewScreenState
     setState(() => _cancelled = true);
   }
 
+  Future<void> _apply() async {
+    final preview = _preview;
+    final writer = widget.write;
+    if (preview == null ||
+        writer == null ||
+        preview.changedCount == 0 ||
+        _applying ||
+        _confirming ||
+        _outcomes != null) {
+      return;
+    }
+    _confirming = true;
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Apply verified replacements?'),
+          content: Text(
+            'Write ${preview.changedCount} changes in $_writeTotal files. '
+            'Files changed since preview will be skipped. '
+            '${preview.issues.length} unverified files are excluded. '
+            'Cancellation stops after the current file; saved files are not rolled back.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _confirming = false;
+    }
+    if (!mounted || confirmed != true || !identical(preview, _preview)) return;
+    setState(() {
+      _applying = true;
+      _stopWrites = false;
+      _writeCompleted = 0;
+      _error = null;
+    });
+    try {
+      final outcomes = await applyMobileWorkspaceReplacement(
+        preview: preview,
+        write: (file) {
+          widget.onWriteAttempted?.call();
+          return writer(file);
+        },
+        shouldContinue: () => mounted && !_stopWrites,
+        progress: (_) {
+          if (mounted) setState(() => _writeCompleted++);
+        },
+      );
+      if (mounted) setState(() => _outcomes = outcomes);
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _applying = false);
+    }
+  }
+
+  String _outcomeLabel(MobileReplaceWriteStatus status) => switch (status) {
+    MobileReplaceWriteStatus.saved => 'Saved',
+    MobileReplaceWriteStatus.conflict => 'Conflict — file changed, skipped',
+    MobileReplaceWriteStatus.unconfirmed =>
+      'Write unconfirmed — search again before retrying',
+    MobileReplaceWriteStatus.notAttempted => 'Not attempted',
+  };
+
+  Widget _writeSummary() {
+    final outcomes = _outcomes!;
+    int count(MobileReplaceWriteStatus status) =>
+        outcomes.where((item) => item.status == status).length;
+    return Text(
+      '${count(MobileReplaceWriteStatus.saved)} saved · '
+      '${count(MobileReplaceWriteStatus.conflict)} conflicts · '
+      '${count(MobileReplaceWriteStatus.unconfirmed)} unconfirmed · '
+      '${count(MobileReplaceWriteStatus.notAttempted)} not attempted. '
+      'Return to search for fresh results.',
+      key: const ValueKey('workspace-replace-write-summary'),
+    );
+  }
+
   void _backToSelection() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    setState(() => _preview = null);
+    setState(() {
+      _preview = null;
+      _error = null;
+    });
   }
 
   Widget _header(BuildContext context) => Padding(
@@ -141,8 +242,10 @@ class _WorkspaceReplacePreviewScreenState
               : 'Select loaded matches or entire file groups.',
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Preview only — no files are written. Replacement is literal, including for regex search results (no capture expansion).',
+        Text(
+          widget.write == null
+              ? 'Preview only — no files are written. Replacement is literal, including for regex search results (no capture expansion).'
+              : 'Review before writing. Replacement is literal, including for regex search results (no capture expansion).',
         ),
         const SizedBox(height: 12),
         TextField(
@@ -362,81 +465,125 @@ class _WorkspaceReplacePreviewScreenState
               for (final change in file.changes) (file, change),
             ],
           ];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Replace preview')),
-      body: SafeArea(
-        child: CustomScrollView(
-          controller: _scroll,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            if (preview == null) ...[
-              SliverToBoxAdapter(child: _header(context)),
-              SliverList.builder(
-                itemCount: _rows.length,
-                itemBuilder: (_, index) => _selectionRow(_rows[index]),
-              ),
-            ] else ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${preview.changedCount} changes in ${preview.files.length} verified files',
-                        key: const ValueKey('workspace-replace-preview-count'),
-                      ),
-                      Text(
-                        preview.complete
-                            ? 'Selected snapshots verified. No files written.'
-                            : '${preview.issues.length} files could not be verified. Preview is incomplete; no files written.',
-                      ),
-                      if (widget.partialSearch)
-                        const Text(
-                          'Only the selected loaded search results were checked.',
+    return PopScope(
+      canPop: !_applying,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Replace preview')),
+        body: SafeArea(
+          child: CustomScrollView(
+            controller: _scroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              if (preview == null) ...[
+                SliverToBoxAdapter(child: _header(context)),
+                SliverList.builder(
+                  itemCount: _rows.length,
+                  itemBuilder: (_, index) => _selectionRow(_rows[index]),
+                ),
+              ] else ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${preview.changedCount} changes in ${preview.files.length} verified files',
+                          key: const ValueKey(
+                            'workspace-replace-preview-count',
+                          ),
                         ),
-                      const Text(
-                        'Before/after fragments show each selected change independently.',
-                      ),
-                      TextButton(
-                        onPressed: _backToSelection,
-                        child: const Text('Back to selection'),
-                      ),
-                    ],
+                        if (!_applying && _outcomes == null)
+                          Text(
+                            preview.complete
+                                ? 'Selected snapshots verified. No files written.'
+                                : '${preview.issues.length} files could not be verified. Preview is incomplete; no files written.',
+                          ),
+                        if (_outcomes != null) _writeSummary(),
+                        if (_error != null) Text(_error!),
+                        if (_applying) ...[
+                          LinearProgressIndicator(
+                            value: _writeCompleted / _writeTotal,
+                          ),
+                          Text(
+                            _stopWrites
+                                ? 'Stopping after current write…'
+                                : 'Applying ($_writeCompleted/$_writeTotal)',
+                          ),
+                          TextButton(
+                            onPressed: _stopWrites
+                                ? null
+                                : () => setState(() => _stopWrites = true),
+                            child: const Text('Cancel remaining writes'),
+                          ),
+                        ],
+                        if (widget.partialSearch)
+                          const Text(
+                            'Only the selected loaded search results were checked.',
+                          ),
+                        const Text(
+                          'Before/after fragments show each selected change independently.',
+                        ),
+                        if (!_applying && _outcomes == null) ...[
+                          if (widget.write != null)
+                            FilledButton(
+                              onPressed: preview.changedCount > 0
+                                  ? _apply
+                                  : null,
+                              child: const Text('Apply verified replacements'),
+                            ),
+                          TextButton(
+                            onPressed: _backToSelection,
+                            child: const Text('Back to selection'),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              SliverList.builder(
-                itemCount: preview.issues.length,
-                itemBuilder: (_, index) {
-                  final issue = preview.issues[index];
-                  return ListTile(
-                    leading: const Icon(Icons.warning_amber_outlined),
-                    title: Text(issue.relativePath),
-                    subtitle: Text(issue.message),
-                  );
-                },
-              ),
-              SliverList.builder(
-                itemCount: changes.length,
-                itemBuilder: (context, index) {
-                  final (file, change) = changes[index];
-                  if (change == null) {
+                SliverList.builder(
+                  itemCount: preview.issues.length,
+                  itemBuilder: (_, index) {
+                    final issue = preview.issues[index];
                     return ListTile(
-                      tileColor: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerLow,
-                      title: Text(file.relativePath),
-                      subtitle: Text(
-                        '${file.changedCount}/${file.changes.length} changes · ${file.originalBytes} → ${file.newBytes} bytes',
-                      ),
+                      leading: const Icon(Icons.warning_amber_outlined),
+                      title: Text(issue.relativePath),
+                      subtitle: Text(issue.message),
                     );
-                  }
-                  return _changeRow(context, change);
-                },
-              ),
+                  },
+                ),
+                if (_outcomes != null)
+                  SliverList.builder(
+                    itemCount: _outcomes!.length,
+                    itemBuilder: (_, index) {
+                      final outcome = _outcomes![index];
+                      return ListTile(
+                        title: Text(outcome.file.relativePath),
+                        subtitle: Text(_outcomeLabel(outcome.status)),
+                      );
+                    },
+                  ),
+                SliverList.builder(
+                  itemCount: changes.length,
+                  itemBuilder: (context, index) {
+                    final (file, change) = changes[index];
+                    if (change == null) {
+                      return ListTile(
+                        tileColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerLow,
+                        title: Text(file.relativePath),
+                        subtitle: Text(
+                          '${file.changedCount}/${file.changes.length} changes · ${file.originalBytes} → ${file.newBytes} bytes',
+                        ),
+                      );
+                    }
+                    return _changeRow(context, change);
+                  },
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
@@ -24,11 +25,13 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
     this.workspaceId,
     this.cursorClient,
     this.readForReplace,
+    this.writeForReplace,
   }) : assert(cursorClient == null || workspaceId != null);
 
   final String? workspaceId;
   final MobileWorkspaceContentCursorClient? cursorClient;
   final MobileReplaceSnapshotReader? readForReplace;
+  final MobileReplaceFileWriter? writeForReplace;
   final MobileContentSearch search;
   final Future<void> Function(MobileWorkspaceContentHit hit) openHit;
   final Future<void> Function() quickOpen;
@@ -340,6 +343,7 @@ class _WorkspaceContentSearchScreenState
         result.skippedFiles > 0 ||
         _error != null;
     _focus.unfocus();
+    var writeAttempted = false;
     await _open(
       () => Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
@@ -347,10 +351,16 @@ class _WorkspaceContentSearchScreenState
             hits: hits,
             read: read,
             partialSearch: partial,
+            write: widget.writeForReplace,
+            onWriteAttempted: () => writeAttempted = true,
           ),
         ),
       ),
     );
+    if (mounted && writeAttempted) {
+      _invalidate();
+      await _run();
+    }
   }
 
   Future<void> _open(Future<void> Function() action) async {

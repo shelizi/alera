@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
+    show MobileRuntimeConflictException;
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
@@ -11,6 +13,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String sha(String text) => crypto.sha256.convert(utf8.encode(text)).toString();
+
+MobileWorkspaceTextSaveResult ack(MobileWorkspaceReplaceFilePlan file) =>
+    MobileWorkspaceTextSaveResult(
+      relativePath: file.relativePath,
+      sha256: sha(file.newText),
+      sizeBytes: file.newBytes,
+    );
 
 MobileWorkspaceTextPreview snapshot(
   String path,
@@ -413,6 +422,189 @@ void main() {
         find.byKey(const ValueKey('workspace-replace-preview-count')),
         findsNothing,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'guarded apply skips no-ops and conflicts, preserves reviewed bytes',
+    () async {
+      const text = 'needle\r\n';
+      final preview = MobileWorkspaceReplacePreview(
+        files: [
+          for (final path in ['a', 'b', 'c'])
+            planMobileWorkspaceReplacement(
+              snapshot(path, text, bom: path == 'a'),
+              [hit(path, text, 1, 1)],
+              'updated',
+            ),
+          planMobileWorkspaceReplacement(snapshot('same', text), [
+            hit('same', text, 1, 1),
+          ], 'needle'),
+        ],
+        issues: const [MobileWorkspaceReplaceFileIssue('bad', 'stale')],
+        selectedMatches: 5,
+      );
+      final writes = <String>[];
+      final disk = <String, String>{
+        'a': '\ufeff$text',
+        'b': 'edited elsewhere',
+        'c': text,
+      };
+      final outcomes = await applyMobileWorkspaceReplacement(
+        preview: preview,
+        shouldContinue: () => true,
+        write: (file) async {
+          writes.add(file.relativePath);
+          if (sha(disk[file.relativePath]!) != file.expectedSha256) {
+            throw const MobileRuntimeConflictException(
+              code: 'mobile_workspace_file_changed',
+              message: 'changed',
+            );
+          }
+          disk[file.relativePath] = file.newText;
+          return ack(file);
+        },
+      );
+      expect(writes, ['a', 'b', 'c']);
+      expect(outcomes.map((o) => o.status), [
+        MobileReplaceWriteStatus.saved,
+        MobileReplaceWriteStatus.conflict,
+        MobileReplaceWriteStatus.saved,
+      ]);
+      expect(disk, {
+        'a': '\ufeffupdated\r\n',
+        'b': 'edited elsewhere',
+        'c': 'updated\r\n',
+      });
+    },
+  );
+
+  test(
+    'uncertain acknowledgement stops remaining writes without retry',
+    () async {
+      const text = 'needle';
+      final preview = MobileWorkspaceReplacePreview(
+        files: [
+          for (final path in ['a', 'b', 'c'])
+            planMobileWorkspaceReplacement(snapshot(path, text), [
+              hit(path, text, 1, 1),
+            ], 'x'),
+        ],
+        issues: const [],
+        selectedMatches: 3,
+      );
+      final writes = <String>[];
+      final outcomes = await applyMobileWorkspaceReplacement(
+        preview: preview,
+        shouldContinue: () => true,
+        write: (file) async {
+          writes.add(file.relativePath);
+          if (file.relativePath == 'b') throw TimeoutException('response lost');
+          return ack(file);
+        },
+      );
+      expect(writes, ['a', 'b']);
+      expect(outcomes.map((o) => o.status), [
+        MobileReplaceWriteStatus.saved,
+        MobileReplaceWriteStatus.unconfirmed,
+        MobileReplaceWriteStatus.notAttempted,
+      ]);
+    },
+  );
+
+  test('mismatched write acknowledgement stops dispatch', () async {
+    const text = 'needle';
+    final preview = MobileWorkspaceReplacePreview(
+      files: [
+        for (final path in ['a', 'b'])
+          planMobileWorkspaceReplacement(snapshot(path, text), [
+            hit(path, text, 1, 1),
+          ], 'x'),
+      ],
+      issues: const [],
+      selectedMatches: 2,
+    );
+    final writes = <String>[];
+    final outcomes = await applyMobileWorkspaceReplacement(
+      preview: preview,
+      shouldContinue: () => true,
+      write: (file) async {
+        writes.add(file.relativePath);
+        return MobileWorkspaceTextSaveResult(
+          relativePath: file.relativePath,
+          sha256: sha('wrong'),
+          sizeBytes: file.newBytes,
+        );
+      },
+    );
+    expect(writes, ['a']);
+    expect(outcomes.map((o) => o.status), [
+      MobileReplaceWriteStatus.unconfirmed,
+      MobileReplaceWriteStatus.notAttempted,
+    ]);
+  });
+
+  testWidgets(
+    'confirmed apply cancels only pending files, reports completed write',
+    (tester) async {
+      const text = 'needle';
+      final pending = Completer<MobileWorkspaceTextSaveResult>();
+      final writes = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceReplacePreviewScreen(
+            hits: [hit('a', text, 1, 1), hit('b', text, 1, 1)],
+            partialSearch: false,
+            read: (path) async => snapshot(path, text),
+            write: (file) {
+              writes.add(file.relativePath);
+              expect(file.expectedSha256, sha(text));
+              expect(file.newText, 'x');
+              return pending.future;
+            },
+          ),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('workspace-replace-literal')),
+        'x',
+      );
+      await tester.tap(find.text('Select all loaded'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Preview selected replacements'));
+      await tester.tap(find.text('Preview selected replacements'));
+      await tester.pumpAndSettle();
+      expect(writes, isEmpty);
+      await tester.tap(find.text('Apply verified replacements'));
+      await tester.pumpAndSettle();
+      expect(writes, isEmpty);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(writes, isEmpty);
+      await tester.tap(find.text('Apply verified replacements'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pump();
+      expect(writes, ['a']);
+      await tester.tap(find.text('Cancel remaining writes'));
+      await tester.pump();
+      pending.complete(
+        MobileWorkspaceTextSaveResult(
+          relativePath: 'a',
+          sha256: sha('x'),
+          sizeBytes: 1,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(writes, ['a']);
+      expect(
+        find.textContaining(
+          '1 saved · 0 conflicts · 0 unconfirmed · 1 not attempted',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Apply verified replacements'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

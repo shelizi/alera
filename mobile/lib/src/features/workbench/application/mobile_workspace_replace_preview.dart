@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
+    show MobileRuntimeConflictException;
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_search.dart';
@@ -275,4 +277,74 @@ Future<MobileWorkspaceReplacePreview?> prepareMobileWorkspaceReplacePreview({
     issues: List.unmodifiable(issues),
     selectedMatches: hits.length,
   );
+}
+
+typedef MobileReplaceFileWriter =
+    Future<MobileWorkspaceTextSaveResult> Function(
+      MobileWorkspaceReplaceFilePlan file,
+    );
+
+enum MobileReplaceWriteStatus { saved, conflict, unconfirmed, notAttempted }
+
+class MobileReplaceWriteOutcome {
+  const MobileReplaceWriteOutcome(this.file, this.status);
+
+  final MobileWorkspaceReplaceFilePlan file;
+  final MobileReplaceWriteStatus status;
+}
+
+/// Apply only the reviewed plans. The Host must compare expectedSha256 with
+/// the current raw bytes in its guarded write operation, not in a separate
+/// client read. Never retry a write whose acknowledgement may have been lost.
+Future<List<MobileReplaceWriteOutcome>> applyMobileWorkspaceReplacement({
+  required MobileWorkspaceReplacePreview preview,
+  required MobileReplaceFileWriter write,
+  required bool Function() shouldContinue,
+  void Function(MobileReplaceWriteOutcome outcome)? progress,
+}) async {
+  final files = preview.files.where((file) => file.changedCount > 0).toList();
+  if (files.length > maxMobileReplacePreviewFiles ||
+      files.map((file) => file.relativePath).toSet().length != files.length ||
+      files.fold(0, (int sum, file) => sum + file.changes.length) >
+          maxMobileReplacePreviewMatches ||
+      files.any(
+        (file) =>
+            !RegExp(r'^[a-f0-9]{64}$').hasMatch(file.expectedSha256) ||
+            file.newText.contains('\u0000') ||
+            file.newBytes > maxMobileWorkspaceTextEditBytes ||
+            utf8.encode(file.newText).length != file.newBytes,
+      )) {
+    throw const FormatException('Invalid replacement plan. Preview again.');
+  }
+  final outcomes = <MobileReplaceWriteOutcome>[];
+  var uncertain = false;
+  for (final file in files) {
+    MobileReplaceWriteStatus status;
+    if (uncertain || !shouldContinue()) {
+      status = MobileReplaceWriteStatus.notAttempted;
+    } else {
+      try {
+        final result = await write(file);
+        if (result.relativePath != file.relativePath ||
+            result.sha256 != _sha(utf8.encode(file.newText)) ||
+            result.sizeBytes != file.newBytes) {
+          throw const FormatException(
+            'Write acknowledgement does not match the reviewed bytes.',
+          );
+        }
+        status = MobileReplaceWriteStatus.saved;
+      } on MobileRuntimeConflictException {
+        status = MobileReplaceWriteStatus.conflict;
+      } on Object {
+        // The server may have committed before a connection/response failure.
+        // Stop dispatching and require a fresh search instead of retrying.
+        uncertain = true;
+        status = MobileReplaceWriteStatus.unconfirmed;
+      }
+    }
+    final outcome = MobileReplaceWriteOutcome(file, status);
+    outcomes.add(outcome);
+    progress?.call(outcome);
+  }
+  return List.unmodifiable(outcomes);
 }

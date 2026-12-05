@@ -119,6 +119,14 @@ class _WorkspaceDirectoryBrowserScreenState
               ),
               maxBytes: maxMobileWorkspaceTextEditBytes,
             ),
+            writeForReplace: client.supportsWorkspaceTextEdit
+                ? (file) => client.saveWorkspaceText(
+                    workspaceId: widget.workspaceId,
+                    relativePath: file.relativePath,
+                    expectedSha256: file.expectedSha256,
+                    text: file.newText,
+                  )
+                : null,
             search: (query, caseSensitive) => client.searchWorkspaceContent(
               workspaceId: widget.workspaceId,
               query: query,
