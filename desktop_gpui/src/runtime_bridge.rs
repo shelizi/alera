@@ -828,6 +828,23 @@ impl RuntimeCliBridge {
         Ok(parsed)
     }
 
+    /// Publish only the Native-owned local path map; no path is returned by
+    /// the Host and nothing is placed in the command line or cloud settings.
+    pub fn publish_agent_executables(
+        &self,
+        paths: &std::collections::BTreeMap<String, String>,
+    ) -> io::Result<()> {
+        let input = serde_json::to_vec(paths)?;
+        let response = self.desktop_settings_command_with_input(
+            &[OsString::from("publish-agent-executables"), OsString::from("--stdin")],
+            Some(&input),
+        )?;
+        if response["published"] != true || response["count"].as_u64() != Some(paths.len() as u64) {
+            return Err(io::Error::new(ErrorKind::InvalidData, "Agent executable publication not confirmed"));
+        }
+        Ok(())
+    }
+
     /// Older GPUI builds saved the default Agent Profile in Native JSON.
     /// Migrate at most once in the Host; the Host checks the existing catalog
     /// and prefers an already saved Classic selection.
@@ -2394,6 +2411,9 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
         }
         Some("agent-hooks-get") => parse_agent_hook_settings_snapshot(response).is_ok(),
         Some("agent-hooks-cas") => parse_versioned_agent_hook_settings(response).is_ok(),
+        Some("publish-agent-executables") => {
+            response["published"] == true && response["count"].as_u64().is_some()
+        }
         Some("pin-list") => response.is_array(),
         Some("pin-set" | "title-set" | "title-generate") => response.is_object(),
         Some("favorites-scoped-get"|"favorites-scoped-set")=>parse_git_favorites_reply(response).is_ok(),
@@ -2467,6 +2487,24 @@ mod tests {
             "p-1"
         )
         .is_err());
+    }
+
+    #[test]
+    fn desktop_agent_publication_readback_requires_acknowledged_count() {
+        let verb = Some("publish-agent-executables");
+        for count in [0, 2] {
+            assert!(validate_desktop_settings_response(
+                verb, &serde_json::json!({"published":true,"count":count})
+            ).is_ok());
+        }
+        for invalid in [
+            serde_json::json!({"values":{}}),
+            serde_json::json!({"published":false,"count":1}),
+            serde_json::json!({"published":true}),
+            serde_json::json!({"published":true,"count":-1}),
+        ] {
+            assert!(validate_desktop_settings_response(verb, &invalid).is_err());
+        }
     }
 
     #[test]

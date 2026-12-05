@@ -10,6 +10,83 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'Classic publishes only local executable overrides and clears them',
+    () async {
+      final legacy = _MemorySettingsRepository();
+      const path = r'C:\Tools\codex.exe';
+      legacy.settings = AleraSettings.defaults.copyWith(
+        agents: AleraSettings.defaults.agents.copyWith(
+          agentExecutablePaths: {'codex': path},
+        ),
+      );
+      final host = _RecordingRuntimeHostClient()
+        ..configurationSupported = true
+        ..agentExecutablesSupported = true
+        ..responses['desktopAgentExecutables.publish'] = {
+          'published': true,
+          'count': 1,
+        };
+      final repo = RuntimeSettingsRepository(
+        client: host,
+        legacyRepository: legacy,
+      );
+      final loaded = await repo.load();
+      expect(host.payloads['desktopAgentExecutables.publish'], [
+        {
+          'edition': 'classic',
+          'paths': {'codex': path},
+        },
+      ]);
+      expect(loaded.agents.agentExecutablePaths, {'codex': path});
+      final seed =
+          host.payloads['configuration.settings.seed']!.single['settings']
+              as Map;
+      expect(seed['agents'], isNot(contains('agentExecutablePaths')));
+      await repo.save(loaded);
+      expect(host.payloads['desktopAgentExecutables.publish'], hasLength(1));
+
+      host.responses['desktopAgentExecutables.publish'] = {
+        'published': true,
+        'count': 0,
+      };
+      final cleared = loaded.copyWith(
+        agents: loaded.agents.copyWith(agentExecutablePaths: {}),
+      );
+      await repo.save(cleared);
+      expect(host.payloads['desktopAgentExecutables.publish']!.last, {
+        'edition': 'classic',
+        'paths': {},
+      });
+      expect(legacy.settings.agents.agentExecutablePaths, isEmpty);
+      expect(host.payloads['configuration.settings.update'], isNull);
+      expect(host.payloads['runtimeSettings.update'], isNull);
+    },
+  );
+
+  test(
+    'older Host preserves local Agent executable settings without publishing',
+    () async {
+      final legacy = _MemorySettingsRepository();
+      final host = _RecordingRuntimeHostClient();
+      final repo = RuntimeSettingsRepository(
+        client: host,
+        legacyRepository: legacy,
+      );
+      final loaded = await repo.load();
+      final updated = loaded.copyWith(
+        agents: loaded.agents.copyWith(
+          agentExecutablePaths: {'codex': '/opt/custom/codex'},
+        ),
+      );
+      await repo.save(updated);
+      expect(host.payloads['desktopAgentExecutables.publish'], isNull);
+      expect(legacy.settings.agents.agentExecutablePaths, {
+        'codex': '/opt/custom/codex',
+      });
+    },
+  );
+
+  test(
     'MCP authoritative reads use Host values and reject stale fallbacks',
     () async {
       final legacy = _MemorySettingsRepository();
@@ -929,11 +1006,13 @@ final class _RecordingRuntimeHostClient
   final payloads = <String, List<Map<String, Object?>>>{};
   final responses = <String, Object?>{};
   bool configurationSupported = false;
+  bool agentExecutablesSupported = false;
   bool failConfigurationUpdate = false;
 
   @override
   Future<bool> supportsRuntimeCapability(String capability) async =>
-      configurationSupported && capability == 'configurationSyncV1';
+      (configurationSupported && capability == 'configurationSyncV1') ||
+      (agentExecutablesSupported && capability == 'desktopAgentExecutablesV1');
 
   @override
   Stream<RuntimeHostEvent> get runtimeEvents => const Stream.empty();

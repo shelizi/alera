@@ -2424,11 +2424,21 @@ impl Workbench {
         let request = self.agent_override_request;
         self.agent_override_busy = true;
         self.agent_override_status = "Validating local Agent executable…".into();
+        let runtime_bridge = self.runtime_bridge.clone();
         cx.spawn(async move |view, cx| {
             let result = cx.background_spawn(async move {
-                store.compare_and_set_agent_executable_path(
+                let updated = store.compare_and_set_agent_executable_path(
                     &id, expected.as_deref(), proposed.as_deref(),
-                )
+                )?;
+                // Publish after the existing local CAS succeeds. This cannot
+                // change Classic's own preference map or the saved Native value.
+                let published = runtime_bridge.or_else(|| RuntimeCliBridge::discover().ok())
+                    .is_some_and(|bridge| {
+                        store.read().is_ok_and(|saved| {
+                            bridge.publish_agent_executables(&saved.agent_executable_paths).is_ok()
+                        })
+                    });
+                Ok::<_, std::io::Error>((updated, published))
             }).await;
             view.update(cx, |view, cx| {
                 if view.agent_override_request != request {
@@ -2436,7 +2446,7 @@ impl Workbench {
                 }
                 view.agent_override_busy = false;
                 match result {
-                    Ok(updated) => {
+                    Ok((updated, published)) => {
                         view.native_settings = updated;
                         if clear {
                             view.agent_override_input.update(cx, |input, cx| input.clear(cx));
@@ -2447,6 +2457,9 @@ impl Workbench {
                             "Agent executable preference saved"
                         }
                         .into();
+                        if !published {
+                            view.agent_override_status.push_str("; Host Agent list sync pending");
+                        }
                         view.model.set_status("Local Agent executable setting updated");
                         // Cancel any older PATH scan started before the setting
                         // was saved; it must not overwrite the new detection.

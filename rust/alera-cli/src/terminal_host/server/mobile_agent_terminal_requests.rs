@@ -16,6 +16,96 @@ use super::terminal_launch_defaults::terminal_environment;
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
+// Local-only snapshots of the executable overrides that each desktop owns.
+// These are not cloud configuration, Profile commands, or mobile-editable settings.
+const CLASSIC_OVERRIDES: &str = "settings.localAgentExecutables.classic.v1";
+const GPUI_OVERRIDES: &str = "settings.localAgentExecutables.gpui.v1";
+type ExecutableOverrides = BTreeMap<String, String>;
+
+#[derive(Default)]
+struct DesktopExecutableOverrides {
+    classic: ExecutableOverrides,
+    gpui: ExecutableOverrides,
+}
+
+fn parse_desktop_overrides(value: &Value) -> HostResult<ExecutableOverrides> {
+    let paths = value
+        .as_object()
+        .ok_or_else(|| HostError::format("Agent executable overrides must be an object."))?;
+    if paths.len() > AGENT_DESCRIPTORS.len() {
+        return Err(HostError::format("Too many Agent executable overrides."));
+    }
+    let mut result = BTreeMap::new();
+    for (id, value) in paths {
+        let path = value
+            .as_str()
+            .filter(|path| {
+                path.len() <= 4096
+                    && !path.chars().any(char::is_control)
+                    && Path::new(path).is_absolute()
+            })
+            .ok_or_else(|| {
+                HostError::format("Agent executable override must be an absolute path.")
+            })?;
+        if !agent_descriptor(id).is_some_and(|descriptor| descriptor.id == id) {
+            return Err(HostError::format(
+                "Unknown Agent executable override identity.",
+            ));
+        }
+        result.insert(id.clone(), path.to_owned());
+    }
+    Ok(result)
+}
+
+/// Called exclusively by the authenticated local-desktop route, never by
+/// a paired phone. Return a count, not paths or the existing settings.
+pub(super) async fn publish_desktop_overrides(
+    store: &RuntimeStore,
+    payload: &Value,
+) -> HostResult<Value> {
+    let key = match payload.get("edition").and_then(Value::as_str) {
+        Some("classic") => CLASSIC_OVERRIDES,
+        Some("gpui") => GPUI_OVERRIDES,
+        _ => return Err(HostError::format("Unknown desktop edition.")),
+    };
+    let paths = parse_desktop_overrides(&payload["paths"])?;
+    let encoded = serde_json::to_string(&paths)
+        .map_err(|_| HostError::state("Could not encode Agent executable overrides."))?;
+    if store
+        .get_metadata(key)
+        .await
+        .map_err(|_| HostError::state("Could not read Agent executable overrides."))?
+        .as_deref()
+        != Some(encoded.as_str())
+    {
+        store
+            .set_metadata(key, &encoded)
+            .await
+            .map_err(|_| HostError::state("Could not save Agent executable overrides."))?;
+    }
+    Ok(json!({"published": true, "count": paths.len()}))
+}
+
+async fn read_desktop_overrides(store: &RuntimeStore) -> HostResult<DesktopExecutableOverrides> {
+    async fn read(store: &RuntimeStore, key: &str) -> HostResult<ExecutableOverrides> {
+        match store
+            .get_metadata(key)
+            .await
+            .map_err(|_| HostError::state("Could not read Agent executable overrides."))?
+        {
+            None => Ok(BTreeMap::new()),
+            Some(raw) => {
+                let value = serde_json::from_str(&raw)
+                    .map_err(|_| HostError::state("Invalid stored Agent executable overrides."))?;
+                parse_desktop_overrides(&value)
+            }
+        }
+    }
+    let (classic, gpui) =
+        tokio::try_join!(read(store, CLASSIC_OVERRIDES), read(store, GPUI_OVERRIDES))?;
+    Ok(DesktopExecutableOverrides { classic, gpui })
+}
+
 fn runnable(path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
@@ -114,6 +204,29 @@ fn resolve_installed(
     None
 }
 
+/// Classic is the parity baseline. If both desktops have valid distinct
+/// overrides, prefer Classic; otherwise use the available explicit override.
+/// An explicitly configured but unavailable executable must not silently
+/// turn into a different PATH installation.
+fn resolve_host_agent(
+    descriptor: &AgentDescriptor,
+    env: &BTreeMap<String, String>,
+    overrides: &DesktopExecutableOverrides,
+) -> Option<PathBuf> {
+    let configured = [
+        overrides.classic.get(descriptor.id),
+        overrides.gpui.get(descriptor.id),
+    ];
+    if configured.iter().any(|path| path.is_some()) {
+        return configured
+            .into_iter()
+            .flatten()
+            .map(PathBuf::from)
+            .find(|path| runnable(path));
+    }
+    resolve_installed(descriptor, env)
+}
+
 async fn agy_healthy(path: &Path, env: &BTreeMap<String, String>) -> bool {
     let Some(executable) = path.to_str() else {
         return false;
@@ -140,11 +253,12 @@ async fn agy_healthy(path: &Path, env: &BTreeMap<String, String>) -> bool {
 /// not block the Host actor that serves live terminal output and input.
 pub(super) async fn catalog(store: RuntimeStore) -> HostResult<Value> {
     let env = terminal_environment().await;
+    let overrides = read_desktop_overrides(&store).await?;
     let (env, resolved) = tokio::task::spawn_blocking(move || {
         let resolved = AGENT_DESCRIPTORS
             .iter()
             .filter_map(|descriptor| {
-                resolve_installed(descriptor, &env).map(|path| (descriptor, path))
+                resolve_host_agent(descriptor, &env, &overrides).map(|path| (descriptor, path))
             })
             .collect::<Vec<_>>();
         (env, resolved)
@@ -261,12 +375,14 @@ impl ServerActor {
             .filter(|workspace| workspace.status == WorkspaceStatus::Active)
             .ok_or_else(|| HostError::state("Selected workspace is no longer active."))?;
         let env = terminal_environment().await;
-        let path = tokio::task::spawn_blocking(move || resolve_installed(descriptor, &env))
-            .await
-            .map_err(|_| HostError::state("Agent executable discovery failed."))?
-            .ok_or_else(|| {
-                HostError::state("Agent CLI is no longer installed. Refresh the menu.")
-            })?;
+        let overrides = read_desktop_overrides(&self.runtime_store).await?;
+        let path =
+            tokio::task::spawn_blocking(move || resolve_host_agent(descriptor, &env, &overrides))
+                .await
+                .map_err(|_| HostError::state("Agent executable discovery failed."))?
+                .ok_or_else(|| {
+                    HostError::state("Agent CLI is no longer installed. Refresh the menu.")
+                })?;
         let executable_path = path
             .to_str()
             .ok_or_else(|| HostError::state("Agent executable path is not supported."))?
@@ -343,13 +459,90 @@ mod tests {
         ]);
         // Windows PATHEXT may use a different letter case than the file name.
         assert_eq!(
-            resolve_installed(descriptor, &env).unwrap().canonicalize().unwrap(),
+            resolve_installed(descriptor, &env)
+                .unwrap()
+                .canonicalize()
+                .unwrap(),
             binary.canonicalize().unwrap(),
         );
         assert!(resolve_installed(agent_descriptor("claude").unwrap(), &env).is_none());
         std::fs::remove_file(&binary).unwrap();
         assert!(resolve_installed(descriptor, &env).is_none());
         assert!(!runnable(Path::new("relative.exe")));
+    }
+
+    #[tokio::test]
+    async fn mobile_agent_terminal_uses_local_desktop_overrides_without_exposing_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open(dir.path()).await.unwrap();
+        let make = |name: &str| {
+            let path = dir.path().join(if cfg!(windows) {
+                format!("{name}.exe")
+            } else {
+                name.to_owned()
+            });
+            std::fs::write(&path, b"fixture").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            path
+        };
+        let classic = make("classic-custom");
+        let native = make("native-custom");
+        let path_cli = make("codex");
+        let env = BTreeMap::from([
+            ("PATH".to_owned(), dir.path().to_string_lossy().into_owned()),
+            ("PATHEXT".to_owned(), ".EXE".to_owned()),
+        ]);
+        let descriptor = agent_descriptor("codex").unwrap();
+        for (edition, path) in [("classic", &classic), ("gpui", &native)] {
+            let reply = publish_desktop_overrides(
+                &store,
+                &json!({"edition":edition,"paths":{"codex":path}}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(reply, json!({"published":true,"count":1}));
+            assert!(!reply.to_string().contains("custom"));
+        }
+        let overrides = read_desktop_overrides(&store).await.unwrap();
+        assert_eq!(
+            resolve_host_agent(descriptor, &env, &overrides),
+            Some(classic.clone())
+        );
+        std::fs::remove_file(&classic).unwrap();
+        assert_eq!(
+            resolve_host_agent(descriptor, &env, &overrides),
+            Some(native.clone())
+        );
+        std::fs::remove_file(&native).unwrap();
+        assert!(
+            resolve_host_agent(descriptor, &env, &overrides).is_none(),
+            "do not silently fall back when explicit overrides are unavailable"
+        );
+        for invalid in [
+            json!({"edition":"mobile","paths":{}}),
+            json!({"edition":"classic","paths":{"unknown":path_cli}}),
+            json!({"edition":"classic","paths":{"codex":"relative.exe"}}),
+            json!({"edition":"classic","paths":{"codex":12}}),
+        ] {
+            assert!(publish_desktop_overrides(&store, &invalid).await.is_err());
+        }
+        for edition in ["classic", "gpui"] {
+            publish_desktop_overrides(&store, &json!({"edition":edition,"paths":{}}))
+                .await
+                .unwrap();
+        }
+        let overrides = read_desktop_overrides(&store).await.unwrap();
+        assert_eq!(
+            resolve_host_agent(descriptor, &env, &overrides)
+                .unwrap()
+                .canonicalize()
+                .unwrap(),
+            path_cli.canonicalize().unwrap(),
+        );
     }
 
     #[tokio::test]

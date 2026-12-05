@@ -15,3 +15,7 @@ pub(crate) const RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY: &str 
 /// Lists Host-installed Agent CLIs and opens interactive Agents or Profiles.
 pub(crate) const RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY: &str =
     "mobileAgentTerminalV1";
+
+/// Local desktop executable overrides consumed by the Host's Agent catalog.
+pub(crate) const RUNTIME_HOST_DESKTOP_AGENT_EXECUTABLES_CAPABILITY: &str =
+    "desktopAgentExecutablesV1";
