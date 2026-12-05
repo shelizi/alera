@@ -5,6 +5,8 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -35,7 +37,7 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
 class _WorkspaceTextEditorScreenState
     extends ConsumerState<WorkspaceTextEditorScreen> {
   static final Logger _logger = Logger('WorkspaceTextEditor');
-  late final TextEditingController _editor;
+  late final MobileWorkspaceSyntaxController _editor;
   late String _observedDraft;
   final _editorFocus = FocusNode();
   bool _findOpen = false;
@@ -47,7 +49,10 @@ class _WorkspaceTextEditorScreenState
   @override
   void initState() {
     super.initState();
-    _editor = TextEditingController(text: widget.originalText);
+    _editor = MobileWorkspaceSyntaxController(
+      path: widget.relativePath,
+      text: widget.originalText,
+    );
     _observedDraft = _editor.text;
     _editor.addListener(_draftChanged);
   }
@@ -169,6 +174,18 @@ class _WorkspaceTextEditorScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          if (_editor.syntaxSupported)
+            IconButton(
+              tooltip: 'Syntax highlighting',
+              isSelected: _editor.highlightEnabled,
+              icon: const Icon(Icons.code),
+              onPressed: _saving
+                  ? null
+                  : () => setState(
+                      () =>
+                          _editor.highlightEnabled = !_editor.highlightEnabled,
+                    ),
+            ),
           IconButton(
             tooltip: 'Find and replace',
             isSelected: _findOpen,
@@ -220,23 +237,36 @@ class _WorkspaceTextEditorScreenState
                     ),
                   ),
                 Expanded(
-                  child: TextField(
-                    key: const ValueKey('workspace-text-editor'),
+                  child: MobileWorkspaceCodeField(
                     controller: _editor,
                     focusNode: _editorFocus,
-                    expands: true,
-                    maxLines: null,
-                    minLines: null,
                     readOnly: _saving,
-                    keyboardType: TextInputType.multiline,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                    ),
                   ),
                 ),
+                if (constraints.maxHeight > 180)
+                  ListenableBuilder(
+                    listenable: _editor,
+                    builder: (context, _) {
+                      final index = _editor.lineIndex;
+                      final offset = _editor.selection.isValid
+                          ? _editor.selection.extentOffset
+                          : 0;
+                      final line = index.lineAt(offset);
+                      final syntax =
+                          _editor.highlightEnabled &&
+                              _editor.syntaxSupported &&
+                              !_editor.syntaxFits
+                          ? ' · Large text: plain'
+                          : '';
+                      return Text(
+                        'Ln ${line + 1}, Col ${offset - index.starts[line] + 1} · ${index.starts.length} lines$syntax',
+                        key: const ValueKey('workspace-editor-position'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      );
+                    },
+                  ),
               ],
             ),
           ),
