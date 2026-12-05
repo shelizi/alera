@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_search_history.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,7 +123,141 @@ class _AdvancedFakeCursor extends _FakeCursor
   }
 }
 
+class _MemorySearchHistory implements MobileWorkspaceSearchHistoryRepository {
+  _MemorySearchHistory(this.state);
+
+  MobileWorkspaceSearchHistory state;
+  int updates = 0;
+
+  @override
+  Future<MobileWorkspaceSearchHistory> load() async => state;
+
+  @override
+  Future<MobileWorkspaceSearchHistory> update(
+    MobileWorkspaceSearchHistory Function(MobileWorkspaceSearchHistory) change,
+  ) async {
+    updates++;
+    return state = change(state);
+  }
+}
+
 void main() {
+  testWidgets('saved recipe restores exact options without submitting search', (
+    tester,
+  ) async {
+    final client = _AdvancedFakeCursor();
+    const saved = MobileWorkspaceSearchRecipe(
+      query: r'token\d+',
+      caseSensitive: true,
+      options: MobileWorkspaceContentSearchOptions(
+        regex: true,
+        wholeWord: true,
+        include: '*.rs',
+        exclude: 'generated/**',
+      ),
+    );
+    final history = _MemorySearchHistory(
+      MobileWorkspaceSearchHistory(favorites: [saved]),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceContentSearchScreen(
+          workspaceId: 'ws',
+          cursorClient: client,
+          historyRepository: history,
+          search: (_, _) async => throw StateError('legacy search'),
+          openHit: (_) async {},
+          quickOpen: () async {},
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('Search history'));
+    await tester.pumpAndSettle();
+    expect(find.text('Favorites'), findsOneWidget);
+    await tester.tap(find.text(saved.query));
+    await tester.pumpAndSettle();
+    expect(client.requests, isEmpty);
+    expect(client.advancedStarts, isEmpty);
+    expect(history.updates, 0);
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('workspace-search-include')),
+          )
+          .controller!
+          .text,
+      '*.rs',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey('workspace-search-exclude')),
+          )
+          .controller!
+          .text,
+      'generated/**',
+    );
+    await tester.tap(find.byTooltip('Search workspace'));
+    await tester.pump();
+    expect(client.advancedStarts.single.$2, saved.query);
+    expect(client.advancedStarts.single.$3, true);
+    expect(client.advancedStarts.single.$4.toJson(), saved.options.toJson());
+    expect(history.state.recent.single.sameAs(saved), isTrue);
+    client.responses[0].complete(_page([], 0, done: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search history'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Manage search history'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear recent searches'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(history.state.recent, isEmpty);
+    expect(history.state.favorites.single.sameAs(saved), isTrue);
+    expect(find.text('No recent searches'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'older host does not silently downgrade saved advanced searches',
+    (tester) async {
+      final client = _FakeCursor();
+      const saved = MobileWorkspaceSearchRecipe(
+        query: 'needle',
+        caseSensitive: true,
+        options: MobileWorkspaceContentSearchOptions(regex: true),
+      );
+      final history = _MemorySearchHistory(
+        MobileWorkspaceSearchHistory(favorites: [saved]),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceContentSearchScreen(
+            workspaceId: 'ws',
+            cursorClient: client,
+            historyRepository: history,
+            search: (_, _) async => throw StateError('legacy search'),
+            openHit: (_) async {},
+            quickOpen: () async {},
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Search history'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Requires an updated host'), findsOneWidget);
+      await tester.tap(find.text('needle'));
+      await tester.pumpAndSettle();
+      expect(find.text('Favorites'), findsOneWidget);
+      expect(client.starts, isEmpty);
+      expect(history.updates, 0);
+      await tester.tap(find.byTooltip('Remove favorite'));
+      await tester.pumpAndSettle();
+      expect(history.state.favorites, isEmpty);
+      expect(find.text('No favorites'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('advanced search sends regex, whole-word and glob options', (
     tester,
   ) async {

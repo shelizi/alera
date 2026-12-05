@@ -2,6 +2,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
@@ -109,6 +110,10 @@ class _WorkspaceDirectoryBrowserScreenState
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceContentSearchScreen(
             workspaceId: widget.workspaceId,
+            historyRepository: LocalWorkspaceSearchHistoryRepository(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+            ),
             cursorClient: client.supportsWorkspaceContentCursor ? client : null,
             readForReplace: (path) => loadWorkspaceTextPreview(
               (offset, length) => client.readWorkspaceFile(
