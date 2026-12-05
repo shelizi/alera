@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_delivery.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_input_batcher.dart';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -28,6 +29,11 @@ String _newMobileTerminalViewLeaseId() {
 @riverpod
 class TerminalSessionController extends _$TerminalSessionController {
   final Logger _logger = Logger('TerminalSessionController');
+  late final TerminalInputBatcher _inputBatcher = TerminalInputBatcher(
+    (bytes) => _runAttachedOperation(
+      (client, sessionId) => client.writeTerminal(sessionId, bytes),
+    ),
+  );
   MobileTerminalClient? _client;
   String? _sessionId;
   StreamSubscription<MobileRuntimeEvent>? _driverSub;
@@ -194,6 +200,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     _cleanupRegistered = true;
     ref.onDispose(() {
       _disposed = true;
+      _inputBatcher.dispose();
       unawaited(_driverSub?.cancel());
       final client = _client;
       final sessionId = _sessionId;
