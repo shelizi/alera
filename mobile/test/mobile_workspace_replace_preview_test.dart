@@ -45,6 +45,7 @@ MobileWorkspaceContentHit hit(
   int line,
   int column, {
   String matched = 'needle',
+  MobileWorkspaceRegexCaptures? captures,
 }) => MobileWorkspaceContentHit(
   relativePath: path,
   line: line,
@@ -53,9 +54,217 @@ MobileWorkspaceContentHit hit(
   before: 'untrusted excerpt',
   after: '',
   textSha256: sha(text),
+  captures: captures,
 );
 
 void main() {
+  testWidgets('regex preview expands captures and can switch to literal mode', (
+    tester,
+  ) async {
+    const text = 'abc12';
+    final item = hit(
+      'a',
+      text,
+      1,
+      1,
+      matched: text,
+      captures: MobileWorkspaceRegexCaptures.fromJson({
+        'ranges': [
+          [0, 5],
+          [0, 3],
+          [3, 5],
+        ],
+        'names': {'word': 1},
+      }, text),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceReplacePreviewScreen(
+          hits: [item],
+          partialSearch: false,
+          regexSearch: true,
+          read: (path) async => snapshot(path, text),
+        ),
+      ),
+    );
+    final field = find.byKey(const ValueKey('workspace-replace-literal'));
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isTrue,
+    );
+    await tester.enterText(field, r'$2-$1');
+    await tester.ensureVisible(find.text('Select all loaded'));
+    await tester.tap(find.text('Select all loaded'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Preview selected replacements'));
+    await tester.tap(find.text('Preview selected replacements'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12-abc', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Back to selection'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(SwitchListTile));
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Preview selected replacements'));
+    await tester.tap(find.text('Preview selected replacements'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(r'$2-$1', findRichText: true), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Rust capture ranges expand numbered, named, optional and dollar references', () {
+    const text = '😀猫12 😀猫\r\n';
+    final first = hit(
+      'a',
+      text,
+      1,
+      1,
+      matched: '😀猫12',
+      captures: MobileWorkspaceRegexCaptures.fromJson({
+        'ranges': [
+          [0, 5],
+          [0, 2],
+          [2, 3],
+          [3, 5],
+        ],
+        'names': {'word': 2},
+      }, '😀猫12'),
+    );
+    final second = hit(
+      'a',
+      text,
+      1,
+      7,
+      matched: '😀猫',
+      captures: MobileWorkspaceRegexCaptures.fromJson({
+        'ranges': [
+          [0, 3],
+          [0, 2],
+          [2, 3],
+          null,
+        ],
+        'names': {'word': 2},
+      }, '😀猫'),
+    );
+    final plan = planMobileWorkspaceReplacement(
+      snapshot('a', text, bom: true),
+      [first, second],
+      r'${word}-$3-$1-$$-$0',
+      expandCaptures: true,
+    );
+    expect(plan.newText, '\ufeff猫-12-😀-\$-😀猫12 猫--😀-\$-😀猫\r\n');
+    expect(plan.changes[0].replacement, '猫-12-😀-\$-😀猫12');
+    expect(plan.changes[1].replacement, '猫--😀-\$-😀猫');
+    expect(
+      () => expandMobileWorkspaceRegexReplacement(r'$99', first),
+      throwsFormatException,
+    );
+    expect(
+      () => expandMobileWorkspaceRegexReplacement(r'$missing', first),
+      throwsFormatException,
+    );
+    expect(
+      () => expandMobileWorkspaceRegexReplacement(r'$1', hit('a', text, 1, 1)),
+      throwsFormatException,
+    );
+    expect(
+      planMobileWorkspaceReplacement(snapshot('a', text), [
+        first,
+      ], r'$1').newText,
+      r'$1'
+      ' 😀猫\r\n',
+    );
+  });
+
+  test(
+    'invalid capture offsets and names cannot reach the replacement planner',
+    () {
+      for (final metadata in [
+        {
+          'ranges': [
+            [0, 3],
+            [1, 2],
+          ],
+          'names': {},
+        },
+        {
+          'ranges': [
+            [0, 2],
+          ],
+          'names': {},
+        },
+        {
+          'ranges': [
+            [0, 3],
+            [0, 2],
+          ],
+          'names': {'bad': 2},
+        },
+        {
+          'ranges': [
+            [0, 3],
+            [-1, 2],
+          ],
+          'names': {},
+        },
+      ]) {
+        expect(
+          () => MobileWorkspaceRegexCaptures.fromJson(metadata, '😀猫'),
+          throwsFormatException,
+        );
+      }
+      final json = <String, Object?>{
+        'relativePath': 'a',
+        'line': 1,
+        'column': 1,
+        'matched': '😀猫',
+        'before': '',
+        'after': '',
+        'textSha256': sha('😀猫'),
+        'captures': {
+          'ranges': [
+            [0, 3],
+            [0, 2],
+          ],
+          'names': {'emoji': 1},
+        },
+      };
+      final decoded = MobileWorkspaceContentHit.fromJson(json);
+      expect(expandMobileWorkspaceRegexReplacement(r'$emoji', decoded), '😀');
+      json.remove('captures');
+      expect(MobileWorkspaceContentHit.fromJson(json).captures, isNull);
+    },
+  );
+
+  test('amplified regex replacement is bounded before preview creation', () {
+    final text = ('a' * 512 + '\n') * 4;
+    final hits = [
+      for (var i = 1; i <= 4; i++)
+        hit(
+          'a',
+          text,
+          i,
+          1,
+          matched: 'a' * 512,
+          captures: MobileWorkspaceRegexCaptures.fromJson({
+            'ranges': [
+              [0, 512],
+            ],
+            'names': {},
+          }, 'a' * 512),
+        ),
+    ];
+    expect(
+      () => planMobileWorkspaceReplacement(
+        snapshot('a', text),
+        hits,
+        r'$0' * 256,
+        expandCaptures: true,
+      ),
+      throwsFormatException,
+    );
+  });
+
   test(
     'real byte-range preview preserves BOM and rejects malformed UTF8',
     () async {

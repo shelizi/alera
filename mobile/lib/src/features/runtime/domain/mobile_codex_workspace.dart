@@ -11,6 +11,7 @@ class const MobileWorkspaceContentHit({
   required final String before,
   required final String after,
   required final String textSha256,
+  final MobileWorkspaceRegexCaptures? captures,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final path = json.requiredString('relativePath');
@@ -56,6 +57,84 @@ class const MobileWorkspaceContentHit({
       before: before,
       after: after,
       textSha256: hash,
+      captures: json['captures'] == null
+          ? null
+          : MobileWorkspaceRegexCaptures.fromJson(
+              asJsonMap(json['captures']),
+              matched,
+            ),
+    );
+  }
+}
+
+/// Exact capture metadata from a regex-capable Host.
+class MobileWorkspaceRegexCaptures {
+  MobileWorkspaceRegexCaptures._(this.ranges, this.names);
+
+  final List<(int, int)?> ranges;
+  final Map<String, int> names;
+
+  factory MobileWorkspaceRegexCaptures.fromJson(
+    Map<String, Object?> json,
+    String matched,
+  ) {
+    final rawRanges = json['ranges'];
+    final rawNames = json['names'];
+    if (rawRanges is! List ||
+        rawRanges.isEmpty ||
+        rawRanges.length > 65 ||
+        rawNames is! Map ||
+        rawNames.length >= rawRanges.length) {
+      throw const FormatException('Invalid workspace regex captures');
+    }
+    bool boundary(int offset) =>
+        offset == 0 ||
+        offset == matched.length ||
+        !(matched.codeUnitAt(offset) >= 0xdc00 &&
+            matched.codeUnitAt(offset) <= 0xdfff &&
+            matched.codeUnitAt(offset - 1) >= 0xd800 &&
+            matched.codeUnitAt(offset - 1) <= 0xdbff);
+    final ranges = <(int, int)?>[];
+    for (final raw in rawRanges) {
+      if (raw == null) {
+        ranges.add(null);
+        continue;
+      }
+      if (raw is! List || raw.length != 2 || raw[0] is! int || raw[1] is! int) {
+        throw const FormatException('Invalid workspace regex capture range');
+      }
+      final start = raw[0] as int;
+      final end = raw[1] as int;
+      if (start < 0 ||
+          end < start ||
+          end > matched.length ||
+          !boundary(start) ||
+          !boundary(end)) {
+        throw const FormatException('Invalid workspace regex capture range');
+      }
+      ranges.add((start, end));
+    }
+    if (ranges.first != (0, matched.length)) {
+      throw const FormatException('Invalid workspace regex group zero');
+    }
+    final names = <String, int>{};
+    for (final entry in rawNames.entries) {
+      final name = entry.key;
+      final index = entry.value;
+      if (name is! String ||
+          name.isEmpty ||
+          name.length > 256 ||
+          index is! int ||
+          index <= 0 ||
+          index >= ranges.length ||
+          names.containsValue(index)) {
+        throw const FormatException('Invalid workspace regex capture name');
+      }
+      names[name] = index;
+    }
+    return MobileWorkspaceRegexCaptures._(
+      List.unmodifiable(ranges),
+      Map.unmodifiable(names),
     );
   }
 }

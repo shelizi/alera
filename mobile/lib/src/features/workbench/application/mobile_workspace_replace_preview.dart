@@ -20,6 +20,73 @@ bool validMobileReplaceLiteral(String text) =>
     utf8.encode(text).length <= maxMobileReplaceLiteralBytes &&
     utf8.decode([0x61, ...utf8.encode(text)]).substring(1) == text;
 
+/// Expand Host capture ranges; never rerun the search with a different engine.
+/// Unknown references are rejected rather than silently dropping text.
+String expandMobileWorkspaceRegexReplacement(
+  String template,
+  MobileWorkspaceContentHit hit,
+) {
+  final captures = hit.captures;
+  if (captures == null) {
+    throw const FormatException(
+      'Host capture data unavailable. Update the Host or use literal replacement.',
+    );
+  }
+  final output = StringBuffer();
+  var i = 0;
+  while (i < template.length) {
+    final start = i;
+    while (i < template.length && template.codeUnitAt(i) != 36) {
+      i++;
+    }
+    output.write(template.substring(start, i));
+    if (i == template.length) break;
+    i++;
+    if (i < template.length && template.codeUnitAt(i) == 36) {
+      output.write(r'$');
+      i++;
+      continue;
+    }
+    String reference;
+    if (i < template.length && template.codeUnitAt(i) == 123) {
+      final end = template.indexOf('}', i + 1);
+      if (end < 0) {
+        throw const FormatException('Unclosed capture reference.');
+      }
+      reference = template.substring(i + 1, end);
+      i = end + 1;
+    } else {
+      final refStart = i;
+      while (i < template.length) {
+        final ch = template.codeUnitAt(i);
+        if (!((ch >= 48 && ch <= 57) ||
+            (ch >= 65 && ch <= 90) ||
+            (ch >= 97 && ch <= 122) ||
+            ch == 95)) {
+          break;
+        }
+        i++;
+      }
+      if (i == refStart) {
+        output.write(r'$');
+        continue;
+      }
+      reference = template.substring(refStart, i);
+    }
+    final index = RegExp(r'^[0-9]+$').hasMatch(reference)
+        ? int.tryParse(reference)
+        : captures.names[reference];
+    if (index == null || index < 0 || index >= captures.ranges.length) {
+      throw FormatException('Unknown capture reference: $reference');
+    }
+    final range = captures.ranges[index];
+    if (range != null) {
+      output.write(hit.matched.substring(range.$1, range.$2));
+    }
+  }
+  return output.toString();
+}
+
 class MobileWorkspaceReplaceChange {
   const MobileWorkspaceReplaceChange({
     required this.hit,
@@ -99,8 +166,9 @@ bool _scalarBoundary(String text, int offset) =>
 MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
   MobileWorkspaceTextPreview preview,
   List<MobileWorkspaceContentHit> hits,
-  String replacement,
-) {
+  String replacement, {
+  bool expandCaptures = false,
+}) {
   if (hits.isEmpty ||
       hits.length > maxMobileReplacePreviewMatches ||
       !validMobileReplaceLiteral(replacement)) {
@@ -139,7 +207,7 @@ MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
   final index = MobileWorkspaceLineIndex(text);
   final changes = <MobileWorkspaceReplaceChange>[];
   var outputBytes = preview.totalBytes;
-  final replacementBytes = utf8.encode(replacement).length;
+  var totalReplacementBytes = 0;
   for (final hit in hits) {
     if (hit.relativePath != preview.relativePath ||
         hit.textSha256 != textSha ||
@@ -168,6 +236,16 @@ MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
         'Search match no longer agrees with the file.',
       );
     }
+    final expanded = expandCaptures
+        ? expandMobileWorkspaceRegexReplacement(replacement, hit)
+        : replacement;
+    final replacementBytes = utf8.encode(expanded).length;
+    totalReplacementBytes += replacementBytes;
+    if (totalReplacementBytes > maxMobileWorkspaceTextEditBytes) {
+      throw const FormatException(
+        'Replacement would exceed the 256 KiB edit limit.',
+      );
+    }
     final excerpt = mobileWorkspaceTextExcerpt(
       text,
       MobileWorkspaceTextHit(
@@ -183,7 +261,7 @@ MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
       MobileWorkspaceReplaceChange(
         hit: hit,
         excerpt: excerpt,
-        replacement: replacement,
+        replacement: expanded,
         start: start,
         end: end,
       ),
@@ -208,7 +286,7 @@ MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
   offset = 0;
   for (final change in changes) {
     output.write(text.substring(offset, change.start));
-    output.write(replacement);
+    output.write(change.replacement);
     offset = change.end;
   }
   output.write(text.substring(offset));
@@ -232,6 +310,7 @@ MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
 Future<MobileWorkspaceReplacePreview?> prepareMobileWorkspaceReplacePreview({
   required List<MobileWorkspaceContentHit> hits,
   required String replacement,
+  bool expandCaptures = false,
   required Future<MobileWorkspaceTextPreview> Function(String path) read,
   required bool Function() isCurrent,
   void Function(int completed, int total)? progress,
@@ -257,7 +336,12 @@ Future<MobileWorkspaceReplacePreview?> prepareMobileWorkspaceReplacePreview({
       final preview = await read(entry.key);
       if (!isCurrent()) return null;
       files.add(
-        planMobileWorkspaceReplacement(preview, entry.value, replacement),
+        planMobileWorkspaceReplacement(
+          preview,
+          entry.value,
+          replacement,
+          expandCaptures: expandCaptures,
+        ),
       );
     } on FormatException catch (error) {
       issues.add(MobileWorkspaceReplaceFileIssue(entry.key, error.message));

@@ -29,6 +29,7 @@ const MAX_ENTRIES: usize = 30_000;
 const MAX_MATCHES: usize = 4_000;
 const MAX_OMITTED_MATCHES: usize = 4_000;
 const MAX_DISPLAY_MATCH_UNITS: usize = 512;
+const MAX_CAPTURE_GROUPS: usize = 65;
 const MAX_RESULT_BYTES: usize = 8 * 1024 * 1024;
 const PAGE_MATCHES: usize = 64;
 const PAGE_RESULT_BYTES: usize = 128 * 1024;
@@ -109,7 +110,7 @@ impl FileCursor {
     /// Regex and whole-word matching are scoped to logical lines, as in the
     /// desktop search. Each step makes progress (including empty matches),
     /// allowing cancellation/time slicing even in files with many lines.
-    fn regex_step(&mut self, regex: &Regex) -> FileStep {
+    fn regex_step(&mut self, regex: &Regex, capture_mode: bool) -> FileStep {
         if self.line_start > self.text.len() {
             return FileStep::Finished;
         }
@@ -122,7 +123,18 @@ impl FileCursor {
             (end, raw_end + 1)
         });
         let source = &self.text[self.line_start..end];
-        let Some(hit) = regex.find_at(source, self.offset - self.line_start) else {
+        let offset = self.offset - self.line_start;
+        let captures = if capture_mode && regex.captures_len() <= MAX_CAPTURE_GROUPS {
+            let Some(captures) = regex.captures_at(source, offset) else {
+                self.advance_line(next);
+                return FileStep::Advanced;
+            };
+            Some(captures)
+        } else {
+            None
+        };
+        let Some(hit) = captures.as_ref().and_then(|c| c.get(0))
+            .or_else(|| regex.find_at(source, offset)) else {
             self.advance_line(next);
             return FileStep::Advanced;
         };
@@ -146,7 +158,23 @@ impl FileCursor {
             self.offset = finish;
             return FileStep::Omitted;
         }
-        FileStep::Hit(self.emit_match(start, finish))
+        // Match-relative UTF-16 ranges, not duplicated capture strings.
+        let metadata = captures.map(|captures| {
+            let ranges: Vec<Option<[usize; 2]>> = (0..captures.len()).map(|index| {
+                captures.get(index).map(|group| {
+                    let start = source[hit.start()..group.start()].encode_utf16().count();
+                    [start, start + group.as_str().encode_utf16().count()]
+                })
+            }).collect();
+            let names: HashMap<&str, usize> = regex.capture_names().enumerate()
+                .filter_map(|(index, name)| name.map(|name| (name, index))).collect();
+            json!({"ranges": ranges, "names": names})
+        });
+        let mut item = self.emit_match(start, finish);
+        if let Some(metadata) = metadata {
+            item["captures"] = metadata;
+        }
+        FileStep::Hit(item)
     }
 
 }
@@ -262,7 +290,7 @@ impl Scan {
                 FileStep::Hit(hit)
             } else if let Some(file) = self.file.as_mut() {
                 if self.line_matching {
-                    file.regex_step(&self.regex)
+                    file.regex_step(&self.regex, self.regex_mode)
                 } else {
                     file.next_match(&self.regex).map_or(FileStep::Finished, FileStep::Hit)
                 }
@@ -568,6 +596,24 @@ mod tests {
         assert!(cross_line.is_empty());
         assert!(Scan::new(root(), "(?=a)", true, &anchors).is_err());
         assert!(Scan::new(root(), "[", true, &anchors).is_err());
+    }
+
+    #[test]
+    fn content_cursor_regex_captures_use_match_relative_utf16_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = || open_workspace_file_root(&dir.path().to_string_lossy()).unwrap();
+        fs::write(dir.path().join("a.txt"), "prefix 😀猫12 😀猫\r\n").unwrap();
+        let options = advanced_options(true, false, "", "");
+        let (rows, _) = collect(&mut Scan::new(root(), r"(😀)(?P<word>猫)(\d+)?", true, &options).unwrap());
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["captures"], json!({"ranges":[[0,5],[0,2],[2,3],[3,5]], "names":{"word":2}}));
+        assert_eq!(rows[1]["captures"], json!({"ranges":[[0,3],[0,2],[2,3],null], "names":{"word":2}}));
+        let (literal, _) = collect(&mut Scan::new(root(), "猫", true, &SearchOptions::default()).unwrap());
+        assert!(literal.iter().all(|hit| hit.get("captures").is_none()));
+        let over_limit = format!("{}猫", "()".repeat(MAX_CAPTURE_GROUPS));
+        let (rows, _) = collect(&mut Scan::new(root(), &over_limit, true, &options).unwrap());
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|hit| hit.get("captures").is_none()));
     }
 
     #[test]

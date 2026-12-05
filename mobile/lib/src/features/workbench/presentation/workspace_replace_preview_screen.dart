@@ -16,12 +16,14 @@ class WorkspaceReplacePreviewScreen extends StatefulWidget {
     required this.read,
     required this.partialSearch,
     this.write,
+    this.regexSearch = false,
     this.onWriteAttempted,
   });
 
   final List<MobileWorkspaceContentHit> hits;
   final MobileReplaceSnapshotReader read;
   final bool partialSearch;
+  final bool regexSearch;
   final MobileReplaceFileWriter? write;
   final VoidCallback? onWriteAttempted;
 
@@ -33,6 +35,9 @@ class WorkspaceReplacePreviewScreen extends StatefulWidget {
 class _WorkspaceReplacePreviewScreenState
     extends State<WorkspaceReplacePreviewScreen> {
   final _replacement = TextEditingController();
+  late final bool _captureAvailable =
+      widget.regexSearch && widget.hits.every((hit) => hit.captures != null);
+  late bool _expandCaptures = _captureAvailable;
   final _scroll = ScrollController();
   final _selected = <int>{};
   final _counts = <String, int>{};
@@ -114,6 +119,7 @@ class _WorkspaceReplacePreviewScreenState
       final result = await prepareMobileWorkspaceReplacePreview(
         hits: hits,
         replacement: replacement,
+        expandCaptures: _expandCaptures,
         read: widget.read,
         isCurrent: current,
         progress: (completed, _) {
@@ -244,9 +250,32 @@ class _WorkspaceReplacePreviewScreenState
         const SizedBox(height: 6),
         Text(
           widget.write == null
-              ? 'Preview only — no files are written. Replacement is literal, including for regex search results (no capture expansion).'
-              : 'Review before writing. Replacement is literal, including for regex search results (no capture expansion).',
+              ? 'Preview only — no files are written.'
+              : 'Review before writing.',
         ),
+        if (widget.regexSearch && _captureAvailable)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Expand regex captures'),
+            subtitle: const Text(
+              r'$0 whole match · $1 group · ${name} named group · $$ literal dollar',
+            ),
+            value: _expandCaptures,
+            onChanged: _working
+                ? null
+                : (value) => setState(() {
+                    _expandCaptures = value;
+                    _error = null;
+                  }),
+          )
+        else if (widget.regexSearch)
+          const Text(
+            'Capture metadata unavailable for these results. Update the Host or use literal replacement.',
+          )
+        else
+          const Text('Replacement is literal.'),
+        const SizedBox(height: 6),
+        const Text('Only the reviewed match ranges will be replaced.'),
         const SizedBox(height: 12),
         TextField(
           key: const ValueKey('workspace-replace-literal'),

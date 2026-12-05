@@ -351,6 +351,7 @@ class _WorkspaceContentSearchScreenState
             hits: hits,
             read: read,
             partialSearch: partial,
+            regexSearch: _regex,
             write: widget.writeForReplace,
             onWriteAttempted: () => writeAttempted = true,
           ),
