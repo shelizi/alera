@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
@@ -87,6 +88,31 @@ class TabsController extends _$TabsController {
     await client.detachTerminal(session.attachment.sessionId);
     ref.invalidateSelf();
     return session.tab.id;
+  }
+
+  Future<String> createAgentTab(
+    MobileAgentTerminalChoice choice,
+    String mutationId,
+  ) async {
+    final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (!ref.mounted ||
+        client is! MobileAgentTerminalClient ||
+        !(client as MobileAgentTerminalClient).supportsAgentTerminals) {
+      throw UnsupportedError('Update the paired Host for Agent tabs.');
+    }
+    try {
+      final launch = await (client as MobileAgentTerminalClient)
+          .openAgentTerminal(
+            workspaceId: workspaceId,
+            choice: choice,
+            clientMutationId: mutationId,
+          );
+      return launch.tabId;
+    } finally {
+      // A response can be lost after the Host committed the tab. Refresh the
+      // list even on error; the UI retains the exact mutation ID for retry.
+      if (ref.mounted) ref.invalidateSelf();
+    }
   }
 
   Future<bool> closeTab(WorkspaceTabSummary tab) async {

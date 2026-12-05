@@ -11,3 +11,7 @@ pub(crate) const RUNTIME_HOST_AGENT_PROFILE_REVISIONS_CAPABILITY: &str =
 /// authenticated caller and workspace.
 pub(crate) const RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY: &str =
     "agentProfileLaunchIdempotencyV1";
+
+/// Lists Host-installed Agent CLIs and opens interactive Agents or Profiles.
+pub(crate) const RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY: &str =
+    "mobileAgentTerminalV1";

@@ -27,6 +27,7 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedViewLeaseTabRemoval,
         MobileObservedTabPinClient,
         MobileAgentContextClient,
+        MobileAgentTerminalClient,
         MobileAgentHistoryClient,
         MobileAgentHistoryRecoveryClient,
         MobileWorkspaceArchiveClient,
@@ -529,6 +530,48 @@ mixin MobileRuntimeWorkspaceClient
       'projectId': projectId,
     });
     return ProjectBranches.fromJson(payload);
+  }
+
+  @override
+  bool get supportsAgentTerminals =>
+      runtimeCapabilities.contains(mobileAgentTerminalCapability);
+
+  @override
+  Future<MobileAgentTerminalCatalog> listAgentTerminalChoices() async {
+    if (!supportsAgentTerminals) {
+      throw UnsupportedError('Update the paired Host for Agent tabs.');
+    }
+    return MobileAgentTerminalCatalog.fromJson(
+      await requestMap('mobile.agentTerminal.catalog'),
+    );
+  }
+
+  @override
+  Future<AgentProfileLaunchResult> openAgentTerminal({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  }) async {
+    if (!supportsAgentTerminals) {
+      throw UnsupportedError('Update the paired Host for Agent tabs.');
+    }
+    final response = await requestMap('mobile.agentTerminal.open', {
+      'workspaceId': workspaceId,
+      if (choice.kind == MobileAgentTerminalKind.installed)
+        'agentId': choice.id
+      else
+        'profileId': choice.id,
+      'clientMutationId': clientMutationId,
+    });
+    final tabId = response.requiredString('tabId');
+    final agentType = response.requiredString('agentType');
+    if (tabId.isEmpty ||
+        agentType.isEmpty ||
+        (choice.kind == MobileAgentTerminalKind.installed &&
+            agentType != choice.id)) {
+      throw StateError('Host did not confirm the selected Agent tab.');
+    }
+    return AgentProfileLaunchResult(tabId: tabId, agentType: agentType);
   }
 
   Future<List<AgentProfileSummary>> listAgentProfiles() async {

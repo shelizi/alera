@@ -139,7 +139,7 @@ class _TabStripState extends State<_TabStrip> {
   }
 }
 
-/// Only Terminal creation is supported on mobile; do not add a redundant menu.
+/// New Tab presents the paired Host's installed Agents and saved profiles.
 class const _NewTabButton({
   required final bool creating,
   required final VoidCallback onPressed,
@@ -147,7 +147,7 @@ class const _NewTabButton({
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      tooltip: 'New Terminal',
+      tooltip: 'New Tab',
       onPressed: creating ? null : onPressed,
       icon: creating
           ? const SizedBox.square(

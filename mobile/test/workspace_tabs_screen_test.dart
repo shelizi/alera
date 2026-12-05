@@ -211,7 +211,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byTooltip('Source Control'), findsNothing);
-    await tester.tap(find.byTooltip('New Terminal'));
+    await tester.tap(find.byTooltip('New Tab'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update the Host for Agent tabs'), findsOneWidget);
+    await tester.tap(find.text('New Terminal'));
     await tester.pumpAndSettle();
     expect(
       client.calls.where((call) => call.startsWith('create workspace-1 ')),

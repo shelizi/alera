@@ -80,7 +80,7 @@ fn default_terminal_launch_for(
     }
 }
 
-async fn terminal_environment() -> BTreeMap<String, String> {
+pub(super) async fn terminal_environment() -> BTreeMap<String, String> {
     let mut environment = std::env::vars().collect::<BTreeMap<_, _>>();
     if !cfg!(windows) {
         if let Some(path) = crate::login_shell_environment::login_shell_merged_path(
