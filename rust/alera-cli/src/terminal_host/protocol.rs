@@ -38,6 +38,9 @@ pub const RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY: &str = "mobileTerminal
 pub const RUNTIME_HOST_TERMINAL_NAMED_VIEW_LEASE_CAPABILITY: &str = "terminalNamedViewLeaseV1";
 /// Verified raw snapshot-prefix reuse for mobile terminal.attach.
 pub const RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalSnapshotPrefixV1";
+/// Attach/restart replies are ordered after covered output and before later PTY output.
+/// Phones can use receipt of the response itself as the snapshot/live boundary.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_ORDERED_ATTACH_CAPABILITY: &str = "mobileTerminalOrderedAttachV1";
 pub const RUNTIME_HOST_MOBILE_PORTABLE_SETTINGS_CAPABILITY: &str = "mobilePortableSettingsV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_QUOTA_CAPABILITY: &str = "mobileAgentQuotaV1";
 /// The existing agentQuota.snapshot RPC accepts provider/accountId filters,
