@@ -9,12 +9,16 @@ class MobileWorkspaceEditorFindBar extends StatefulWidget {
     super.key,
     required this.editor,
     required this.editorFocus,
+    this.searchFocus,
+    this.revealSelection,
     required this.enabled,
     required this.onClose,
   });
 
   final TextEditingController editor;
   final FocusNode editorFocus;
+  final FocusNode? searchFocus;
+  final VoidCallback? revealSelection;
   final bool enabled;
   final VoidCallback onClose;
 
@@ -79,6 +83,7 @@ class _MobileWorkspaceEditorFindBarState
       baseOffset: hit.start,
       extentOffset: hit.end,
     );
+    widget.revealSelection?.call();
   }
 
   void _queryChanged() {
@@ -188,6 +193,7 @@ class _MobileWorkspaceEditorFindBarState
               Expanded(
                 child: AleraSearchField(
                   controller: _query,
+                  focusNode: widget.searchFocus,
                   hintText: 'Find in draft',
                   autofocus: true,
                   dense: true,

@@ -4,10 +4,13 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_editor_actions.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_go_to_line_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
@@ -34,12 +37,18 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
       _WorkspaceTextEditorScreenState();
 }
 
+enum _EditorCommand { undo, redo, indent, outdent, goToLine }
+
 class _WorkspaceTextEditorScreenState
     extends ConsumerState<WorkspaceTextEditorScreen> {
   static final Logger _logger = Logger('WorkspaceTextEditor');
   late final MobileWorkspaceSyntaxController _editor;
   late String _observedDraft;
   final _editorFocus = FocusNode();
+  final _searchFocus = FocusNode();
+  final _undo = UndoHistoryController();
+  final _codeField = GlobalKey<MobileWorkspaceCodeFieldState>();
+  bool _navigating = false;
   bool _findOpen = false;
   bool _saving = false;
   bool _discarding = false;
@@ -53,6 +62,7 @@ class _WorkspaceTextEditorScreenState
       path: widget.relativePath,
       text: widget.originalText,
     );
+    _editor.selection = const TextSelection.collapsed(offset: 0);
     _observedDraft = _editor.text;
     _editor.addListener(_draftChanged);
   }
@@ -64,8 +74,95 @@ class _WorkspaceTextEditorScreenState
 
   void _toggleFind() {
     if (_saving) return;
-    setState(() => _findOpen = !_findOpen);
-    if (!_findOpen) _editorFocus.requestFocus();
+    if (!_findOpen) {
+      _openFind();
+    } else {
+      setState(() => _findOpen = false);
+      _editorFocus.requestFocus();
+    }
+  }
+
+  void _openFind() {
+    if (_saving) return;
+    if (!_findOpen) setState(() => _findOpen = true);
+    _searchFocus.requestFocus();
+  }
+
+  void _revealSelection() => _codeField.currentState?.revealSelection();
+
+  bool get _canEdit =>
+      !_saving && !mobileWorkspaceEditorComposing(_editor.value);
+
+  void _indent({required bool outdent}) {
+    if (!_canEdit) return;
+    try {
+      final changed = indentMobileWorkspaceDraft(
+        _editor.value,
+        outdent: outdent,
+      );
+      if (changed == null) return;
+      _editor.value = changed;
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } on FormatException catch (error) {
+      _showError(error.message);
+    }
+  }
+
+  void _undoEdit({required bool redo}) {
+    if (!_canEdit) return;
+    if (redo) {
+      _undo.redo();
+    } else {
+      _undo.undo();
+    }
+    _editorFocus.requestFocus();
+    _revealSelection();
+  }
+
+  Future<void> _goToLine() async {
+    if (!_canEdit || _navigating) return;
+    _navigating = true;
+    try {
+      final selection = _editor.selection;
+      final line = await showDialog<int>(
+        context: context,
+        builder: (_) => MobileWorkspaceGoToLineDialog(
+          lineCount: _editor.lineIndex.starts.length,
+          currentLine:
+              _editor.lineIndex.lineAt(
+                selection.isValid ? selection.extentOffset : 0,
+              ) +
+              1,
+        ),
+      );
+      if (line == null || !mounted || !_canEdit) return;
+      final offset = mobileWorkspaceLineOffset(_editor.lineIndex, line);
+      if (offset == null) {
+        _showError('The requested line no longer exists.');
+        return;
+      }
+      _editor.selection = TextSelection.collapsed(offset: offset);
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } finally {
+      _navigating = false;
+    }
+  }
+
+  void _editorCommand(_EditorCommand command) {
+    switch (command) {
+      case _EditorCommand.undo:
+        _undoEdit(redo: false);
+      case _EditorCommand.redo:
+        _undoEdit(redo: true);
+      case _EditorCommand.indent:
+        _indent(outdent: false);
+      case _EditorCommand.outdent:
+        _indent(outdent: true);
+      case _EditorCommand.goToLine:
+        _goToLine();
+    }
   }
 
   @override
@@ -73,6 +170,8 @@ class _WorkspaceTextEditorScreenState
     _editor.removeListener(_draftChanged);
     _editor.dispose();
     _editorFocus.dispose();
+    _searchFocus.dispose();
+    _undo.dispose();
     super.dispose();
   }
 
@@ -174,6 +273,39 @@ class _WorkspaceTextEditorScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          ListenableBuilder(
+            listenable: Listenable.merge([_editor, _undo]),
+            builder: (context, _) => PopupMenuButton<_EditorCommand>(
+              tooltip: 'Editor actions',
+              enabled: _canEdit,
+              onSelected: _editorCommand,
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: _EditorCommand.undo,
+                  enabled: _undo.value.canUndo,
+                  child: const Text('Undo'),
+                ),
+                PopupMenuItem(
+                  value: _EditorCommand.redo,
+                  enabled: _undo.value.canRedo,
+                  child: const Text('Redo'),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: _EditorCommand.indent,
+                  child: Text('Indent'),
+                ),
+                const PopupMenuItem(
+                  value: _EditorCommand.outdent,
+                  child: Text('Outdent'),
+                ),
+                const PopupMenuItem(
+                  value: _EditorCommand.goToLine,
+                  child: Text('Go to line'),
+                ),
+              ],
+            ),
+          ),
           if (_editor.syntaxSupported)
             IconButton(
               tooltip: 'Syntax highlighting',
@@ -231,16 +363,57 @@ class _WorkspaceTextEditorScreenState
                       child: MobileWorkspaceEditorFindBar(
                         editor: _editor,
                         editorFocus: _editorFocus,
+                        searchFocus: _searchFocus,
+                        revealSelection: _revealSelection,
                         enabled: !_saving,
                         onClose: _toggleFind,
                       ),
                     ),
                   ),
                 Expanded(
-                  child: MobileWorkspaceCodeField(
-                    controller: _editor,
-                    focusNode: _editorFocus,
-                    readOnly: _saving,
+                  child: CallbackShortcuts(
+                    bindings: <ShortcutActivator, VoidCallback>{
+                      if (!_saving) ...{
+                        const SingleActivator(LogicalKeyboardKey.tab): () =>
+                            _indent(outdent: false),
+                        const SingleActivator(
+                          LogicalKeyboardKey.tab,
+                          shift: true,
+                        ): () =>
+                            _indent(outdent: true),
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyG,
+                          control: true,
+                        ): _goToLine,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyG,
+                          meta: true,
+                        ): _goToLine,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyF,
+                          control: true,
+                        ): _openFind,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyF,
+                          meta: true,
+                        ): _openFind,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyS,
+                          control: true,
+                        ): _save,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyS,
+                          meta: true,
+                        ): _save,
+                      },
+                    },
+                    child: MobileWorkspaceCodeField(
+                      key: _codeField,
+                      controller: _editor,
+                      focusNode: _editorFocus,
+                      undoController: _undo,
+                      readOnly: _saving,
+                    ),
                   ),
                 ),
                 if (constraints.maxHeight > 180)

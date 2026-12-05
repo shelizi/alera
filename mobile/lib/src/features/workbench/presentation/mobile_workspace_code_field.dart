@@ -42,21 +42,49 @@ class MobileWorkspaceCodeField extends StatefulWidget {
     required this.controller,
     required this.focusNode,
     required this.readOnly,
+    this.undoController,
   });
 
   final MobileWorkspaceSyntaxController controller;
   final FocusNode focusNode;
   final bool readOnly;
+  final UndoHistoryController? undoController;
 
   @override
-  State<MobileWorkspaceCodeField> createState() =>
-      _MobileWorkspaceCodeFieldState();
+  MobileWorkspaceCodeFieldState createState() =>
+      MobileWorkspaceCodeFieldState();
 }
 
-class _MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
+class MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
   final _fieldRoot = GlobalKey();
   final _gutterRoot = GlobalKey();
   final _scroll = ScrollController();
+
+  /// Reveal a logical line using the real wrapped editable layout, not an
+  /// estimate based on line height. Ignore a stale selection after relayout.
+  void revealSelection() {
+    final selection = widget.controller.selection;
+    if (!selection.isValid) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.controller.selection != selection) return;
+      EditableTextState? editable;
+      void visit(Element element) {
+        if (editable != null) return;
+        if (element is StatefulElement && element.state is EditableTextState) {
+          editable = element.state as EditableTextState;
+          return;
+        }
+        element.visitChildren(visit);
+      }
+
+      final root = _fieldRoot.currentContext;
+      if (root is Element) visit(root);
+      final target = editable;
+      if (target != null && target.mounted && target.renderEditable.hasSize) {
+        target.bringIntoView(selection.extent);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -130,6 +158,7 @@ class _MobileWorkspaceCodeFieldState extends State<MobileWorkspaceCodeField> {
                   key: const ValueKey('workspace-text-editor'),
                   controller: widget.controller,
                   focusNode: widget.focusNode,
+                  undoController: widget.undoController,
                   scrollController: _scroll,
                   expands: true,
                   maxLines: null,
