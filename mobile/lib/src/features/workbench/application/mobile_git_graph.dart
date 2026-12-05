@@ -1,4 +1,6 @@
+import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 
@@ -18,7 +20,22 @@ class const MobileGitGraphRow({
   required final int colorIndex,
   required final bool merge,
   required final List<MobileGitGraphSegment> segments,
-});
+}) {
+  /// Skip off-screen straight lanes without instantiating their segments.
+  /// Crossing edges must remain visible even if neither endpoint is visible.
+  Iterable<MobileGitGraphSegment> visibleSegments(int firstLane, int count) {
+    final end = firstLane + count;
+    final source = segments;
+    if (source is _CompactSegments) {
+      return source.visible(firstLane, end);
+    }
+    return source.where(
+      (edge) =>
+          math.max(edge.fromLane, edge.toLane) >= firstLane &&
+          math.min(edge.fromLane, edge.toLane) < end,
+    );
+  }
+}
 
 class const MobileGitGraphLayout({
   required final List<MobileGitGraphRow> rows,
@@ -28,131 +45,197 @@ class const MobileGitGraphLayout({
   final bool tooWide = false,
 });
 
-class const _Lane({
-  required final String commitId,
-  required final int colorIndex,
-});
+class const _Lane({required final int colorIndex});
 
-/// HEAD-reachable, child-before-parent history supplied by the Host. Reuse
-/// empty lanes without moving active lanes so row boundaries always line up.
-/// Unknown parents keep a continuation lane instead of being drawn as roots.
-MobileGitGraphLayout layoutMobileGitGraph(
-  List<MobileWorkspaceGitCommit> commits,
-) {
-  const invalid = MobileGitGraphLayout(
-    rows: [],
-    laneCount: 0,
-    continuingLanes: 0,
-    valid: false,
-  );
-  const tooWide = MobileGitGraphLayout(
-    rows: [],
-    laneCount: 0,
-    continuingLanes: 0,
-    valid: false,
-    tooWide: true,
-  );
-  // Keep dense merge histories from materializing an unbounded row × lane matrix.
-  const maxLanesBudget = 1024;
-  const maxSegmentsBudget = 200000;
-  var segmentCount = 0;
-  final seen = <String>{};
-  for (final commit in commits) {
-    if (commit.id.isEmpty ||
-        !seen.add(commit.id) ||
-        commit.parents.any((id) => id.isEmpty || seen.contains(id)) ||
-        commit.parents.toSet().length != commit.parents.length) {
-      return invalid;
-    }
+/// Full-height continuation edges are compact lane/color pairs, not one Dart
+/// object per edge. Row-specific incoming and parent edges stay explicit.
+/// The List interface preserves existing consumers and topology tests.
+class _CompactSegments extends ListBase<MobileGitGraphSegment> {
+  _CompactSegments(this._straight, List<MobileGitGraphSegment> edges)
+    : _edges = List.unmodifiable(edges);
+
+  final Uint32List _straight;
+  final List<MobileGitGraphSegment> _edges;
+
+  @override
+  int get length => _straight.length + _edges.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('Immutable graph row');
+
+  MobileGitGraphSegment _straightAt(int index) {
+    final encoded = _straight[index];
+    final lane = encoded & 1023;
+    return MobileGitGraphSegment(
+      fromLane: lane,
+      toLane: lane,
+      fromY: 0,
+      toY: 1,
+      colorIndex: encoded >> 10,
+    );
   }
 
-  final lanes = <_Lane?>[];
-  final rows = <MobileGitGraphRow>[];
-  var nextColor = 0;
-  var maxLanes = 0;
-
-  int find(String id) => lanes.indexWhere((lane) => lane?.commitId == id);
-  int allocate(String id, int color, {int? preferred}) {
-    var index = preferred ?? lanes.indexOf(null);
-    if (index < 0) index = lanes.length;
-    final entry = _Lane(commitId: id, colorIndex: color);
-    if (index == lanes.length) {
-      lanes.add(entry);
-    } else {
-      assert(lanes[index] == null);
-      lanes[index] = entry;
-    }
-    return index;
+  @override
+  MobileGitGraphSegment operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    return index < _straight.length
+        ? _straightAt(index)
+        : _edges[index - _straight.length];
   }
 
-  for (final commit in commits) {
-    if (lanes.length > maxLanesBudget ||
-        segmentCount + lanes.length + commit.parents.length + 1 >
-            maxSegmentsBudget) {
-      return tooWide;
+  @override
+  void operator []=(int index, MobileGitGraphSegment value) =>
+      throw UnsupportedError('Immutable graph row');
+
+  Iterable<MobileGitGraphSegment> visible(int first, int end) sync* {
+    var low = 0;
+    var high = _straight.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if ((_straight[mid] & 1023) < first) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
     }
-    final existing = find(commit.id);
-    final lane = existing < 0 ? allocate(commit.id, nextColor++) : existing;
-    final color = lanes[lane]!.colorIndex;
-    final segments = <MobileGitGraphSegment>[
-      for (var index = 0; index < lanes.length; index++)
-        if (lanes[index] != null && index != lane)
+    for (var i = low; i < _straight.length; i++) {
+      if ((_straight[i] & 1023) >= end) break;
+      yield _straightAt(i);
+    }
+    for (final edge in _edges) {
+      if (math.max(edge.fromLane, edge.toLane) >= first &&
+          math.min(edge.fromLane, edge.toLane) < end) {
+        yield edge;
+      }
+    }
+  }
+}
+
+/// Append-only child-before-parent topology. A verified history page extends
+/// the existing frontier and reuses all previous immutable row objects.
+class MobileGitGraphBuilder {
+  static const maxLanes = 1024;
+  static const maxRows = 1000;
+  static const maxParents = 64;
+
+  final _lanes = SplayTreeMap<int, _Lane>();
+  final _pending = <String, int>{};
+  final _free = SplayTreeSet<int>();
+  final _seen = <String>{};
+  final _rows = <MobileGitGraphRow>[];
+  int _nextColor = 0;
+  int _laneCount = 0;
+  bool _valid = true;
+  bool _tooWide = false;
+  int get processedRows => _rows.length;
+
+  MobileGitGraphLayout snapshot() => MobileGitGraphLayout(
+    rows: _valid ? List.unmodifiable(_rows) : const [],
+    laneCount: _valid ? _laneCount : 0,
+    continuingLanes: _valid ? _pending.length : 0,
+    valid: _valid,
+    tooWide: _tooWide,
+  );
+
+  int _allocate(String id, int color, {int? preferred}) {
+    final lane = preferred ?? (_free.isEmpty ? _laneCount : _free.first);
+    if (lane >= maxLanes) return -1;
+    _free.remove(lane);
+    _laneCount = math.max(_laneCount, lane + 1);
+    _lanes[lane] = _Lane(colorIndex: color);
+    _pending[id] = lane;
+    return lane;
+  }
+
+  void _fail({bool wide = false}) {
+    _valid = false;
+    _tooWide = wide;
+    _rows.clear();
+    _lanes.clear();
+    _pending.clear();
+    _free.clear();
+    _seen.clear();
+  }
+
+  void append(Iterable<MobileWorkspaceGitCommit> commits) {
+    if (!_valid) return;
+    for (final commit in commits) {
+      if (commit.id.isEmpty ||
+          !_seen.add(commit.id) ||
+          commit.parents.any((id) => id.isEmpty || _seen.contains(id)) ||
+          commit.parents.toSet().length != commit.parents.length) {
+        _fail();
+        return;
+      }
+      if (_rows.length >= maxRows || commit.parents.length > maxParents) {
+        _fail(wide: true);
+        return;
+      }
+      final existing = _pending[commit.id];
+      final lane = existing ?? _allocate(commit.id, _nextColor++);
+      if (lane < 0) {
+        _fail(wide: true);
+        return;
+      }
+      final color = _lanes[lane]!.colorIndex;
+      final straight = Uint32List(_lanes.length - 1);
+      var position = 0;
+      for (final entry in _lanes.entries) {
+        if (entry.key == lane) continue;
+        straight[position++] = (entry.value.colorIndex << 10) | entry.key;
+      }
+      final edges = <MobileGitGraphSegment>[
+        if (existing != null)
           MobileGitGraphSegment(
-            fromLane: index,
-            toLane: index,
+            fromLane: lane,
+            toLane: lane,
             fromY: 0,
-            toY: 1,
-            colorIndex: lanes[index]!.colorIndex,
+            toY: 0.5,
+            colorIndex: color,
           ),
-      if (existing >= 0)
-        MobileGitGraphSegment(
-          fromLane: lane,
-          toLane: lane,
-          fromY: 0,
-          toY: 0.5,
-          colorIndex: color,
-        ),
-    ];
-    lanes[lane] = null;
-
-    for (var index = 0; index < commit.parents.length; index++) {
-      final parentId = commit.parents[index];
-      var parentLane = find(parentId);
-      if (parentLane < 0) {
-        // First-parent continuity takes priority. Every additional parent
-        // receives its own stable lane unless already pending.
-        parentLane = allocate(
-          parentId,
-          index == 0 ? color : nextColor++,
-          preferred: index == 0 ? lane : null,
+      ];
+      _lanes.remove(lane);
+      _pending.remove(commit.id);
+      _free.add(lane);
+      for (var index = 0; index < commit.parents.length; index++) {
+        final id = commit.parents[index];
+        final parentLane =
+            _pending[id] ??
+            _allocate(
+              id,
+              index == 0 ? color : _nextColor++,
+              preferred: index == 0 ? lane : null,
+            );
+        if (parentLane < 0) {
+          _fail(wide: true);
+          return;
+        }
+        edges.add(
+          MobileGitGraphSegment(
+            fromLane: lane,
+            toLane: parentLane,
+            fromY: 0.5,
+            toY: 1,
+            colorIndex: _lanes[parentLane]!.colorIndex,
+          ),
         );
       }
-      segments.add(
-        MobileGitGraphSegment(
-          fromLane: lane,
-          toLane: parentLane,
-          fromY: 0.5,
-          toY: 1,
-          colorIndex: lanes[parentLane]!.colorIndex,
+      _rows.add(
+        MobileGitGraphRow(
+          commitId: commit.id,
+          lane: lane,
+          colorIndex: color,
+          merge: commit.parents.length > 1,
+          segments: _CompactSegments(straight, edges),
         ),
       );
     }
-    if (lanes.length > maxLanesBudget) return tooWide;
-    segmentCount += segments.length;
-    maxLanes = math.max(maxLanes, lanes.length);
-    rows.add(
-      MobileGitGraphRow(
-        commitId: commit.id,
-        lane: lane,
-        colorIndex: color,
-        merge: commit.parents.length > 1,
-        segments: List.unmodifiable(segments),
-      ),
-    );
   }
-  return MobileGitGraphLayout(
-    rows: List.unmodifiable(rows),
-    laneCount: maxLanes,
-    continuingLanes: lanes.whereType<_Lane>().length,
-  );
+}
+
+MobileGitGraphLayout layoutMobileGitGraph(
+  List<MobileWorkspaceGitCommit> commits,
+) {
+  final builder = MobileGitGraphBuilder()..append(commits);
+  return builder.snapshot();
 }

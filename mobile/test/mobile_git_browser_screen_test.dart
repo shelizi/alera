@@ -379,13 +379,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Branch: main · latest 60 commits'), findsOneWidget);
       expect(find.byType(MobileGitGraphGutter).evaluate().length, lessThan(60));
+      // User scrolling now requests the next page before its footer.
       await tester.scrollUntilVisible(
-        find.text('Load next 100 commits').hitTestable(),
+        find.text('Commit 60').hitTestable(),
         500,
         scrollable: find.byType(Scrollable).first,
         maxScrolls: 100,
       );
-      await tester.tap(find.text('Load next 100 commits').hitTestable());
       await tester.pumpAndSettle();
       expect(client.pageRequests.last, (
         MobileGitBranchScope.head,
@@ -401,13 +401,13 @@ void main() {
         maxScrolls: 100,
       );
       expect(find.text('Commit 100'), findsOneWidget);
+      // User scrolling now requests the next page before its footer.
       await tester.scrollUntilVisible(
-        find.text('Load next 100 commits').hitTestable(),
+        find.text('Commit 160').hitTestable(),
         500,
         scrollable: find.byType(Scrollable).first,
         maxScrolls: 100,
       );
-      await tester.tap(find.text('Load next 100 commits').hitTestable());
       await tester.pumpAndSettle();
       expect(client.pageRequests.last, (
         MobileGitBranchScope.head,
@@ -444,14 +444,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Load next 100 commits').hitTestable(),
-        500,
-        scrollable: find.byType(Scrollable).first,
-        maxScrolls: 100,
-      );
-      await tester.tap(find.text('Load next 100 commits').hitTestable());
-      await tester.pump();
+      // Stop once automatic loading starts, before completing the deferred page.
+      for (var i = 0; i < 100 && client.pendingPage == null; i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       expect(client.pendingPage, isNotNull);
       await tester.tap(find.byTooltip('Browse a branch'));
       await tester.pump();
@@ -852,6 +849,14 @@ void main() {
       await tester.tap(find.byTooltip('Show Git Graph'));
       await tester.pumpAndSettle();
       expect(find.byType(MobileGitGraphGutter), findsWidgets);
+      await tester.tap(find.text('Fit'));
+      await tester.pumpAndSettle();
+      final fitted = tester.widget<MobileGitGraphGutter>(
+        find.byType(MobileGitGraphGutter).first,
+      );
+      expect(fitted.visibleLanes, 15);
+      expect(fitted.firstLane, 0);
+      expect(fitted.spacing, lessThan(MobileGitGraphGutter.laneWidth));
       expect(client.historyLimits, [60]);
       expect(tester.takeException(), isNull);
     },

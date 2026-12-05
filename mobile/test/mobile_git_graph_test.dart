@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 MobileWorkspaceGitCommit commit(String id, List<String> parents) =>
@@ -21,6 +22,83 @@ Set<(int, int)> boundary(MobileGitGraphRow row, {required bool bottom}) => {
 };
 
 void main() {
+  test('dense 630-branch graph keeps topology with compact continuation rows', () {
+    final commits = <MobileWorkspaceGitCommit>[
+      for (var i = 0; i < 10; i++)
+        commit('merge$i', [
+          i == 9 ? 'chain0' : 'merge${i + 1}',
+          for (var p = 0; p < 63; p++) 'branch$i-$p',
+        ]),
+      for (var i = 0; i < 590; i++)
+        commit('chain$i', i == 589 ? ['tail'] : ['chain${i + 1}']),
+    ];
+    final builder = MobileGitGraphBuilder();
+    var formerProcessed = 0;
+    MobileGitGraphLayout? previous;
+    for (var i = 0; i < commits.length; i += 60) {
+      builder.append(commits.skip(i).take(60));
+      final graph = builder.snapshot();
+      expect(graph.valid, isTrue);
+      expect(builder.processedRows, i + 60);
+      if (previous != null) {
+        for (var j = 0; j < previous.rows.length; j++) {
+          expect(graph.rows[j], same(previous.rows[j]));
+        }
+      }
+      formerProcessed += graph.rows.length;
+      previous = graph;
+    }
+    final graph = builder.snapshot();
+    expect(graph.laneCount, 631);
+    expect(graph.continuingLanes, 631);
+    final totalSegments = graph.rows.fold(
+      0,
+      (sum, row) => sum + row.segments.length,
+    );
+    expect(totalSegments, greaterThan(200000));
+    expect(formerProcessed, 3300);
+    expect(builder.processedRows, 600);
+    final row = graph.rows.last;
+    expect(row.visibleSegments(300, 12).length, 12);
+    for (final row in graph.rows.take(15)) {
+      final all = row.segments.where(
+        (edge) =>
+            (edge.fromLane >= 300 || edge.toLane >= 300) &&
+            (edge.fromLane < 312 || edge.toLane < 312),
+      );
+      List<Object> describe(Iterable<MobileGitGraphSegment> edges) => [
+        for (final e in edges)
+          (e.fromLane, e.toLane, e.fromY, e.toY, e.colorIndex),
+      ];
+      expect(describe(row.visibleSegments(300, 12)), describe(all));
+    }
+    for (var i = 1; i < graph.rows.length; i++) {
+      final a = boundary(graph.rows[i - 1], bottom: true);
+      final b = boundary(graph.rows[i], bottom: false);
+      if (a.length != b.length || !a.containsAll(b)) {
+        fail('Discontinuous lane boundary at row $i');
+      }
+    }
+    expect(() => row.segments[0] = row.segments[0], throwsUnsupportedError);
+    debugPrint(
+      'Dense graph: $totalSegments logical edges, $formerProcessed -> ${builder.processedRows} processed rows',
+    );
+  });
+
+  test('incremental graph rejects invalid new parent without altering old snapshot', () {
+    final builder = MobileGitGraphBuilder()
+      ..append([
+        commit('a', ['b']),
+      ]);
+    final previous = builder.snapshot();
+    builder.append([
+      commit('b', ['a']),
+    ]);
+    expect(builder.snapshot().valid, isFalse);
+    expect(previous.rows.single.commitId, 'a');
+    expect(previous.continuingLanes, 1);
+  });
+
   test(
     'large graph falls back safely instead of allocating unbounded lanes',
     () {
