@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
     show MobileRuntimeConflictException;
@@ -22,10 +23,12 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
     required this.quickOpen,
     this.workspaceId,
     this.cursorClient,
+    this.readForReplace,
   }) : assert(cursorClient == null || workspaceId != null);
 
   final String? workspaceId;
   final MobileWorkspaceContentCursorClient? cursorClient;
+  final MobileReplaceSnapshotReader? readForReplace;
   final MobileContentSearch search;
   final Future<void> Function(MobileWorkspaceContentHit hit) openHit;
   final Future<void> Function() quickOpen;
@@ -114,6 +117,7 @@ class _WorkspaceContentSearchScreenState
 
   void _loadNearEnd() {
     if (_loading ||
+        _opening ||
         _session == null ||
         !_scroll.hasClients ||
         _scroll.offset <= 0 ||
@@ -123,7 +127,7 @@ class _WorkspaceContentSearchScreenState
     final generation = _generation;
     final session = _session;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_current(generation) && identical(session, _session)) {
+      if (_current(generation) && !_opening && identical(session, _session)) {
         unawaited(_more());
       }
     });
@@ -318,6 +322,37 @@ class _WorkspaceContentSearchScreenState
     }
   }
 
+  Future<void> _replacePreview() async {
+    final result = _result;
+    final read = widget.readForReplace;
+    if (_loading ||
+        _opening ||
+        result == null ||
+        result.items.isEmpty ||
+        read == null) {
+      return;
+    }
+    final hits = List<MobileWorkspaceContentHit>.unmodifiable(result.items);
+    final partial =
+        _session != null ||
+        _stopped ||
+        result.limited ||
+        result.skippedFiles > 0 ||
+        _error != null;
+    _focus.unfocus();
+    await _open(
+      () => Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => WorkspaceReplacePreviewScreen(
+            hits: hits,
+            read: read,
+            partialSearch: partial,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _open(Future<void> Function() action) async {
     if (_opening) return;
     setState(() => _opening = true);
@@ -342,6 +377,14 @@ class _WorkspaceContentSearchScreenState
       appBar: AppBar(
         title: const Text('Search in workspace'),
         actions: [
+          if (widget.readForReplace != null &&
+              result != null &&
+              result.items.isNotEmpty)
+            IconButton(
+              tooltip: 'Preview replacements',
+              icon: const Icon(Icons.find_replace),
+              onPressed: _opening || _loading ? null : _replacePreview,
+            ),
           IconButton(
             tooltip: 'Quick Open File',
             icon: const Icon(Icons.insert_drive_file_outlined),

@@ -1,0 +1,444 @@
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+typedef MobileReplaceSnapshotReader =
+    Future<MobileWorkspaceTextPreview> Function(String path);
+
+/// Select existing search matches, then prepare an immutable read-only preview.
+/// No save callback is accepted by this screen.
+class WorkspaceReplacePreviewScreen extends StatefulWidget {
+  const WorkspaceReplacePreviewScreen({
+    super.key,
+    required this.hits,
+    required this.read,
+    required this.partialSearch,
+  });
+
+  final List<MobileWorkspaceContentHit> hits;
+  final MobileReplaceSnapshotReader read;
+  final bool partialSearch;
+
+  @override
+  State<WorkspaceReplacePreviewScreen> createState() =>
+      _WorkspaceReplacePreviewScreenState();
+}
+
+class _WorkspaceReplacePreviewScreenState
+    extends State<WorkspaceReplacePreviewScreen> {
+  final _replacement = TextEditingController();
+  final _scroll = ScrollController();
+  final _selected = <int>{};
+  final _counts = <String, int>{};
+  final _expanded = <String>{};
+  late final _hits = List<MobileWorkspaceContentHit>.unmodifiable(widget.hits);
+  late final _groups = MobileContentGroups(_hits);
+  late final Map<String, List<int>> _byPath = _groupIndexes();
+  late List<MobileContentResultRow> _rows = _groups.rows(
+    tree: false,
+    isCollapsed: (key) => !_expanded.contains(key),
+  );
+  MobileWorkspaceReplacePreview? _preview;
+  bool _working = false;
+  bool _cancelled = false;
+  int _generation = 0;
+  int _completed = 0;
+  String? _error;
+
+  Map<String, List<int>> _groupIndexes() {
+    final grouped = <String, List<int>>{};
+    for (var i = 0; i < _hits.length; i++) {
+      grouped.putIfAbsent(_hits[i].relativePath, () => []).add(i);
+    }
+    return grouped;
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _replacement.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _setSelected(int index, bool selected) {
+    final path = _hits[index].relativePath;
+    if (selected && _selected.add(index)) {
+      _counts[path] = (_counts[path] ?? 0) + 1;
+    } else if (!selected && _selected.remove(index)) {
+      final count = _counts[path]! - 1;
+      if (count == 0) {
+        _counts.remove(path);
+      } else {
+        _counts[path] = count;
+      }
+    }
+  }
+
+  bool get _valid =>
+      _selected.isNotEmpty &&
+      _counts.length <= maxMobileReplacePreviewFiles &&
+      _selected.length <= maxMobileReplacePreviewMatches &&
+      validMobileReplaceLiteral(_replacement.text);
+
+  Future<void> _prepare() async {
+    if (_working || !_valid) return;
+    FocusScope.of(context).unfocus();
+    final generation = ++_generation;
+    final hits = <MobileWorkspaceContentHit>[
+      for (var i = 0; i < _hits.length; i++)
+        if (_selected.contains(i)) _hits[i],
+    ];
+    final replacement = _replacement.text;
+    bool current() => mounted && generation == _generation;
+    setState(() {
+      _working = true;
+      _cancelled = false;
+      _completed = 0;
+      _error = null;
+    });
+    try {
+      final result = await prepareMobileWorkspaceReplacePreview(
+        hits: hits,
+        replacement: replacement,
+        read: widget.read,
+        isCurrent: current,
+        progress: (completed, _) {
+          if (current()) setState(() => _completed = completed);
+        },
+      );
+      if (!current() || result == null) return;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+      setState(() => _preview = result);
+    } on Object {
+      if (current()) setState(() => _error = 'Could not prepare replacements.');
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  void _cancel() {
+    _generation++;
+    setState(() => _cancelled = true);
+  }
+
+  void _backToSelection() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    setState(() => _preview = null);
+  }
+
+  Widget _header(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.partialSearch
+              ? 'Only loaded matches are available. Search is partial; more matches may exist.'
+              : 'Select loaded matches or entire file groups.',
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Preview only — no files are written. Replacement is literal, including for regex search results (no capture expansion).',
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('workspace-replace-literal'),
+          controller: _replacement,
+          enabled: !_working,
+          maxLines: 1,
+          inputFormatters: [LengthLimitingTextInputFormatter(512)],
+          decoration: const InputDecoration(
+            labelText: 'Replace with',
+            hintText: 'Empty text deletes selected matches',
+          ),
+          onChanged: (_) => setState(() => _error = null),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton(
+              onPressed:
+                  _working || _byPath.length > maxMobileReplacePreviewFiles
+                  ? null
+                  : () => setState(() {
+                      for (var i = 0; i < _hits.length; i++) {
+                        _setSelected(i, true);
+                      }
+                    }),
+              child: const Text('Select all loaded'),
+            ),
+            TextButton(
+              onPressed: _working || _selected.isEmpty
+                  ? null
+                  : () => setState(() {
+                      _selected.clear();
+                      _counts.clear();
+                    }),
+              child: const Text('Clear selection'),
+            ),
+          ],
+        ),
+        Text(
+          '${_selected.length} matches in ${_counts.length} files selected',
+          key: const ValueKey('workspace-replace-selected-count'),
+        ),
+        if (_counts.length > maxMobileReplacePreviewFiles)
+          const Text('Select at most 32 files per preview.'),
+        if (!validMobileReplaceLiteral(_replacement.text))
+          const Text('Use single-line UTF-8 replacement text up to 512 bytes.'),
+        if (_error != null) Text(_error!),
+        if (_working) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: _counts.isEmpty ? null : _completed / _counts.length,
+          ),
+          Text(
+            _cancelled
+                ? 'Preview cancelled. Finishing current read…'
+                : 'Checking file snapshots ($_completed/${_counts.length})',
+          ),
+        ],
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: _working
+              ? (_cancelled ? null : _cancel)
+              : (_valid ? _prepare : null),
+          child: Text(
+            _working ? 'Cancel preview' : 'Preview selected replacements',
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _selectionRow(MobileContentResultRow row) {
+    if (row.kind == MobileContentRowKind.file) {
+      final indexes = _byPath[row.path]!;
+      final count = _counts[row.path] ?? 0;
+      final bool? value = count == 0
+          ? false
+          : count == indexes.length
+          ? true
+          : null;
+      return Row(
+        key: ValueKey('replace-file-${row.path}'),
+        children: [
+          Checkbox(
+            key: ValueKey('replace-select-file-${row.path}'),
+            tristate: true,
+            value: value,
+            onChanged: _working
+                ? null
+                : (_) => setState(() {
+                    final select = count != indexes.length;
+                    for (final index in indexes) {
+                      _setSelected(index, select);
+                    }
+                  }),
+          ),
+          Expanded(
+            child: InkWell(
+              onTap: _working
+                  ? null
+                  : () => setState(() {
+                      if (!_expanded.add(row.key)) _expanded.remove(row.key);
+                      _rows = _groups.rows(
+                        tree: false,
+                        isCollapsed: (key) => !_expanded.contains(key),
+                      );
+                    }),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 12,
+                  horizontal: 4,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      row.collapsed ? Icons.chevron_right : Icons.expand_more,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        row.path,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(' $count/${indexes.length}'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      );
+    }
+    final index = row.hitIndex!;
+    final hit = _hits[index];
+    return CheckboxListTile(
+      key: ValueKey('replace-select-hit-$index'),
+      dense: true,
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: const EdgeInsetsDirectional.fromSTEB(24, 0, 12, 0),
+      value: _selected.contains(index),
+      onChanged: _working
+          ? null
+          : (value) => setState(() => _setSelected(index, value == true)),
+      title: Text('Line ${hit.line} · Column ${hit.column}'),
+      subtitle: Text(
+        '${hit.before}${hit.matched}${hit.after}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  Widget _changeRow(BuildContext context, MobileWorkspaceReplaceChange change) {
+    final excerpt = change.excerpt;
+    final colors = Theme.of(context).colorScheme;
+    final prefix = excerpt.leadingOmitted
+        ? '…${excerpt.before}'
+        : excerpt.before;
+    final suffix = excerpt.trailingOmitted
+        ? '${excerpt.after}…'
+        : excerpt.after;
+    Widget line(String label, String text, Color color) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: label,
+              style: TextStyle(color: color, fontWeight: FontWeight.bold),
+            ),
+            TextSpan(text: prefix),
+            TextSpan(
+              text: text,
+              style: TextStyle(color: color, fontWeight: FontWeight.bold),
+            ),
+            TextSpan(text: suffix),
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Line ${change.hit.line} · Column ${change.hit.column}${change.changed ? '' : ' · Unchanged'}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          line('− ', excerpt.matched, colors.error),
+          line(
+            '+ ',
+            change.replacement.isEmpty ? '(delete)' : change.replacement,
+            colors.primary,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = _preview;
+    final changes = preview == null
+        ? const <
+            (MobileWorkspaceReplaceFilePlan, MobileWorkspaceReplaceChange?)
+          >[]
+        : <(MobileWorkspaceReplaceFilePlan, MobileWorkspaceReplaceChange?)>[
+            for (final file in preview.files) ...[
+              (file, null),
+              for (final change in file.changes) (file, change),
+            ],
+          ];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Replace preview')),
+      body: SafeArea(
+        child: CustomScrollView(
+          controller: _scroll,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            if (preview == null) ...[
+              SliverToBoxAdapter(child: _header(context)),
+              SliverList.builder(
+                itemCount: _rows.length,
+                itemBuilder: (_, index) => _selectionRow(_rows[index]),
+              ),
+            ] else ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${preview.changedCount} changes in ${preview.files.length} verified files',
+                        key: const ValueKey('workspace-replace-preview-count'),
+                      ),
+                      Text(
+                        preview.complete
+                            ? 'Selected snapshots verified. No files written.'
+                            : '${preview.issues.length} files could not be verified. Preview is incomplete; no files written.',
+                      ),
+                      if (widget.partialSearch)
+                        const Text(
+                          'Only the selected loaded search results were checked.',
+                        ),
+                      const Text(
+                        'Before/after fragments show each selected change independently.',
+                      ),
+                      TextButton(
+                        onPressed: _backToSelection,
+                        child: const Text('Back to selection'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: preview.issues.length,
+                itemBuilder: (_, index) {
+                  final issue = preview.issues[index];
+                  return ListTile(
+                    leading: const Icon(Icons.warning_amber_outlined),
+                    title: Text(issue.relativePath),
+                    subtitle: Text(issue.message),
+                  );
+                },
+              ),
+              SliverList.builder(
+                itemCount: changes.length,
+                itemBuilder: (context, index) {
+                  final (file, change) = changes[index];
+                  if (change == null) {
+                    return ListTile(
+                      tileColor: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerLow,
+                      title: Text(file.relativePath),
+                      subtitle: Text(
+                        '${file.changedCount}/${file.changes.length} changes · ${file.originalBytes} → ${file.newBytes} bytes',
+                      ),
+                    );
+                  }
+                  return _changeRow(context, change);
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

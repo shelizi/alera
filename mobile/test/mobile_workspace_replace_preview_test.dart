@@ -1,0 +1,419 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+String sha(String text) => crypto.sha256.convert(utf8.encode(text)).toString();
+
+MobileWorkspaceTextPreview snapshot(
+  String path,
+  String text, {
+  bool bom = false,
+  bool truncated = false,
+}) {
+  final raw = bom ? '\ufeff$text' : text;
+  return MobileWorkspaceTextPreview(
+    relativePath: path,
+    text: text,
+    isText: true,
+    totalBytes: utf8.encode(raw).length,
+    truncated: truncated,
+    mimeType: 'text/plain',
+    originalSha256: sha(raw),
+  );
+}
+
+MobileWorkspaceContentHit hit(
+  String path,
+  String text,
+  int line,
+  int column, {
+  String matched = 'needle',
+}) => MobileWorkspaceContentHit(
+  relativePath: path,
+  line: line,
+  column: column,
+  matched: matched,
+  before: 'untrusted excerpt',
+  after: '',
+  textSha256: sha(text),
+);
+
+void main() {
+  test(
+    'real byte-range preview preserves BOM and rejects malformed UTF8',
+    () async {
+      const text = '😀 needle\r\n';
+      final bytes = utf8.encode('\ufeff$text');
+      final offsets = <int>[];
+      final loaded = await loadWorkspaceTextPreview((offset, length) async {
+        offsets.add(offset);
+        final end = (offset + 5).clamp(offset, bytes.length);
+        return MobileWorkspaceFileRange(
+          relativePath: 'a.txt',
+          offset: offset,
+          nextOffset: end,
+          totalBytes: bytes.length,
+          mimeType: 'text/plain',
+          isText: true,
+          bytes: bytes.sublist(offset, end),
+        );
+      }, maxBytes: maxMobileWorkspaceTextEditBytes);
+      expect(offsets, [0, 5, 10, 15]);
+      expect(loaded.text, text);
+      expect(loaded.originalSha256, sha('\ufeff$text'));
+      final plan = planMobileWorkspaceReplacement(loaded, [
+        hit('a.txt', text, 1, 4),
+      ], 'updated');
+      expect(plan.newText, '\ufeff😀 updated\r\n');
+      final malformed = await loadWorkspaceTextPreview(
+        (offset, length) async => MobileWorkspaceFileRange(
+          relativePath: 'a.txt',
+          offset: 0,
+          nextOffset: 2,
+          totalBytes: 2,
+          mimeType: 'text/plain',
+          isText: true,
+          bytes: [0xff, 0x61],
+        ),
+      );
+      expect(malformed.originalSha256, isNull);
+      expect(
+        () => planMobileWorkspaceReplacement(malformed, [
+          hit('a.txt', malformed.text, 1, 2, matched: 'a'),
+        ], 'b'),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets('narrow replacement screen virtualizes selected matches', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final text = 'needle\n' * 200;
+    final hits = List.generate(200, (i) => hit('a.txt', text, i + 1, 1));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceReplacePreviewScreen(
+          hits: hits,
+          partialSearch: false,
+          read: (path) async => snapshot(path, text),
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('a.txt'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('a.txt'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile).evaluate().length, lessThan(30));
+    expect(find.byKey(const ValueKey('replace-select-hit-199')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'immutable plan verifies UTF16 positions and preserves CRLF and BOM',
+    () {
+      const text = '😀 needle needle\r\nneedle\r\n';
+      final first = hit('a.txt', text, 1, 4);
+      final second = hit('a.txt', text, 1, 11);
+      final third = hit('a.txt', text, 2, 1);
+      final source = snapshot('a.txt', text, bom: true);
+      final plan = planMobileWorkspaceReplacement(source, [
+        third,
+        first,
+        second,
+      ], 'needleX');
+      expect(plan.newText, '\ufeff😀 needleX needleX\r\nneedleX\r\n');
+      expect(plan.expectedSha256, sha('\ufeff$text'));
+      expect(plan.textSha256, sha(text));
+      expect(plan.changedCount, 3);
+      expect(plan.changes.map((change) => change.hit), [first, second, third]);
+      expect(plan.changes.first.excerpt.before, '😀 ');
+      expect(plan.newBytes, source.totalBytes + 3);
+      expect(() => plan.changes.clear(), throwsUnsupportedError);
+      final single = planMobileWorkspaceReplacement(source, [second], '');
+      expect(single.newText, '\ufeff😀 needle \r\nneedle\r\n');
+      expect(single.changedCount, 1);
+      final unchanged = planMobileWorkspaceReplacement(source, [
+        first,
+      ], 'needle');
+      expect(unchanged.changedCount, 0);
+      expect(unchanged.newText, '\ufeff$text');
+    },
+  );
+
+  test('rejects changed snapshots, invalid byte identity, duplicate and overlapping matches', () {
+    const text = '😀 needle needle\n';
+    final match = hit('a.txt', text, 1, 4);
+    final source = snapshot('a.txt', text);
+    for (final bad in [
+      snapshot('a.txt', '$text!'),
+      snapshot('other.txt', text),
+      snapshot('a.txt', text, truncated: true),
+      MobileWorkspaceTextPreview(
+        relativePath: 'a.txt',
+        text: text,
+        isText: true,
+        totalBytes: source.totalBytes,
+        truncated: false,
+        mimeType: 'text/plain',
+        originalSha256: 'a' * 64,
+      ),
+    ]) {
+      expect(
+        () => planMobileWorkspaceReplacement(bad, [match], 'x'),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => planMobileWorkspaceReplacement(source, [match, match], 'x'),
+      throwsFormatException,
+    );
+    expect(
+      () => planMobileWorkspaceReplacement(source, [
+        match,
+        hit('a.txt', text, 1, 6, matched: 'edle'),
+      ], 'x'),
+      throwsFormatException,
+    );
+    expect(
+      () => planMobileWorkspaceReplacement(source, [
+        hit('a.txt', text, 1, 3),
+      ], 'x'),
+      throwsFormatException,
+    );
+    expect(
+      () => planMobileWorkspaceReplacement(source, [
+        hit('a.txt', text, 1, 2, matched: text.substring(1, 2)),
+      ], 'x'),
+      throwsFormatException,
+    );
+    expect(
+      () => planMobileWorkspaceReplacement(source, [match], 'bad\nline'),
+      throwsFormatException,
+    );
+    expect(
+      () => planMobileWorkspaceReplacement(source, [match], '😀' * 129),
+      throwsFormatException,
+    );
+    final large = "needle${'x' * (maxMobileWorkspaceTextEditBytes - 6)}";
+    expect(
+      () => planMobileWorkspaceReplacement(snapshot('big', large), [
+        hit('big', large, 1, 1),
+      ], 'longer!'),
+      throwsFormatException,
+    );
+  });
+
+  test('reads each selected file once, reports stale files and stops after cancellation', () async {
+    const text = 'needle needle';
+    final hits = [
+      hit('a', text, 1, 1),
+      hit('b', text, 1, 1),
+      hit('a', text, 1, 8),
+    ];
+    final reads = <String>[];
+    final result = await prepareMobileWorkspaceReplacePreview(
+      hits: hits,
+      replacement: 'x',
+      isCurrent: () => true,
+      read: (path) async {
+        reads.add(path);
+        return snapshot(path, path == 'a' ? text : 'changed');
+      },
+    );
+    expect(reads, ['a', 'b']);
+    expect(result!.files.single.newText, 'x x');
+    expect(result.issues.single.relativePath, 'b');
+    expect(result.complete, false);
+    expect(result.selectedMatches, 3);
+    var current = true;
+    reads.clear();
+    final cancelled = await prepareMobileWorkspaceReplacePreview(
+      hits: hits,
+      replacement: 'x',
+      isCurrent: () => current,
+      read: (path) async {
+        reads.add(path);
+        current = false;
+        return snapshot(path, text);
+      },
+    );
+    expect(cancelled, isNull);
+    expect(reads, ['a']);
+    reads.clear();
+    await expectLater(
+      prepareMobileWorkspaceReplacePreview(
+        hits: List.generate(33, (i) => hit('file$i', text, 1, 1)),
+        replacement: 'x',
+        isCurrent: () => true,
+        read: (path) async {
+          reads.add(path);
+          return snapshot(path, text);
+        },
+      ),
+      throwsFormatException,
+    );
+    expect(reads, isEmpty);
+  });
+
+  testWidgets(
+    'select individual match and whole file, preview verified changes without writes',
+    (tester) async {
+      const text = 'needle needle';
+      final reads = <String>[];
+      final hits = [
+        hit('a', text, 1, 1),
+        hit('a', text, 1, 8),
+        hit('b', text, 1, 1),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceReplacePreviewScreen(
+            hits: hits,
+            partialSearch: true,
+            read: (path) async {
+              reads.add(path);
+              return snapshot(path, text);
+            },
+          ),
+        ),
+      );
+      expect(find.textContaining('Search is partial'), findsOneWidget);
+      expect(reads, isEmpty);
+      await tester.tap(find.text('a'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('replace-select-hit-1')),
+      );
+      await tester.tap(find.byKey(const ValueKey('replace-select-hit-1')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('replace-select-file-b')),
+      );
+      await tester.tap(find.byKey(const ValueKey('replace-select-file-b')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace-replace-literal')),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('workspace-replace-literal')),
+        'updated',
+      );
+      await tester.pump();
+      expect(find.text('2 matches in 2 files selected'), findsOneWidget);
+      await tester.ensureVisible(find.text('Preview selected replacements'));
+      await tester.tap(find.text('Preview selected replacements'));
+      await tester.pumpAndSettle();
+      expect(reads, ['a', 'b']);
+      expect(find.text('2 changes in 2 verified files'), findsOneWidget);
+      expect(
+        find.text('Selected snapshots verified. No files written.'),
+        findsOneWidget,
+      );
+      expect(find.text('Line 1 · Column 8'), findsOneWidget);
+      expect(find.text('Line 1 · Column 1'), findsOneWidget);
+      expect(find.text('Back to selection'), findsOneWidget);
+      await tester.tap(find.text('Back to selection'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 matches in 2 files selected'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'search opens replacement preview of loaded results and reports stale file',
+    (tester) async {
+      const text = 'needle';
+      final hits = [hit('a', text, 1, 1)];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceContentSearchScreen(
+            search: (_, _) async => MobileWorkspaceContentSearchResult(
+              items: hits,
+              scannedFiles: 1,
+              skippedFiles: 0,
+              limited: true,
+            ),
+            openHit: (_) async {},
+            quickOpen: () async {},
+            readForReplace: (path) async => snapshot(path, 'changed'),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Search workspace'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Preview replacements'));
+      await tester.pumpAndSettle();
+      expect(find.text('Replace preview'), findsOneWidget);
+      await tester.tap(find.text('Select all loaded'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Preview selected replacements'));
+      await tester.tap(find.text('Preview selected replacements'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Preview is incomplete; no files written'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Search snapshot changed. Search again.'),
+        findsOneWidget,
+      );
+      expect(find.text('0 changes in 0 verified files'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cancel preview rejects late file and does not read remaining files',
+    (tester) async {
+      const text = 'needle';
+      final pending = Completer<MobileWorkspaceTextPreview>();
+      final reads = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceReplacePreviewScreen(
+            hits: [hit('a', text, 1, 1), hit('b', text, 1, 1)],
+            partialSearch: false,
+            read: (path) {
+              reads.add(path);
+              return pending.future;
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('Select all loaded'));
+      await tester.pump();
+      await tester.tap(find.text('Preview selected replacements'));
+      await tester.pump();
+      expect(reads, ['a']);
+      await tester.tap(find.text('Cancel preview'));
+      await tester.pump();
+      pending.complete(snapshot('a', text));
+      await tester.pumpAndSettle();
+      expect(reads, ['a']);
+      expect(find.text('Preview selected replacements'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('workspace-replace-preview-count')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
