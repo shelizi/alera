@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
     show MobileRuntimeConflictException;
@@ -48,6 +49,45 @@ class _WorkspaceContentSearchScreenState
   bool _regex = false;
   bool _wholeWord = false;
   bool _showPaths = false;
+  bool _tree = false;
+  bool _collapsedByDefault = false;
+  final _collapseOverrides = <String>{};
+  List<MobileWorkspaceContentHit>? _projectedItems;
+  MobileContentGroups? _groups;
+  List<MobileContentResultRow> _rows = const [];
+  Map<String, int> _rowIndexes = const {};
+
+  bool _isCollapsed(String key) =>
+      _collapsedByDefault != _collapseOverrides.contains(key);
+
+  void _refreshRows() {
+    _rows = _groups?.rows(tree: _tree, isCollapsed: _isCollapsed) ?? const [];
+    _rowIndexes = {for (var i = 0; i < _rows.length; i++) _rows[i].key: i};
+  }
+
+  void _syncGroups(List<MobileWorkspaceContentHit>? items) {
+    if (identical(items, _projectedItems)) return;
+    _projectedItems = items;
+    _groups = items == null ? null : MobileContentGroups(items);
+    _refreshRows();
+  }
+
+  void _resetGroups() {
+    _collapsedByDefault = false;
+    _collapseOverrides.clear();
+    _syncGroups(null);
+  }
+
+  void _toggleGroup(String key) => setState(() {
+    if (!_collapseOverrides.add(key)) _collapseOverrides.remove(key);
+    _refreshRows();
+  });
+
+  void _setAllCollapsed(bool collapsed) => setState(() {
+    _collapsedByDefault = collapsed;
+    _collapseOverrides.clear();
+    _refreshRows();
+  });
 
   bool get _paged => widget.cursorClient != null;
   MobileWorkspaceContentOptionsClient? get _advanced {
@@ -80,8 +120,12 @@ class _WorkspaceContentSearchScreenState
         _scroll.position.extentAfter > 240) {
       return;
     }
+    final generation = _generation;
+    final session = _session;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_more());
+      if (_current(generation) && identical(session, _session)) {
+        unawaited(_more());
+      }
     });
   }
 
@@ -124,7 +168,10 @@ class _WorkspaceContentSearchScreenState
     }
     setState(() {
       _stopped = !clear;
-      if (clear) _result = null;
+      if (clear) {
+        _result = null;
+        _resetGroups();
+      }
       _error = null;
     });
   }
@@ -174,6 +221,7 @@ class _WorkspaceContentSearchScreenState
           omittedMatches: result.omittedMatches,
           pathFilteredFiles: result.pathFilteredFiles,
         );
+        _syncGroups(_result!.items);
         _nextPage++;
       });
       if (page.done) {
@@ -199,6 +247,7 @@ class _WorkspaceContentSearchScreenState
       _loading = true;
       _stopped = false;
       _result = null;
+      _resetGroups();
       _error = null;
     });
     try {
@@ -227,7 +276,12 @@ class _WorkspaceContentSearchScreenState
         await _loadPages(generation);
       } else {
         final result = await widget.search(query, caseSensitive);
-        if (_current(generation)) setState(() => _result = result);
+        if (_current(generation)) {
+          setState(() {
+            _result = result;
+            _syncGroups(result.items);
+          });
+        }
       }
     } on Object catch (error) {
       if (_current(generation)) {
@@ -488,42 +542,145 @@ class _WorkspaceContentSearchScreenState
                   ),
                 ),
               ),
+            if (result != null && result.items.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_groups!.fileCount} files',
+                          key: const ValueKey('workspace-content-file-count'),
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: _tree ? 'Show list' : 'Show tree',
+                        isSelected: _tree,
+                        icon: Icon(
+                          _tree
+                              ? Icons.account_tree_outlined
+                              : Icons.view_list_outlined,
+                        ),
+                        onPressed: () => setState(() {
+                          _tree = !_tree;
+                          _refreshRows();
+                        }),
+                      ),
+                      IconButton(
+                        tooltip: 'Collapse all results',
+                        icon: const Icon(Icons.unfold_less),
+                        onPressed: () => _setAllCollapsed(true),
+                      ),
+                      IconButton(
+                        tooltip: 'Expand all results',
+                        icon: const Icon(Icons.unfold_more),
+                        onPressed: () => _setAllCollapsed(false),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             if (result != null)
               SliverList.builder(
-                itemCount: result.items.length,
+                itemCount: _rows.length,
+                findChildIndexCallback: (key) =>
+                    key is ValueKey<String> ? _rowIndexes[key.value] : null,
                 itemBuilder: (context, i) {
-                  final hit = result.items[i];
-                  return ListTile(
-                    key: ValueKey('workspace-content-hit-$i'),
-                    enabled: !_opening,
-                    title: Text(
-                      hit.relativePath,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Line ${hit.line} · Column ${hit.column}'),
-                        Text.rich(
-                          TextSpan(
+                  final row = _rows[i];
+                  // Keep deep paths readable on phones. Full path identity
+                  // remains unchanged, even when the indent is capped.
+                  final indent = (row.depth.clamp(0, 6) * 12).toDouble();
+                  if (row.kind != MobileContentRowKind.match) {
+                    return Semantics(
+                      key: ValueKey(row.key),
+                      button: true,
+                      expanded: !row.collapsed,
+                      child: InkWell(
+                        onTap: () => _toggleGroup(row.key),
+                        child: Container(
+                          color: colors.surfaceContainerLow,
+                          constraints: const BoxConstraints(minHeight: 40),
+                          padding: EdgeInsetsDirectional.fromSTEB(
+                            8 + indent,
+                            4,
+                            12,
+                            4,
+                          ),
+                          child: Row(
                             children: [
-                              TextSpan(text: hit.before),
-                              TextSpan(
-                                text: hit.matched,
-                                style: TextStyle(
-                                  backgroundColor: colors.primaryContainer,
-                                  color: colors.onPrimaryContainer,
-                                  fontWeight: FontWeight.bold,
+                              Icon(
+                                row.collapsed
+                                    ? Icons.chevron_right
+                                    : Icons.expand_more,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                row.kind == MobileContentRowKind.directory
+                                    ? Icons.folder_outlined
+                                    : Icons.insert_drive_file_outlined,
+                                size: 18,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Tooltip(
+                                  message: row.path,
+                                  child: Text(
+                                    row.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              TextSpan(text: hit.after),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${row.matchCount}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
                             ],
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ],
+                      ),
+                    );
+                  }
+                  final hit = result.items[row.hitIndex!];
+                  return ListTile(
+                    key: ValueKey(row.key),
+                    enabled: !_opening,
+                    dense: true,
+                    contentPadding: EdgeInsetsDirectional.fromSTEB(
+                      16 + indent,
+                      0,
+                      12,
+                      0,
+                    ),
+                    minVerticalPadding: 4,
+                    title: Text(
+                      'Line ${hit.line} · Column ${hit.column}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    subtitle: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: hit.before),
+                          TextSpan(
+                            text: hit.matched,
+                            style: TextStyle(
+                              backgroundColor: colors.primaryContainer,
+                              color: colors.onPrimaryContainer,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          TextSpan(text: hit.after),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     onTap: () => _open(() => widget.openHit(hit)),
                   );
