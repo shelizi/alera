@@ -513,7 +513,13 @@ void main() {
       await tester.tap(thirdRow);
       await tester.pumpAndSettle();
       expect(opened.single, same(third));
-      await tester.ensureVisible(find.byTooltip('Collapse all results'));
+      // The fixed match navigator reduces the available viewport height.
+      // Return to the toolbar explicitly, even if it is no longer laid out.
+      tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!
+          .jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Collapse all results'));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey(mobileContentHitKey(0))), findsNothing);
@@ -534,6 +540,194 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'match navigation crosses pages and preserves exact hit identity',
+    (tester) async {
+      final client = Cursor();
+      final opened = <MobileWorkspaceContentHit>[];
+      final first = hit('src/a.rs', 10);
+      final second = hit('tests/b.rs', 20);
+      final third = hit('src/a.rs', 30);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkspaceContentSearchScreen(
+            workspaceId: 'ws',
+            cursorClient: client,
+            search: (_, _) async => throw StateError('legacy search'),
+            openHit: (value) async => opened.add(value),
+            quickOpen: () async {},
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Search workspace'));
+      await tester.pump();
+      client.responses[0].complete(page([first, second], 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Match 0 / 2 loaded'), findsOneWidget);
+      final next = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Next match',
+      );
+      final previous = find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Previous match',
+      );
+      expect(tester.widget<IconButton>(previous).onPressed, isNull);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(opened.single, same(first));
+      expect(find.text('Match 1 / 2 loaded'), findsOneWidget);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(opened.last, same(second));
+      await tester.tap(next);
+      await tester.pump();
+      expect(client.requests, [0, 1]);
+      expect(tester.widget<IconButton>(next).onPressed, isNull);
+      client.responses[1].complete(page([third], 3, done: true));
+      await tester.pumpAndSettle();
+      expect(opened.last, same(third));
+      expect(find.text('Match 3 / 3 loaded'), findsOneWidget);
+      expect(tester.widget<IconButton>(next).onPressed, isNull);
+      await tester.tap(previous);
+      await tester.pumpAndSettle();
+      expect(opened.last, same(second));
+      expect(find.text('Match 2 / 3 loaded'), findsOneWidget);
+      await tester.tap(find.byTooltip('Collapse all results'));
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(opened.last, same(third));
+      expect(client.requests, [0, 1]);
+      await tester.enterText(find.byType(TextField), 'new query');
+      await tester.pumpAndSettle();
+      expect(next, findsNothing);
+      expect(client.cancels, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'returning from a file retains scroll position and selected hit',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final items = List.generate(100, (i) => hit('src/a.rs', i + 1));
+      MobileWorkspaceContentHit? opened;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => WorkspaceContentSearchScreen(
+              search: (_, _) async => MobileWorkspaceContentSearchResult(
+                items: items,
+                scannedFiles: 1,
+                skippedFiles: 0,
+                limited: false,
+              ),
+              openHit: (value) async {
+                opened = value;
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(title: const Text('Opened file')),
+                    ),
+                  ),
+                );
+              },
+              quickOpen: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Search workspace'));
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(1800);
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byType(CustomScrollView));
+      final visible = find.byType(ListTile).evaluate().firstWhere((element) {
+        final box = element.renderObject as RenderBox;
+        final top = box.localToGlobal(Offset.zero).dy;
+        return top > viewport.top + 8 &&
+            top + box.size.height < viewport.bottom - 8;
+      });
+      final key = visible.widget.key!;
+      final row = find.byKey(key);
+      final before = tester.getTopLeft(row).dy;
+      final offset = scroll.offset;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Opened file'), findsOneWidget);
+      expect(opened, isNotNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(scroll.offset, closeTo(offset, 1));
+      expect(tester.getTopLeft(row).dy, closeTo(before, 1));
+      expect(tester.widget<ListTile>(row).selected, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('near-end prefetch is user-driven and does not retry errors', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = Cursor();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceContentSearchScreen(
+          workspaceId: 'ws',
+          cursorClient: client,
+          search: (_, _) async => throw StateError('legacy search'),
+          openHit: (_) async {},
+          quickOpen: () async {},
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'needle');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search workspace'));
+    await tester.pump();
+    client.responses[0].complete(
+      page(List.generate(64, (i) => hit('src/a.rs', i + 1)), 64),
+    );
+    await tester.pumpAndSettle();
+    final scrollView = find.byType(CustomScrollView);
+    final scroll = tester.widget<CustomScrollView>(scrollView).controller!;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(client.requests, [0], reason: 'programmatic movement is not demand');
+    await tester.drag(scrollView, const Offset(0, -120));
+    await tester.pump();
+    expect(client.requests, [0, 1]);
+    await tester.drag(scrollView, const Offset(0, -120));
+    await tester.pump();
+    expect(client.requests, [0, 1]);
+    client.responses[1].completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry page'), findsOneWidget);
+    await tester.drag(scrollView, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(client.requests, [0, 1], reason: 'errors require explicit retry');
+    await tester.ensureVisible(find.text('Retry page'));
+    await tester.tap(find.text('Retry page'));
+    await tester.pump();
+    expect(client.requests, [0, 1, 1]);
+    client.responses[2].complete(page([hit('src/b.rs', 65)], 65, done: true));
+    await tester.pumpAndSettle();
+    expect(client.cancels, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'legacy result display virtualizes large lists and fits narrow screen',

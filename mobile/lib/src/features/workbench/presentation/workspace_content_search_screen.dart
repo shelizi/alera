@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
     show MobileRuntimeConflictException;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 typedef MobileContentSearch =
@@ -16,6 +17,17 @@ typedef MobileContentSearch =
       String query,
       bool caseSensitive,
     );
+
+/// The rendered row identity and its offset inside the viewport, not a
+/// guessed pixel height for rows that may wrap at different text scales.
+class _SearchScrollAnchor {
+  const _SearchScrollAnchor(this.key, this.inset, this.generation, this.epoch);
+
+  final String key;
+  final double inset;
+  final int generation;
+  final int epoch;
+}
 
 class WorkspaceContentSearchScreen extends StatefulWidget {
   const WorkspaceContentSearchScreen({
@@ -49,6 +61,7 @@ class _WorkspaceContentSearchScreenState
   final _exclude = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
+  final _resultSliverKey = GlobalKey();
   MobileWorkspaceContentCursorSession? _session;
   int _nextPage = 0;
   Future<void>? _closing;
@@ -59,6 +72,10 @@ class _WorkspaceContentSearchScreenState
   bool _tree = false;
   bool _collapsedByDefault = false;
   bool _nearEndScheduled = false;
+  bool _userScrollingDown = false;
+  int _scrollEpoch = 0;
+  int _anchorRevision = 0;
+  int? _selectedHit;
   final _collapseOverrides = <String>{};
   MobileContentGroups? _groups;
   List<MobileWorkspaceContentHit> _hits = [];
@@ -89,16 +106,22 @@ class _WorkspaceContentSearchScreenState
   void _resetGroups() {
     _collapsedByDefault = false;
     _collapseOverrides.clear();
+    _selectedHit = null;
+    _anchorRevision++;
     _hits = [];
     _hitView = UnmodifiableListView(_hits);
     _groups = null;
     _refreshRows();
   }
 
-  void _toggleGroup(String key) => setState(() {
-    if (!_collapseOverrides.add(key)) _collapseOverrides.remove(key);
-    _rowIndex?.setCollapsed(key, _isCollapsed(key));
-  });
+  void _toggleGroup(String key) {
+    final anchor = _captureAnchor(preferredKey: key);
+    setState(() {
+      if (!_collapseOverrides.add(key)) _collapseOverrides.remove(key);
+      _rowIndex?.setCollapsed(key, _isCollapsed(key));
+    });
+    _restoreAnchor(anchor);
+  }
 
   void _setAllCollapsed(bool collapsed) => setState(() {
     _collapsedByDefault = collapsed;
@@ -123,29 +146,148 @@ class _WorkspaceContentSearchScreenState
         exclude: _exclude.text,
       );
 
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_loadNearEnd);
+  bool get _routeCurrent => ModalRoute.of(context)?.isCurrent ?? true;
+
+  bool get _canPrefetch {
+    if (!mounted ||
+        _loading ||
+        _opening ||
+        _error != null ||
+        _session == null ||
+        !_scroll.hasClients ||
+        !_routeCurrent) {
+      return false;
+    }
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return false;
+    // Prefetch about three quarters of a viewport ahead, with bounded
+    // distance on both compact phones and tablets.
+    final threshold = (position.viewportDimension * 0.75).clamp(240.0, 600.0);
+    return position.extentAfter <= threshold;
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is UserScrollNotification) {
+      _userScrollingDown = notification.direction == ScrollDirection.reverse;
+      if (notification.direction != ScrollDirection.idle) _scrollEpoch++;
+    }
+    if (notification is ScrollUpdateNotification &&
+        (notification.dragDetails != null || _userScrollingDown)) {
+      _scrollEpoch++;
+      if ((notification.scrollDelta ?? 0) > 0) _loadNearEnd();
+    } else if (notification is OverscrollNotification &&
+        notification.dragDetails != null &&
+        notification.overscroll > 0) {
+      _scrollEpoch++;
+      _loadNearEnd();
+    }
+    if (notification is ScrollEndNotification) _userScrollingDown = false;
+    return false;
   }
 
   void _loadNearEnd() {
-    if (_nearEndScheduled ||
-        _loading ||
-        _opening ||
-        _session == null ||
-        !_scroll.hasClients ||
-        _scroll.offset <= 0 ||
-        _scroll.position.extentAfter > 240) {
-      return;
-    }
+    if (_nearEndScheduled || !_canPrefetch) return;
     final generation = _generation;
     final session = _session;
     _nearEndScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _nearEndScheduled = false;
-      if (_current(generation) && !_opening && identical(session, _session)) {
+      // Recheck after layout: an explicit load, scroll away, error, route
+      // change, or cancelled generation may have invalidated this demand.
+      if (_current(generation) &&
+          identical(session, _session) &&
+          _canPrefetch) {
         unawaited(_more());
+      }
+    });
+  }
+
+  RenderSliverMultiBoxAdaptor? get _renderedResults {
+    final render = _resultSliverKey.currentContext?.findRenderObject();
+    return render is RenderSliverMultiBoxAdaptor && render.attached
+        ? render
+        : null;
+  }
+
+  double? _rowRevealOffset(RenderBox child) {
+    if (!child.attached || !child.hasSize) return null;
+    return RenderAbstractViewport.maybeOf(child)
+        ?.getOffsetToReveal(child, 0)
+        .offset;
+  }
+
+  _SearchScrollAnchor? _captureAnchor({String? preferredKey}) {
+    final rows = _rowIndex;
+    final render = _renderedResults;
+    if (rows == null || render == null || !_scroll.hasClients) return null;
+    final position = _scroll.position;
+    // Never counteract an active user drag or fling with an anchor jump.
+    if (!position.hasContentDimensions || position.isScrollingNotifier.value) {
+      return null;
+    }
+    for (
+      var child = render.firstChild;
+      child != null;
+      child = render.childAfter(child)
+    ) {
+      final index = render.indexOf(child);
+      if (index < 0 || index >= rows.length) continue;
+      final offset = _rowRevealOffset(child);
+      if (offset == null ||
+          offset + child.size.height <= position.pixels ||
+          offset >= position.pixels + position.viewportDimension) {
+        continue;
+      }
+      final key = rows.rowAt(index).key;
+      if (preferredKey != null && preferredKey != key) continue;
+      return _SearchScrollAnchor(
+        key,
+        offset - position.pixels,
+        _generation,
+        _scrollEpoch,
+      );
+    }
+    return null;
+  }
+
+  void _restoreAnchor(_SearchScrollAnchor? anchor) {
+    if (anchor == null) return;
+    final revision = ++_anchorRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_current(anchor.generation) ||
+          revision != _anchorRevision ||
+          anchor.epoch != _scrollEpoch ||
+          !_scroll.hasClients ||
+          !_routeCurrent) {
+        return;
+      }
+      final position = _scroll.position;
+      if (!position.hasContentDimensions ||
+          position.isScrollingNotifier.value) {
+        return;
+      }
+      final index = _rowIndex?.indexOf(anchor.key);
+      final render = _renderedResults;
+      if (index == null || render == null) return;
+      // SliverList retains keyed children when possible. Correct the
+      // actual measured offset only if the same row remains laid out.
+      for (
+        var child = render.firstChild;
+        child != null;
+        child = render.childAfter(child)
+      ) {
+        if (render.indexOf(child) != index) continue;
+        final offset = _rowRevealOffset(child);
+        if (offset == null) return;
+        final target = (offset - anchor.inset).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        if ((target - position.pixels).abs() > 0.5) {
+          _scroll.jumpTo(target);
+        }
+        return;
       }
     });
   }
@@ -230,6 +372,7 @@ class _WorkspaceContentSearchScreenState
                   result.indexSkippedFiles! < previous.indexSkippedFiles!))) {
         throw const FormatException('Workspace search page is inconsistent');
       }
+      final anchor = result.items.isNotEmpty ? _captureAnchor() : null;
       setState(() {
         _appendGroups(result.items);
         _result = MobileWorkspaceContentSearchResult(
@@ -244,6 +387,7 @@ class _WorkspaceContentSearchScreenState
         );
         _nextPage++;
       });
+      _restoreAnchor(anchor);
       if (page.done) {
         _session = null;
         await _close(session);
@@ -377,8 +521,30 @@ class _WorkspaceContentSearchScreenState
     }
   }
 
+  Future<void> _openMatch(int index) async {
+    if (_opening || index < 0 || index >= _hits.length) return;
+    final hit = _hits[index];
+    setState(() => _selectedHit = index);
+    _focus.unfocus();
+    // Use the same verified file-location callback as tapping a result.
+    await _open(() => widget.openHit(hit));
+  }
+
+  Future<void> _nextMatch() async {
+    if (_opening || _loading) return;
+    final selected = _selectedHit;
+    final target = (selected ?? -1) + 1;
+    final generation = _generation;
+    if (target >= _hits.length && _session != null) {
+      await _more();
+    }
+    if (!_current(generation) || _selectedHit != selected || _opening) return;
+    if (target < _hits.length) await _openMatch(target);
+  }
+
   Future<void> _open(Future<void> Function() action) async {
     if (_opening) return;
+    final anchor = _captureAnchor();
     setState(() => _opening = true);
     try {
       await action();
@@ -389,7 +555,10 @@ class _WorkspaceContentSearchScreenState
         );
       }
     } finally {
-      if (mounted) setState(() => _opening = false);
+      if (mounted) {
+        setState(() => _opening = false);
+        _restoreAnchor(anchor);
+      }
     }
   }
 
@@ -417,356 +586,407 @@ class _WorkspaceContentSearchScreenState
           ),
         ],
       ),
-      body: SafeArea(
-        child: CustomScrollView(
-          controller: _scroll,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
+      bottomNavigationBar: result != null && result.items.isNotEmpty
+          ? SafeArea(
+              top: false,
+              child: Material(
+                color: colors.surfaceContainerLow,
                 child: Row(
                   children: [
+                    IconButton(
+                      tooltip: 'Previous match',
+                      icon: const Icon(Icons.keyboard_arrow_up),
+                      onPressed:
+                          !_opening && !_loading && (_selectedHit ?? 0) > 0
+                          ? () => _openMatch(_selectedHit! - 1)
+                          : null,
+                    ),
                     Expanded(
-                      child: TextField(
-                        controller: _query,
-                        focusNode: _focus,
-                        autofocus: true,
+                      child: Text(
+                        'Match ${_selectedHit == null ? 0 : _selectedHit! + 1} / ${result.items.length} loaded',
+                        key: const ValueKey('workspace-content-match-position'),
+                        textAlign: TextAlign.center,
                         maxLines: 1,
-                        textInputAction: TextInputAction.search,
-                        onChanged: (_) => _invalidate(),
-                        inputFormatters: [
-                          LengthLimitingTextInputFormatter(256),
-                        ],
-                        decoration: const InputDecoration(
-                          hintText: 'Find text across files',
-                          prefixIcon: Icon(Icons.search),
-                        ),
-                        onSubmitted: (_) => _run(),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Match case',
-                      isSelected: _caseSensitive,
-                      icon: const Icon(Icons.text_fields),
-                      onPressed: () {
-                        _caseSensitive = !_caseSensitive;
-                        _invalidate();
-                      },
-                    ),
-                    if (_paged && (_session != null || _loading) && !_stopped)
-                      IconButton(
-                        tooltip: 'Cancel workspace search',
-                        icon: const Icon(Icons.stop_circle_outlined),
-                        onPressed: () => _stop(clear: false),
-                      ),
-                    IconButton(
-                      tooltip: 'Search workspace',
-                      icon: const Icon(Icons.arrow_forward),
-                      onPressed: _loading || !_validQuery ? null : _run,
+                      tooltip: 'Next match',
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      onPressed:
+                          !_opening &&
+                              !_loading &&
+                              ((_selectedHit ?? -1) + 1 < result.items.length ||
+                                  _session != null)
+                          ? _nextMatch
+                          : null,
                     ),
                   ],
                 ),
               ),
-            ),
-            if (_advanced != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          FilterChip(
-                            label: const Text('Regex (.*)'),
-                            selected: _regex,
-                            onSelected: (value) {
-                              _regex = value;
-                              _invalidate();
-                            },
-                          ),
-                          FilterChip(
-                            label: const Text('Whole word'),
-                            selected: _wholeWord,
-                            onSelected: (value) {
-                              _wholeWord = value;
-                              _invalidate();
-                            },
-                          ),
-                          FilterChip(
-                            label: Text(
-                              _include.text.isNotEmpty ||
-                                      _exclude.text.isNotEmpty
-                                  ? 'Path filters (active)'
-                                  : 'Path filters',
-                            ),
-                            selected: _showPaths,
-                            onSelected: (value) =>
-                                setState(() => _showPaths = value),
-                          ),
-                        ],
-                      ),
-                      if (_showPaths) ...[
-                        TextField(
-                          key: const ValueKey('workspace-search-include'),
-                          controller: _include,
-                          maxLines: 1,
-                          inputFormatters: [
-                            LengthLimitingTextInputFormatter(1024),
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: 'Files to include',
-                            hintText: '*.rs, src/**',
-                          ),
-                          onChanged: (_) => _invalidate(),
-                        ),
-                        TextField(
-                          key: const ValueKey('workspace-search-exclude'),
-                          controller: _exclude,
-                          maxLines: 1,
-                          inputFormatters: [
-                            LengthLimitingTextInputFormatter(1024),
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: 'Files to exclude',
-                            hintText: '**/generated/**, *.lock',
-                          ),
-                          onChanged: (_) => _invalidate(),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            'Comma-separated workspace-relative glob patterns. Existing ignore rules still apply.',
-                          ),
-                        ),
-                      ],
-                      if (!_options.validPaths)
-                        const Text('Invalid path filter length or characters.'),
-                      if (_regex)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                            'Rust regex syntax · single-line matches · no look-around or backreferences',
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            if (_loading)
-              const SliverToBoxAdapter(child: LinearProgressIndicator()),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: Text(
-                  _stopped
-                      ? 'Search stopped on device · ${result?.items.length ?? 0} partial matches'
-                      : _error ??
-                            (result == null
-                                ? (_loading
-                                      ? 'Searching on host…'
-                                      : '${_regex ? 'Regex' : 'Literal'} search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.')
-                                : '${result.items.length}${result.limited ? '+' : ''} matches · ${result.scannedFiles} text files searched · ${result.skippedFiles} skipped${_loading
-                                      ? ' · Searching…'
-                                      : _session != null
-                                      ? ' · More files to search'
-                                      : ''}${result.limited ? '. Search limit reached; refine your query.' : ''}'),
-                  key: const ValueKey('workspace-content-search-status'),
-                ),
-              ),
-            ),
-            if (result?.readBytes != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    'Index avoided reading ${result!.indexSkippedFiles} files · ${(result.readBytes! / 1024).toStringAsFixed(1)} KiB read',
-                    key: const ValueKey('workspace-content-index-stats'),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              ),
-            if (result != null &&
-                (result.pathFilteredFiles > 0 || result.omittedMatches > 0))
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    '${result.pathFilteredFiles} files filtered by path'
-                    '${result.omittedMatches > 0 ? ' · ${result.omittedMatches} matches omitted (empty or over 512 UTF-16 units)' : ''}',
-                    key: const ValueKey('workspace-content-filter-stats'),
-                  ),
-                ),
-              ),
-            if (result != null && result.items.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${_groups!.fileCount} files',
-                          key: const ValueKey('workspace-content-file-count'),
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: _tree ? 'Show list' : 'Show tree',
-                        isSelected: _tree,
-                        icon: Icon(
-                          _tree
-                              ? Icons.account_tree_outlined
-                              : Icons.view_list_outlined,
-                        ),
-                        onPressed: () => setState(() {
-                          _tree = !_tree;
-                          _refreshRows();
-                        }),
-                      ),
-                      IconButton(
-                        tooltip: 'Collapse all results',
-                        icon: const Icon(Icons.unfold_less),
-                        onPressed: () => _setAllCollapsed(true),
-                      ),
-                      IconButton(
-                        tooltip: 'Expand all results',
-                        icon: const Icon(Icons.unfold_more),
-                        onPressed: () => _setAllCollapsed(false),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (result != null)
-              SliverList.builder(
-                itemCount: rows?.length ?? 0,
-                findChildIndexCallback: (key) =>
-                    key is ValueKey<String> ? rows?.indexOf(key.value) : null,
-                itemBuilder: (context, i) {
-                  final row = rows!.rowAt(i);
-                  // Keep deep paths readable on phones. Full path identity
-                  // remains unchanged, even when the indent is capped.
-                  final indent = (row.depth.clamp(0, 6) * 12).toDouble();
-                  if (row.kind != MobileContentRowKind.match) {
-                    return Semantics(
-                      key: ValueKey(row.key),
-                      button: true,
-                      expanded: !row.collapsed,
-                      child: InkWell(
-                        onTap: () => _toggleGroup(row.key),
-                        child: Container(
-                          color: colors.surfaceContainerLow,
-                          constraints: const BoxConstraints(minHeight: 40),
-                          padding: EdgeInsetsDirectional.fromSTEB(
-                            8 + indent,
-                            4,
-                            12,
-                            4,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                row.collapsed
-                                    ? Icons.chevron_right
-                                    : Icons.expand_more,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(
-                                row.kind == MobileContentRowKind.directory
-                                    ? Icons.folder_outlined
-                                    : Icons.insert_drive_file_outlined,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Tooltip(
-                                  message: row.path,
-                                  child: Text(
-                                    row.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '${row.matchCount}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-                  final hit = result.items[row.hitIndex!];
-                  return ListTile(
-                    key: ValueKey(row.key),
-                    enabled: !_opening,
-                    dense: true,
-                    contentPadding: EdgeInsetsDirectional.fromSTEB(
-                      16 + indent,
-                      0,
-                      12,
-                      0,
-                    ),
-                    minVerticalPadding: 4,
-                    title: Text(
-                      'Line ${hit.line} · Column ${hit.column}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    subtitle: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: hit.before),
-                          TextSpan(
-                            text: hit.matched,
-                            style: TextStyle(
-                              backgroundColor: colors.primaryContainer,
-                              color: colors.onPrimaryContainer,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          TextSpan(text: hit.after),
-                        ],
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onTap: () => _open(() => widget.openHit(hit)),
-                  );
-                },
-              ),
-            if (_session != null && !_loading)
+            )
+          : null,
+      body: SafeArea(
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: CustomScrollView(
+            controller: _scroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: OutlinedButton(
-                    onPressed: _more,
-                    child: Text(
-                      _error == null ? 'Load more results' : 'Retry page',
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _query,
+                          focusNode: _focus,
+                          autofocus: true,
+                          maxLines: 1,
+                          textInputAction: TextInputAction.search,
+                          onChanged: (_) => _invalidate(),
+                          inputFormatters: [
+                            LengthLimitingTextInputFormatter(256),
+                          ],
+                          decoration: const InputDecoration(
+                            hintText: 'Find text across files',
+                            prefixIcon: Icon(Icons.search),
+                          ),
+                          onSubmitted: (_) => _run(),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Match case',
+                        isSelected: _caseSensitive,
+                        icon: const Icon(Icons.text_fields),
+                        onPressed: () {
+                          _caseSensitive = !_caseSensitive;
+                          _invalidate();
+                        },
+                      ),
+                      if (_paged && (_session != null || _loading) && !_stopped)
+                        IconButton(
+                          tooltip: 'Cancel workspace search',
+                          icon: const Icon(Icons.stop_circle_outlined),
+                          onPressed: () => _stop(clear: false),
+                        ),
+                      IconButton(
+                        tooltip: 'Search workspace',
+                        icon: const Icon(Icons.arrow_forward),
+                        onPressed: _loading || !_validQuery ? null : _run,
+                      ),
+                    ],
                   ),
                 ),
               ),
-          ],
+              if (_advanced != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            FilterChip(
+                              label: const Text('Regex (.*)'),
+                              selected: _regex,
+                              onSelected: (value) {
+                                _regex = value;
+                                _invalidate();
+                              },
+                            ),
+                            FilterChip(
+                              label: const Text('Whole word'),
+                              selected: _wholeWord,
+                              onSelected: (value) {
+                                _wholeWord = value;
+                                _invalidate();
+                              },
+                            ),
+                            FilterChip(
+                              label: Text(
+                                _include.text.isNotEmpty ||
+                                        _exclude.text.isNotEmpty
+                                    ? 'Path filters (active)'
+                                    : 'Path filters',
+                              ),
+                              selected: _showPaths,
+                              onSelected: (value) =>
+                                  setState(() => _showPaths = value),
+                            ),
+                          ],
+                        ),
+                        if (_showPaths) ...[
+                          TextField(
+                            key: const ValueKey('workspace-search-include'),
+                            controller: _include,
+                            maxLines: 1,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(1024),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Files to include',
+                              hintText: '*.rs, src/**',
+                            ),
+                            onChanged: (_) => _invalidate(),
+                          ),
+                          TextField(
+                            key: const ValueKey('workspace-search-exclude'),
+                            controller: _exclude,
+                            maxLines: 1,
+                            inputFormatters: [
+                              LengthLimitingTextInputFormatter(1024),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Files to exclude',
+                              hintText: '**/generated/**, *.lock',
+                            ),
+                            onChanged: (_) => _invalidate(),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'Comma-separated workspace-relative glob patterns. Existing ignore rules still apply.',
+                            ),
+                          ),
+                        ],
+                        if (!_options.validPaths)
+                          const Text(
+                            'Invalid path filter length or characters.',
+                          ),
+                        if (_regex)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              'Rust regex syntax · single-line matches · no look-around or backreferences',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 4,
+                  child: _loading ? const LinearProgressIndicator() : null,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    _stopped
+                        ? 'Search stopped on device · ${result?.items.length ?? 0} partial matches'
+                        : _error ??
+                              (result == null
+                                  ? (_loading
+                                        ? 'Searching on host…'
+                                        : '${_regex ? 'Regex' : 'Literal'} search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.')
+                                  : '${result.items.length}${result.limited ? '+' : ''} matches · ${result.scannedFiles} text files searched · ${result.skippedFiles} skipped${_loading
+                                        ? ' · Searching…'
+                                        : _session != null
+                                        ? ' · More files to search'
+                                        : ''}${result.limited ? '. Search limit reached; refine your query.' : ''}'),
+                    key: const ValueKey('workspace-content-search-status'),
+                  ),
+                ),
+              ),
+              if (result?.readBytes != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      'Index avoided reading ${result!.indexSkippedFiles} files · ${(result.readBytes! / 1024).toStringAsFixed(1)} KiB read',
+                      key: const ValueKey('workspace-content-index-stats'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ),
+              if (result != null &&
+                  (result.pathFilteredFiles > 0 || result.omittedMatches > 0))
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      '${result.pathFilteredFiles} files filtered by path'
+                      '${result.omittedMatches > 0 ? ' · ${result.omittedMatches} matches omitted (empty or over 512 UTF-16 units)' : ''}',
+                      key: const ValueKey('workspace-content-filter-stats'),
+                    ),
+                  ),
+                ),
+              if (result != null && result.items.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${_groups!.fileCount} files',
+                            key: const ValueKey('workspace-content-file-count'),
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: _tree ? 'Show list' : 'Show tree',
+                          isSelected: _tree,
+                          icon: Icon(
+                            _tree
+                                ? Icons.account_tree_outlined
+                                : Icons.view_list_outlined,
+                          ),
+                          onPressed: () => setState(() {
+                            _tree = !_tree;
+                            _refreshRows();
+                          }),
+                        ),
+                        IconButton(
+                          tooltip: 'Collapse all results',
+                          icon: const Icon(Icons.unfold_less),
+                          onPressed: () => _setAllCollapsed(true),
+                        ),
+                        IconButton(
+                          tooltip: 'Expand all results',
+                          icon: const Icon(Icons.unfold_more),
+                          onPressed: () => _setAllCollapsed(false),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (result != null)
+                SliverList.builder(
+                  key: _resultSliverKey,
+                  itemCount: rows?.length ?? 0,
+                  findChildIndexCallback: (key) =>
+                      key is ValueKey<String> ? rows?.indexOf(key.value) : null,
+                  itemBuilder: (context, i) {
+                    final row = rows!.rowAt(i);
+                    // Keep deep paths readable on phones. Full path identity
+                    // remains unchanged, even when the indent is capped.
+                    final indent = (row.depth.clamp(0, 6) * 12).toDouble();
+                    if (row.kind != MobileContentRowKind.match) {
+                      return Semantics(
+                        key: ValueKey(row.key),
+                        button: true,
+                        expanded: !row.collapsed,
+                        child: InkWell(
+                          onTap: () => _toggleGroup(row.key),
+                          child: Container(
+                            color: colors.surfaceContainerLow,
+                            constraints: const BoxConstraints(minHeight: 40),
+                            padding: EdgeInsetsDirectional.fromSTEB(
+                              8 + indent,
+                              4,
+                              12,
+                              4,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  row.collapsed
+                                      ? Icons.chevron_right
+                                      : Icons.expand_more,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  row.kind == MobileContentRowKind.directory
+                                      ? Icons.folder_outlined
+                                      : Icons.insert_drive_file_outlined,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Tooltip(
+                                    message: row.path,
+                                    child: Text(
+                                      row.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${row.matchCount}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    final hit = result.items[row.hitIndex!];
+                    return ListTile(
+                      key: ValueKey(row.key),
+                      selected: row.hitIndex == _selectedHit,
+                      enabled: !_opening,
+                      dense: true,
+                      contentPadding: EdgeInsetsDirectional.fromSTEB(
+                        16 + indent,
+                        0,
+                        12,
+                        0,
+                      ),
+                      minVerticalPadding: 4,
+                      title: Text(
+                        'Line ${hit.line} · Column ${hit.column}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      subtitle: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: hit.before),
+                            TextSpan(
+                              text: hit.matched,
+                              style: TextStyle(
+                                backgroundColor: colors.primaryContainer,
+                                color: colors.onPrimaryContainer,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            TextSpan(text: hit.after),
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () => _openMatch(row.hitIndex!),
+                    );
+                  },
+                ),
+              if (_session != null && !_loading)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: OutlinedButton(
+                      onPressed: _more,
+                      child: Text(
+                        _error == null ? 'Load more results' : 'Retry page',
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
