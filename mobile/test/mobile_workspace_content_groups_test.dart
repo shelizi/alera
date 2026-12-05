@@ -162,12 +162,130 @@ void main() {
     expect(list.where((r) => r.hitIndex != null).length, 5);
   });
 
+  test('incremental groups reuse rows and update only new tree ancestors', () {
+    final first = hit('src/a.rs', 1);
+    final groups = MobileContentGroups([first, hit('tests/b.rs', 2)]);
+    final before = groups.rows(tree: true, isCollapsed: (_) => false);
+    final listBefore = groups.rows(tree: false, isCollapsed: (_) => false);
+    final oldRow = before.singleWhere((r) => r.hitIndex == 0);
+    final oldListRow = listBefore.singleWhere((r) => r.hitIndex == 0);
+    final deep = '${List.generate(30, (i) => 'd$i').join('/')}/leaf.rs';
+    groups.append([
+      hit('src/a.rs', 3),
+      hit('src/new/c.rs', 4),
+      hit(deep, 5),
+      hit('tests/b.rs', 6),
+    ]);
+    expect(groups.hitCount, 6);
+    expect(groups.fileCount, 4);
+    final after = groups.rows(tree: true, isCollapsed: (_) => false);
+    expect(after.singleWhere((r) => r.hitIndex == 0), same(oldRow));
+    expect(
+      after
+          .singleWhere((r) => r.key == mobileContentDirectoryKey('src'))
+          .matchCount,
+      3,
+    );
+    expect(
+      after
+          .singleWhere((r) => r.key == mobileContentDirectoryKey('tests'))
+          .matchCount,
+      2,
+    );
+    expect(
+      after.singleWhere((r) => r.path == deep && r.hitIndex == 4).depth,
+      MobileContentGroups.maxTreeDepth + 1,
+    );
+    expect(
+      after.where((r) => r.hitIndex != null).map((r) => r.hitIndex).toSet(),
+      {0, 1, 2, 3, 4, 5},
+    );
+    final listAfter = groups.rows(tree: false, isCollapsed: (_) => false);
+    expect(listAfter.singleWhere((r) => r.hitIndex == 0), same(oldListRow));
+    expect(listAfter.where((r) => r.hitIndex != null).map((r) => r.hitIndex), [
+      0,
+      2,
+      1,
+      5,
+      3,
+      4,
+    ]);
+    expect(
+      before
+          .singleWhere((r) => r.key == mobileContentDirectoryKey('src'))
+          .matchCount,
+      1,
+      reason: 'old projections are not mutated',
+    );
+    final collapsed = groups.rows(
+      tree: true,
+      isCollapsed: (key) => key == mobileContentDirectoryKey('src'),
+    );
+    expect(
+      collapsed.where((r) => r.hitIndex != null).map((r) => r.hitIndex).toSet(),
+      {1, 4, 5},
+    );
+    final expanded = groups.rows(tree: true, isCollapsed: (_) => false);
+    expect(expanded.singleWhere((r) => r.hitIndex == 0), same(oldRow));
+    groups.append([]);
+    expect(groups.hitCount, 6);
+  });
+
+  test('4000 paged hits are assigned once and existing match rows are reused', () {
+    const total = 4000;
+    const pageSize = 64;
+    final items = List.generate(total, (i) => hit('src/f${i % 200}.rs', i + 1));
+    final incremental = MobileContentGroups([]);
+    final rowIdentities = <int, MobileContentResultRow>{};
+    var allocated = 0;
+    var naiveAllocations = 0;
+    for (var start = 0; start < total; start += pageSize) {
+      final end = (start + pageSize).clamp(0, total);
+      incremental.append(items.getRange(start, end));
+      final rows = incremental.rows(tree: true, isCollapsed: (_) => false);
+      final actualHits = rows.where((r) => r.hitIndex != null);
+      naiveAllocations += end;
+      for (final row in actualHits) {
+        final previous = rowIdentities.putIfAbsent(row.hitIndex!, () {
+          allocated++;
+          return row;
+        });
+        if (!identical(row, previous)) {
+          fail('Existing match row was allocated again');
+        }
+      }
+      expect(incremental.hitCount, end);
+    }
+    final rebuilt = MobileContentGroups(items);
+    List<Object?> describe(MobileContentResultRow r) => [
+      r.key,
+      r.path,
+      r.depth,
+      r.matchCount,
+      r.hitIndex,
+      r.label,
+      r.collapsed,
+    ];
+    for (final tree in [false, true]) {
+      for (final collapsed in [false, true]) {
+        expect(
+          incremental
+              .rows(tree: tree, isCollapsed: (_) => collapsed)
+              .map(describe),
+          rebuilt.rows(tree: tree, isCollapsed: (_) => collapsed).map(describe),
+        );
+      }
+    }
+    expect(allocated, total);
+    expect(naiveAllocations, 128992);
+    debugPrint(
+      'Paged match-row allocations: rebuilt=$naiveAllocations incremental=$allocated',
+    );
+  });
+
   test('4000 results remain stable and fully collapsible', () {
     final groups = MobileContentGroups(
-      List.generate(
-        4000,
-        (i) => hit('src/f${i % 200}.rs', i + 1),
-      ),
+      List.generate(4000, (i) => hit('src/f${i % 200}.rs', i + 1)),
     );
     final rows = groups.rows(tree: false, isCollapsed: (_) => false);
     expect(rows.length, 4200);

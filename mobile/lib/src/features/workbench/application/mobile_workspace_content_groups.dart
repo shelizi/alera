@@ -35,6 +35,10 @@ class _FileGroup {
 
   final String path;
   final hits = <int>[];
+  // A file's path is split at most once, even when later pages add hits.
+  List<_DirectoryGroup>? ancestors;
+  final listRows = <MobileContentResultRow>[];
+  final treeRows = <MobileContentResultRow>[];
 }
 
 class _DirectoryGroup {
@@ -47,45 +51,71 @@ class _DirectoryGroup {
   int matchCount = 0;
 }
 
-/// Build once per received immutable result snapshot. Only the lightweight
-/// visible-row projection is rebuilt on collapse or Tree/List changes.
+/// Append-only group model owned by one search generation. Each received
+/// hit is assigned its immutable absolute index exactly once. Build the
+/// directory hierarchy lazily, then update only the new hits' ancestors.
 class MobileContentGroups {
   MobileContentGroups(List<MobileWorkspaceContentHit> items) {
-    for (var i = 0; i < items.length; i++) {
-      final path = items[i].relativePath;
-      _files.putIfAbsent(path, () => _FileGroup(path)).hits.add(i);
-    }
+    append(items);
   }
 
   final _files = <String, _FileGroup>{};
   _DirectoryGroup? _tree;
+  int _hitCount = 0;
 
   int get fileCount => _files.length;
+  int get hitCount => _hitCount;
+
+  void append(Iterable<MobileWorkspaceContentHit> items) {
+    for (final hit in items) {
+      final path = hit.relativePath;
+      final file = _files.putIfAbsent(path, () => _FileGroup(path));
+      final index = _hitCount++;
+      file.hits.add(index);
+      // Once created, the tree shares the file group and the original hit
+      // indexes. Do not walk all prior files when a page arrives in Tree mode.
+      final root = _tree;
+      if (root != null) {
+        final ancestors = file.ancestors ??= _attachFile(root, file);
+        for (final ancestor in ancestors) {
+          ancestor.matchCount++;
+        }
+      }
+    }
+  }
 
   // An unusually deep repository must not cause unbounded recursion or
   // indentation. Preserve the remaining relative path in the file label.
   static const maxTreeDepth = 12;
 
+  List<_DirectoryGroup> _attachFile(_DirectoryGroup root, _FileGroup file) {
+    final parts = file.path.split('/');
+    var node = root;
+    final ancestors = [root];
+    var prefix = '';
+    var i = 0;
+    while (i < parts.length - 1 && i < maxTreeDepth) {
+      final part = parts[i];
+      prefix = prefix.isEmpty ? part : '$prefix/$part';
+      final path = prefix;
+      node = node.directories.putIfAbsent(
+        part,
+        () => _DirectoryGroup(path, part),
+      );
+      ancestors.add(node);
+      i++;
+    }
+    node.files.add((file, parts.skip(i).join('/')));
+    return ancestors;
+  }
+
   _DirectoryGroup _buildTree() {
     final root = _DirectoryGroup('', '');
     for (final file in _files.values) {
-      final parts = file.path.split('/');
-      var node = root;
-      node.matchCount += file.hits.length;
-      var prefix = '';
-      var i = 0;
-      while (i < parts.length - 1 && i < maxTreeDepth) {
-        final part = parts[i];
-        prefix = prefix.isEmpty ? part : '$prefix/$part';
-        final path = prefix;
-        node = node.directories.putIfAbsent(
-          part,
-          () => _DirectoryGroup(path, part),
-        );
+      final ancestors = file.ancestors = _attachFile(root, file);
+      for (final node in ancestors) {
         node.matchCount += file.hits.length;
-        i++;
       }
-      node.files.add((file, parts.skip(i).join('/')));
     }
     return root;
   }
@@ -111,8 +141,13 @@ class MobileContentGroups {
         ),
       );
       if (collapsed) return;
-      for (final index in file.hits) {
-        rows.add(
+      // Match row data never changes for a given view. Reuse the allocated
+      // row objects; allocate only newly visible hits. The flat projection
+      // remains a fresh immutable list so Flutter can safely use old keys.
+      final cached = tree ? file.treeRows : file.listRows;
+      for (var i = cached.length; i < file.hits.length; i++) {
+        final index = file.hits[i];
+        cached.add(
           MobileContentResultRow(
             kind: MobileContentRowKind.match,
             key: mobileContentHitKey(index),
@@ -124,6 +159,7 @@ class MobileContentGroups {
           ),
         );
       }
+      rows.addAll(cached);
     }
 
     void appendDirectory(_DirectoryGroup node, int depth) {

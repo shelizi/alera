@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
@@ -59,8 +60,9 @@ class _WorkspaceContentSearchScreenState
   bool _collapsedByDefault = false;
   bool _nearEndScheduled = false;
   final _collapseOverrides = <String>{};
-  List<MobileWorkspaceContentHit>? _projectedItems;
   MobileContentGroups? _groups;
+  List<MobileWorkspaceContentHit> _hits = [];
+  late List<MobileWorkspaceContentHit> _hitView = UnmodifiableListView(_hits);
   List<MobileContentResultRow> _rows = const [];
   Map<String, int> _rowIndexes = const {};
 
@@ -72,17 +74,22 @@ class _WorkspaceContentSearchScreenState
     _rowIndexes = {for (var i = 0; i < _rows.length; i++) _rows[i].key: i};
   }
 
-  void _syncGroups(List<MobileWorkspaceContentHit>? items) {
-    if (identical(items, _projectedItems)) return;
-    _projectedItems = items;
-    _groups = items == null ? null : MobileContentGroups(items);
+  void _appendGroups(List<MobileWorkspaceContentHit> items) {
+    if (items.isEmpty) return;
+    // _hits and its view are replaced, never cleared, on a new generation.
+    // An earlier frame can still safely resolve its original hit indexes.
+    _hits.addAll(items);
+    (_groups ??= MobileContentGroups(const [])).append(items);
     _refreshRows();
   }
 
   void _resetGroups() {
     _collapsedByDefault = false;
     _collapseOverrides.clear();
-    _syncGroups(null);
+    _hits = [];
+    _hitView = UnmodifiableListView(_hits);
+    _groups = null;
+    _refreshRows();
   }
 
   void _toggleGroup(String key) => setState(() {
@@ -208,9 +215,8 @@ class _WorkspaceContentSearchScreenState
       final page = await client.nextWorkspaceContentCursor(session, _nextPage);
       if (!_current(generation) || !identical(_session, session)) return;
       final previous = _result;
-      final oldItems = previous?.items ?? const <MobileWorkspaceContentHit>[];
       final result = page.result;
-      if (page.totalMatches != oldItems.length + result.items.length ||
+      if (page.totalMatches != _hits.length + result.items.length ||
           result.scannedFiles < (previous?.scannedFiles ?? 0) ||
           result.skippedFiles < (previous?.skippedFiles ?? 0) ||
           result.omittedMatches < (previous?.omittedMatches ?? 0) ||
@@ -222,11 +228,9 @@ class _WorkspaceContentSearchScreenState
         throw const FormatException('Workspace search page is inconsistent');
       }
       setState(() {
+        _appendGroups(result.items);
         _result = MobileWorkspaceContentSearchResult(
-          // Progress-only pages must not copy or regroup previously loaded hits.
-          items: result.items.isEmpty
-              ? oldItems
-              : List.unmodifiable([...oldItems, ...result.items]),
+          items: _hitView,
           scannedFiles: result.scannedFiles,
           skippedFiles: result.skippedFiles,
           limited: result.limited,
@@ -235,7 +239,6 @@ class _WorkspaceContentSearchScreenState
           omittedMatches: result.omittedMatches,
           pathFilteredFiles: result.pathFilteredFiles,
         );
-        _syncGroups(_result!.items);
         _nextPage++;
       });
       if (page.done) {
@@ -293,7 +296,7 @@ class _WorkspaceContentSearchScreenState
         if (_current(generation)) {
           setState(() {
             _result = result;
-            _syncGroups(result.items);
+            _appendGroups(result.items);
           });
         }
       }
