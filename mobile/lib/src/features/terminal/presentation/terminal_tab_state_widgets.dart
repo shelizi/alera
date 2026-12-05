@@ -46,9 +46,13 @@ class const _DirectModeBanner() extends StatelessWidget {
           children: <Widget>[
             const Icon(Icons.bolt, size: AleraTokens.spaceLg),
             const SizedBox(width: AleraTokens.spaceSm),
-            Text(
-              'Keys go directly to the terminal',
-              style: Theme.of(context).textTheme.labelSmall,
+            Expanded(
+              child: Text(
+                'Keys go directly to the terminal',
+                style: Theme.of(context).textTheme.labelSmall,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
