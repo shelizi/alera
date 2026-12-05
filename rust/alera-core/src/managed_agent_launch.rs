@@ -18,6 +18,35 @@ pub struct ManagedAgentLaunch {
     pub arguments: Vec<String>,
 }
 
+impl ManagedAgentLaunch {
+    /// Apply standalone isolation to saved explicit v2 CLI snapshots.
+    pub fn ensure_opencode2_isolation(&mut self) {
+        let executable = self
+            .executable
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !matches!(
+            executable.as_str(),
+            "opencode2" | "opencode2.exe" | "opencode2.cmd" | "opencode2.bat"
+        ) {
+            return;
+        }
+        let end = self
+            .arguments
+            .iter()
+            .position(|arg| arg == "--")
+            .unwrap_or(self.arguments.len());
+        if !self.arguments[..end]
+            .iter()
+            .any(|arg| arg == "--standalone")
+        {
+            self.arguments.insert(0, "--standalone".to_owned());
+        }
+    }
+}
+
 fn push_model(
     descriptor: &AgentDescriptor,
     values: &Map<String, Value>,
@@ -130,6 +159,11 @@ fn build_managed_agent_launch_for_descriptor(
             arguments.push(profile.to_string());
             executable = launcher.executable.to_string();
         }
+    }
+    // V2 otherwise shares a background server across tabs and inherits the
+    // first tab's hook environment. Keep each explicit v2 TUI isolated.
+    if descriptor.id == "opencode2" {
+        arguments.push("--standalone".to_owned());
     }
     push_model(descriptor, values, &mut arguments)?;
     for rule in spec.rules {

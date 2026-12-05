@@ -420,6 +420,9 @@ impl ServerActor {
             mechanism(tab)?.or_else(|| descriptor.map(|item| item.startup_prompt.into()));
         let mut prompt_arguments = delivery.as_ref().zip(prompt.as_deref());
         let command = if let Some(mut launch) = managed_launch {
+            if descriptor.is_some_and(|item| item.id == "opencode2") {
+                launch.ensure_opencode2_isolation();
+            }
             isolate_managed_codex_launch(descriptor.map(|item| item.id), &mut launch);
             // Only declared Managed Agent Profiles receive a
             // per-launch MCP config. The Host has already minted this PTY's
