@@ -216,6 +216,8 @@ class TerminalSessionController extends _$TerminalSessionController {
       return TerminalTabSession(
         sessionId: sessionId,
         snapshot: session.attachment.snapshot,
+        replaySource: client,
+        created: session.attachment.created,
         running: session.attachment.running,
         snapshotCols: session.attachment.snapshotCols,
         snapshotRows: session.attachment.snapshotRows,
@@ -275,6 +277,8 @@ class TerminalSessionController extends _$TerminalSessionController {
     return TerminalTabSession(
       sessionId: sessionId,
       snapshot: session.attachment.snapshot,
+      replaySource: client,
+      created: session.attachment.created,
       running: session.attachment.running,
       snapshotCols: session.attachment.snapshotCols,
       snapshotRows: session.attachment.snapshotRows,

@@ -15,6 +15,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.da
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -39,6 +40,7 @@ class const TerminalTabView({
   required final String workspaceId,
   required final String tabId,
   final ValueChanged<int>? onSwipeTab,
+  final MobileTerminalReplayCache? replayCache,
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
 }) extends ConsumerStatefulWidget {
@@ -90,6 +92,8 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       AsyncData(value: final tabSession) => _TerminalSurface(
         key: _surfaceKey,
         session: tabSession,
+        tabId: widget.tabId,
+        replayCache: widget.replayCache,
         inputMode: inputMode,
         onInput: (data) => notifier.write(utf8.encode(data)),
         onViewportResize: notifier.resize,
@@ -255,6 +259,8 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 class const _TerminalSurface({
   super.key,
   required final TerminalTabSession session,
+  required final String tabId,
+  final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
@@ -280,6 +286,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   bool _outputEnded = false;
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
+  MobileTerminalReplayEntry? _replayCandidate;
+  int? _replayCacheGeneration;
+  bool _writingHistory = false;
 
   @override
   void initState() {
@@ -304,8 +313,21 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _outputEpoch++;
     unawaited(_outputSub?.cancel());
     _utf8Input = null;
+    final candidate = _replayCandidate;
+    final generation = _replayCacheGeneration;
+    final cache = widget.replayCache;
+    final retain =
+        candidate != null &&
+        generation != null &&
+        cache != null &&
+        !_outputEnded &&
+        _batcher?.pendingChars == 0 &&
+        _batcher?.debugRestoring == false;
     _batcher?.dispose();
-    _terminal.dispose();
+    if (!retain || !cache.put(widget.tabId, generation, candidate)) {
+      _terminal.dispose();
+    }
+    _replayCandidate = null;
     _restoreProgress.dispose();
     _controller.dispose();
     _scrollController.dispose();
@@ -318,11 +340,44 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     unawaited(_outputSub?.cancel());
     _outputSub = null;
     _outputEnded = false;
-    _replaceEmulator(notify: notify);
+    final snapshot = session.takeSnapshot();
+    final cache = widget.replayCache;
+    final source = session.replaySource;
+    final cols = session.snapshotCols;
+    final rows = session.snapshotRows;
+    final captured =
+        cache != null && source != null && cols != null && rows != null
+        ? MobileTerminalReplayCache.capture(snapshot)
+        : null;
+    final reused = cache?.take(
+      tabId: widget.tabId,
+      source: session.created ? null : source,
+      sessionId: session.sessionId,
+      cols: cols,
+      rows: rows,
+      snapshot: captured,
+    );
+    _replaceEmulator(notify: notify, retained: reused?.terminal);
+    _replayCacheGeneration = cache?.generation;
+    if (captured != null && source != null && cols != null && rows != null) {
+      _replayCandidate = MobileTerminalReplayEntry(
+        source: source,
+        sessionId: session.sessionId,
+        cols: cols,
+        rows: rows,
+        snapshot: captured,
+        terminal: _terminal,
+      );
+    }
+    final prefixBytes = reused?.snapshot.length ?? 0;
     _restoreSnapshot(
-      session.takeSnapshot(),
-      cols: session.snapshotCols,
-      rows: session.snapshotRows,
+      prefixBytes == 0
+          ? snapshot
+          : Uint8List.sublistView(captured!, prefixBytes),
+      // The reused parser is already at precisely this geometry. Avoid
+      // resetting margins or reflowing it before applying the suffix.
+      cols: reused == null ? cols : null,
+      rows: reused == null ? rows : null,
     );
     _outputSub = session.output.listen(
       (event) {
@@ -340,41 +395,56 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   /// Builds a fresh emulator rather than writing clear sequences into the old
   /// one, so alt-buffer, mouse reporting, and cursor modes reset too.
-  void _replaceEmulator({required bool notify}) {
+  void _replaceEmulator({required bool notify, Terminal? retained}) {
     final previous = _batcher == null ? null : _terminal;
     _batcher?.dispose();
     // A replacement snapshot is an independent byte stream. Never append an
     // incomplete UTF-8 prefix from the previous connection to its first byte.
     _utf8Input = null;
     _decodingSnapshot = false;
+    _replayCandidate = null;
+    _replayCacheGeneration = null;
+    _suppressedViewportSize = null;
     _controller.clearSelection();
-    final next = Terminal(
-      maxLines: mobileTerminalScrollbackLines,
-      preserveOrphanCombiningMarks: true,
-      allowITerm2ClipboardCapture: false,
-      allowKittyClipboard: false,
-      // Unset callbacks let TerminalView grant remote system clipboard access.
-      onClipboardStore: (_, _) {},
-      onClipboardQuery: (_) => null,
-      // A restored scrollback is a recording, not a live PTY request. Never
-      // answer terminal queries replayed from history into the running shell.
-      onOutput: (data) {
-        if (_batcher?.debugRestoring == true) return;
-        widget.onInput(data);
-      },
-      onResize: (width, height, _, _) => _handleViewportResize(width, height),
-      // This emulator is filled from restored history, and the program that
-      // wrote it keeps the cursor hidden for as long as it runs. Without this
-      // the resize down to the phone's width truncates every line of that
-      // history instead of reflowing it, on the assumption that whoever hid
-      // the cursor is about to redraw - which is true of the live screen and
-      // false of everything scrolled above it.
-      reflowWithHiddenCursor: true,
-    );
+    final next =
+        retained ??
+        Terminal(
+          maxLines: mobileTerminalScrollbackLines,
+          preserveOrphanCombiningMarks: true,
+          allowITerm2ClipboardCapture: false,
+          allowKittyClipboard: false,
+          // Unset callbacks let TerminalView grant remote system clipboard access.
+          onClipboardStore: (_, _) {},
+          onClipboardQuery: (_) => null,
+          // Bind callbacks below, for both fresh and retained emulators.
+          // This emulator is filled from restored history, and the program that
+          // wrote it keeps the cursor hidden for as long as it runs. Without this
+          // the resize down to the phone's width truncates every line of that
+          // history instead of reflowing it, on the assumption that whoever hid
+          // the cursor is about to redraw - which is true of the live screen and
+          // false of everything scrolled above it.
+          reflowWithHiddenCursor: true,
+        );
+    // A restored scrollback is a recording, not a live PTY request.
+    // A cached emulator has no old widget callbacks; rebind to this view.
+    next.onOutput = (data) {
+      if (_batcher?.debugRestoring == true) return;
+      _replayCandidate = null;
+      widget.onInput(data);
+    };
+    next.onResize = (width, height, _, _) =>
+        _handleViewportResize(width, height);
     // One write per frame. Writing every chunk straight through made a noisy
     // build parse and repaint many times inside a single frame.
     _batcher = TerminalOutputBatcher(
-      write: next.write,
+      write: (text) {
+        _writingHistory = _batcher?.debugRestoring == true;
+        try {
+          next.write(text);
+        } finally {
+          _writingHistory = false;
+        }
+      },
       onRestoreProgress: _handleRestoreProgress,
     );
     _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
@@ -387,7 +457,12 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         }
       }),
     );
-    previous?.dispose();
+    next.addListener(() {
+      // A local clear/write or another out-of-band emulator mutation is not
+      // part of the confirmed Host snapshot.
+      if (!_writingHistory) _replayCandidate = null;
+    });
+    if (!identical(previous, next)) previous?.dispose();
     if (notify) {
       setState(() => _terminal = next);
     } else {
@@ -396,6 +471,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _handleOutput(MobileTerminalOutputEvent event) {
+    // A live write may have been dropped by the bounded queue or parsed at
+    // another viewport. Do not claim it equals a fresh historical replay.
+    _replayCandidate = null;
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
       _restoreSnapshot(
@@ -459,6 +537,11 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _handleViewportResize(int width, int height) {
+    final candidate = _replayCandidate;
+    if (candidate != null &&
+        (width != candidate.cols || height != candidate.rows)) {
+      _replayCandidate = null;
+    }
     final suppressed = _suppressedViewportSize;
     _suppressedViewportSize = null;
     if (suppressed == (width, height)) {

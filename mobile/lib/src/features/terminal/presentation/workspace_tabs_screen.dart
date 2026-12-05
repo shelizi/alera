@@ -12,10 +12,12 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.d
 import 'package:alera_mobile/src/features/terminal/application/agent_presence_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/mobile_pending_agent_opens.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_new_tab_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -46,7 +48,8 @@ class const WorkspaceTabsScreen({
       _WorkspaceTabsScreenState();
 }
 
-class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
+class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
+    with WidgetsBindingObserver {
   static final Logger _logger = Logger('WorkspaceTabsScreen');
   String? _selectedTabId;
   String? _requiredInitialSessionId;
@@ -61,6 +64,17 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
       mounted && _scope == scope && _scopeEpoch == epoch;
   bool _pinning = false;
   final _drafts = <String, TextEditingValue>{};
+  MobileTerminalReplayCache _replayCache = MobileTerminalReplayCache();
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _replayCache.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didHaveMemoryPressure() => _replayCache.clear();
 
   void _select(WorkspaceTabSummary tab) {
     if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
@@ -94,6 +108,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedTabId = widget.initialTabId;
     _requiredInitialSessionId = widget.initialTerminalSessionId;
     _requiredInitialConversationId = widget.initialAgentConversationId;
@@ -112,6 +127,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
       _choosingTab = false;
       _pinning = false;
       _drafts.clear();
+      _replayCache.dispose();
+      _replayCache = MobileTerminalReplayCache();
     }
   }
 
@@ -563,10 +580,25 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   Widget build(BuildContext context) {
     final scope = _scope;
     final epoch = _scopeEpoch;
+    ref.listen(terminalClientProvider(widget.hostId), (previous, next) {
+      if (!_sameScope(scope, epoch)) return;
+      if (next is! AsyncData || !identical(previous?.value, next.value)) {
+        _replayCache.clear();
+      }
+    });
     final tabsProvider = tabsControllerProvider(
       widget.hostId,
       widget.workspace.id,
     );
+    ref.listen(tabsProvider, (previous, next) {
+      final before = previous?.value;
+      final after = next.value;
+      if (!_sameScope(scope, epoch) || before == null || after == null) return;
+      final currentIds = after.map((tab) => tab.id).toSet();
+      if (before.any((tab) => !currentIds.contains(tab.id))) {
+        _replayCache.clear();
+      }
+    });
     final tabs = ref.watch(tabsProvider);
     final selectedTab = tabs.value == null ? null : _selectedTab(tabs.value!);
     final ordered = tabs.value == null
@@ -723,6 +755,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
               workspaceId: tab.workspaceId,
               tabId: tab.id,
               onSwipeTab: onSwipe,
+              replayCache: _replayCache,
               initialDraft: _drafts[tab.id],
               onDraftChanged: (draft) {
                 if (!_sameScope(scope, epoch)) return;

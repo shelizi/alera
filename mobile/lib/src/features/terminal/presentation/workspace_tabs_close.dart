@@ -32,6 +32,7 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
       final closed = await tabsController.closeTab(tab);
       if (!closed) return;
       _drafts.remove(tab.id);
+      _replayCache.clear();
       if (mounted && _selectedTabId == tab.id) {
         setState(() {
           _selectedTabId = null;
