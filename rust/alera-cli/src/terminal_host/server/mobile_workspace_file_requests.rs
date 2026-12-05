@@ -32,6 +32,18 @@ mod mobile_workspace_git_sync;
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
+#[path = "mobile_workspace_content_search.rs"]
+mod mobile_workspace_content_search;
+#[path = "mobile_workspace_content_cursor.rs"]
+mod mobile_workspace_content_cursor;
+#[path = "mobile_workspace_content_index.rs"]
+mod mobile_workspace_content_index;
+
+pub(super) fn note_workspace_content_change(root: &Path, event: Option<&notify::Event>) {
+    mobile_workspace_content_index::note_change(root, event);
+}
+
+static MOBILE_CONTENT_SEARCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // Serialize mobile Git writes across devices, including linked worktrees.
 static MOBILE_GIT_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -55,6 +67,7 @@ impl ServerActor {
             Some(client_id),
             async move {
                 let result = handle_mobile_workspace_file_request(
+                    client_id,
                     runtime_store,
                     runtime_dir,
                     operation,
@@ -80,7 +93,7 @@ impl ServerActor {
         result: HostResult<Value>,
     ) {
         if !self.clients.contains_key(&client_id) {
-            cleanup_orphaned_workspace_file_result(operation, &result);
+            cleanup_orphaned_workspace_file_result(client_id, operation, &result);
             return;
         }
         let response = match &result {
@@ -88,7 +101,7 @@ impl ServerActor {
             Err(error) => error_response(request_id, error),
         };
         if !self.try_client_write(client_id, response) {
-            cleanup_orphaned_workspace_file_result(operation, &result);
+            cleanup_orphaned_workspace_file_result(client_id, operation, &result);
         }
     }
 
@@ -102,7 +115,20 @@ impl ServerActor {
     }
 }
 
+impl ServerActor {
+    pub(super) fn cancel_mobile_workspace_content(&self, client_id: u64, payload: &Value) -> HostResult<Value> {
+        self.require_auth(client_id)?;
+        let id = require_string_key(payload, "sessionId")?;
+        mobile_workspace_content_cursor::cancel(client_id, &id)
+    }
+
+    pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
+        mobile_workspace_content_cursor::disconnect(client_id);
+    }
+}
+
 async fn handle_mobile_workspace_file_request(
+    client_id: u64,
     runtime_store: RuntimeStore,
     runtime_dir: PathBuf,
     operation: MobileWorkspaceFileOperation,
@@ -139,6 +165,57 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::QuickOpenSearch => {
             search_mobile_workspace_quick_open(payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceContentSearch => {
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let query = payload.get("query").and_then(Value::as_str)
+                .ok_or_else(|| HostError::format("query must be a string"))?.to_owned();
+            let case_sensitive = match payload.get("caseSensitive") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(HostError::format("caseSensitive must be a boolean")),
+            };
+            let roots = known_workspace_paths(&runtime_store).await?;
+            let _gate = MOBILE_CONTENT_SEARCH_GATE.try_lock()
+                .map_err(|_| HostError::state("A workspace content search is already running; retry shortly"))?;
+            spawn_blocking_workspace("Workspace content search", move || {
+                let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+                let mut response = mobile_workspace_content_search::search(&root, &query, case_sensitive)?;
+                response["workspaceId"] = json!(workspace.id);
+                response["query"] = json!(query);
+                response["caseSensitive"] = json!(case_sensitive);
+                Ok(response)
+            }).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceContentStart => {
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let query = payload.get("query").and_then(Value::as_str)
+                .ok_or_else(|| HostError::format("query must be a string"))?.to_owned();
+            let case_sensitive = match payload.get("caseSensitive") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(HostError::format("caseSensitive must be a boolean")),
+            };
+            let roots = known_workspace_paths(&runtime_store).await?;
+            spawn_blocking_workspace("Workspace content cursor", move || {
+                let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+                mobile_workspace_content_cursor::start(
+                    client_id, workspace.id, workspace.path, root, &query, case_sensitive,
+                    Some(&runtime_dir),
+                )
+            }).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceContentNext => {
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let id = require_string_key(payload, "sessionId")?;
+            let page = payload.get("page").and_then(Value::as_u64)
+                .and_then(|page| u32::try_from(page).ok())
+                .ok_or_else(|| HostError::format("Invalid search page"))?;
+            let _gate = MOBILE_CONTENT_SEARCH_GATE.try_lock()
+                .map_err(|_| HostError::state("A workspace content search is already running; retry shortly"))?;
+            spawn_blocking_workspace("Workspace content page", move || {
+                mobile_workspace_content_cursor::next(client_id, &workspace.id, &workspace.path, &id, page)
+            }).await
         }
         MobileWorkspaceFileOperation::WorkspaceDirectoryList => {
             list_mobile_workspace_directory(&runtime_store, payload).await
@@ -208,9 +285,17 @@ async fn handle_mobile_workspace_file_request(
 }
 
 fn cleanup_orphaned_workspace_file_result(
+    client_id: u64,
     operation: MobileWorkspaceFileOperation,
     result: &HostResult<Value>,
 ) {
+    if matches!(operation, MobileWorkspaceFileOperation::WorkspaceContentStart |
+        MobileWorkspaceFileOperation::WorkspaceContentNext) {
+        if let Some(id) = result.as_ref().ok().and_then(|value| value.get("sessionId")).and_then(Value::as_str) {
+            let _ = mobile_workspace_content_cursor::cancel(client_id, id);
+        }
+        return;
+    }
     if operation != MobileWorkspaceFileOperation::QuickOpenStart {
         return;
     }

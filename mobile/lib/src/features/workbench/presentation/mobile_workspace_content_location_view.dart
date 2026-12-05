@@ -1,0 +1,207 @@
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_location.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_search.dart';
+import 'package:flutter/material.dart';
+
+/// Virtualized raw-file context, with the exact verified search hit selected.
+class MobileWorkspaceContentLocationView extends StatefulWidget {
+  const MobileWorkspaceContentLocationView({
+    super.key,
+    required this.preview,
+    required this.hit,
+    required this.openFile,
+    this.editSelection,
+  });
+
+  final MobileWorkspaceTextPreview preview;
+  final MobileWorkspaceContentHit hit;
+  final VoidCallback openFile;
+  final ValueChanged<TextSelection>? editSelection;
+
+  @override
+  State<MobileWorkspaceContentLocationView> createState() =>
+      _MobileWorkspaceContentLocationViewState();
+}
+
+class _MobileWorkspaceContentLocationViewState
+    extends State<MobileWorkspaceContentLocationView> {
+  late final _index = MobileWorkspaceLineIndex(widget.preview.text);
+  late final _selection = locateMobileWorkspaceContentHit(
+    widget.preview,
+    widget.hit,
+  );
+  ScrollController? _scroll;
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selection = _selection;
+    if (selection == null) {
+      return Center(
+        child: Padding(
+          padding: AleraTokens.contentPadding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'The search result no longer matches the current file. Search again or open the current file.',
+                textAlign: TextAlign.center,
+              ),
+              TextButton(
+                onPressed: widget.openFile,
+                child: const Text('Open current file'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final text = widget.preview.text;
+    final hit = widget.hit;
+    final colors = Theme.of(context).colorScheme;
+    final extent =
+        44.0 *
+        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 3.0);
+    _scroll ??= ScrollController(
+      initialScrollOffset:
+          (hit.line - 3).clamp(0, _index.starts.length - 1) * extent,
+    );
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(fontFamily: AleraTokens.monoFontFamily);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Line ${hit.line} · Column ${hit.column}',
+                  key: const ValueKey('located-content-position'),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Open full file',
+                onPressed: widget.openFile,
+                icon: const Icon(Icons.description_outlined),
+              ),
+              if (widget.editSelection != null)
+                IconButton(
+                  tooltip: 'Edit at match',
+                  onPressed: () => widget.editSelection!(selection),
+                  icon: const Icon(Icons.edit_outlined),
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView.builder(
+            controller: _scroll,
+            itemExtent: extent,
+            itemCount: _index.starts.length,
+            itemBuilder: (context, i) {
+              final lineStart = _index.starts[i];
+              var lineEnd = i + 1 < _index.starts.length
+                  ? _index.starts[i + 1] - 1
+                  : text.length;
+              if (lineEnd > lineStart && text.codeUnitAt(lineEnd - 1) == 13) {
+                lineEnd--;
+              }
+              final active = i + 1 == hit.line;
+              final spans = <TextSpan>[];
+              if (active) {
+                final excerpt = mobileWorkspaceTextExcerpt(
+                  text,
+                  MobileWorkspaceTextHit(
+                    start: selection.start,
+                    end: selection.end,
+                    lineStart: lineStart,
+                    lineEnd: lineEnd,
+                    lineNumber: hit.line,
+                  ),
+                  contextLength: 12,
+                );
+                spans.addAll([
+                  TextSpan(
+                    text:
+                        '${excerpt.leadingOmitted ? '…' : ''}${excerpt.before}',
+                  ),
+                  TextSpan(
+                    text: excerpt.matched,
+                    style: TextStyle(
+                      color: colors.onPrimaryContainer,
+                      backgroundColor: colors.primaryContainer,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  TextSpan(
+                    text:
+                        '${excerpt.after}${excerpt.trailingOmitted ? '…' : ''}',
+                  ),
+                ]);
+              } else {
+                var end = (lineStart + 192).clamp(lineStart, lineEnd);
+                if (end < lineEnd &&
+                    end > lineStart &&
+                    text.codeUnitAt(end - 1) >= 0xd800 &&
+                    text.codeUnitAt(end - 1) <= 0xdbff) {
+                  end--;
+                }
+                spans.add(
+                  TextSpan(
+                    text:
+                        '${text.substring(lineStart, end)}${end < lineEnd ? '…' : ''}',
+                  ),
+                );
+              }
+              return ColoredBox(
+                key: active
+                    ? const ValueKey('workspace-search-located-line')
+                    : null,
+                color: active
+                    ? colors.secondaryContainer.withValues(alpha: .5)
+                    : Colors.transparent,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 60,
+                        child: Text(
+                          '${i + 1}',
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          style: style?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(children: spans),
+                          style: style,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}

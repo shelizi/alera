@@ -416,6 +416,7 @@ impl ServerActor {
                     .await
             }
             "mobile.workspaceQuickOpen.stop" => self.stop_mobile_workspace_quick_open(payload),
+            "mobile.workspaceContent.cancel" => self.cancel_mobile_workspace_content(client_id, payload),
             "configure" => {
                 self.require_auth(client_id)?;
                 // Crash reporting is a live switch rather than a start-up flag:

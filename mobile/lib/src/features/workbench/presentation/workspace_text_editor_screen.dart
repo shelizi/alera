@@ -4,8 +4,16 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_editor_actions.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_smart_edit.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_outline.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_go_to_line_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_outline_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
@@ -19,6 +27,7 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
     required this.relativePath,
     required this.originalText,
     required this.originalSha256,
+    this.initialSelection,
   });
 
   final String hostId;
@@ -26,18 +35,34 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
   final String relativePath;
   final String originalText;
   final String originalSha256;
+  final TextSelection? initialSelection;
 
   @override
   ConsumerState<WorkspaceTextEditorScreen> createState() =>
       _WorkspaceTextEditorScreenState();
 }
 
+enum _EditorCommand {
+  undo,
+  redo,
+  indent,
+  outdent,
+  goToLine,
+  newLine,
+  comment,
+  outline,
+}
+
 class _WorkspaceTextEditorScreenState
     extends ConsumerState<WorkspaceTextEditorScreen> {
   static final Logger _logger = Logger('WorkspaceTextEditor');
-  late final TextEditingController _editor;
+  late final MobileWorkspaceSyntaxController _editor;
   late String _observedDraft;
   final _editorFocus = FocusNode();
+  final _searchFocus = FocusNode();
+  final _undo = UndoHistoryController();
+  final _codeField = GlobalKey<MobileWorkspaceCodeFieldState>();
+  bool _navigating = false;
   bool _findOpen = false;
   bool _saving = false;
   bool _discarding = false;
@@ -47,7 +72,24 @@ class _WorkspaceTextEditorScreenState
   @override
   void initState() {
     super.initState();
-    _editor = TextEditingController(text: widget.originalText);
+    _editor = MobileWorkspaceSyntaxController(
+      path: widget.relativePath,
+      text: widget.originalText,
+    );
+    final initial = widget.initialSelection;
+    _editor.selection =
+        initial != null &&
+            initial.isValid &&
+            initial.end <= widget.originalText.length
+        ? initial
+        : const TextSelection.collapsed(offset: 0);
+    if (initial != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _revealSelection();
+        WidgetsBinding.instance.scheduleFrame();
+      });
+    }
     _observedDraft = _editor.text;
     _editor.addListener(_draftChanged);
   }
@@ -59,8 +101,180 @@ class _WorkspaceTextEditorScreenState
 
   void _toggleFind() {
     if (_saving) return;
-    setState(() => _findOpen = !_findOpen);
-    if (!_findOpen) _editorFocus.requestFocus();
+    if (!_findOpen) {
+      _openFind();
+    } else {
+      setState(() => _findOpen = false);
+      _editorFocus.requestFocus();
+    }
+  }
+
+  void _openFind() {
+    if (_saving) return;
+    if (!_findOpen) setState(() => _findOpen = true);
+    _searchFocus.requestFocus();
+  }
+
+  void _revealSelection() => _codeField.currentState?.revealSelection();
+
+  bool get _canEdit =>
+      !_saving && !mobileWorkspaceEditorComposing(_editor.value);
+
+  void _smartEdit(TextEditingValue? Function(TextEditingValue) plan) {
+    if (!_canEdit) return;
+    try {
+      final changed = plan(_editor.value);
+      if (changed == null) return;
+      _editor.value = changed;
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } on FormatException catch (error) {
+      _showError(error.message);
+    }
+  }
+
+  void _newLine() => _smartEdit(newIndentedMobileWorkspaceLine);
+
+  void _toggleComment() => _smartEdit(
+    (value) => toggleMobileWorkspaceComment(value, path: widget.relativePath),
+  );
+
+  KeyEventResult _smartKey(FocusNode node, KeyEvent event) {
+    if (!_canEdit || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (event.logicalKey == LogicalKeyboardKey.enter &&
+        !keyboard.isControlPressed &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed) {
+      _newLine();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.slash &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        mobileWorkspaceCommentSyntax(widget.relativePath) != null) {
+      _toggleComment();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _openOutline() async {
+    final language = mobileWorkspaceOutlineLanguage(widget.relativePath);
+    if (language == null || !_canEdit || _navigating) return;
+    _navigating = true;
+    final snapshot = _editor.text;
+    try {
+      final symbol = await showModalBottomSheet<MobileOutlineSymbol>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => MobileWorkspaceOutlineSheet(
+          request: (text: snapshot, language: language),
+        ),
+      );
+      if (!mounted || symbol == null || !_canEdit) return;
+      if (_editor.text != snapshot ||
+          symbol.offset < 0 ||
+          symbol.offset + symbol.name.length > snapshot.length ||
+          snapshot.substring(
+                symbol.offset,
+                symbol.offset + symbol.name.length,
+              ) !=
+              symbol.name) {
+        _showError('The draft changed. Reopen the outline.');
+        return;
+      }
+      _editor.selection = TextSelection(
+        baseOffset: symbol.offset,
+        extentOffset: symbol.offset + symbol.name.length,
+      );
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } finally {
+      _navigating = false;
+    }
+  }
+
+  void _indent({required bool outdent}) {
+    if (!_canEdit) return;
+    try {
+      final changed = indentMobileWorkspaceDraft(
+        _editor.value,
+        outdent: outdent,
+      );
+      if (changed == null) return;
+      _editor.value = changed;
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } on FormatException catch (error) {
+      _showError(error.message);
+    }
+  }
+
+  void _undoEdit({required bool redo}) {
+    if (!_canEdit) return;
+    if (redo) {
+      _undo.redo();
+    } else {
+      _undo.undo();
+    }
+    _editorFocus.requestFocus();
+    _revealSelection();
+  }
+
+  Future<void> _goToLine() async {
+    if (!_canEdit || _navigating) return;
+    _navigating = true;
+    try {
+      final selection = _editor.selection;
+      final line = await showDialog<int>(
+        context: context,
+        builder: (_) => MobileWorkspaceGoToLineDialog(
+          lineCount: _editor.lineIndex.starts.length,
+          currentLine:
+              _editor.lineIndex.lineAt(
+                selection.isValid ? selection.extentOffset : 0,
+              ) +
+              1,
+        ),
+      );
+      if (line == null || !mounted || !_canEdit) return;
+      final offset = mobileWorkspaceLineOffset(_editor.lineIndex, line);
+      if (offset == null) {
+        _showError('The requested line no longer exists.');
+        return;
+      }
+      _editor.selection = TextSelection.collapsed(offset: offset);
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } finally {
+      _navigating = false;
+    }
+  }
+
+  void _editorCommand(_EditorCommand command) {
+    switch (command) {
+      case _EditorCommand.undo:
+        _undoEdit(redo: false);
+      case _EditorCommand.redo:
+        _undoEdit(redo: true);
+      case _EditorCommand.indent:
+        _indent(outdent: false);
+      case _EditorCommand.outdent:
+        _indent(outdent: true);
+      case _EditorCommand.goToLine:
+        _goToLine();
+      case _EditorCommand.newLine:
+        _newLine();
+      case _EditorCommand.comment:
+        _toggleComment();
+      case _EditorCommand.outline:
+        _openOutline();
+    }
   }
 
   @override
@@ -68,6 +282,8 @@ class _WorkspaceTextEditorScreenState
     _editor.removeListener(_draftChanged);
     _editor.dispose();
     _editorFocus.dispose();
+    _searchFocus.dispose();
+    _undo.dispose();
     super.dispose();
   }
 
@@ -169,6 +385,65 @@ class _WorkspaceTextEditorScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          ListenableBuilder(
+            listenable: Listenable.merge([_editor, _undo]),
+            builder: (context, _) => PopupMenuButton<_EditorCommand>(
+              tooltip: 'Editor actions',
+              enabled: _canEdit,
+              onSelected: _editorCommand,
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: _EditorCommand.undo,
+                  enabled: _undo.value.canUndo,
+                  child: const Text('Undo'),
+                ),
+                PopupMenuItem(
+                  value: _EditorCommand.redo,
+                  enabled: _undo.value.canRedo,
+                  child: const Text('Redo'),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: _EditorCommand.indent,
+                  child: Text('Indent'),
+                ),
+                const PopupMenuItem(
+                  value: _EditorCommand.outdent,
+                  child: Text('Outdent'),
+                ),
+                const PopupMenuItem(
+                  value: _EditorCommand.goToLine,
+                  child: Text('Go to line'),
+                ),
+                const PopupMenuItem(
+                  value: _EditorCommand.newLine,
+                  child: Text('New line with indent'),
+                ),
+                if (mobileWorkspaceCommentSyntax(widget.relativePath) != null)
+                  const PopupMenuItem(
+                    value: _EditorCommand.comment,
+                    child: Text('Toggle comment'),
+                  ),
+                if (mobileWorkspaceOutlineLanguage(widget.relativePath) != null)
+                  const PopupMenuItem(
+                    value: _EditorCommand.outline,
+                    child: Text('Local outline'),
+                  ),
+              ],
+            ),
+          ),
+          if (_editor.syntaxSupported)
+            IconButton(
+              tooltip: 'Syntax highlighting',
+              isSelected: _editor.highlightEnabled,
+              icon: const Icon(Icons.code),
+              onPressed: _saving
+                  ? null
+                  : () => setState(
+                      () =>
+                          _editor.highlightEnabled = !_editor.highlightEnabled,
+                    ),
+            ),
           IconButton(
             tooltip: 'Find and replace',
             isSelected: _findOpen,
@@ -214,29 +489,100 @@ class _WorkspaceTextEditorScreenState
                       child: MobileWorkspaceEditorFindBar(
                         editor: _editor,
                         editorFocus: _editorFocus,
+                        searchFocus: _searchFocus,
+                        revealSelection: _revealSelection,
                         enabled: !_saving,
                         onClose: _toggleFind,
                       ),
                     ),
                   ),
                 Expanded(
-                  child: TextField(
-                    key: const ValueKey('workspace-text-editor'),
-                    controller: _editor,
-                    focusNode: _editorFocus,
-                    expands: true,
-                    maxLines: null,
-                    minLines: null,
-                    readOnly: _saving,
-                    keyboardType: TextInputType.multiline,
-                    textAlignVertical: TextAlignVertical.top,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(fontFamily: AleraTokens.monoFontFamily),
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
+                  child: CallbackShortcuts(
+                    bindings: <ShortcutActivator, VoidCallback>{
+                      if (!_saving) ...{
+                        const SingleActivator(LogicalKeyboardKey.tab): () =>
+                            _indent(outdent: false),
+                        const SingleActivator(
+                          LogicalKeyboardKey.tab,
+                          shift: true,
+                        ): () =>
+                            _indent(outdent: true),
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyG,
+                          control: true,
+                        ): _goToLine,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyG,
+                          meta: true,
+                        ): _goToLine,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyF,
+                          control: true,
+                        ): _openFind,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyF,
+                          meta: true,
+                        ): _openFind,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyS,
+                          control: true,
+                        ): _save,
+                        const SingleActivator(
+                          LogicalKeyboardKey.keyS,
+                          meta: true,
+                        ): _save,
+                      },
+                    },
+                    child: Focus(
+                      canRequestFocus: false,
+                      onKeyEvent: _smartKey,
+                      child: MobileWorkspaceCodeField(
+                        key: _codeField,
+                        controller: _editor,
+                        focusNode: _editorFocus,
+                        undoController: _undo,
+                        readOnly: _saving,
+                      ),
                     ),
                   ),
                 ),
+                if (constraints.maxHeight > 180 &&
+                    (!_findOpen || constraints.maxHeight > 320))
+                  ListenableBuilder(
+                    listenable: _editor,
+                    builder: (context, _) {
+                      final index = _editor.lineIndex;
+                      final offset = _editor.selection.isValid
+                          ? _editor.selection.extentOffset
+                          : 0;
+                      final line = index.lineAt(offset);
+                      final syntax =
+                          _editor.highlightEnabled &&
+                              _editor.syntaxSupported &&
+                              !_editor.syntaxFits
+                          ? ' · Large text: plain'
+                          : '';
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Ln ${line + 1}, Col ${offset - index.starts[line] + 1} · ${index.starts.length} lines$syntax',
+                              key: const ValueKey('workspace-editor-position'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Insert indented newline',
+                            onPressed: _canEdit ? _newLine : null,
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.keyboard_return, size: 18),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
               ],
             ),
           ),

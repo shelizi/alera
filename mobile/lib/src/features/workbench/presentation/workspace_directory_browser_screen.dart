@@ -2,6 +2,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_create_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_trash_screen.dart';
@@ -59,13 +60,17 @@ class _WorkspaceDirectoryBrowserScreenState
     _load(reset: true);
   }
 
-  Future<void> _openFile(String relativePath) async {
+  Future<void> _openFile(
+    String relativePath, {
+    MobileWorkspaceContentHit? contentHit,
+  }) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => WorkspaceFileViewerScreen(
           hostId: widget.hostId,
           workspaceId: widget.workspaceId,
           relativePath: relativePath,
+          contentHit: contentHit,
         ),
       ),
     );
@@ -90,6 +95,33 @@ class _WorkspaceDirectoryBrowserScreenState
     } on Object catch (error, trace) {
       _logger.warning('Quick Open failed', error, trace);
       if (mounted) setState(() => _error = error.toString());
+    }
+  }
+
+  Future<void> _contentSearch() async {
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      if (!mounted || !client.supportsWorkspaceContentSearch) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => WorkspaceContentSearchScreen(
+            workspaceId: widget.workspaceId,
+            cursorClient: client.supportsWorkspaceContentCursor ? client : null,
+            search: (query, caseSensitive) => client.searchWorkspaceContent(
+              workspaceId: widget.workspaceId,
+              query: query,
+              caseSensitive: caseSensitive,
+            ),
+            openHit: (hit) => _openFile(hit.relativePath, contentHit: hit),
+            quickOpen: _quickOpen,
+          ),
+        ),
+      );
+    } on Object catch (error, trace) {
+      _logger.warning('Content search unavailable', error, trace);
+      if (mounted) setState(() => _error = 'Workspace search unavailable.');
     }
   }
 
@@ -154,6 +186,12 @@ class _WorkspaceDirectoryBrowserScreenState
 
   @override
   Widget build(BuildContext context) {
+    final canSearchContent =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceContentSearch ==
+        true;
     final canCreate =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -204,9 +242,15 @@ class _WorkspaceDirectoryBrowserScreenState
             ),
           IconButton(
             tooltip: 'Quick Open File',
-            icon: const Icon(Icons.search),
+            icon: const Icon(Icons.insert_drive_file_outlined),
             onPressed: _quickOpen,
           ),
+          if (canSearchContent)
+            IconButton(
+              tooltip: 'Search in workspace',
+              icon: const Icon(Icons.search),
+              onPressed: _contentSearch,
+            ),
           IconButton(
             tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
             icon: Icon(_showHidden ? Icons.visibility : Icons.visibility_off),

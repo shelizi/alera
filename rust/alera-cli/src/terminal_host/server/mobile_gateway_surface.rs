@@ -92,6 +92,8 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_PROMPT_FILE_UPLOAD_CAPABILITY,
     RUNTIME_HOST_MOBILE_PROMPT_ATTACHMENT_READ_CAPABILITY,
     RUNTIME_HOST_MOBILE_CODEX_WORKSPACE_FILES_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_SEARCH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_CURSOR_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
@@ -229,6 +231,7 @@ mod mobile_codex_file_surface_tests {
             "mobile.workspaceQuickOpen.start",
             "mobile.workspaceQuickOpen.search",
             "mobile.workspaceQuickOpen.stop",
+            "mobile.workspaceContent.search",
             "mobile.workspaceFile.read",
             "mobile.promptFile.start",
             "mobile.promptFile.chunk",
@@ -237,6 +240,20 @@ mod mobile_codex_file_surface_tests {
             "mobile.promptAttachment.read",
         ] {
             assert!(mobile_request_allowed(request), "{request}");
+        }
+    }
+
+    #[test]
+    fn mobile_content_search_advertises_read_only_route() {
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_SEARCH_CAPABILITY
+        ));
+        assert!(mobile_request_allowed("mobile.workspaceContent.search"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_CURSOR_CAPABILITY
+        ));
+        for route in ["mobile.workspaceContent.start", "mobile.workspaceContent.next", "mobile.workspaceContent.cancel"] {
+            assert!(mobile_request_allowed(route), "{route}");
         }
     }
 

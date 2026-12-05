@@ -222,6 +222,35 @@ pub(crate) struct FileStamp {
 }
 
 impl FileStamp {
+    /// Stable versioned bytes for disposable local content indexes. Includes
+    /// file identity, size and change time, not just the last-write timestamp.
+    pub(crate) fn cache_fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"alera-file-stamp-v1");
+        hash.update(self.len.to_le_bytes());
+        #[cfg(unix)]
+        {
+            hash.update(b"unix");
+            hash.update(self.identity.0.to_le_bytes());
+            hash.update(self.identity.1.to_le_bytes());
+            hash.update(self.identity.2.to_le_bytes());
+            hash.update(self.identity.3.to_le_bytes());
+            hash.update(self.identity.4.to_le_bytes());
+            hash.update(self.identity.5.to_le_bytes());
+        }
+        #[cfg(windows)]
+        {
+            hash.update(b"windows");
+            hash.update(self.identity.0.to_le_bytes());
+            hash.update(self.identity.1);
+            hash.update(self.identity.2.to_le_bytes());
+            hash.update(self.identity.3.to_le_bytes());
+            hash.update(self.identity.4.to_le_bytes());
+        }
+        hash.finalize().into()
+    }
+
     /// Stable identity only: the private SQLite index may change contents between searches.
     pub(crate) fn same_file_as(&self, other: &Self) -> bool {
         #[cfg(unix)]

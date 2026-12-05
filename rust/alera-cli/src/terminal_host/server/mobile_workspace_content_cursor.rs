@@ -1,0 +1,528 @@
+//! Connection-owned, pull-based content search. Each request advances only
+//! one bounded slice. A paused cursor has no worker or admission slot.
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{
+    Arc, Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
+
+use alera_core::workspace_files::{
+    DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, WorkspaceFileRoot,
+    is_protected_workspace_path, nested_git_worktree_paths,
+    open_workspace_text_snapshot_reader,
+};
+use regex::{Regex, RegexBuilder};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::agent_session_history_scan::HistoryFileStamp;
+use super::mobile_workspace_content_index::{ContentIndex, QueryFilter};
+
+const MAX_FILE_BYTES: u64 = 512 * 1024;
+const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_ENTRIES: usize = 30_000;
+const MAX_MATCHES: usize = 4_000;
+const MAX_RESULT_BYTES: usize = 8 * 1024 * 1024;
+const PAGE_MATCHES: usize = 64;
+const PAGE_RESULT_BYTES: usize = 128 * 1024;
+const PAGE_ENTRIES: usize = 256;
+const PAGE_BYTES: u64 = 8 * 1024 * 1024;
+const PAGE_TIME: Duration = Duration::from_millis(300);
+const IDLE_TTL: Duration = Duration::from_secs(180);
+const MAX_SESSIONS: usize = 8;
+
+struct FileCursor {
+    path: String,
+    text: String,
+    offset: usize,
+    line: usize,
+    column: usize,
+    hash: Option<String>,
+}
+
+impl FileCursor {
+    fn new(path: String, text: String) -> Self {
+        Self { path, text, offset: 0, line: 1, column: 1, hash: None }
+    }
+
+    fn next_match(&mut self, regex: &Regex) -> Option<Value> {
+        let text = self.text.as_str();
+        let hit = regex.find_at(text, self.offset)?;
+        let gap = &text[self.offset..hit.start()];
+        let newlines = gap.bytes().filter(|byte| *byte == b'\n').count();
+        if newlines > 0 {
+            self.line += newlines;
+            self.column = 1 + gap.rsplit('\n').next()?.encode_utf16().count();
+        } else {
+            self.column += gap.encode_utf16().count();
+        }
+        let matched = hit.as_str();
+        let before = text[..hit.start()].chars().rev()
+            .take_while(|ch| *ch != '\n').take(48).collect::<Vec<_>>()
+            .into_iter().rev().collect::<String>();
+        let mut after = String::new();
+        let mut tail = text[hit.end()..].chars().peekable();
+        for _ in 0..48 {
+            let Some(ch) = tail.next() else { break };
+            if ch == '\n' || (ch == '\r' && tail.peek() == Some(&'\n')) {
+                break;
+            }
+            after.push(ch);
+        }
+        let sha = self.hash.get_or_insert_with(|| hex::encode(Sha256::digest(text.as_bytes())));
+        let item = json!({
+            "relativePath": self.path, "line": self.line, "column": self.column,
+            "matched": matched, "before": before, "after": after, "textSha256": sha,
+        });
+        self.offset = hit.end();
+        self.column += matched.encode_utf16().count();
+        Some(item)
+    }
+}
+
+struct Scan {
+    root: WorkspaceFileRoot,
+    walker: ignore::Walk,
+    regex: Regex,
+    filter: QueryFilter,
+    index: Option<ContentIndex>,
+    file: Option<FileCursor>,
+    pending: Option<Value>,
+    visited: usize,
+    scanned: usize,
+    skipped: usize,
+    bytes: u64,
+    read_bytes: u64,
+    index_skipped: usize,
+    matches: usize,
+    result_bytes: usize,
+    done: bool,
+    limited: bool,
+}
+
+impl Scan {
+    fn new(root: WorkspaceFileRoot, query: &str, case_sensitive: bool) -> HostResult<Self> {
+        if query.is_empty() || query.encode_utf16().count() > 256
+            || query.contains(['\r', '\n', '\0'])
+        {
+            return Err(HostError::format("Search requires 1–256 UTF-16 units on one line"));
+        }
+        let regex = RegexBuilder::new(&regex::escape(query))
+            .case_insensitive(!case_sensitive)
+            .build().map_err(|_| HostError::format("Invalid search text"))?;
+        let base = root.canonical_path();
+        let worktrees = nested_git_worktree_paths(base);
+        let mut builder = ignore::WalkBuilder::new(base);
+        builder.follow_links(false).hidden(false).git_ignore(true)
+            .git_global(false).git_exclude(true).require_git(false)
+            .filter_entry(move |entry| {
+                let path = entry.path();
+                if entry.depth() == 0 { return true; }
+                if is_protected_workspace_path(path) || worktrees.contains(path) {
+                    return false;
+                }
+                !entry.file_type().is_some_and(|kind| {
+                    kind.is_symlink() || (kind.is_dir() &&
+                        path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+                            DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES.iter()
+                                .any(|excluded| name.eq_ignore_ascii_case(excluded))
+                        }))
+                })
+            });
+        let walker = builder.build();
+        Ok(Self { root, walker, regex, filter: QueryFilter::new(query, case_sensitive),
+            index: None, file: None, pending: None, visited: 0,
+            scanned: 0, skipped: 0, bytes: 0, read_bytes: 0, index_skipped: 0,
+            matches: 0, result_bytes: 0,
+            done: false, limited: false })
+    }
+
+    fn enable_index(&mut self, runtime_dir: &Path, workspace_id: &str) {
+        self.index = ContentIndex::open(runtime_dir, workspace_id, self.root.canonical_path());
+    }
+
+    fn limit(&mut self) {
+        self.done = true;
+        self.limited = true;
+        self.file = None;
+        self.pending = None;
+    }
+
+    fn page(&mut self, cancelled: &AtomicBool) -> HostResult<Value> {
+        let start = Instant::now();
+        let initial_entries = self.visited;
+        let initial_bytes = self.bytes;
+        let mut items = Vec::new();
+        let mut page_bytes = 0;
+        let mut progressed = false;
+        while !self.done {
+            if cancelled.load(Ordering::Acquire) {
+                return Err(HostError::state("Workspace search cancelled"));
+            }
+            if progressed && (items.len() >= PAGE_MATCHES
+                || self.visited - initial_entries >= PAGE_ENTRIES
+                || self.bytes - initial_bytes >= PAGE_BYTES
+                || start.elapsed() >= PAGE_TIME)
+            {
+                break;
+            }
+            progressed = true;
+            let hit = self.pending.take().or_else(|| {
+                self.file.as_mut().and_then(|file| file.next_match(&self.regex))
+            });
+            if let Some(hit) = hit {
+                let size = hit.to_string().len() + 1;
+                if self.matches >= MAX_MATCHES || self.result_bytes + size > MAX_RESULT_BYTES {
+                    self.limit();
+                    break;
+                }
+                if !items.is_empty() && page_bytes + size > PAGE_RESULT_BYTES {
+                    self.pending = Some(hit);
+                    break;
+                }
+                page_bytes += size;
+                self.matches += 1;
+                self.result_bytes += size;
+                items.push(hit);
+                continue;
+            }
+            self.file = None;
+            if self.visited >= MAX_ENTRIES {
+                self.limit();
+                break;
+            }
+            let Some(entry) = self.walker.next() else {
+                self.done = true;
+                break;
+            };
+            self.visited += 1;
+            let Ok(entry) = entry else { self.skipped += 1; continue; };
+            if !entry.file_type().is_some_and(|kind| kind.is_file()) { continue; }
+            let Some(relative) = entry.path().strip_prefix(self.root.canonical_path())
+                .ok().and_then(Path::to_str) else { self.skipped += 1; continue; };
+            #[cfg(windows)]
+            let relative = relative.replace('\\', "/");
+            #[cfg(not(windows))]
+            let relative = relative.to_owned();
+            if relative.len() > 4096 || relative.contains(['\\', ':']) {
+                self.skipped += 1;
+                continue;
+            }
+            let Ok(metadata) = entry.metadata() else { self.skipped += 1; continue; };
+            let size = metadata.len();
+            if size > MAX_FILE_BYTES {
+                self.skipped += 1;
+                continue;
+            }
+            if self.bytes + size > MAX_SCAN_BYTES {
+                self.limit();
+                break;
+            }
+            self.bytes += size;
+            let Ok(Some(mut reader)) = open_workspace_text_snapshot_reader(
+                &self.root, &relative, MAX_FILE_BYTES
+            ) else { self.skipped += 1; continue; };
+            if reader.size_bytes() != size {
+                self.skipped += 1;
+                continue;
+            }
+            let stamp = self.index.as_ref().and_then(|_| HistoryFileStamp::read(reader.file()));
+            if let (Some(index), Some(stamp)) = (&mut self.index, &stamp) {
+                if index.excludes(&relative, stamp, &self.filter) {
+                    self.scanned += 1;
+                    self.index_skipped += 1;
+                    continue;
+                }
+            }
+            self.read_bytes += size;
+            let Ok(Some(mut text)) = reader.read_text() else { self.skipped += 1; continue; };
+            if text.len() as u64 != size {
+                self.skipped += 1;
+                continue;
+            }
+            if let (Some(index), Some(stamp)) = (&mut self.index, stamp) {
+                if HistoryFileStamp::read(reader.file()).as_ref() == Some(&stamp) {
+                    index.remember(&relative, &stamp, &text);
+                }
+            }
+            if text.starts_with('\u{feff}') { text.drain(..3); }
+            self.scanned += 1;
+            self.file = Some(FileCursor::new(relative, text));
+        }
+        if cancelled.load(Ordering::Acquire) {
+            return Err(HostError::state("Workspace search cancelled"));
+        }
+        if let Some(index) = &mut self.index {
+            index.flush();
+        }
+        if cancelled.load(Ordering::Acquire) {
+            return Err(HostError::state("Workspace search cancelled"));
+        }
+        Ok(json!({
+            "items": items, "scannedFiles": self.scanned,
+            "skippedFiles": self.skipped, "limited": self.limited,
+            "done": self.done, "totalMatches": self.matches,
+            "readBytes": self.read_bytes, "indexSkippedFiles": self.index_skipped,
+        }))
+    }
+}
+
+struct Session {
+    owner: u64,
+    workspace_id: String,
+    workspace_path: String,
+    cancel: Arc<AtomicBool>,
+    scan: Option<Scan>,
+    // One-page replay makes a transport retry safe, without retaining all hits.
+    next_page: u32,
+    last: Option<Value>,
+    last_accessed: Instant,
+}
+
+type Registry = HashMap<String, Session>;
+static SESSIONS: OnceLock<Mutex<Registry>> = OnceLock::new();
+
+fn registry() -> HostResult<std::sync::MutexGuard<'static, Registry>> {
+    SESSIONS.get_or_init(|| Mutex::new(HashMap::new())).lock()
+        .map_err(|_| HostError::state("Workspace search registry unavailable"))
+}
+
+fn prune(sessions: &mut Registry) {
+    sessions.retain(|_, session| {
+        if session.last_accessed.elapsed() >= IDLE_TTL {
+            session.cancel.store(true, Ordering::Release);
+            false
+        } else { true }
+    });
+}
+
+pub(super) fn start(
+    owner: u64, workspace_id: String, workspace_path: String,
+    root: WorkspaceFileRoot, query: &str, case_sensitive: bool,
+    runtime_dir: Option<&Path>,
+) -> HostResult<Value> {
+    let mut scan = Scan::new(root, query, case_sensitive)?;
+    if let Some(runtime_dir) = runtime_dir {
+        scan.enable_index(runtime_dir, &workspace_id);
+    }
+    let mut sessions = registry()?;
+    prune(&mut sessions);
+    if sessions.len() >= MAX_SESSIONS || sessions.values().any(|s| s.owner == owner) {
+        return Err(HostError::state("Close an existing workspace search before starting another"));
+    }
+    let id = Uuid::new_v4().to_string();
+    sessions.insert(id.clone(), Session {
+        owner, workspace_id: workspace_id.clone(), workspace_path,
+        cancel: Arc::new(AtomicBool::new(false)), scan: Some(scan),
+        next_page: 0, last: None, last_accessed: Instant::now(),
+    });
+    Ok(json!({"sessionId": id, "workspaceId": workspace_id,
+        "query": query, "caseSensitive": case_sensitive}))
+}
+
+pub(super) fn next(
+    owner: u64, workspace_id: &str, workspace_path: &str, id: &str, page: u32,
+) -> HostResult<Value> {
+    // Never hold the registry lock across disk IO or a regex scan.
+    let (mut scan, cancel) = {
+        let mut sessions = registry()?;
+        prune(&mut sessions);
+        let session = sessions.get_mut(id)
+            .filter(|s| s.owner == owner && s.workspace_id == workspace_id
+                && s.workspace_path == workspace_path)
+            .ok_or_else(|| HostError::state("Workspace search session expired or unavailable"))?;
+        session.last_accessed = Instant::now();
+        if page.checked_add(1) == Some(session.next_page) {
+            return session.last.clone()
+                .ok_or_else(|| HostError::state("Search page unavailable"));
+        }
+        if page != session.next_page {
+            return Err(HostError::state("Unexpected workspace search page"));
+        }
+        let scan = session.scan.take()
+            .ok_or_else(|| HostError::state("Workspace search page busy or complete"))?;
+        (scan, Arc::clone(&session.cancel))
+    };
+    let result = scan.page(&cancel);
+    let mut sessions = registry()?;
+    let session = sessions.get_mut(id)
+        .filter(|s| s.owner == owner && Arc::ptr_eq(&s.cancel, &cancel))
+        .ok_or_else(|| HostError::state("Workspace search cancelled"))?;
+    let mut response = match result {
+        Ok(value) => value,
+        Err(error) => {
+            sessions.remove(id);
+            return Err(error);
+        }
+    };
+    response["sessionId"] = json!(id);
+    response["workspaceId"] = json!(workspace_id);
+    response["page"] = json!(page);
+    session.next_page += 1;
+    session.last_accessed = Instant::now();
+    if !scan.done { session.scan = Some(scan); }
+    session.last = Some(response.clone());
+    Ok(response)
+}
+
+pub(super) fn cancel(owner: u64, id: &str) -> HostResult<Value> {
+    let mut sessions = registry()?;
+    if let Some(session) = sessions.get(id) {
+        if session.owner != owner {
+            return Err(HostError::state("Workspace search session unavailable"));
+        }
+        session.cancel.store(true, Ordering::Release);
+        sessions.remove(id);
+    }
+    Ok(json!({"sessionId": id, "cancelled": true}))
+}
+
+pub(super) fn disconnect(owner: u64) {
+    if let Ok(mut sessions) = registry() {
+        sessions.retain(|_, session| {
+            if session.owner == owner {
+                session.cancel.store(true, Ordering::Release);
+                false
+            } else { true }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_core::workspace_files::open_workspace_file_root;
+    use std::fs;
+
+    /// Compare every emitted hit against the original full scan, not just
+    /// counts. Reopen SQLite between queries to exercise actual persistence.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn content_cursor_persistent_index_reduces_reads_and_revalidates_changes() {
+        let workspace = tempfile::tempdir().unwrap();
+        let runtime = tempfile::tempdir().unwrap();
+        let root_path = workspace.path().to_owned();
+        let runtime_path = runtime.path().to_owned();
+        let root = open_workspace_file_root(root_path.to_str().unwrap()).unwrap();
+        let filler = "ordinary alphabet and punctuation\n".repeat(128);
+        for i in 0..96 {
+            fs::write(root_path.join(format!("file-{i:03}.txt")), &filler).unwrap();
+        }
+        fs::write(root_path.join("hit.txt"), "start\r\nneedle UNIQUE_MARKER\n").unwrap();
+        fs::write(root_path.join("unicode.txt"), "😀 UNIQUE_MARKER 中文\n").unwrap();
+        let report = tokio::task::spawn_blocking(move || {
+            fn scan(root: &Path, runtime: Option<&Path>, query: &str, case: bool) -> (Vec<Value>, Value, Duration) {
+                let started = Instant::now();
+                let root = open_workspace_file_root(root.to_str().unwrap()).unwrap();
+                let mut scan = Scan::new(root, query, case).unwrap();
+                if let Some(runtime) = runtime {
+                    scan.enable_index(runtime, "test-workspace");
+                    assert!(scan.index.is_some(), "index must be enabled");
+                }
+                let mut items = Vec::new();
+                let cancelled = AtomicBool::new(false);
+                for _ in 0..1000 {
+                    let page = scan.page(&cancelled).unwrap();
+                    items.extend(page["items"].as_array().unwrap().iter().cloned());
+                    if page["done"] == true {
+                        assert_eq!(page["limited"], false);
+                        items.sort_by_key(Value::to_string);
+                        return (items, page, started.elapsed());
+                    }
+                }
+                panic!("search did not finish");
+            }
+            let (baseline, baseline_stats, baseline_time) = scan(&root_path, None, "unique_marker", false);
+            let (cold, cold_stats, cold_time) = scan(&root_path, Some(&runtime_path), "unique_marker", false);
+            let (warm, warm_stats, warm_time) = scan(&root_path, Some(&runtime_path), "unique_marker", false);
+            assert_eq!(baseline.len(), 2);
+            assert_eq!(cold, baseline);
+            assert_eq!(warm, baseline);
+            assert_eq!(cold_stats["readBytes"], baseline_stats["readBytes"]);
+            assert_eq!(warm_stats["indexSkippedFiles"], 96);
+            assert!(warm_stats["readBytes"].as_u64().unwrap() < cold_stats["readBytes"].as_u64().unwrap() / 10);
+            println!("content index baseline: bytes={}, elapsed={:?}; cold: bytes={}, elapsed={:?}; warm: bytes={}, skipped={}, elapsed={:?}",
+                baseline_stats["readBytes"], baseline_time, cold_stats["readBytes"], cold_time,
+                warm_stats["readBytes"], warm_stats["indexSkippedFiles"], warm_time);
+            // Same-length rewrite: the change-time stamp must invalidate the
+            // old negative even if the file remains the same size.
+            let mut changed = filler.clone();
+            changed.replace_range(..13, "UNIQUE_MARKER");
+            assert_eq!(changed.len(), filler.len());
+            fs::write(root_path.join("file-000.txt"), changed).unwrap();
+            fs::rename(root_path.join("hit.txt"), root_path.join("renamed.txt")).unwrap();
+            fs::remove_file(root_path.join("file-001.txt")).unwrap();
+            fs::write(root_path.join(".gitignore"), "unicode.txt\n").unwrap();
+            let (expected, _, _) = scan(&root_path, None, "unique_marker", false);
+            let (actual, stats, _) = scan(&root_path, Some(&runtime_path), "unique_marker", false);
+            assert_eq!(actual, expected);
+            assert_eq!(actual.len(), 2);
+            assert!(actual.iter().any(|hit| hit["relativePath"] == "file-000.txt"));
+            assert!(actual.iter().any(|hit| hit["relativePath"] == "renamed.txt"));
+            assert!(stats["indexSkippedFiles"].as_u64().unwrap() >= 90);
+            // Unicode simple case folding and short queries must retain the
+            // exact regex semantics, even when the filter cannot help.
+            fs::write(root_path.join("fold.txt"), "Kelvin ſignal").unwrap();
+            for (query, case) in [("kelvin", false), ("si", false), ("UNIQUE_MARKER", true)] {
+                let (expected, _, _) = scan(&root_path, None, query, case);
+                let (actual, _, _) = scan(&root_path, Some(&runtime_path), query, case);
+                assert_eq!(actual, expected, "query: {query}");
+            }
+            drop(root);
+        }).await;
+        report.unwrap();
+    }
+
+    #[test]
+    fn content_cursor_pages_replay_exact_dense_file_and_owner_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let root_path = dir.path().to_string_lossy().to_string();
+        fs::write(dir.path().join("dense.txt"), "😀needle needle\r\n".repeat(100)).unwrap();
+        let root = open_workspace_file_root(&root_path).unwrap();
+        let id = start(101, "workspace".into(), root_path.clone(), root, "needle", true, None)
+            .unwrap()["sessionId"].as_str().unwrap().to_owned();
+        assert!(next(102, "workspace", &root_path, &id, 0).is_err());
+        assert!(next(101, "other", &root_path, &id, 0).is_err());
+        assert!(cancel(102, &id).is_err());
+        assert!(next(101, "workspace", &root_path, &id, 1).is_err());
+        let mut items = Vec::new();
+        for page in 0..20 {
+            let result = next(101, "workspace", &root_path, &id, page).unwrap();
+            assert_eq!(result, next(101, "workspace", &root_path, &id, page).unwrap());
+            let rows = result["items"].as_array().unwrap();
+            assert!(rows.len() <= PAGE_MATCHES);
+            items.extend(rows.iter().cloned());
+            if result["done"] == true { break; }
+        }
+        assert_eq!(items.len(), 200);
+        for (i, hit) in items.iter().enumerate() {
+            assert_eq!(hit["line"], i / 2 + 1);
+            assert_eq!(hit["column"], if i % 2 == 0 { 3 } else { 10 });
+        }
+        assert_eq!(cancel(101, &id).unwrap()["cancelled"], true);
+        assert!(next(101, "workspace", &root_path, &id, 0).is_err());
+    }
+
+    #[test]
+    fn content_cursor_cancel_and_disconnect_release_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_string_lossy().to_string();
+        fs::write(dir.path().join("sample.txt"), "match").unwrap();
+        let root = open_workspace_file_root(&path).unwrap();
+        let mut scan = Scan::new(root, "match", true).unwrap();
+        let cancelled = AtomicBool::new(true);
+        assert!(scan.page(&cancelled).is_err());
+        assert_eq!(scan.visited, 0);
+        let root = open_workspace_file_root(&path).unwrap();
+        let id = start(201, "workspace".into(), path.clone(), root, "match", true, None)
+            .unwrap()["sessionId"].as_str().unwrap().to_owned();
+        disconnect(201);
+        assert!(next(201, "workspace", &path, &id, 0).is_err());
+        let root = open_workspace_file_root(&path).unwrap();
+        assert!(start(201, "workspace".into(), path, root, "match", true, None).is_ok());
+        disconnect(201);
+    }
+}

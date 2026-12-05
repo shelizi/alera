@@ -213,6 +213,91 @@ pub fn read_workspace_file_range_from_root(
     })
 }
 
+/// A bounded regular text candidate opened through the pinned no-follow root.
+/// The same handle can be stamped before and after reading for cache validation.
+pub struct WorkspaceTextSnapshotReader {
+    file: fs::File,
+    before: fs::Metadata,
+    relative_path: String,
+    max_bytes: u64,
+}
+
+impl WorkspaceTextSnapshotReader {
+    pub fn file(&self) -> &fs::File {
+        &self.file
+    }
+
+    pub fn size_bytes(&self) -> u64 {
+        self.before.len()
+    }
+
+    /// Read this candidate once. Binary/non-UTF-8 content returns None.
+    pub fn read_text(&mut self) -> Result<Option<String>, WorkspaceFileError> {
+        self.file.seek(SeekFrom::Start(0))
+            .map_err(|error| WorkspaceFileError::from_io(error, &self.relative_path))?;
+        let mut bytes = Vec::with_capacity(self.before.len() as usize);
+        (&mut self.file).take(self.max_bytes + 1).read_to_end(&mut bytes)
+            .map_err(|error| WorkspaceFileError::from_io(error, &self.relative_path))?;
+        let after = self.file.metadata()
+            .map_err(|error| WorkspaceFileError::from_io(error, &self.relative_path))?;
+        if bytes.len() as u64 != self.before.len()
+            || after.len() != self.before.len()
+            || after.modified().ok() != self.before.modified().ok()
+        {
+            return Err(WorkspaceFileError::new(
+                WorkspaceFileErrorKind::Conflict,
+                "Workspace file changed during text snapshot",
+            ));
+        }
+        if bytes.contains(&0) {
+            return Ok(None);
+        }
+        Ok(String::from_utf8(bytes).ok())
+    }
+}
+
+/// Open a complete bounded UTF-8 candidate without following path symlinks.
+/// None means the known preview MIME is binary.
+pub fn open_workspace_text_snapshot_reader(
+    root: &WorkspaceFileRoot,
+    relative_path: &str,
+    max_bytes: u64,
+) -> Result<Option<WorkspaceTextSnapshotReader>, WorkspaceFileError> {
+    if max_bytes == 0 || max_bytes > 512 * 1024 {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::InvalidPath,
+            "Invalid workspace text snapshot limit",
+        ));
+    }
+    let (file, relative) = open_workspace_file_without_symlinks(root, relative_path)?;
+    let before = file.metadata()
+        .map_err(|error| WorkspaceFileError::from_io(error, relative_path))?;
+    if !before.is_file() || before.len() > max_bytes {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::Unsupported,
+            "Workspace text snapshot is not a bounded regular file",
+        ));
+    }
+    if path_has_binary_preview_mime(&relative) {
+        return Ok(None);
+    }
+    Ok(Some(WorkspaceTextSnapshotReader {
+        file, before, relative_path: relative_path.to_owned(), max_bytes,
+    }))
+}
+
+/// Read a complete bounded UTF-8 snapshot through one no-follow file handle.
+pub fn read_workspace_text_snapshot_from_root(
+    root: &WorkspaceFileRoot,
+    relative_path: &str,
+    max_bytes: u64,
+) -> Result<Option<String>, WorkspaceFileError> {
+    match open_workspace_text_snapshot_reader(root, relative_path, max_bytes)? {
+        Some(mut reader) => reader.read_text(),
+        None => Ok(None),
+    }
+}
+
 /// List one bounded page from a workspace directory without following any
 /// symlink on the way to the target. Protected VCS metadata is never exposed.
 pub fn list_workspace_directory_from_root(

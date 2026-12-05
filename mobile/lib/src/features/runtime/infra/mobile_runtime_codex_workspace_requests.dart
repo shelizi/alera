@@ -9,7 +9,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashClient,
         MobileWorkspaceGitStashPreviewClient,
         MobileWorkspaceGitStashManageClient,
-        MobileWorkspaceGitDiscardClient {
+        MobileWorkspaceGitDiscardClient,
+        MobileWorkspaceContentSearchClient,
+        MobileWorkspaceContentCursorClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -26,6 +28,119 @@ mixin MobileRuntimeCodexWorkspaceRequests
 
   bool get supportsCodexWorkspaceFiles =>
       runtimeCapabilities.contains(mobileCodexWorkspaceFilesCapability);
+
+  @override
+  bool get supportsWorkspaceContentSearch =>
+      supportsCodexWorkspaceFiles &&
+      runtimeCapabilities.contains(mobileWorkspaceContentSearchCapability);
+
+  @override
+  bool get supportsWorkspaceContentCursor =>
+      supportsWorkspaceContentSearch &&
+      runtimeCapabilities.contains(mobileWorkspaceContentCursorCapability);
+
+  void _requireContentCursor() {
+    if (!supportsWorkspaceContentCursor) {
+      throw UnsupportedError(
+        'Update the paired runtime for paged content search.',
+      );
+    }
+  }
+
+  @override
+  Future<MobileWorkspaceContentCursorSession> startWorkspaceContentCursor({
+    required String workspaceId,
+    required String query,
+    bool caseSensitive = false,
+  }) async {
+    _requireContentCursor();
+    if (query.isEmpty ||
+        query.length > 256 ||
+        query.contains('\n') ||
+        query.contains('\r') ||
+        query.contains('\u0000')) {
+      throw ArgumentError.value(query.length, 'query length');
+    }
+    final payload = await requestMap('mobile.workspaceContent.start', {
+      'workspaceId': workspaceId,
+      'query': query,
+      'caseSensitive': caseSensitive,
+    }, const Duration(seconds: 30));
+    if (payload['workspaceId'] != workspaceId ||
+        payload['query'] != query ||
+        payload['caseSensitive'] != caseSensitive) {
+      throw const FormatException('Workspace search cursor identity mismatch');
+    }
+    return MobileWorkspaceContentCursorSession.fromJson(payload);
+  }
+
+  @override
+  Future<MobileWorkspaceContentCursorPage> nextWorkspaceContentCursor(
+    MobileWorkspaceContentCursorSession session,
+    int page,
+  ) async {
+    _requireContentCursor();
+    if (page < 0 || page > 30000 + maxMobileWorkspaceContentCursorMatches) {
+      throw ArgumentError.value(page, 'page');
+    }
+    final payload = await requestMap('mobile.workspaceContent.next', {
+      'sessionId': session.id,
+      'workspaceId': session.workspaceId,
+      'page': page,
+    }, const Duration(seconds: 30));
+    if (payload['sessionId'] != session.id ||
+        payload['workspaceId'] != session.workspaceId ||
+        payload['page'] != page) {
+      throw const FormatException('Workspace search page identity mismatch');
+    }
+    return MobileWorkspaceContentCursorPage.fromJson(payload);
+  }
+
+  @override
+  Future<void> cancelWorkspaceContentCursor(
+    MobileWorkspaceContentCursorSession session,
+  ) async {
+    _requireContentCursor();
+    final payload = await requestMap('mobile.workspaceContent.cancel', {
+      'sessionId': session.id,
+    }, const Duration(seconds: 10));
+    if (payload['sessionId'] != session.id || payload['cancelled'] != true) {
+      throw const FormatException(
+        'Workspace search cancellation not acknowledged',
+      );
+    }
+  }
+
+  @override
+  Future<MobileWorkspaceContentSearchResult> searchWorkspaceContent({
+    required String workspaceId,
+    required String query,
+    bool caseSensitive = false,
+  }) async {
+    if (!supportsWorkspaceContentSearch) {
+      throw UnsupportedError('Update the paired runtime for content search.');
+    }
+    if (query.isEmpty ||
+        query.length > 256 ||
+        query.contains('\n') ||
+        query.contains('\r') ||
+        query.contains('\u0000')) {
+      throw ArgumentError.value(query.length, 'query length');
+    }
+    final payload = await requestMap('mobile.workspaceContent.search', {
+      'workspaceId': workspaceId,
+      'query': query,
+      'caseSensitive': caseSensitive,
+    }, const Duration(seconds: 45));
+    if (payload['workspaceId'] != workspaceId ||
+        payload['query'] != query ||
+        payload['caseSensitive'] != caseSensitive) {
+      throw const FormatException(
+        'Workspace search response identity mismatch',
+      );
+    }
+    return MobileWorkspaceContentSearchResult.fromJson(payload);
+  }
 
   bool get supportsWorkspaceDirectoryBrowse =>
       runtimeCapabilities.contains(mobileWorkspaceDirectoryBrowseCapability);

@@ -3,6 +3,159 @@ import 'package:alera_mobile/src/core/json_payload_fields.dart';
 const int maxMobileWorkspaceFileRangeBytes = 256 * 1024;
 const int maxMobileWorkspaceDirectoryPageEntries = 200;
 
+class const MobileWorkspaceContentHit({
+  required final String relativePath,
+  required final int line,
+  required final int column,
+  required final String matched,
+  required final String before,
+  required final String after,
+  required final String textSha256,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final path = json.requiredString('relativePath');
+    final line = json['line'];
+    final column = json['column'];
+    final matched = json.requiredString('matched');
+    final before = json['before'];
+    final after = json['after'];
+    final hash = json.requiredString('textSha256');
+    if (path.length > 4096 ||
+        path.contains('\\') ||
+        path.contains(':') ||
+        path.contains('\u0000') ||
+        path
+            .split('/')
+            .any(
+              (part) =>
+                  part.isEmpty ||
+                  part == '.' ||
+                  part == '..' ||
+                  const {'.git', '.hg', '.svn'}.contains(part.toLowerCase()),
+            ) ||
+        line is! int ||
+        line < 1 ||
+        line > 524289 ||
+        column is! int ||
+        column < 1 ||
+        column > 524289 ||
+        matched.isEmpty ||
+        matched.length > 512 ||
+        before is! String ||
+        before.length > 96 ||
+        after is! String ||
+        after.length > 96 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
+      throw const FormatException('Invalid workspace search hit');
+    }
+    return MobileWorkspaceContentHit(
+      relativePath: path,
+      line: line,
+      column: column,
+      matched: matched,
+      before: before,
+      after: after,
+      textSha256: hash,
+    );
+  }
+}
+
+class const MobileWorkspaceContentSearchResult({
+  required final List<MobileWorkspaceContentHit> items,
+  required final int scannedFiles,
+  required final int skippedFiles,
+  required final bool limited,
+  final int? readBytes,
+  final int? indexSkippedFiles,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final items = json['items'];
+    final scanned = json['scannedFiles'];
+    final skipped = json['skippedFiles'];
+    final limited = json['limited'];
+    final readBytes = json['readBytes'];
+    final indexSkipped = json['indexSkippedFiles'];
+    if (items is! List ||
+        items.length > 200 ||
+        scanned is! int ||
+        scanned < 0 ||
+        scanned > 30000 ||
+        skipped is! int ||
+        skipped < 0 ||
+        skipped > 30000 ||
+        limited is! bool) {
+      throw const FormatException('Invalid workspace search result');
+    }
+    if ((readBytes == null) != (indexSkipped == null) ||
+        (readBytes != null &&
+            (readBytes is! int ||
+                readBytes < 0 ||
+                readBytes > 256 * 1024 * 1024 ||
+                indexSkipped is! int ||
+                indexSkipped < 0 ||
+                indexSkipped > scanned))) {
+      throw const FormatException('Invalid workspace search index statistics');
+    }
+    return MobileWorkspaceContentSearchResult(
+      items: List.unmodifiable(
+        items.map(
+          (item) => MobileWorkspaceContentHit.fromJson(asJsonMap(item)),
+        ),
+      ),
+      scannedFiles: scanned,
+      skippedFiles: skipped,
+      limited: limited,
+      readBytes: readBytes as int?,
+      indexSkippedFiles: indexSkipped as int?,
+    );
+  }
+}
+
+const maxMobileWorkspaceContentCursorMatches = 4000;
+
+class const MobileWorkspaceContentCursorSession({
+  required final String id,
+  required final String workspaceId,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final id = json.requiredString('sessionId');
+    if (!RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    ).hasMatch(id)) {
+      throw const FormatException('Invalid content cursor session');
+    }
+    return MobileWorkspaceContentCursorSession(
+      id: id,
+      workspaceId: json.requiredString('workspaceId'),
+    );
+  }
+}
+
+class const MobileWorkspaceContentCursorPage({
+  required final MobileWorkspaceContentSearchResult result,
+  required final int totalMatches,
+  required final bool done,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final result = MobileWorkspaceContentSearchResult.fromJson(json);
+    final total = json['totalMatches'];
+    final done = json['done'];
+    if (result.items.length > 64 ||
+        total is! int ||
+        total < result.items.length ||
+        total > maxMobileWorkspaceContentCursorMatches ||
+        done is! bool ||
+        (result.limited && !done)) {
+      throw const FormatException('Invalid content cursor page');
+    }
+    return MobileWorkspaceContentCursorPage(
+      result: result,
+      totalMatches: total,
+      done: done,
+    );
+  }
+}
+
 class const MobileWorkspaceTextSaveResult({
   required final String relativePath,
   required final String sha256,
