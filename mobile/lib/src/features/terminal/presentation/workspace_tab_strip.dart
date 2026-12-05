@@ -6,6 +6,7 @@ List<WorkspaceTabSummary> _orderedTabs(List<WorkspaceTabSummary> tabs) => [
 ];
 
 class const _TabStrip({
+  super.key,
   required final List<WorkspaceTabSummary> tabs,
   required final String? selectedTabId,
   required final bool creating,

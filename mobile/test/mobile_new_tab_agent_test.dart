@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_pending_agent_opens.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -39,6 +40,8 @@ class _AgentClient extends FakeTerminalClient
   int catalogReads = 0;
   int errors = 0;
   bool loseResponse = false;
+  String? returnedAgentType;
+  Completer<void>? delayedOpen;
   MobileAgentTerminalCatalog catalog = _catalog;
   Completer<MobileAgentTerminalCatalog>? delayedCatalog;
   final opens = <(String, MobileAgentTerminalChoice, String)>[];
@@ -72,9 +75,16 @@ class _AgentClient extends FakeTerminalClient
         agentType: choice.agentType,
       );
     });
+    await delayedOpen?.future;
     if (loseResponse) {
       loseResponse = false;
       throw StateError('response lost after create');
+    }
+    if (returnedAgentType != null) {
+      return AgentProfileLaunchResult(
+        tabId: result.tabId,
+        agentType: returnedAgentType!,
+      );
     }
     return result;
   }
@@ -110,6 +120,226 @@ Future<void> _mount(WidgetTester tester, _AgentClient client) async {
 }
 
 void main() {
+  test(
+    'pending opens are isolated by host and workspace and single-flight',
+    () {
+      final registry = MobilePendingAgentOpens();
+      const a = ('host-a', 'shared-workspace');
+      const b = ('host-b', 'shared-workspace');
+      const c = ('host-a', 'other-workspace');
+      final pending = MobilePendingAgentOpen(_installed, 'mutation-1');
+      final another = MobilePendingAgentOpen(_profile, 'mutation-2');
+      expect(registry.begin(a, pending, retry: false), isTrue);
+      expect(registry.pending(b), isNull);
+      expect(registry.pending(c), isNull);
+      expect(registry.begin(a, another, retry: false), isFalse);
+      expect(registry.begin(a, pending, retry: true), isFalse);
+      expect(registry.discard(a, pending), isFalse);
+      expect(registry.begin(b, another, retry: false), isTrue);
+      registry.finish(a, pending, confirmed: false);
+      expect(registry.pending(a), same(pending));
+      expect(pending.running, isFalse);
+      expect(registry.begin(a, pending, retry: true), isTrue);
+      registry.finish(a, pending, confirmed: true);
+      expect(registry.pending(a), isNull);
+      expect(registry.pending(b), same(another));
+      registry.finish(b, another, confirmed: false);
+      expect(registry.discard(b, another), isTrue);
+      expect(registry.begin(b, another, retry: true), isFalse);
+    },
+  );
+
+  testWidgets(
+    'successful catalog can refresh and filter profiles without reopening',
+    (tester) async {
+      final client = _AgentClient();
+      await _mount(tester, client);
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search Agents'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('new-tab-agent-search')),
+        'CODEX',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Review Profile'), findsOneWidget);
+      expect(find.text('Claude Code'), findsNothing);
+      expect(find.text('New Terminal'), findsOneWidget);
+
+      client.delayedCatalog = Completer<MobileAgentTerminalCatalog>();
+      await tester.tap(find.byTooltip('Refresh Agent list'));
+      await tester.pump();
+      expect(find.text('Checking Host Agents…'), findsOneWidget);
+      expect(find.text('Review Profile'), findsNothing);
+      expect(client.catalogReads, 2);
+      const replacement = MobileAgentTerminalChoice(
+        id: 'replacement',
+        name: 'New Review Profile',
+        agentType: 'codex',
+        kind: MobileAgentTerminalKind.profile,
+      );
+      client.delayedCatalog!.complete(
+        const MobileAgentTerminalCatalog(profiles: [replacement]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Review Profile'), findsNothing);
+      expect(find.text('New Review Profile'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('new-tab-agent-search')),
+        'missing',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No matching Agents or Profiles'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close Agent search'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Review Profile'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'uncertain launch survives leaving a workspace and is not shared across hosts',
+    (tester) async {
+      final a = _AgentClient()..loseResponse = true;
+      final b = _AgentClient()
+        ..catalog = const MobileAgentTerminalCatalog(profiles: [_profile]);
+      for (final client in [a, b]) {
+        client.tabs = [fakeTab(id: 'first', title: 'Terminal 1')];
+        addTearDown(client.dispose);
+      }
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final visibleHost = ValueNotifier<String?>('host-a');
+      addTearDown(visibleHost.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-a').overrideWith((ref) async => a),
+            workspaceClientProvider('host-a').overrideWith((ref) async => a),
+            terminalClientProvider('host-b').overrideWith((ref) async => b),
+            workspaceClientProvider('host-b').overrideWith((ref) async => b),
+          ],
+          child: MaterialApp(
+            home: ValueListenableBuilder<String?>(
+              valueListenable: visibleHost,
+              builder: (context, hostId, child) => hostId == null
+                  ? const Scaffold(body: Text('Host list'))
+                  : WorkspaceTabsScreen(
+                      hostId: hostId,
+                      workspace: const WorkspaceSummary(
+                        id: 'workspace-1',
+                        projectId: 'project',
+                        name: 'Workspace',
+                        path: '/repo',
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('new-tab-agent-installed-claude')),
+      );
+      await tester.pumpAndSettle();
+      expect(a.opens, hasLength(1));
+      final original = a.opens.single.$3;
+      visibleHost.value = null;
+      await tester.pumpAndSettle();
+      visibleHost.value = 'host-b';
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pending Agent: Claude Code'), findsNothing);
+      expect(find.text('Review Profile'), findsOneWidget);
+      // Change the scope while a chooser is still visible. The old Host row
+      // must not send a mutation to the new Host or alter its selected tab.
+      visibleHost.value = 'host-a';
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Profile'));
+      await tester.pumpAndSettle();
+      expect(b.opens, isEmpty);
+      expect(a.opens, hasLength(1));
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pending Agent: Claude Code'), findsOneWidget);
+      await tester.tap(find.text('Retry Agent open'));
+      await tester.pumpAndSettle();
+      expect(a.opens, hasLength(2));
+      expect(a.opens.last.$3, original);
+      expect(a.tabs, hasLength(2));
+      expect(
+        tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+        'agent-1',
+      );
+      // A late success from the previous Host must not select its tab on B.
+      a.delayedOpen = Completer<void>();
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('new-tab-agent-installed-claude')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(a.opens, hasLength(3));
+      visibleHost.value = 'host-b';
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+        'first',
+      );
+      a.delayedOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(b.opens, isEmpty);
+      expect(
+        tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+        'first',
+      );
+      visibleHost.value = 'host-a';
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Terminal'), findsOneWidget);
+      expect(find.text('Pending Agent: Claude Code'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'mismatched Profile acknowledgement is not selected as a success',
+    (tester) async {
+      final client = _AgentClient()..returnedAgentType = 'claude';
+      await _mount(tester, client);
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Profile'));
+      await tester.pumpAndSettle();
+      expect(client.opens, hasLength(1));
+      expect(
+        tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+        'first',
+      );
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pending Agent: Review Profile'), findsOneWidget);
+      client.returnedAgentType = null;
+      await tester.tap(find.text('Retry Agent open'));
+      await tester.pumpAndSettle();
+      expect(client.opens.last.$3, client.opens.first.$3);
+      expect(client.tabs, hasLength(2));
+      expect(
+        tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+        'agent-1',
+      );
+    },
+  );
+
   testWidgets('New Tab dynamically lists installed Agents and saved profiles', (
     tester,
   ) async {

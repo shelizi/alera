@@ -107,6 +107,9 @@ class TabsController extends _$TabsController {
             choice: choice,
             clientMutationId: mutationId,
           );
+      if (launch.tabId.isEmpty || launch.agentType != choice.agentType) {
+        throw StateError('Host did not confirm the selected Agent tab.');
+      }
       return launch.tabId;
     } finally {
       // A response can be lost after the Host committed the tab. Refresh the

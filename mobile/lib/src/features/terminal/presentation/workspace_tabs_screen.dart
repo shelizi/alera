@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart'
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/agent_presence_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_pending_agent_opens.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
@@ -52,7 +53,12 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   String? _requiredInitialConversationId;
   bool _creating = false;
   bool _choosingTab = false;
-  (MobileAgentTerminalChoice, String)? _pendingAgentOpen;
+  int _scopeEpoch = 0;
+
+  MobileAgentOpenScope get _scope => (widget.hostId, widget.workspace.id);
+
+  bool _sameScope(MobileAgentOpenScope scope, int epoch) =>
+      mounted && _scope == scope && _scopeEpoch == epoch;
   bool _pinning = false;
   final _drafts = <String, TextEditingValue>{};
 
@@ -93,6 +99,22 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     _requiredInitialConversationId = widget.initialAgentConversationId;
   }
 
+  @override
+  void didUpdateWidget(WorkspaceTabsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hostId != widget.hostId ||
+        oldWidget.workspace.id != widget.workspace.id) {
+      _scopeEpoch++;
+      _selectedTabId = widget.initialTabId;
+      _requiredInitialSessionId = widget.initialTerminalSessionId;
+      _requiredInitialConversationId = widget.initialAgentConversationId;
+      _creating = false;
+      _choosingTab = false;
+      _pinning = false;
+      _drafts.clear();
+    }
+  }
+
   Future<void> _openWorkspaceFiles(MobileCodexWorkspaceClient client) async {
     try {
       await openMobileWorkspaceFiles(
@@ -111,15 +133,27 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     }
   }
 
-  Future<MobileAgentTerminalCatalog?> _loadAgentCatalog() async {
-    final client = await ref.read(
-      workspaceClientProvider(widget.hostId).future,
-    );
+  Future<MobileAgentTerminalCatalog?> _loadAgentCatalog(
+    MobileAgentOpenScope scope,
+    int epoch,
+  ) async {
+    if (!_sameScope(scope, epoch)) {
+      throw StateError('Workspace changed.');
+    }
+    final client = await ref.read(workspaceClientProvider(scope.$1).future);
+    if (!_sameScope(scope, epoch)) {
+      throw StateError('Workspace changed.');
+    }
     if (client is! MobileAgentTerminalClient ||
         !(client as MobileAgentTerminalClient).supportsAgentTerminals) {
       return null;
     }
-    return (client as MobileAgentTerminalClient).listAgentTerminalChoices();
+    final catalog = await (client as MobileAgentTerminalClient)
+        .listAgentTerminalChoices();
+    if (!_sameScope(scope, epoch)) {
+      throw StateError('Workspace changed.');
+    }
+    return catalog;
   }
 
   String _newAgentMutationId() {
@@ -132,17 +166,29 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   }
 
   Future<void> _createTab() async {
-    if (_creating || _choosingTab) return;
+    if (_creating || _choosingTab || !mounted) return;
+    final scope = _scope;
+    final epoch = _scopeEpoch;
+    final registry = ref.read(mobilePendingAgentOpensProvider);
+    final observed = registry.pending(scope);
+    if (observed?.running == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Agent open is already in progress.')),
+      );
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _choosingTab = true);
     try {
       final selection = await showMobileNewTabSheet(
         context,
-        loadCatalog: _loadAgentCatalog,
-        pendingAgent: _pendingAgentOpen?.$1,
+        loadCatalog: () => _loadAgentCatalog(scope, epoch),
+        pendingAgent: observed?.choice,
+        isScopeCurrent: () => _sameScope(scope, epoch),
       );
       if (selection == null ||
           !mounted ||
+          !_sameScope(scope, epoch) ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
@@ -166,31 +212,47 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
             ],
           ),
         );
-        if (mounted && confirmed == true) {
-          _pendingAgentOpen = null;
+        if (_sameScope(scope, epoch) && confirmed == true && observed != null) {
+          registry.discard(scope, observed);
         }
         return;
       }
+      // The menu may have been open while another route started an Agent.
+      // Never overwrite or replay a different unresolved launch.
+      if (!identical(registry.pending(scope), observed)) return;
+      final controller = ref.read(
+        tabsControllerProvider(scope.$1, scope.$2).notifier,
+      );
       setState(() {
         _choosingTab = false;
         _creating = true;
       });
-      final controller = ref.read(
-        tabsControllerProvider(widget.hostId, widget.workspace.id).notifier,
-      );
       final String tabId;
       if (selection.action == MobileNewTabAction.terminal) {
+        if (observed != null) return;
         tabId = await controller.createTerminalTab();
       } else {
-        if (selection.action == MobileNewTabAction.agent) {
-          _pendingAgentOpen = (selection.agent!, _newAgentMutationId());
+        final retry = selection.action == MobileNewTabAction.retry;
+        final pending = retry
+            ? observed
+            : MobilePendingAgentOpen(selection.agent!, _newAgentMutationId());
+        if (pending == null || !registry.begin(scope, pending, retry: retry)) {
+          return;
         }
-        final pending = _pendingAgentOpen;
-        if (pending == null) return;
-        tabId = await controller.createAgentTab(pending.$1, pending.$2);
-        _pendingAgentOpen = null;
+        var confirmed = false;
+        try {
+          tabId = await controller.createAgentTab(
+            pending.choice,
+            pending.mutationId,
+          );
+          confirmed = true;
+        } finally {
+          registry.finish(scope, pending, confirmed: confirmed);
+        }
       }
-      if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+      if (mounted &&
+          _sameScope(scope, epoch) &&
+          ModalRoute.of(context)?.isCurrent != false) {
         setState(() {
           _selectedTabId = tabId;
           _requiredInitialSessionId = null;
@@ -205,19 +267,30 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         null,
         stackTrace,
       );
-      if (mounted) {
+      if (mounted &&
+          _sameScope(scope, epoch) &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        final pending = registry.pending(scope);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              _pendingAgentOpen == null
+              pending == null
                   ? 'Could not create tab. Check the Host connection.'
-                  : 'Agent open not confirmed. Use New Tab to retry the same request.',
+                  : 'Agent open not confirmed. Retry the same request.',
             ),
+            action: pending == null
+                ? null
+                : SnackBarAction(
+                    label: 'Review',
+                    onPressed: () {
+                      if (_sameScope(scope, epoch)) unawaited(_createTab());
+                    },
+                  ),
           ),
         );
       }
     } finally {
-      if (mounted) {
+      if (_sameScope(scope, epoch)) {
         setState(() {
           _choosingTab = false;
           _creating = false;
@@ -424,6 +497,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scope = _scope;
+    final epoch = _scopeEpoch;
     final tabsProvider = tabsControllerProvider(
       widget.hostId,
       widget.workspace.id,
@@ -446,7 +521,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         selectedTab != null &&
         selectedIndex >= 0 &&
         selectableCount > 1 &&
-        !_creating && !_choosingTab;
+        !_creating &&
+        !_choosingTab;
     final ValueChanged<int>? onSwipe = canSwipe
         ? (direction) => _swipeTab(selectedTab.id, direction)
         : null;
@@ -552,6 +628,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
             ? PreferredSize(
                 preferredSize: const .fromHeight(AleraTokens.tabStripHeight),
                 child: _TabStrip(
+                  key: ValueKey(scope),
                   tabs: tabs.value!,
                   selectedTabId: _selectedTab(tabs.value!)?.id,
                   creating: _creating,
@@ -577,13 +654,14 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         child: switch (tabs) {
           AsyncValue(value: final tabList?) => switch (_selectedTab(tabList)) {
             final WorkspaceTabSummary tab => TerminalTabView(
-              key: ValueKey<String>(tab.id),
+              key: ValueKey((scope, tab.id)),
               hostId: widget.hostId,
               workspaceId: tab.workspaceId,
               tabId: tab.id,
               onSwipeTab: onSwipe,
               initialDraft: _drafts[tab.id],
               onDraftChanged: (draft) {
+                if (!_sameScope(scope, epoch)) return;
                 if (draft.text.isEmpty) {
                   _drafts.remove(tab.id);
                 } else {

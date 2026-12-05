@@ -565,10 +565,7 @@ mixin MobileRuntimeWorkspaceClient
     });
     final tabId = response.requiredString('tabId');
     final agentType = response.requiredString('agentType');
-    if (tabId.isEmpty ||
-        agentType.isEmpty ||
-        (choice.kind == MobileAgentTerminalKind.installed &&
-            agentType != choice.id)) {
+    if (tabId.isEmpty || agentType.isEmpty || agentType != choice.agentType) {
       throw StateError('Host did not confirm the selected Agent tab.');
     }
     return AgentProfileLaunchResult(tabId: tabId, agentType: agentType);

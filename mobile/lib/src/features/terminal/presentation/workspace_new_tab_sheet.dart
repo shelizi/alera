@@ -15,19 +15,28 @@ Future<MobileNewTabSelection?> showMobileNewTabSheet(
   BuildContext context, {
   required Future<MobileAgentTerminalCatalog?> Function() loadCatalog,
   MobileAgentTerminalChoice? pendingAgent,
+  bool Function()? isScopeCurrent,
 }) => showModalBottomSheet<MobileNewTabSelection>(
   context: context,
   showDragHandle: true,
   isScrollControlled: true,
   useSafeArea: true,
-  builder: (_) =>
-      _NewTabSheet(loadCatalog: loadCatalog, pendingAgent: pendingAgent),
+  builder: (_) => _NewTabSheet(
+    loadCatalog: loadCatalog,
+    pendingAgent: pendingAgent,
+    isScopeCurrent: isScopeCurrent,
+  ),
 );
 
 class _NewTabSheet extends StatefulWidget {
-  const _NewTabSheet({required this.loadCatalog, required this.pendingAgent});
+  const _NewTabSheet({
+    required this.loadCatalog,
+    required this.pendingAgent,
+    required this.isScopeCurrent,
+  });
   final Future<MobileAgentTerminalCatalog?> Function() loadCatalog;
   final MobileAgentTerminalChoice? pendingAgent;
+  final bool Function()? isScopeCurrent;
 
   @override
   State<_NewTabSheet> createState() => _NewTabSheetState();
@@ -35,16 +44,60 @@ class _NewTabSheet extends StatefulWidget {
 
 class _NewTabSheetState extends State<_NewTabSheet> {
   Future<MobileAgentTerminalCatalog?>? _catalog;
+  final _queryController = TextEditingController();
+  bool _searching = false;
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
-    if (widget.pendingAgent == null) _catalog = widget.loadCatalog();
+    if (widget.pendingAgent == null) {
+      _catalog = Future.sync(widget.loadCatalog);
+    }
   }
 
-  void _choose(MobileNewTabAction action, [MobileAgentTerminalChoice? agent]) {
-    Navigator.of(context).pop(MobileNewTabSelection(action, agent));
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
   }
+
+  bool get _scopeCurrent => widget.isScopeCurrent?.call() ?? true;
+
+  void _choose(MobileNewTabAction action, [MobileAgentTerminalChoice? agent]) {
+    Navigator.of(context)
+        .pop(_scopeCurrent ? MobileNewTabSelection(action, agent) : null);
+  }
+
+  void _refresh() {
+    if (!_scopeCurrent) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final catalog = Future.sync(widget.loadCatalog);
+    setState(() {
+      _catalog = catalog;
+    });
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      if (!_searching) {
+        _queryController.clear();
+        _query = '';
+        FocusScope.of(context).unfocus();
+      }
+    });
+  }
+
+  bool _matches(MobileAgentTerminalChoice agent) =>
+      _query.isEmpty ||
+      [
+        agent.name,
+        agent.id,
+        agent.agentType,
+      ].any((value) => value.toLowerCase().contains(_query));
 
   Widget _heading(String title) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -61,121 +114,161 @@ class _NewTabSheetState extends State<_NewTabSheet> {
     onTap: () => _choose(MobileNewTabAction.agent, agent),
   );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _header({required bool loading, required bool pending}) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 0, 4, 4),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text('New Tab', style: Theme.of(context).textTheme.titleLarge),
+        ),
+        if (!pending) ...[
+          IconButton(
+            tooltip: _searching ? 'Close Agent search' : 'Search Agents',
+            icon: Icon(_searching ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
+          ),
+          IconButton(
+            tooltip: 'Refresh Agent list',
+            icon: const Icon(Icons.refresh),
+            onPressed: loading ? null : _refresh,
+          ),
+        ],
+      ],
+    ),
+  );
+
+  List<Widget> _catalogItems(
+    AsyncSnapshot<MobileAgentTerminalCatalog?> snapshot,
+  ) {
+    // During a refresh, never let the old catalog be selected.
+    if (snapshot.connectionState != ConnectionState.done) {
+      return const [
+        ListTile(
+          leading: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          title: Text('Checking Host Agents…'),
+        ),
+      ];
+    }
+    if (snapshot.hasError) {
+      return const [ListTile(title: Text('Could not load Host Agents'))];
+    }
+    final catalog = snapshot.data;
+    if (catalog == null) {
+      return const [
+        ListTile(
+          leading: Icon(Icons.info_outline),
+          title: Text('Update the Host for Agent tabs'),
+        ),
+      ];
+    }
+    final installed = catalog.installed.where(_matches).toList();
+    final profiles = catalog.profiles.where(_matches).toList();
+    if (_query.isNotEmpty && installed.isEmpty && profiles.isEmpty) {
+      return const [ListTile(title: Text('No matching Agents or Profiles'))];
+    }
+    return [
+      if (_query.isEmpty || installed.isNotEmpty) ...[
+        _heading('Installed Agents'),
+        if (catalog.installed.isEmpty)
+          const ListTile(title: Text('No Agent CLIs detected on this Host')),
+        for (final agent in installed) _agentTile(agent),
+      ],
+      if (profiles.isNotEmpty) ...[
+        if (_query.isEmpty || installed.isNotEmpty) const Divider(),
+        _heading('Saved Agent Profiles'),
+        for (final agent in profiles) _agentTile(agent),
+      ],
+    ];
+  }
+
+  Widget _body(AsyncSnapshot<MobileAgentTerminalCatalog?> snapshot) {
     final pending = widget.pendingAgent;
     return SafeArea(
       top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .72,
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 160),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(
-                'New Tab',
-                style: Theme.of(context).textTheme.titleLarge,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _header(
+                pending: pending != null,
+                loading: snapshot.connectionState != ConnectionState.done,
               ),
-            ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: pending != null
-                    ? [
-                        ListTile(
-                          leading: const Icon(Icons.info_outline),
-                          title: Text('Pending Agent: ${pending.name}'),
-                          subtitle: const Text(
-                            'The Host may already have opened this tab. Retry the same request before starting another.',
+              if (pending == null && _searching)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: TextField(
+                    key: const ValueKey('new-tab-agent-search'),
+                    controller: _queryController,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Search Agents or Profiles',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (value) =>
+                        setState(() => _query = value.trim().toLowerCase()),
+                  ),
+                ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: pending != null
+                      ? [
+                          ListTile(
+                            leading: const Icon(Icons.info_outline),
+                            title: Text('Pending Agent: ${pending.name}'),
+                            subtitle: const Text(
+                              'The Host may already have opened this tab. Retry the same request before starting another.',
+                            ),
                           ),
-                        ),
-                        ListTile(
-                          leading: const Icon(Icons.refresh),
-                          title: const Text('Retry Agent open'),
-                          onTap: () => _choose(MobileNewTabAction.retry),
-                        ),
-                        ListTile(
-                          leading: const Icon(Icons.close),
-                          title: const Text('Discard pending request'),
-                          onTap: () => _choose(MobileNewTabAction.discard),
-                        ),
-                      ]
-                    : [
-                        ListTile(
-                          leading: const Icon(Icons.terminal),
-                          title: const Text('New Terminal'),
-                          onTap: () => _choose(MobileNewTabAction.terminal),
-                        ),
-                        const Divider(),
-                        FutureBuilder<MobileAgentTerminalCatalog?>(
-                          future: _catalog,
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState !=
-                                ConnectionState.done) {
-                              return const ListTile(
-                                leading: SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                                title: Text('Checking Host Agents…'),
-                              );
-                            }
-                            if (snapshot.hasError) {
-                              return ListTile(
-                                title: const Text('Could not load Host Agents'),
-                                trailing: IconButton(
-                                  tooltip: 'Refresh Agent list',
-                                  icon: const Icon(Icons.refresh),
-                                  onPressed: () {
-                                    final catalog = widget.loadCatalog();
-                                    setState(() {
-                                      _catalog = catalog;
-                                    });
-                                  },
-                                ),
-                              );
-                            }
-                            final catalog = snapshot.data;
-                            if (catalog == null) {
-                              return const ListTile(
-                                leading: Icon(Icons.info_outline),
-                                title: Text('Update the Host for Agent tabs'),
-                              );
-                            }
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _heading('Installed Agents'),
-                                if (catalog.installed.isEmpty)
-                                  const ListTile(
-                                    title: Text(
-                                      'No Agent CLIs detected on this Host',
-                                    ),
-                                  ),
-                                for (final agent in catalog.installed)
-                                  _agentTile(agent),
-                                if (catalog.profiles.isNotEmpty) ...[
-                                  const Divider(),
-                                  _heading('Saved Agent Profiles'),
-                                  for (final agent in catalog.profiles)
-                                    _agentTile(agent),
-                                ],
-                              ],
-                            );
-                          },
-                        ),
-                      ],
+                          ListTile(
+                            leading: const Icon(Icons.refresh),
+                            title: const Text('Retry Agent open'),
+                            onTap: () => _choose(MobileNewTabAction.retry),
+                          ),
+                          ListTile(
+                            leading: const Icon(Icons.close),
+                            title: const Text('Discard pending request'),
+                            onTap: () => _choose(MobileNewTabAction.discard),
+                          ),
+                        ]
+                      : [
+                          ListTile(
+                            leading: const Icon(Icons.terminal),
+                            title: const Text('New Terminal'),
+                            onTap: () => _choose(MobileNewTabAction.terminal),
+                          ),
+                          const Divider(),
+                          ..._catalogItems(snapshot),
+                        ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => widget.pendingAgent != null
+      ? _body(const AsyncSnapshot.nothing())
+      : FutureBuilder<MobileAgentTerminalCatalog?>(
+          future: _catalog,
+          builder: (context, snapshot) => _body(snapshot),
+        );
 }
