@@ -155,6 +155,24 @@ impl TokenService {
     }
 
     pub fn verify(&self, token: &str) -> Result<AccessClaims, ApiError> {
+        let claims: AccessClaims = self.verify_signed_claims(token, "at+jwt")?;
+        let now = Utc::now().timestamp();
+        if claims.iss != self.issuer
+            || claims.aud != self.audience
+            || claims.exp <= now
+            || claims.nbf > now + 30
+            || claims.iat > now + 30
+        {
+            return Err(invalid_token());
+        }
+        Ok(claims)
+    }
+
+    pub(super) fn verify_signed_claims<T: for<'de> Deserialize<'de>>(
+        &self,
+        token: &str,
+        typ: &str,
+    ) -> Result<T, ApiError> {
         let mut segments = token.split('.');
         let header_segment = segments.next();
         let claims_segment = segments.next();
@@ -170,7 +188,7 @@ impl TokenService {
         let claims_segment = claims_segment.unwrap_or_default();
         let signature_segment = signature_segment.unwrap_or_default();
         let header: ParsedHeader = decode_json(header_segment)?;
-        if header.alg != "EdDSA" || header.typ != "at+jwt" {
+        if header.alg != "EdDSA" || header.typ != typ {
             return Err(invalid_token());
         }
         let key = self
@@ -198,17 +216,45 @@ impl TokenService {
             )
             .map_err(|_| invalid_token())?;
 
-        let claims: AccessClaims = decode_json(claims_segment)?;
+        decode_json(claims_segment)
+    }
+
+    /// Validate a signed runtime relay credential before constructing a
+    /// gateway connection. The caller must still perform live account and
+    /// device revocation checks; this does not authorize MCP by itself.
+    pub(crate) fn verify_runtime_relay(
+        &self,
+        token: &str,
+    ) -> Result<VerifiedRuntimeRelay, ApiError> {
+        if token.len() > 16 * 1024 {
+            return Err(invalid_token());
+        }
+        let claims: RelayGrantClaims = self.verify_signed_claims(token, "relay+jwt")?;
         let now = Utc::now().timestamp();
+        let key_valid = |key: &str| {
+            URL_SAFE_NO_PAD
+                .decode(key)
+                .is_ok_and(|bytes| bytes.len() == 32)
+        };
         if claims.iss != self.issuer
-            || claims.aud != self.audience
-            || claims.exp <= now
-            || claims.nbf > now + 30
-            || claims.iat > now + 30
+            || claims.aud != "alera-relay"
+            || claims.sub != claims.account_id.to_string()
+            || claims.account_id.is_nil()
+            || claims.role != "runtime"
+            || claims.client_id != claims.runtime_id
+            || claims.runtime_id.is_empty()
+            || claims.runtime_id.len() > 128
+            || claims.runtime_id.chars().any(char::is_control)
+            || Uuid::parse_str(&claims.jti).map_or(true, |id| id.is_nil())
+            || claims.key_version <= 0
+            || claims.key_version > 1_000_000
+            || claims.client_public_key != claims.runtime_public_key
+            || !key_valid(&claims.client_public_key)
+            || !valid_short_grant_time(claims.iat, claims.nbf, claims.exp, now)
         {
             return Err(invalid_token());
         }
-        Ok(claims)
+        Ok(VerifiedRuntimeRelay(claims))
     }
 
     pub fn expires_in_seconds(&self) -> i64 {
@@ -233,6 +279,23 @@ pub struct RelayGrantClaims {
     pub key_version: i32,
     pub client_public_key: String,
     pub runtime_public_key: String,
+}
+
+/// This wrapper cannot be constructed from a client's unverified claims.
+pub(crate) struct VerifiedRuntimeRelay(RelayGrantClaims);
+impl VerifiedRuntimeRelay {
+    pub(crate) fn claims(&self) -> &RelayGrantClaims {
+        &self.0
+    }
+}
+
+pub(super) fn valid_short_grant_time(iat: i64, nbf: i64, exp: i64, now: i64) -> bool {
+    exp > now
+        && exp > iat
+        && exp.saturating_sub(iat) <= 120
+        && nbf <= exp
+        && nbf <= now.saturating_add(30)
+        && iat <= now.saturating_add(30)
 }
 
 fn decode_json<T: for<'de> Deserialize<'de>>(value: &str) -> Result<T, ApiError> {

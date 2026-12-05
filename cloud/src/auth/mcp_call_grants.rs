@@ -94,6 +94,77 @@ impl TokenService {
     }
 }
 
+/// Owned claims returned only after verifying the typed call token.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct VerifiedMcpCall {
+    iss: String,
+    sub: Uuid,
+    aud: String,
+    exp: i64,
+    iat: i64,
+    nbf: i64,
+    jti: Uuid,
+    account_id: Uuid,
+    runtime_id: String,
+    grant_id: Uuid,
+    client_id: String,
+    client_name: String,
+    tool: String,
+    access: McpToolAccess,
+}
+impl VerifiedMcpCall {
+    pub(crate) fn id(&self) -> Uuid {
+        self.jti
+    }
+    pub(crate) fn account(&self) -> Uuid {
+        self.account_id
+    }
+    pub(crate) fn runtime(&self) -> &str {
+        &self.runtime_id
+    }
+    pub(crate) fn tool(&self) -> &str {
+        &self.tool
+    }
+    pub(crate) fn access(&self) -> McpToolAccess {
+        self.access
+    }
+    pub(crate) fn expires_at(&self) -> i64 {
+        self.exp
+    }
+}
+
+impl TokenService {
+    pub(crate) fn verify_mcp_call(&self, token: &str) -> Result<VerifiedMcpCall, ApiError> {
+        let invalid = || {
+            ApiError::unauthorized(
+                "invalid_mcp_call",
+                "The MCP call grant is invalid or expired.",
+            )
+        };
+        if token.len() > 16 * 1024 {
+            return Err(invalid());
+        }
+        let claims: VerifiedMcpCall = self.verify_signed_claims(token, "mcp-call+jwt")?;
+        let now = Utc::now().timestamp();
+        if claims.iss != self.issuer
+            || claims.aud != MCP_CALL_AUDIENCE
+            || claims.sub != claims.account_id
+            || claims.account_id.is_nil()
+            || claims.jti.is_nil()
+            || claims.grant_id.is_nil()
+            || !valid_field(&claims.runtime_id, 256)
+            || !valid_field(&claims.client_id, 2048)
+            || !valid_field(&claims.client_name, 256)
+            || !valid_field(&claims.tool, 256)
+            || !super::tokens::valid_short_grant_time(claims.iat, claims.nbf, claims.exp, now)
+        {
+            return Err(invalid());
+        }
+        Ok(claims)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

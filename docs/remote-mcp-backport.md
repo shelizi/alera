@@ -61,11 +61,36 @@ without bound.
 
 The production relay still supplies no MCP configuration, so requests
 are denied. Only an explicitly configured, trusted local relay owner may
-provide the runtime directory and live access receiver. The gateway-side
-dispatch, cancellation and consent integration are still missing. The
+provide the runtime directory and live access receiver. Gateway-side
+consent and production transport integration are still missing. The
 new cancellation behavior applies to reads: closing an RPC connection
 does not guarantee rollback of a future mutation already accepted by
 the Host.
+
+## Staged Rust gateway call router
+
+The cloud crate now includes a database-independent in-memory call router
+for the same `~mcp` frame format. It verifies runtime-role relay leases and
+typed MCP grants with the existing Ed25519 signer keys, then derives the
+account, runtime, call ID and tool from verified claims. Runtime identity
+is keyed by both account and runtime ID. Renewal requires the same key
+version and public key, a fresh credential and a later expiration.
+
+Each runtime connection has its own generation, at most four pending
+calls and an eight-frame bounded outgoing queue. The registry is capped
+at 256 connections; separate bounded replay records hold up to 8192
+unexpired connection credentials and call IDs each. A replacement or
+expired connection settles its pending calls as offline. Only the matching
+connection may return a result; late/duplicate results are ignored. Caller
+timeout or cancellation enqueues `mcp.cancel`; if the queue is full the
+connection is retired instead. Results and credentials are not persisted
+or logged by this module. Replay records are in-process only.
+
+This router has no public HTTP or WebSocket endpoint. Its registration
+policy and dispatch inputs must come from trusted gateway code after live
+account, consent, revocation and audit checks. A transport adapter must
+close its socket when the connection is retired and respect expiry during
+writes. No mobile forwarding or self-host database migration is enabled.
 
 ## Required before enabling remote execution
 
@@ -77,8 +102,8 @@ the Host.
   mutation semantics and authorization; do not dispatch arbitrary shell
   commands. Pass catalog access, never an
   untrusted client's requested access value, into local admission.
-- Implement gateway-side dispatch, pending-call identity binding and
-  cancellation; wire explicit local consent into the staged runtime relay.
+- Connect the staged gateway call router to an authenticated WebSocket
+  transport and wire explicit local consent into the runtime relay.
 - Re-check expiry, current runtime policy and revocation immediately before
   dispatch. Add persistent replay protection if restart-safe replay rejection
   is required.
