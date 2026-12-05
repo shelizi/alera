@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -26,12 +28,14 @@ import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_navigation.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 part 'workspace_tab_strip.dart';
 part 'workspace_tabs_close.dart';
+part 'workspace_tab_git_history.dart';
 
 /// Tabs of one workspace: a horizontally scrollable chip switcher with one
 /// tab visible at a time. Splits stay a desktop concept.
@@ -96,7 +100,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         .value;
     final selected = tabs == null ? null : _selectedTab(tabs);
     FocusManager.instance.primaryFocus?.unfocus();
-    final defer = fromSwipe && selected?.id != tab.id;
+    final defer = tab.isTerminal && fromSwipe && selected?.id != tab.id;
     _cancelPendingSwipeAttach();
     setState(() {
       _pendingSwipeTabId = defer ? tab.id : null;
@@ -126,11 +130,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
         .value;
     if (tabs == null || _selectedTab(tabs)?.id != from) return;
-    final ordered = _orderedTabs(tabs)
-        .where(
-          (tab) => tab.isTerminal && tab.workspaceId == widget.workspace.id,
-        )
-        .toList();
+    final ordered = _orderedTabs(tabs).where(_canOpenTab).toList();
     final index = ordered.indexWhere((tab) => tab.id == from);
     final next = index + direction;
     if (index < 0 || next < 0 || next >= ordered.length) return;
@@ -569,8 +569,17 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     if (action == 'close') await _closeTab(tab);
   }
 
+  bool _canOpenTab(WorkspaceTabSummary tab) {
+    if (tab.workspaceId != widget.workspace.id) return false;
+    if (tab.isTerminal) return true;
+    final client = ref.read(workspaceClientProvider(widget.hostId)).value;
+    return tab.kind == 'gitHistory' &&
+        client is MobileCodexWorkspaceClient &&
+        (client as MobileCodexWorkspaceClient).supportsWorkspaceGitHistory;
+  }
+
   WorkspaceTabSummary? _selectedTab(List<WorkspaceTabSummary> tabs) {
-    final supported = tabs.where((tab) => tab.isTerminal).toList();
+    final supported = tabs.where(_canOpenTab).toList();
     if (supported.isEmpty) {
       return null;
     }
@@ -578,7 +587,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       if (tab.id == _selectedTabId &&
           tab.workspaceId == widget.workspace.id &&
           (_requiredInitialSessionId == null ||
-              tab.terminalSessionId == _requiredInitialSessionId) &&
+              (tab.isTerminal &&
+                  tab.terminalSessionId == _requiredInitialSessionId)) &&
           (_requiredInitialConversationId == null ||
               tab.contextOwner?.conversationId ==
                   _requiredInitialConversationId)) {
@@ -590,7 +600,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         _requiredInitialConversationId != null) {
       return null;
     }
-    return supported.first;
+    // Preserve the previous default Terminal when its workspace also exposes
+    // a graph; a graph-only workspace can still open without starting a PTY.
+    return supported.where((tab) => tab.isTerminal).firstOrNull ??
+        supported.first;
   }
 
   /// Agent state per tab, so a chip can say whether its agent is working or
@@ -638,17 +651,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       }
     });
     final tabs = ref.watch(tabsProvider);
+    final titleClient = ref.watch(workspaceClientProvider(widget.hostId)).value;
     final selectedTab = tabs.value == null ? null : _selectedTab(tabs.value!);
     final deferAttachment =
         selectedTab != null && _pendingSwipeTabId == selectedTab.id;
     final ordered = tabs.value == null
         ? const <WorkspaceTabSummary>[]
-        : _orderedTabs(tabs.value!)
-              .where(
-                (tab) =>
-                    tab.isTerminal && tab.workspaceId == widget.workspace.id,
-              )
-              .toList();
+        : _orderedTabs(tabs.value!).where(_canOpenTab).toList();
     final selectableCount = ordered.length;
     final selectedIndex = ordered.indexWhere(
       (tab) => tab.id == selectedTab?.id,
@@ -662,7 +671,6 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final ValueChanged<int>? onSwipe = canSwipe
         ? (direction) => _swipeTab(selectedTab.id, direction)
         : null;
-    final titleClient = ref.watch(workspaceClientProvider(widget.hostId)).value;
     final canGenerateTitle =
         titleClient is MobileAgentTitleClient &&
         (titleClient as MobileAgentTitleClient).supportsAgentTitles;
@@ -705,7 +713,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           onSwitch: onSwipe ?? (_) {},
           child: Tooltip(
             message: canSwipe
-                ? 'Swipe left or right to switch terminal tabs'
+                ? 'Swipe left or right to switch tabs'
                 : widget.workspace.name,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -751,15 +759,16 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                 ),
               ),
             ),
-          IconButton(
-            tooltip: 'Terminal Quick Keys',
-            icon: const Icon(Icons.keyboard_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const TerminalKeysSettingsScreen(),
+          if (selectedTab?.isTerminal != false)
+            IconButton(
+              tooltip: 'Terminal Quick Keys',
+              icon: const Icon(Icons.keyboard_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const TerminalKeysSettingsScreen(),
+                ),
               ),
             ),
-          ),
         ],
         bottom: tabs.value?.isNotEmpty == true
             ? PreferredSize(
@@ -770,6 +779,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                   selectedTabId: _selectedTab(tabs.value!)?.id,
                   creating: _creating,
                   presenceByTabId: _presenceByTabId(),
+                  canOpenTab: _canOpenTab,
                   onSelect: _select,
                   onClose: _closeTab,
                   onActions: (tab) => _showTabActions(
@@ -796,6 +806,22 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
             AsyncValue(value: final tabList?) => switch (_selectedTab(
               tabList,
             )) {
+              final WorkspaceTabSummary tab when tab.kind == 'gitHistory' =>
+                _DesktopGitHistoryTab(
+                  key: ValueKey((
+                    scope,
+                    tab.id,
+                    tab.payload['gitDiffRoot'],
+                    tab.payload['gitHistoryFilePath'],
+                    tab.payload['gitHistoryAllBranches'],
+                    tab.payload['gitHistoryFavoritesOnly'],
+                    tab.payload['gitHistorySelectedRef'],
+                    tab.payload['gitHistoryMergedBranchVisibility'],
+                  )),
+                  hostId: widget.hostId,
+                  workspace: widget.workspace,
+                  tab: tab,
+                ),
               final WorkspaceTabSummary tab => TerminalTabView(
                 key: ValueKey((scope, tab.id)),
                 hostId: widget.hostId,

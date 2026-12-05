@@ -11,6 +11,7 @@ class const _TabStrip({
   required final String? selectedTabId,
   required final bool creating,
   required final Map<String, AgentPresenceSummary> presenceByTabId,
+  required final bool Function(WorkspaceTabSummary) canOpenTab,
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
   required final ValueChanged<WorkspaceTabSummary> onActions,
@@ -114,6 +115,7 @@ class _TabStripState extends State<_TabStrip> {
                         child: _TabChip(
                           tab: tab,
                           selected: tab.id == widget.selectedTabId,
+                          interactive: widget.canOpenTab(tab),
                           presence: widget.presenceByTabId[tab.id],
                           onSelect: widget.onSelect,
                           onClose: widget.onClose,
@@ -165,6 +167,7 @@ class const _NewTabButton({
 class const _TabChip({
   required final WorkspaceTabSummary tab,
   required final bool selected,
+  required final bool interactive,
   required final AgentPresenceSummary? presence,
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
@@ -172,7 +175,6 @@ class const _TabChip({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final interactive = tab.isTerminal;
     final status = presence;
     return GestureDetector(
       onLongPress: () => onActions(tab),
@@ -180,7 +182,11 @@ class const _TabChip({
         // The fill already says which tab is active; a checkmark on top of it
         // spends width that the title needs on a phone.
         showCheckmark: false,
-        avatar: status != null ? AgentRunStateIndicator(status: status) : null,
+        avatar: status != null
+            ? AgentRunStateIndicator(status: status)
+            : tab.kind == 'gitHistory'
+            ? const Icon(Icons.account_tree_outlined, size: AleraTokens.iconSm)
+            : null,
         label: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _tabTitleMaxWidth(tab.kind)),
           child: Row(
@@ -216,12 +222,11 @@ class const _TabChip({
           ),
         ),
         selected: selected,
-        // Non-terminal tabs remain disabled content surfaces, while
-        // their metadata actions stay available through long press.
+        // Only supported content surfaces can be selected.
         onSelected: interactive ? (_) => onSelect(tab) : null,
         // Only the open tab offers Close: on an unselected chip the target sits
         // next to the one that selects it, and the two are a thumb-width apart.
-        onDeleted: interactive && selected ? () => onClose(tab) : null,
+        onDeleted: tab.isTerminal && selected ? () => onClose(tab) : null,
         deleteButtonTooltipMessage: 'Close Tab',
       ),
     );

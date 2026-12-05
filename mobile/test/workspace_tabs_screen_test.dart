@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
@@ -50,6 +53,67 @@ class _PinClient extends FakeTerminalClient
     // Emulate a host listing that moves the updated Tab to the front.
     tabs = [updated, ...tabs.where((item) => item.id != tab.id)];
   }
+}
+
+class _GraphTabClient extends FakeTerminalClient {
+  @override
+  bool get supportsWorkspaceGitHistory => true;
+}
+
+class _GraphRuntime implements MobileRuntimeClient {
+  final requests = <(String, MobileGitBranchScope, String?, int)>[];
+  @override
+  bool get supportsWorkspaceGitHistory => true;
+  @override
+  bool get supportsWorkspaceGitHistoryPaging => true;
+  @override
+  bool get supportsWorkspaceGitBranchHistory => true;
+  @override
+  bool get supportsWorkspaceGitCompare => false;
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    requests.add((workspaceId, scope, selectedBranch?.name, limit));
+    return MobileWorkspaceGitHistory(
+      branch: 'main',
+      branchScope: scope.wireName,
+      selectedBranch: selectedBranch,
+      paged: true,
+      refs: const [
+        MobileWorkspaceGitRef(
+          name: 'feature/topic',
+          commitId: 'abc',
+          remote: false,
+        ),
+      ],
+      commits: const [
+        MobileWorkspaceGitCommit(
+          id: 'abc',
+          summary: 'A real commit',
+          message: 'A real commit',
+          author: 'Author',
+          timestamp: 10,
+          parents: [],
+        ),
+      ],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _GraphConnection extends HostConnectionController {
+  _GraphConnection(this.client);
+  final MobileRuntimeClient client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
 }
 
 void main() {
@@ -558,6 +622,137 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TerminalTabView), findsOneWidget);
   });
+
+  testWidgets(
+    'desktop Git Graph opens in the tab strip without attaching a PTY',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final runtime = _GraphRuntime();
+      final client = _GraphTabClient()
+        ..tabs = [
+          fakeTab(id: 'term', title: 'Terminal'),
+          const WorkspaceTabSummary(
+            id: 'graph',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'Commit Graph',
+            payload: {},
+          ),
+          const WorkspaceTabSummary(
+            id: 'branch',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'Saved branch',
+            payload: {
+              'gitHistoryAllBranches': false,
+              'gitHistorySelectedRef': 'feature/topic',
+            },
+          ),
+          const WorkspaceTabSummary(
+            id: 'file',
+            workspaceId: 'workspace-1',
+            kind: 'gitHistory',
+            title: 'File history',
+            payload: {'gitHistoryFilePath': 'src/main.dart'},
+          ),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _GraphConnection(runtime),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1',
+              initialTabId: 'graph',
+              selectFallbackTab: false,
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
+      expect(find.byType(TerminalTabView), findsNothing);
+      expect(find.text('A real commit'), findsOneWidget);
+      expect(runtime.requests, [
+        ('workspace-1', MobileGitBranchScope.all, null, 60),
+      ]);
+      expect(client.attachments, isEmpty);
+      expect(find.text('2/4'), findsOneWidget);
+
+      // Graph navigation uses the title to avoid stealing graph lane panning.
+      await tester.timedDragFrom(
+        tester.getCenter(find.text('Workspace')),
+        const Offset(-110, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3/4'), findsOneWidget);
+      expect(runtime.requests.skip(1), [
+        ('workspace-1', MobileGitBranchScope.all, null, 1),
+        ('workspace-1', MobileGitBranchScope.all, 'feature/topic', 60),
+      ]);
+      expect(client.attachments, isEmpty);
+
+      await tester.timedDragFrom(
+        tester.getCenter(find.text('Workspace')),
+        const Offset(-110, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('File history and nested repository graphs'),
+        findsOneWidget,
+      );
+      expect(
+        runtime.requests.length,
+        3,
+        reason: 'do not substitute repository history for file history',
+      );
+      expect(client.attachments, isEmpty);
+
+      await tester.ensureVisible(find.text('Terminal'));
+      await tester.tap(find.text('Terminal'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TerminalTabView), findsOneWidget);
+      expect(client.attachments.map((item) => item.tabId), ['term']);
+      await tester.ensureVisible(find.text('Commit Graph'));
+      await tester.tap(find.text('Commit Graph'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceGitHistoryScreen), findsOneWidget);
+      expect(find.byType(TerminalTabView), findsNothing);
+      expect(client.attachments.map((item) => item.tabId), ['term']);
+      expect(runtime.requests.last, (
+        'workspace-1',
+        MobileGitBranchScope.all,
+        null,
+        60,
+      ));
+      expect(
+        client.calls.where((call) => call.startsWith('terminate ')),
+        isEmpty,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Renders a commit graph tab chip without a terminal body', (
     tester,

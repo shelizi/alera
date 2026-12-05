@@ -25,11 +25,19 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
     required this.hostId,
     required this.workspaceId,
     required this.workspaceName,
+    this.embedded = false,
+    this.initialScope = MobileGitBranchScope.head,
+    this.initialBranch,
+    this.scopeNotice,
   });
 
   final String hostId;
   final String workspaceId;
   final String workspaceName;
+  final bool embedded;
+  final MobileGitBranchScope initialScope;
+  final MobileGitSelectedBranch? initialBranch;
+  final String? scopeNotice;
 
   @override
   ConsumerState<WorkspaceGitHistoryScreen> createState() =>
@@ -41,8 +49,8 @@ class _WorkspaceGitHistoryScreenState
   static final Logger _logger = Logger('WorkspaceGitHistoryScreen');
   late Future<MobileWorkspaceGitHistory> _history;
   int _limit = 60;
-  MobileGitBranchScope _scope = MobileGitBranchScope.head;
-  MobileGitSelectedBranch? _selectedBranch;
+  late MobileGitBranchScope _scope = widget.initialScope;
+  late MobileGitSelectedBranch? _selectedBranch = widget.initialBranch;
   MobileWorkspaceGitHistory? _extendedHistory;
   int _generation = 0;
   bool _loadingMore = false;
@@ -511,7 +519,10 @@ class _WorkspaceGitHistoryScreenState
         client?.supportsWorkspaceGitCompare == true &&
         (_scope == MobileGitBranchScope.head || supportsBranches);
     return Scaffold(
+      primary: !widget.embedded,
       appBar: AppBar(
+        primary: !widget.embedded,
+        automaticallyImplyLeading: !widget.embedded,
         title: Text(
           'History: ${widget.workspaceName}',
           overflow: TextOverflow.ellipsis,
@@ -631,6 +642,14 @@ class _WorkspaceGitHistoryScreenState
             // Unfiltered history and topology use the same immutable order.
             // Avoid constructing a commit-to-row map on every interaction.
             final header = <Widget>[
+              if (widget.scopeNotice case final String notice)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    notice,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               Padding(
                 padding: AleraTokens.contentPadding,
                 child: Text(
