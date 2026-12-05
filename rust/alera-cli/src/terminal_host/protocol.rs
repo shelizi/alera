@@ -36,6 +36,8 @@ pub const RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY: &str = "mobileTerminal
 /// enabled: the Host accepts named mobile attach/detach/restart and enforces
 /// original receipt + sole View token for transferred tab.remove.
 pub const RUNTIME_HOST_TERMINAL_NAMED_VIEW_LEASE_CAPABILITY: &str = "terminalNamedViewLeaseV1";
+/// Verified raw snapshot-prefix reuse for mobile terminal.attach.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalSnapshotPrefixV1";
 pub const RUNTIME_HOST_MOBILE_PORTABLE_SETTINGS_CAPABILITY: &str = "mobilePortableSettingsV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_QUOTA_CAPABILITY: &str = "mobileAgentQuotaV1";
 /// The existing agentQuota.snapshot RPC accepts provider/accountId filters,

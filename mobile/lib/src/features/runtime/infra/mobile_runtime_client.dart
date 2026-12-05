@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
@@ -473,6 +476,7 @@ class MobileRuntimeClient._(
 
   @override
   void _handleSocketError(Object error, [StackTrace? stackTrace]) {
+    _terminalSnapshotCache.clear();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();

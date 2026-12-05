@@ -374,6 +374,92 @@ async fn create_or_attach_rejects_stale_owner_then_reuses_original_live_pty() {
 }
 
 #[tokio::test]
+async fn mobile_snapshot_prefix_attach_preserves_existing_process_and_named_view() {
+    use alera_core::runtime::{Project, ProjectKind, Workspace};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _receiver) = ClientHandle::test_channels();
+    let mut session = Session::driver_test_stub("s1", 120, 40);
+    session.append_output(b"original");
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, mobile_client(handle, "phone"))]),
+        HashMap::from([("s1".to_string(), session)]),
+    )
+    .await;
+    let now = Utc::now();
+    actor
+        .runtime_store
+        .upsert_project(Project {
+            id: "project-a".into(),
+            name: "Project".into(),
+            repo_path: dir.path().to_string_lossy().into_owned(),
+            created_at: now,
+            updated_at: now,
+            kind: ProjectKind::Folder,
+        })
+        .await
+        .unwrap();
+    let workspace: Workspace = serde_json::from_value(json!({
+        "id":"workspace","projectId":"project-a",
+        "instanceId":"instance-a","hostId":"local",
+        "name":"Workspace","path":dir.path().to_string_lossy(),
+        "createdAt":now,"updatedAt":now,"kind":"main","status":"active",
+        "reusesExistingBranch":false
+    }))
+    .unwrap();
+    actor
+        .runtime_store
+        .upsert_workspace(workspace)
+        .await
+        .unwrap();
+    actor
+        .runtime_store
+        .upsert_workspace_tab(terminal_tab("tab-s1", "workspace"))
+        .await
+        .unwrap();
+    let instance = actor.sessions["s1"].instance_id();
+    let first = actor
+        .attach_mobile_terminal(
+            1,
+            &json!({
+                "tabId":"tab-s1", "viewLeaseId":"phone-view"
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        decode_bytes(first["attachment"].get("snapshotBase64")).unwrap(),
+        b"original"
+    );
+    actor.sessions.get_mut("s1").unwrap().append_output(b" new");
+    let proof = json!({
+        "sessionId":"s1", "bytes":8, "cols":120, "rows":40,
+        "sha256":hex::encode(Sha256::digest(b"original"))
+    });
+    let reused = actor
+        .attach_mobile_terminal(
+            1,
+            &json!({
+                "tabId":"tab-s1", "viewLeaseId":"phone-view", "snapshotPrefix":proof
+            }),
+        )
+        .await
+        .unwrap();
+    let attachment = &reused["attachment"];
+    assert_eq!(attachment["created"], false);
+    assert_eq!(attachment["delta"], false);
+    assert_eq!(attachment["snapshotReusedBytes"], 8);
+    assert_eq!(
+        decode_bytes(attachment.get("snapshotBase64")).unwrap(),
+        b" new"
+    );
+    assert_eq!(actor.sessions["s1"].instance_id(), instance);
+    assert!(actor.sessions["s1"].has_view_lease(1, "phone-view"));
+    assert_eq!(actor.sessions.len(), 1);
+}
+
+#[tokio::test]
 async fn observe_existing_terminal_never_mints_a_pty_and_checks_owner_before_subscribing() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, _receiver) = ClientHandle::test_channels();

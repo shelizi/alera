@@ -44,13 +44,17 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         let workspace_id = require_string_key(payload, "workspaceId")?;
-        let terminal = self.create_mobile_terminal_inner(
-            client_id,
-            &json!({"workspaceId": workspace_id, "title": "Terminal 1"}),
-            true,
-        ).await?;
+        let terminal = self
+            .create_mobile_terminal_inner(
+                client_id,
+                &json!({"workspaceId": workspace_id, "title": "Terminal 1"}),
+                true,
+            )
+            .await?;
         Ok(match terminal {
-            Some(terminal) => json!({"workspaceId": workspace_id, "created": true, "terminal": terminal}),
+            Some(terminal) => {
+                json!({"workspaceId": workspace_id, "created": true, "terminal": terminal})
+            }
             None => json!({"workspaceId": workspace_id, "created": false}),
         })
     }
@@ -103,7 +107,8 @@ impl ServerActor {
         };
         super::agent_title_state::initialize(&mut tab, "");
         let tab = if initial_only {
-            if !self.runtime_store
+            if !self
+                .runtime_store
                 .insert_initial_terminal_if_empty(&tab)
                 .await
                 .map_err(|error| HostError::state(error.to_string()))?
@@ -134,7 +139,9 @@ impl ServerActor {
                     payload,
                     &mut attachment,
                 );
-                Ok(Some(self.terminal_tab_response_for_client(client_id, tab, attachment)))
+                Ok(Some(self.terminal_tab_response_for_client(
+                    client_id, tab, attachment,
+                )))
             }
             Err(error) => {
                 let _ = self.runtime_store.remove_workspace_tab(&tab.id).await;
@@ -203,7 +210,7 @@ impl ServerActor {
         let session_id = optional_string_key(payload, "sessionId")
             .or_else(|| terminal_session_id_from_tab(&tab))
             .unwrap_or_else(|| tab.id.clone());
-        let attachment_payload = mobile_terminal_attachment_payload(
+        let mut attachment_payload = mobile_terminal_attachment_payload(
             &workspace,
             &tab.id,
             &session_id,
@@ -211,6 +218,15 @@ impl ServerActor {
             self.config.login_shell,
         )
         .await;
+        // This optional proof changes only the wire representation of the
+        // full snapshot. It never grants attachment ownership or resumes a
+        // cursor. Restart/create keep their existing full-snapshot contract.
+        if let Some(proof) = payload
+            .get("snapshotPrefix")
+            .filter(|value| value.is_object())
+        {
+            attachment_payload["snapshotPrefix"] = proof.clone();
+        }
         let mut attachment = self
             .create_or_attach(client_id, &attachment_payload)
             .await?;

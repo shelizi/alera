@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -109,6 +111,159 @@ Future<void> _waitUntil(
 }
 
 void main() {
+  for (final advertised in [false, true]) {
+    test(
+      'terminal snapshot prefix capability and exact reconstruction ($advertised)',
+      () async {
+        final old = utf8.encode(List.filled(32768, 'abcd').join());
+        final suffix = utf8.encode('additional 中文😀');
+        final full = [...old, ...suffix];
+        var attempts = 0;
+        var transmitted = 0;
+        final gateway = await _FakeGateway.start(
+          reply: (request) {
+            if (request['type'] == 'mobile.hello') {
+              return {
+                'runtimeCapabilities': [
+                  terminalNamedViewLeaseCapability,
+                  if (advertised) mobileTerminalSnapshotPrefixCapability,
+                ],
+              };
+            }
+            if (request['type'] != 'terminal.attach') return {};
+            final fields = request['payload'] as Map;
+            final proof = fields['snapshotPrefix'] as Map?;
+            attempts++;
+            final bytes = attempts == 1 ? old : full;
+            final accepted = advertised && attempts > 1 && attempts < 4;
+            final reused = accepted
+                ? (attempts == 2 ? old.length : full.length)
+                : 0;
+            if (accepted) {
+              final expected = attempts == 2 ? old : full;
+              expect(proof, {
+                'sessionId': 'session-1',
+                'cols': 80,
+                'rows': 24,
+                'bytes': expected.length,
+                'sha256': sha256.convert(expected).toString(),
+              });
+            } else if (!advertised || attempts == 1) {
+              expect(proof, isNull);
+            }
+            final sent = bytes.sublist(reused);
+            transmitted += sent.length;
+            return {
+              'tab': {
+                'id': 'tab-1',
+                'workspaceId': 'workspace',
+                'kind': 'terminal',
+                'title': 'Terminal',
+                'payload': {'terminalSessionId': 'session-1'},
+              },
+              'attachment': {
+                'sessionId': 'session-1',
+                'running': true,
+                'created': false,
+                'delta': false,
+                'snapshotCols': 80,
+                'snapshotRows': 24,
+                'snapshotBase64': base64Encode(sent),
+                if (accepted) 'snapshotReusedBytes': reused,
+              },
+            };
+          },
+        );
+        addTearDown(gateway.dispose);
+        final client = await MobileRuntimeClient.connect(gateway.endpoint);
+        addTearDown(client.dispose);
+        await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+        expect((await client.attachTerminal('tab-1')).attachment.snapshot, old);
+        final before = transmitted;
+        final second = await client.attachTerminalWithViewLease(
+          'tab-1',
+          viewLeaseId: 'view-1',
+        );
+        expect(second.attachment.snapshot, full);
+        expect(transmitted - before, advertised ? suffix.length : full.length);
+        final third = await client.attachTerminal('tab-1');
+        expect(third.attachment.snapshot, full);
+        if (advertised) {
+          expect(third.attachment.snapshot, same(second.attachment.snapshot));
+          expect(transmitted - before, suffix.length);
+        }
+        // Host rejects the cached prefix, e.g. after the ring trims. A full
+        // response replaces it instead of appending any cached bytes.
+        expect(
+          (await client.attachTerminal('tab-1')).attachment.snapshot,
+          full,
+        );
+      },
+    );
+  }
+
+  test(
+    'snapshot cache is bounded to two tabs and rejects unexpected reuse',
+    () async {
+      final requests = <String, List<Map?>>{};
+      var invalid = false;
+      final gateway = await _FakeGateway.start(
+        reply: (request) {
+          if (request['type'] == 'mobile.hello') {
+            return {
+              'runtimeCapabilities': [mobileTerminalSnapshotPrefixCapability],
+            };
+          }
+          if (request['type'] != 'terminal.attach') return {};
+          final fields = request['payload'] as Map;
+          final tab = fields['tabId'] as String;
+          requests
+              .putIfAbsent(tab, () => [])
+              .add(fields['snapshotPrefix'] as Map?);
+          return {
+            'tab': {
+              'id': tab,
+              'workspaceId': 'workspace',
+              'kind': 'terminal',
+              'title': tab,
+              'payload': {'terminalSessionId': 'session-$tab'},
+            },
+            'attachment': {
+              'sessionId': 'session-$tab',
+              'running': true,
+              'created': false,
+              'delta': false,
+              'snapshotCols': 80,
+              'snapshotRows': 24,
+              'snapshotBase64': base64Encode(utf8.encode('complete $tab')),
+              if (invalid) 'snapshotReusedBytes': 9999999,
+            },
+          };
+        },
+      );
+      addTearDown(gateway.dispose);
+      final client = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(client.dispose);
+      await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      for (final tab in ['a', 'b', 'c', 'a']) {
+        expect(
+          utf8.decode((await client.attachTerminal(tab)).attachment.snapshot),
+          'complete $tab',
+        );
+      }
+      expect(requests['a'], [null, null]); // evicted as least recently used
+      invalid = true;
+      await expectLater(client.attachTerminal('a'), throwsFormatException);
+      expect(requests['a']!.last, isNotNull);
+      invalid = false;
+      expect(
+        utf8.decode((await client.attachTerminal('a')).attachment.snapshot),
+        'complete a',
+      );
+      expect(requests['a']!.last, isNull);
+    },
+  );
+
   test('Terminal restart is capability gated and forwards the tab', () async {
     final gateway = await _FakeGateway.start(
       reply: (request) {

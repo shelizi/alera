@@ -723,6 +723,59 @@ impl Session {
         payload
     }
 
+    /// Mobile can retain an exact raw snapshot in a bounded, connection-local
+    /// cache without retaining an emulator or subscribing hidden terminals.
+    /// Compare against the *current restore tail*, not a delivery cursor:
+    /// neither a ring trim nor a different snapshot size can splice history.
+    pub fn attachment_payload_with_snapshot_prefix(
+        &self,
+        restore_bytes: usize,
+        prefix: Option<&Value>,
+    ) -> Value {
+        use sha2::{Digest, Sha256};
+        const MAX_PREFIX_BYTES: usize = 4 * 1024 * 1024;
+        let (first, second) = self.buffer.tail_slices(restore_bytes);
+        let total = first.len() + second.len();
+        let reused = prefix.and_then(|proof| {
+            let count = usize::try_from(proof.get("bytes")?.as_u64()?).ok()?;
+            let digest = proof.get("sha256")?.as_str()?;
+            let (cols, rows) = self.current_dims;
+            if count == 0
+                || count > total
+                || total > MAX_PREFIX_BYTES
+                || digest.len() != 64
+                || proof.get("sessionId")?.as_str()? != self.id
+                || proof.get("cols")?.as_u64()? != u64::from(cols)
+                || proof.get("rows")?.as_u64()? != u64::from(rows)
+            {
+                return None;
+            }
+            let split = count.min(first.len());
+            let mut hash = Sha256::new();
+            hash.update(&first[..split]);
+            hash.update(&second[..count - split]);
+            (hex::encode(hash.finalize()) == digest).then_some(count)
+        });
+        let Some(count) = reused else {
+            return self.attachment_payload(false, restore_bytes);
+        };
+        let (cols, rows) = self.current_dims;
+        let split = count.min(first.len());
+        json!({
+            "sessionId": self.id,
+            "created": false,
+            "running": self.running,
+            "exitCode": self.exit_code,
+            "driver": self.driver.payload(),
+            "delta": false,
+            "outputCursor": self.output_stream_bytes,
+            "snapshotCols": cols,
+            "snapshotRows": rows,
+            "snapshotReusedBytes": count,
+            "snapshotBase64": encode_byte_slices(&first[split..], &second[count - split..]),
+        })
+    }
+
     /// Attachment reply for a client whose retained emulator state is still
     /// inside the host output ring. The actual gap is sent on the terminal lane
     /// before this control reply so normal stream ordering is preserved.

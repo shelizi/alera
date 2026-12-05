@@ -173,6 +173,8 @@ const String terminalRestartCapability = 'terminalRestartV1';
 /// A Host explicitly verifies mobile per-view attach/detach and guarded
 /// transferred-Tab deletion. Presence does NOT enable cross-Workspace moves.
 const String terminalNamedViewLeaseCapability = 'terminalNamedViewLeaseV1';
+const String mobileTerminalSnapshotPrefixCapability =
+    'mobileTerminalSnapshotPrefixV1';
 const String runtimeHostRestartCapability = 'runtimeHostRestartV1';
 const String mobileTerminalTitlesCapability = 'mobileTerminalTitlesV1';
 const String mobilePortableSettingsCapability = 'mobilePortableSettingsV1';
