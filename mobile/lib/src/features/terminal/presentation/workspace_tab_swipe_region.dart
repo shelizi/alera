@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/app/horizontal_navigation_edges.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -32,11 +33,9 @@ class _WorkspaceTabSwipeRegionState extends State<WorkspaceTabSwipeRegion> {
         ModalRoute.of(context)?.isCurrent == false) {
       return false;
     }
-    final media = MediaQuery.of(context);
-    // Reserve both edges for system or application Back, never tab switching.
-    final left = media.systemGestureInsets.left.clamp(28.0, double.infinity);
-    final right = media.systemGestureInsets.right.clamp(28.0, double.infinity);
-    return position.dx > left && position.dx < media.size.width - right;
+    // Use the same boundary as application Back, including its fallback
+    // inside the reported system gesture inset.
+    return mobileBackEdgeDirection(MediaQuery.of(context), position) == 0;
   }
 
   void _cancel() {
@@ -48,11 +47,12 @@ class _WorkspaceTabSwipeRegionState extends State<WorkspaceTabSwipeRegion> {
   Widget build(BuildContext context) => RawGestureDetector(
     behavior: HitTestBehavior.opaque,
     gestures: {
-      _TabDragRecognizer:
-          GestureRecognizerFactoryWithHandlers<_TabDragRecognizer>(
-            () => _TabDragRecognizer(),
+      MobileNavigationDragRecognizer:
+          GestureRecognizerFactoryWithHandlers<MobileNavigationDragRecognizer>(
+            () => MobileNavigationDragRecognizer(),
             (recognizer) {
               recognizer.allowed = _allowed;
+              recognizer.onPointerCancelled = _cancel;
               recognizer
                 ..dragStartBehavior = DragStartBehavior.down
                 ..onDown = (_) {
@@ -83,15 +83,4 @@ class _WorkspaceTabSwipeRegionState extends State<WorkspaceTabSwipeRegion> {
     },
     child: widget.child,
   );
-}
-
-class _TabDragRecognizer extends HorizontalDragGestureRecognizer {
-  _TabDragRecognizer()
-    : super(supportedDevices: const {PointerDeviceKind.touch});
-
-  bool Function(Offset position)? allowed;
-
-  @override
-  bool isPointerAllowed(PointerEvent event) =>
-      (allowed?.call(event.position) ?? false) && super.isPointerAllowed(event);
 }

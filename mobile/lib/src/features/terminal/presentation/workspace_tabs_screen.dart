@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
+import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
@@ -446,7 +447,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         selectedTab != null &&
         selectedIndex >= 0 &&
         selectableCount > 1 &&
-        !_creating && !_choosingTab;
+        !_creating &&
+        !_choosingTab;
     final ValueChanged<int>? onSwipe = canSwipe
         ? (direction) => _swipeTab(selectedTab.id, direction)
         : null;
@@ -574,38 +576,45 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         // rebuilds this provider, and swapping the body for a spinner disposes
         // the tab's state along with anything it is waiting on, which silently
         // dropped an attachment whose upload was still in flight.
-        child: switch (tabs) {
-          AsyncValue(value: final tabList?) => switch (_selectedTab(tabList)) {
-            final WorkspaceTabSummary tab => TerminalTabView(
-              key: ValueKey<String>(tab.id),
-              hostId: widget.hostId,
-              workspaceId: tab.workspaceId,
-              tabId: tab.id,
-              onSwipeTab: onSwipe,
-              initialDraft: _drafts[tab.id],
-              onDraftChanged: (draft) {
-                if (draft.text.isEmpty) {
-                  _drafts.remove(tab.id);
-                } else {
-                  _drafts[tab.id] = draft;
-                }
-              },
+        child: DirectionalTabTransition(
+          key: ValueKey((widget.hostId, widget.workspace.id)),
+          pageIdentity: selectedTab?.id,
+          index: selectedIndex,
+          child: switch (tabs) {
+            AsyncValue(value: final tabList?) => switch (_selectedTab(
+              tabList,
+            )) {
+              final WorkspaceTabSummary tab => TerminalTabView(
+                key: ValueKey<String>(tab.id),
+                hostId: widget.hostId,
+                workspaceId: tab.workspaceId,
+                tabId: tab.id,
+                onSwipeTab: onSwipe,
+                initialDraft: _drafts[tab.id],
+                onDraftChanged: (draft) {
+                  if (draft.text.isEmpty) {
+                    _drafts.remove(tab.id);
+                  } else {
+                    _drafts[tab.id] = draft;
+                  }
+                },
+              ),
+              null => _EmptyTabs(
+                creating: _creating,
+                onNewTab: () => unawaited(_createTab()),
+                targetUnavailable:
+                    tabList.isNotEmpty && !widget.selectFallbackTab,
+              ),
+            },
+            AsyncError(:final error) => Center(
+              child: Padding(
+                padding: AleraTokens.contentPadding,
+                child: Text(error.toString(), textAlign: .center),
+              ),
             ),
-            null => _EmptyTabs(
-              creating: _creating,
-              onNewTab: () => unawaited(_createTab()),
-              targetUnavailable:
-                  tabList.isNotEmpty && !widget.selectFallbackTab,
-            ),
+            _ => const Center(child: CircularProgressIndicator()),
           },
-          AsyncError(:final error) => Center(
-            child: Padding(
-              padding: AleraTokens.contentPadding,
-              child: Text(error.toString(), textAlign: .center),
-            ),
-          ),
-          _ => const Center(child: CircularProgressIndicator()),
-        },
+        ),
       ),
     );
   }

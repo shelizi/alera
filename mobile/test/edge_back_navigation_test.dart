@@ -211,7 +211,7 @@ void main() {
     expect(find.text('Files'), findsOneWidget);
   });
 
-  testWidgets('native gesture insets suppress the application fallback', (
+  testWidgets('delivered edge touches work even with Android gesture insets', (
     tester,
   ) async {
     final app = _Harness();
@@ -220,12 +220,43 @@ void main() {
       page: _page(),
       systemGestureInsets: const EdgeInsets.symmetric(horizontal: 24),
     );
+    await app.push(tester, _page('Terminal'));
+    // Some devices deliver a Flutter touch even within the reported inset.
     await _swipe(tester);
-    await _swipe(tester, right: true);
     expect(find.text('Workspace'), findsOneWidget);
-    await tester.binding.handlePopRoute();
+    // The app-owned strip just inside the system area is also available.
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    await tester.timedDragFrom(
+      Offset(width - 38, 300),
+      const Offset(-150, 0),
+      const Duration(milliseconds: 500),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Host list'), findsOneWidget);
+  });
+
+  testWidgets('system interception cancels the fallback without a double pop', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(
+      tester,
+      page: _page(),
+      systemGestureInsets: const EdgeInsets.symmetric(horizontal: 24),
+    );
+    await app.push(tester, _page('Terminal'));
+    final gesture = await tester.startGesture(const Offset(4, 300));
+    await gesture.moveBy(const Offset(140, 0));
+    await tester.pump();
+    // Android steals the touch, then sends its native back event.
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('Terminal'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace'), findsOneWidget);
+    expect(find.text('Terminal'), findsNothing);
+    expect(find.text('Host list'), findsNothing);
   });
 
   testWidgets('edge back hides the keyboard before leaving the page', (

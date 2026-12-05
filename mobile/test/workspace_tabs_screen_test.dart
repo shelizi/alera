@@ -98,17 +98,41 @@ void main() {
       await tester.enterText(field, 'unsent first draft');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      Future<void> swipeBody(double delta) async {
+      Future<void> swipeBody(double delta, {bool verifyMotion = false}) async {
         final center = tester.getCenter(find.byType(TerminalView));
         await tester.timedDragFrom(
           center,
           Offset(delta, 0),
           const Duration(milliseconds: 500),
         );
+        if (verifyMotion) {
+          await tester.pump();
+          final slide = find.byKey(const ValueKey('directional-tab-slide'));
+          expect(
+            tester.widget<FractionalTranslation>(slide).translation.dx * delta,
+            lessThan(0),
+          );
+          expect(find.byType(TerminalTabView), findsOneWidget);
+          await tester.pump(const Duration(milliseconds: 60));
+          final translation = tester
+              .widget<FractionalTranslation>(slide)
+              .translation
+              .dx;
+          expect(translation.abs(), inExclusiveRange(0, .32));
+          expect(translation * delta, lessThan(0));
+        }
         await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<FractionalTranslation>(
+                find.byKey(const ValueKey('directional-tab-slide')),
+              )
+              .translation,
+          Offset.zero,
+        );
       }
 
-      await swipeBody(-130);
+      await swipeBody(-130, verifyMotion: true);
       expect(selected(), 'tab-2');
       await tester.enterText(field, 'second draft');
       FocusManager.instance.primaryFocus?.unfocus();
@@ -118,7 +142,7 @@ void main() {
       expect(find.text('Third terminal').hitTestable(), findsOneWidget);
       await swipeBody(-130);
       expect(selected(), 'tab-3', reason: 'no wrapping at end');
-      await swipeBody(130);
+      await swipeBody(130, verifyMotion: true);
       expect(selected(), 'tab-2');
       expect(tester.widget<TextField>(field).controller!.text, 'second draft');
       await swipeBody(130);
@@ -129,6 +153,18 @@ void main() {
       );
       await swipeBody(25);
       expect(selected(), 'tab-1');
+      final cancelled = await tester.startGesture(
+        tester.getCenter(find.byType(TerminalView)),
+      );
+      await cancelled.moveBy(const Offset(-130, 0));
+      await tester.pump();
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(
+        selected(),
+        'tab-1',
+        reason: 'platform-cancelled swipe never switches',
+      );
       expect(find.text('1/3'), findsOneWidget);
       await tester.tap(find.byTooltip('Switch To Direct Input'));
       await tester.pumpAndSettle();
