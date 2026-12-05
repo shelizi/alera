@@ -42,6 +42,7 @@ class const TerminalTabView({
   required final String workspaceId,
   required final String tabId,
   final String? expectedSessionId,
+  final bool deferAttachment = false,
   final ValueChanged<int>? onSwipeTab,
   final MobileTerminalReplayCache? replayCache,
   final TextEditingValue? initialDraft,
@@ -69,11 +70,16 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(
-      terminalSessionControllerProvider(widget.hostId, widget.tabId),
-    );
     final inputMode = ref.watch(
       terminalInputModeControllerProvider(widget.tabId),
+    );
+    // Do not even initialize the session provider for an intermediate swipe
+    // target. The cached preview has no live terminal, lease or input controls.
+    if (widget.deferAttachment) {
+      return _loadingSurface(null, inputMode, pendingSwipe: true);
+    }
+    final session = ref.watch(
+      terminalSessionControllerProvider(widget.hostId, widget.tabId),
     );
     final accessoryKeys =
         ref
@@ -184,18 +190,35 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     );
   }
 
-  Widget _loadingSurface(num? progress, TerminalInputMode inputMode) {
+  Widget _loadingSurface(
+    num? progress,
+    TerminalInputMode inputMode, {
+    bool pendingSwipe = false,
+  }) {
     final fallback = _SessionLoading(
-      operation: switch (progress) {
-        0.25 => _TerminalLoadingOperation.reconnecting,
-        0.75 => _TerminalLoadingOperation.restarting,
-        _ => _TerminalLoadingOperation.starting,
-      },
+      operation: pendingSwipe
+          ? _TerminalLoadingOperation.selecting
+          : switch (progress) {
+              0.25 => _TerminalLoadingOperation.reconnecting,
+              0.75 => _TerminalLoadingOperation.restarting,
+              _ => _TerminalLoadingOperation.starting,
+            },
     );
+    // Swiping must work on cold tabs as well as cache hits, including while
+    // their Host request is in flight. Recovery of an existing live view is
+    // left alone, and direct input mode keeps its existing gesture policy.
+    Widget withSwipe(Widget child) {
+      final swipe = widget.onSwipeTab;
+      return swipe != null && inputMode == TerminalInputMode.compose
+          ? WorkspaceTabSwipeRegion(onSwitch: swipe, child: child)
+          : child;
+    }
+
     final cache = widget.replayCache;
-    if (_hadSession || progress != null || cache == null) return fallback;
+    if (_hadSession || progress != null) return fallback;
+    if (cache == null) return withSwipe(fallback);
     final client = ref.watch(terminalClientProvider(widget.hostId));
-    if (client is! AsyncData) return fallback;
+    if (client is! AsyncData) return withSwipe(fallback);
 
     return ListenableBuilder(
       listenable: cache,
@@ -205,12 +228,14 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
           source: client.value,
           sessionId: widget.expectedSessionId,
         );
-        if (preview == null) return fallback;
-        final view = _CachedTerminalPreview(text: preview);
-        final swipe = widget.onSwipeTab;
-        return swipe != null && inputMode == TerminalInputMode.compose
-            ? WorkspaceTabSwipeRegion(onSwitch: swipe, child: view)
-            : view;
+        return withSwipe(
+          preview == null
+              ? fallback
+              : _CachedTerminalPreview(
+                  text: preview,
+                  pendingSwipe: pendingSwipe,
+                ),
+        );
       },
     );
   }

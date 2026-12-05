@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart'
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
@@ -177,6 +178,105 @@ void main() {
         ),
         isEmpty,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'rapid swipes attach only the final tab and explicit taps bypass delay',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeTerminalClient()
+        ..tabs = [
+          fakeTab(id: 'a', title: 'A'),
+          fakeTab(id: 'b', title: 'B'),
+          fakeTab(id: 'c', title: 'C'),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1',
+              initialTabId: 'a',
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceTabsScreen)),
+      );
+      final middle = terminalSessionControllerProvider('host-1', 'b');
+      List<String> attachedTabs() =>
+          client.attachments.map((item) => item.tabId).toList();
+      TerminalTabView selected() =>
+          tester.widget<TerminalTabView>(find.byType(TerminalTabView));
+      Future<void> swipe(Finder target, double delta) async {
+        await tester.timedDragFrom(
+          tester.getCenter(target),
+          Offset(delta, 0),
+          const Duration(milliseconds: 50),
+        );
+        await tester.pump();
+      }
+
+      expect(attachedTabs(), ['a']);
+      await swipe(find.byType(TerminalView), -120);
+      expect(selected().tabId, 'b');
+      expect(selected().deferAttachment, isTrue);
+      expect(find.text('Switching terminal'), findsOneWidget);
+      expect(container.exists(middle), isFalse);
+      expect(find.byType(TerminalView), findsNothing);
+
+      // Cold intermediate tabs remain swipeable even before a session exists.
+      await swipe(find.text('Switching terminal'), -120);
+      expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isTrue);
+      expect(attachedTabs(), ['a']);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(attachedTabs(), ['a']);
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pumpAndSettle();
+      expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isFalse);
+      expect(attachedTabs(), ['a', 'c']);
+      expect(container.exists(middle), isFalse);
+
+      await swipe(find.byType(TerminalView), 120);
+      expect(selected().tabId, 'b');
+      expect(selected().deferAttachment, isTrue);
+      await tester.tap(find.text('B').hitTestable());
+      await tester.pump();
+      await tester.pump();
+      expect(selected().deferAttachment, isFalse);
+      expect(attachedTabs(), ['a', 'c', 'b']);
+      await tester.pumpAndSettle();
+      expect(attachedTabs(), ['a', 'c', 'b']);
+
+      // Disposing the route while a target is pending never attaches that tab.
+      await swipe(find.byType(TerminalView), -120);
+      expect(selected().tabId, 'c');
+      expect(selected().deferAttachment, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(attachedTabs(), ['a', 'c', 'b']);
+      expect(client.writes, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );

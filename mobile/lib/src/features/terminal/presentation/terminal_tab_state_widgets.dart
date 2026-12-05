@@ -90,8 +90,10 @@ class const _TerminalRestoreState({
 
 /// Read-only historical text, not TerminalView. Mounting the real emulator
 /// before verification could resize the PTY or grant input to a stale session.
-class const _CachedTerminalPreview({required final String text})
-    extends StatelessWidget {
+class const _CachedTerminalPreview({
+  required final String text,
+  final bool pendingSwipe = false,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: AleraTokens.background,
@@ -107,7 +109,9 @@ class const _CachedTerminalPreview({required final String text})
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Cached preview · verifying terminal',
+                  pendingSwipe
+                      ? 'Cached preview · switching terminal'
+                      : 'Cached preview · verifying terminal',
                   style: Theme.of(context).textTheme.labelSmall,
                   maxLines: 2,
                 ),
@@ -142,7 +146,7 @@ class const _CachedTerminalPreview({required final String text})
   );
 }
 
-enum _TerminalLoadingOperation { starting, reconnecting, restarting }
+enum _TerminalLoadingOperation { selecting, starting, reconnecting, restarting }
 
 class const _SessionLoading({
   required final _TerminalLoadingOperation operation,
@@ -189,6 +193,7 @@ class _SessionLoadingState extends State<_SessionLoading> {
   Widget build(BuildContext context) {
     final elapsed = DateTime.now().difference(_startedAt).inSeconds;
     final label = switch (widget.operation) {
+      _TerminalLoadingOperation.selecting => 'Switching terminal',
       _TerminalLoadingOperation.starting => 'Starting terminal',
       _TerminalLoadingOperation.reconnecting => 'Reconnecting terminal',
       _TerminalLoadingOperation.restarting => 'Restarting terminal',

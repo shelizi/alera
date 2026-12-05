@@ -51,6 +51,11 @@ class const WorkspaceTabsScreen({
 class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     with WidgetsBindingObserver {
   static final Logger _logger = Logger('WorkspaceTabsScreen');
+  // The swipe-only settle window fits inside the 160ms slide animation.
+  // Tapping a chip, opening a deep link or creating a tab attaches immediately.
+  static const _swipeAttachDelay = Duration(milliseconds: 140);
+  Timer? _swipeAttachTimer;
+  String? _pendingSwipeTabId;
   String? _selectedTabId;
   String? _animatedTabId;
   int _tabTransitionDirection = 0;
@@ -71,6 +76,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cancelPendingSwipeAttach();
     _replayCache.dispose();
     super.dispose();
   }
@@ -78,7 +84,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   @override
   void didHaveMemoryPressure() => _replayCache.clear();
 
-  void _select(WorkspaceTabSummary tab) {
+  void _cancelPendingSwipeAttach() {
+    _swipeAttachTimer?.cancel();
+    _swipeAttachTimer = null;
+    _pendingSwipeTabId = null;
+  }
+
+  void _select(WorkspaceTabSummary tab, {bool fromSwipe = false}) {
     if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     final tabs = ref
         .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
@@ -90,7 +102,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final from = ordered.indexWhere((item) => item.id == selected?.id);
     final to = ordered.indexWhere((item) => item.id == tab.id);
     FocusManager.instance.primaryFocus?.unfocus();
+    final defer = fromSwipe && selected?.id != tab.id;
+    _cancelPendingSwipeAttach();
     setState(() {
+      _pendingSwipeTabId = defer ? tab.id : null;
       _animatedTabId = tab.id;
       _tabTransitionDirection = from < 0 || to < 0 || from == to
           ? 0
@@ -99,6 +114,18 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       _requiredInitialSessionId = null;
       _requiredInitialConversationId = null;
     });
+    if (defer) {
+      final scope = _scope;
+      final epoch = _scopeEpoch;
+      _swipeAttachTimer = Timer(_swipeAttachDelay, () {
+        if (!_sameScope(scope, epoch) ||
+            _pendingSwipeTabId != tab.id ||
+            ModalRoute.of(context)?.isActive == false) {
+          return;
+        }
+        setState(_cancelPendingSwipeAttach);
+      });
+    }
   }
 
   void _swipeTab(String from, int direction) {
@@ -117,7 +144,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final index = ordered.indexWhere((tab) => tab.id == from);
     final next = index + direction;
     if (index < 0 || next < 0 || next >= ordered.length) return;
-    _select(ordered[next]);
+    _select(ordered[next], fromSwipe: true);
   }
 
   @override
@@ -135,6 +162,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     if (oldWidget.hostId != widget.hostId ||
         oldWidget.workspace.id != widget.workspace.id) {
       _scopeEpoch++;
+      _cancelPendingSwipeAttach();
       _animatedTabId = null;
       _tabTransitionDirection = 0;
       _selectedTabId = widget.initialTabId;
@@ -647,6 +675,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     });
     final tabs = ref.watch(tabsProvider);
     final selectedTab = tabs.value == null ? null : _selectedTab(tabs.value!);
+    final deferAttachment =
+        selectedTab != null && _pendingSwipeTabId == selectedTab.id;
     final ordered = tabs.value == null
         ? const <WorkspaceTabSummary>[]
         : _orderedTabs(tabs.value!)
@@ -681,7 +711,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
             .value
             ?.supportsTabRename ==
         true;
-    if (selectedTab case final WorkspaceTabSummary tab when tab.isTerminal) {
+    if (selectedTab case final WorkspaceTabSummary tab
+        when tab.isTerminal && !deferAttachment) {
       // The desktop taking the viewport back sends this phone to the
       // workspace list; re-entering the tab simply claims again.
       ref.listen(terminalSessionControllerProvider(widget.hostId, tab.id), (
@@ -805,6 +836,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                 workspaceId: tab.workspaceId,
                 tabId: tab.id,
                 expectedSessionId: tab.terminalSessionId,
+                deferAttachment: deferAttachment,
                 onSwipeTab: onSwipe,
                 replayCache: _replayCache,
                 initialDraft: _drafts[tab.id],
