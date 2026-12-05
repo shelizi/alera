@@ -36,6 +36,8 @@ mod mobile_workspace_git_discard;
 mod mobile_workspace_content_search;
 #[path = "mobile_workspace_content_cursor.rs"]
 mod mobile_workspace_content_cursor;
+#[path = "mobile_workspace_content_options.rs"]
+mod mobile_workspace_content_options;
 #[path = "mobile_workspace_content_index.rs"]
 mod mobile_workspace_content_index;
 
@@ -189,6 +191,7 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceContentStart => {
             let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let options = mobile_workspace_content_options::SearchOptions::from_payload(payload)?;
             let query = payload.get("query").and_then(Value::as_str)
                 .ok_or_else(|| HostError::format("query must be a string"))?.to_owned();
             let case_sensitive = match payload.get("caseSensitive") {
@@ -201,7 +204,7 @@ async fn handle_mobile_workspace_file_request(
                 let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
                 mobile_workspace_content_cursor::start(
                     client_id, workspace.id, workspace.path, root, &query, case_sensitive,
-                    Some(&runtime_dir),
+                    Some(&runtime_dir), &options,
                 )
             }).await
         }

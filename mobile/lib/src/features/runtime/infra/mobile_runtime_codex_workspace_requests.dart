@@ -11,7 +11,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashManageClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
-        MobileWorkspaceContentCursorClient {
+        MobileWorkspaceContentOptionsClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -39,6 +39,11 @@ mixin MobileRuntimeCodexWorkspaceRequests
       supportsWorkspaceContentSearch &&
       runtimeCapabilities.contains(mobileWorkspaceContentCursorCapability);
 
+  @override
+  bool get supportsWorkspaceContentOptions =>
+      supportsWorkspaceContentCursor &&
+      runtimeCapabilities.contains(mobileWorkspaceContentOptionsCapability);
+
   void _requireContentCursor() {
     if (!supportsWorkspaceContentCursor) {
       throw UnsupportedError(
@@ -52,6 +57,38 @@ mixin MobileRuntimeCodexWorkspaceRequests
     required String workspaceId,
     required String query,
     bool caseSensitive = false,
+  }) => _startContentCursor(
+    workspaceId: workspaceId,
+    query: query,
+    caseSensitive: caseSensitive,
+  );
+
+  @override
+  Future<MobileWorkspaceContentCursorSession> startWorkspaceContentWithOptions({
+    required String workspaceId,
+    required String query,
+    required MobileWorkspaceContentSearchOptions options,
+    bool caseSensitive = false,
+  }) async {
+    if (!supportsWorkspaceContentOptions) {
+      throw UnsupportedError('Update the paired runtime for advanced search.');
+    }
+    if (!options.validPaths) {
+      throw ArgumentError('Invalid path filter length or characters');
+    }
+    return _startContentCursor(
+      workspaceId: workspaceId,
+      query: query,
+      caseSensitive: caseSensitive,
+      options: options,
+    );
+  }
+
+  Future<MobileWorkspaceContentCursorSession> _startContentCursor({
+    required String workspaceId,
+    required String query,
+    required bool caseSensitive,
+    MobileWorkspaceContentSearchOptions? options,
   }) async {
     _requireContentCursor();
     if (query.isEmpty ||
@@ -65,10 +102,21 @@ mixin MobileRuntimeCodexWorkspaceRequests
       'workspaceId': workspaceId,
       'query': query,
       'caseSensitive': caseSensitive,
+      if (options != null) 'options': options.toJson(),
     }, const Duration(seconds: 30));
     if (payload['workspaceId'] != workspaceId ||
         payload['query'] != query ||
-        payload['caseSensitive'] != caseSensitive) {
+        payload['caseSensitive'] != caseSensitive ||
+        (options != null && !options.matchesEcho(payload['options']))) {
+      if (options != null && payload['workspaceId'] == workspaceId) {
+        try {
+          await cancelWorkspaceContentCursor(
+            MobileWorkspaceContentCursorSession.fromJson(payload),
+          );
+        } on Object {
+          // Disconnect or expiry cleans up a failed cancellation.
+        }
+      }
       throw const FormatException('Workspace search cursor identity mismatch');
     }
     return MobileWorkspaceContentCursorSession.fromJson(payload);

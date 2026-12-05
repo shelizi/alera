@@ -67,6 +67,8 @@ class const MobileWorkspaceContentSearchResult({
   required final bool limited,
   final int? readBytes,
   final int? indexSkippedFiles,
+  final int omittedMatches = 0,
+  final int pathFilteredFiles = 0,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final items = json['items'];
@@ -75,6 +77,8 @@ class const MobileWorkspaceContentSearchResult({
     final limited = json['limited'];
     final readBytes = json['readBytes'];
     final indexSkipped = json['indexSkippedFiles'];
+    final omitted = json['omittedMatches'] ?? 0;
+    final filtered = json['pathFilteredFiles'] ?? 0;
     if (items is! List ||
         items.length > 200 ||
         scanned is! int ||
@@ -96,6 +100,14 @@ class const MobileWorkspaceContentSearchResult({
                 indexSkipped > scanned))) {
       throw const FormatException('Invalid workspace search index statistics');
     }
+    if (omitted is! int ||
+        omitted < 0 ||
+        omitted > 4000 ||
+        filtered is! int ||
+        filtered < 0 ||
+        filtered > 30000) {
+      throw const FormatException('Invalid workspace search filter statistics');
+    }
     return MobileWorkspaceContentSearchResult(
       items: List.unmodifiable(
         items.map(
@@ -107,11 +119,45 @@ class const MobileWorkspaceContentSearchResult({
       limited: limited,
       readBytes: readBytes as int?,
       indexSkippedFiles: indexSkipped as int?,
+      omittedMatches: omitted,
+      pathFilteredFiles: filtered,
     );
   }
 }
 
 const maxMobileWorkspaceContentCursorMatches = 4000;
+
+class const MobileWorkspaceContentSearchOptions({
+  final bool regex = false,
+  final bool wholeWord = false,
+  final String include = '',
+  final String exclude = '',
+}) {
+  bool get isDefault =>
+      !regex && !wholeWord && include.isEmpty && exclude.isEmpty;
+
+  bool get validPaths => [include, exclude].every(
+    (value) =>
+        value.length <= 1024 &&
+        !value.codeUnits.any(
+          (unit) => unit < 32 || (unit >= 127 && unit <= 159),
+        ),
+  );
+
+  Map<String, Object?> toJson() => {
+    'regex': regex,
+    'wholeWord': wholeWord,
+    'include': include,
+    'exclude': exclude,
+  };
+
+  bool matchesEcho(Object? value) {
+    final expected = toJson();
+    return value is Map &&
+        value.length == expected.length &&
+        expected.entries.every((entry) => value[entry.key] == entry.value);
+  }
+}
 
 class const MobileWorkspaceContentCursorSession({
   required final String id,

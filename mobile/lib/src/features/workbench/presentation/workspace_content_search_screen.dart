@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
+    show MobileRuntimeConflictException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -35,14 +37,34 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
 class _WorkspaceContentSearchScreenState
     extends State<WorkspaceContentSearchScreen> {
   final _query = TextEditingController();
+  final _include = TextEditingController();
+  final _exclude = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
   MobileWorkspaceContentCursorSession? _session;
   int _nextPage = 0;
   Future<void>? _closing;
   bool _stopped = false;
+  bool _regex = false;
+  bool _wholeWord = false;
+  bool _showPaths = false;
 
   bool get _paged => widget.cursorClient != null;
+  MobileWorkspaceContentOptionsClient? get _advanced {
+    final client = widget.cursorClient;
+    return client is MobileWorkspaceContentOptionsClient &&
+            client.supportsWorkspaceContentOptions
+        ? client
+        : null;
+  }
+
+  MobileWorkspaceContentSearchOptions get _options =>
+      MobileWorkspaceContentSearchOptions(
+        regex: _regex,
+        wholeWord: _wholeWord,
+        include: _include.text,
+        exclude: _exclude.text,
+      );
 
   @override
   void initState() {
@@ -77,6 +99,8 @@ class _WorkspaceContentSearchScreenState
     _session = null;
     if (session != null) unawaited(_close(session));
     _query.dispose();
+    _include.dispose();
+    _exclude.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -112,7 +136,8 @@ class _WorkspaceContentSearchScreenState
       _query.text.length <= 256 &&
       !_query.text.contains('\n') &&
       !_query.text.contains('\r') &&
-      !_query.text.contains('\u0000');
+      !_query.text.contains('\u0000') &&
+      _options.validPaths;
 
   bool _current(int generation) => mounted && generation == _generation;
 
@@ -130,6 +155,8 @@ class _WorkspaceContentSearchScreenState
       if (page.totalMatches != oldItems.length + result.items.length ||
           result.scannedFiles < (previous?.scannedFiles ?? 0) ||
           result.skippedFiles < (previous?.skippedFiles ?? 0) ||
+          result.omittedMatches < (previous?.omittedMatches ?? 0) ||
+          result.pathFilteredFiles < (previous?.pathFilteredFiles ?? 0) ||
           (previous?.readBytes != null &&
               (result.readBytes == null ||
                   result.readBytes! < previous!.readBytes! ||
@@ -144,6 +171,8 @@ class _WorkspaceContentSearchScreenState
           limited: result.limited,
           readBytes: result.readBytes,
           indexSkippedFiles: result.indexSkippedFiles,
+          omittedMatches: result.omittedMatches,
+          pathFilteredFiles: result.pathFilteredFiles,
         );
         _nextPage++;
       });
@@ -162,6 +191,8 @@ class _WorkspaceContentSearchScreenState
     final generation = ++_generation;
     final query = _query.text;
     final caseSensitive = _caseSensitive;
+    final options = _options;
+    final advanced = _advanced;
     final previous = _session;
     _session = null;
     setState(() {
@@ -175,11 +206,18 @@ class _WorkspaceContentSearchScreenState
       if (previous != null) await _close(previous);
       if (!_current(generation)) return;
       if (_paged) {
-        final session = await widget.cursorClient!.startWorkspaceContentCursor(
-          workspaceId: widget.workspaceId!,
-          query: query,
-          caseSensitive: caseSensitive,
-        );
+        final session = advanced != null && !options.isDefault
+            ? await advanced.startWorkspaceContentWithOptions(
+                workspaceId: widget.workspaceId!,
+                query: query,
+                caseSensitive: caseSensitive,
+                options: options,
+              )
+            : await widget.cursorClient!.startWorkspaceContentCursor(
+                workspaceId: widget.workspaceId!,
+                query: query,
+                caseSensitive: caseSensitive,
+              );
         if (!_current(generation)) {
           await _close(session);
           return;
@@ -191,10 +229,14 @@ class _WorkspaceContentSearchScreenState
         final result = await widget.search(query, caseSensitive);
         if (_current(generation)) setState(() => _result = result);
       }
-    } on Object {
+    } on Object catch (error) {
       if (_current(generation)) {
         setState(
-          () => _error = 'Search failed. Retry when the host is available.',
+          () => _error =
+              error is MobileRuntimeConflictException &&
+                  error.code == 'workspace_content_pattern_invalid'
+              ? error.message
+              : 'Search failed. Retry when the host is available.',
         );
       }
     } finally {
@@ -305,6 +347,93 @@ class _WorkspaceContentSearchScreenState
                 ),
               ),
             ),
+            if (_advanced != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          FilterChip(
+                            label: const Text('Regex (.*)'),
+                            selected: _regex,
+                            onSelected: (value) {
+                              _regex = value;
+                              _invalidate();
+                            },
+                          ),
+                          FilterChip(
+                            label: const Text('Whole word'),
+                            selected: _wholeWord,
+                            onSelected: (value) {
+                              _wholeWord = value;
+                              _invalidate();
+                            },
+                          ),
+                          FilterChip(
+                            label: Text(
+                              _include.text.isNotEmpty ||
+                                      _exclude.text.isNotEmpty
+                                  ? 'Path filters (active)'
+                                  : 'Path filters',
+                            ),
+                            selected: _showPaths,
+                            onSelected: (value) =>
+                                setState(() => _showPaths = value),
+                          ),
+                        ],
+                      ),
+                      if (_showPaths) ...[
+                        TextField(
+                          key: const ValueKey('workspace-search-include'),
+                          controller: _include,
+                          maxLines: 1,
+                          inputFormatters: [
+                            LengthLimitingTextInputFormatter(1024),
+                          ],
+                          decoration: const InputDecoration(
+                            labelText: 'Files to include',
+                            hintText: '*.rs, src/**',
+                          ),
+                          onChanged: (_) => _invalidate(),
+                        ),
+                        TextField(
+                          key: const ValueKey('workspace-search-exclude'),
+                          controller: _exclude,
+                          maxLines: 1,
+                          inputFormatters: [
+                            LengthLimitingTextInputFormatter(1024),
+                          ],
+                          decoration: const InputDecoration(
+                            labelText: 'Files to exclude',
+                            hintText: '**/generated/**, *.lock',
+                          ),
+                          onChanged: (_) => _invalidate(),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Comma-separated workspace-relative glob patterns. Existing ignore rules still apply.',
+                          ),
+                        ),
+                      ],
+                      if (!_options.validPaths)
+                        const Text('Invalid path filter length or characters.'),
+                      if (_regex)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            'Rust regex syntax · single-line matches · no look-around or backreferences',
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             if (_loading)
               const SliverToBoxAdapter(child: LinearProgressIndicator()),
             SliverToBoxAdapter(
@@ -320,7 +449,7 @@ class _WorkspaceContentSearchScreenState
                             (result == null
                                 ? (_loading
                                       ? 'Searching on host…'
-                                      : 'Literal search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.')
+                                      : '${_regex ? 'Regex' : 'Literal'} search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.')
                                 : '${result.items.length}${result.limited ? '+' : ''} matches · ${result.scannedFiles} text files searched · ${result.skippedFiles} skipped${_loading
                                       ? ' · Searching…'
                                       : _session != null
@@ -341,6 +470,21 @@ class _WorkspaceContentSearchScreenState
                     'Index avoided reading ${result!.indexSkippedFiles} files · ${(result.readBytes! / 1024).toStringAsFixed(1)} KiB read',
                     key: const ValueKey('workspace-content-index-stats'),
                     style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ),
+            if (result != null &&
+                (result.pathFilteredFiles > 0 || result.omittedMatches > 0))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    '${result.pathFilteredFiles} files filtered by path'
+                    '${result.omittedMatches > 0 ? ' · ${result.omittedMatches} matches omitted (empty or over 512 UTF-16 units)' : ''}',
+                    key: const ValueKey('workspace-content-filter-stats'),
                   ),
                 ),
               ),
