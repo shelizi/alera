@@ -1179,7 +1179,7 @@ fn advance_transcript_workbench(
                 agent_context: None, builtin_mcp_status: None,
             };
             let old = format!("OLD_AGENT_ANCHOR\r\n{}", "甲🙂 ordinary transcript row\r\n".repeat(2500));
-            let second = "SECOND_AGENT_LATEST\r\n";
+            let second = format!("SECOND_AGENT_OLD\r\n{}SECOND_AGENT_LATEST\r\n", "乙🙂 SECOND transcript row\r\n".repeat(2500));
             entity.update(cx, |view, cx| {
                 view.terminals.update_sessions(vec![session(FIRST), session(SECOND)]);
                 view.select_terminal(FIRST.into(), cx);
@@ -1256,6 +1256,94 @@ fn advance_transcript_workbench(
                 "local pagination queued unexpected terminal input")?;
             fixture.verify_untouched()?;
             println!("TRANSCRIPT_WORKBENCH_PASS actual Next and Latest controls; no PTY writes");
+            entity.update(cx, |view, cx| view.toggle_terminal_split(cx));
+        }
+        8 => {
+            require(view.terminal_panes.secondary_index(&view.terminals)
+                .is_some_and(|i| view.terminals.tabs[i].handle == SECOND),
+                "legacy split did not bind exact second session")?;
+            if !click_replace_control("inner-split-transcript", "older", window, cx)? { return Ok(false); }
+        }
+        9 => {
+            require(page(FIRST).is_some_and(|p| p.following_latest)
+                && page(SECOND).is_some_and(|p| !p.following_latest && p.text.contains("SECOND transcript row")),
+                "legacy secondary page changed wrong Agent")?;
+            if !click_replace_control("primary-transcript", "older", window, cx)? { return Ok(false); }
+        }
+        10 => {
+            require(page(FIRST).is_some_and(|p| !p.following_latest && p.text.contains("ordinary transcript row"))
+                && page(SECOND).is_some_and(|p| !p.following_latest && p.text.contains("SECOND transcript row")),
+                "legacy pane page ownership not independent")?;
+            println!("TRANSCRIPT_WORKBENCH_PASS legacy split independent primary and secondary paging");
+            entity.update(cx, |view, cx| view.switch_terminal_split_focus(cx));
+        }
+        11 => {
+            require(view.terminals.active().is_some_and(|t| t.handle == SECOND)
+                && view.terminal_panes.secondary_index(&view.terminals)
+                    .is_some_and(|i| view.terminals.tabs[i].handle == FIRST)
+                && page(FIRST).is_some_and(|p| !p.following_latest)
+                && page(SECOND).is_some_and(|p| !p.following_latest),
+                "legacy split focus swap lost pinned history")?;
+            if !click_replace_control("inner-split-transcript", "latest", window, cx)? { return Ok(false); }
+        }
+        12 => {
+            require(page(FIRST).is_some_and(|p| p.following_latest && p.text.ends_with("NEW_OUTPUT_晚來訊息"))
+                && page(SECOND).is_some_and(|p| !p.following_latest),
+                "legacy swapped secondary latest action changed wrong Agent")?;
+            println!("TRANSCRIPT_WORKBENCH_PASS legacy split focus swap retains exact history owner");
+            let first = WorkbenchTabIdentity::Host(view.terminals.context_target_at(
+                view.terminals.tabs.iter().position(|t| t.handle == FIRST).ok_or("first absent")?
+            ).ok_or("first target absent")?);
+            let second = WorkbenchTabIdentity::Host(view.terminals.context_target_at(
+                view.terminals.tabs.iter().position(|t| t.handle == SECOND).ok_or("second absent")?
+            ).ok_or("second target absent")?);
+            entity.update(cx, |view, cx| {
+                view.toggle_terminal_split(cx);
+                view.focus_mixed_tab(&first, window, cx);
+                if !view.mixed_panes.move_to(&second, PaneSlot::Secondary) {
+                    return Err("could not place exact second Agent in mixed split".to_string());
+                }
+                view.focus_mixed_tab(&first, window, cx);
+                cx.notify();
+                Ok(())
+            })?;
+        }
+        13 => {
+            require(view.mixed_panes.has_secondary()
+                && view.terminal_index_in_pane(PaneSlot::Primary).is_some_and(|i| view.terminals.tabs[i].handle == FIRST)
+                && view.terminal_index_in_pane(PaneSlot::Secondary).is_some_and(|i| view.terminals.tabs[i].handle == SECOND),
+                "mixed split did not bind both exact Agent identities")?;
+            if !click_replace_control("mixed-secondary-transcript", "latest", window, cx)? { return Ok(false); }
+        }
+        14 => {
+            require(page(FIRST).is_some_and(|p| p.following_latest)
+                && page(SECOND).is_some_and(|p| p.following_latest && p.text.contains("SECOND_AGENT_LATEST")),
+                "mixed secondary latest restored wrong tab")?;
+            if !click_replace_control("mixed-secondary-transcript", "older", window, cx)? { return Ok(false); }
+        }
+        15 => {
+            require(page(FIRST).is_some_and(|p| p.following_latest)
+                && page(SECOND).is_some_and(|p| !p.following_latest && p.text.contains("SECOND transcript row")),
+                "mixed secondary previous page changed wrong Agent")?;
+            println!("TRANSCRIPT_WORKBENCH_PASS mixed split exact secondary Latest and Previous controls");
+            let second = WorkbenchTabIdentity::Host(view.terminals.context_target_at(
+                view.terminals.tabs.iter().position(|t| t.handle == SECOND).ok_or("second absent")?
+            ).ok_or("second target absent")?);
+            entity.update(cx, |view, cx| {
+                view.mixed_panes.close_secondary();
+                view.focus_mixed_tab(&second, window, cx);
+                cx.notify();
+            });
+        }
+        16 => {
+            require(!view.mixed_panes.has_secondary()
+                && view.terminals.active().is_some_and(|t| t.handle == SECOND)
+                && page(SECOND).is_some_and(|p| !p.following_latest && p.text.contains("SECOND transcript row")),
+                "closing mixed split lost earlier history")?;
+            require(view.terminal_key_queue.is_empty() && view.runtime_bridge.is_none(),
+                "split paging queued unexpected terminal input")?;
+            fixture.verify_untouched()?;
+            println!("TRANSCRIPT_WORKBENCH_PASS closing mixed split retains pinned history; no PTY writes");
         }
         _ => return Err("unexpected transcript step".into()),
     }
@@ -1342,7 +1430,7 @@ impl Scenario {
                 Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("transcript workbench step {} timed out", self.step)); } }
                 Err(error) => return Err(format!("transcript workbench step {}: {error}", self.step)),
             }
-            return Ok(self.step >= 8);
+            return Ok(self.step >= 17);
         }
         if self.search_suite {
             match advance_search_workbench(self.step, fixture, entity, window, cx) {
