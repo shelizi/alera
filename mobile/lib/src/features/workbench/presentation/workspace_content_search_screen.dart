@@ -63,15 +63,13 @@ class _WorkspaceContentSearchScreenState
   MobileContentGroups? _groups;
   List<MobileWorkspaceContentHit> _hits = [];
   late List<MobileWorkspaceContentHit> _hitView = UnmodifiableListView(_hits);
-  List<MobileContentResultRow> _rows = const [];
-  Map<String, int> _rowIndexes = const {};
+  MobileContentRowIndex? _rowIndex;
 
   bool _isCollapsed(String key) =>
       _collapsedByDefault != _collapseOverrides.contains(key);
 
   void _refreshRows() {
-    _rows = _groups?.rows(tree: _tree, isCollapsed: _isCollapsed) ?? const [];
-    _rowIndexes = {for (var i = 0; i < _rows.length; i++) _rows[i].key: i};
+    _rowIndex = _groups?.indexedRows(tree: _tree, isCollapsed: _isCollapsed);
   }
 
   void _appendGroups(List<MobileWorkspaceContentHit> items) {
@@ -79,8 +77,13 @@ class _WorkspaceContentSearchScreenState
     // _hits and its view are replaced, never cleared, on a new generation.
     // An earlier frame can still safely resolve its original hit indexes.
     _hits.addAll(items);
-    (_groups ??= MobileContentGroups(const [])).append(items);
-    _refreshRows();
+    final groups = _groups;
+    if (groups == null) {
+      _groups = MobileContentGroups(items);
+      _refreshRows();
+    } else {
+      groups.append(items);
+    }
   }
 
   void _resetGroups() {
@@ -94,13 +97,13 @@ class _WorkspaceContentSearchScreenState
 
   void _toggleGroup(String key) => setState(() {
     if (!_collapseOverrides.add(key)) _collapseOverrides.remove(key);
-    _refreshRows();
+    _rowIndex?.setCollapsed(key, _isCollapsed(key));
   });
 
   void _setAllCollapsed(bool collapsed) => setState(() {
     _collapsedByDefault = collapsed;
     _collapseOverrides.clear();
-    _refreshRows();
+    _rowIndex?.refreshCollapseState();
   });
 
   bool get _paged => widget.cursorClient != null;
@@ -393,6 +396,7 @@ class _WorkspaceContentSearchScreenState
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    final rows = _rowIndex;
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
@@ -648,11 +652,11 @@ class _WorkspaceContentSearchScreenState
               ),
             if (result != null)
               SliverList.builder(
-                itemCount: _rows.length,
+                itemCount: rows?.length ?? 0,
                 findChildIndexCallback: (key) =>
-                    key is ValueKey<String> ? _rowIndexes[key.value] : null,
+                    key is ValueKey<String> ? rows?.indexOf(key.value) : null,
                 itemBuilder: (context, i) {
-                  final row = _rows[i];
+                  final row = rows!.rowAt(i);
                   // Keep deep paths readable on phones. Full path identity
                   // remains unchanged, even when the indent is capped.
                   final indent = (row.depth.clamp(0, 6) * 12).toDouble();

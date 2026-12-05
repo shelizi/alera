@@ -283,6 +283,161 @@ void main() {
     );
   });
 
+  test('weighted index matches flat projection through incremental edits', () {
+    final groups = MobileContentGroups([]);
+    final overrides = <String>{};
+    var defaultCollapsed = false;
+    bool collapsed(String key) => defaultCollapsed != overrides.contains(key);
+    var tree = true;
+    var index = groups.indexedRows(tree: tree, isCollapsed: collapsed);
+    void check() {
+      final expected = groups.rows(tree: tree, isCollapsed: collapsed);
+      expect(index.length, expected.length);
+      for (var i = 0; i < expected.length; i++) {
+        final row = index.rowAt(i);
+        final other = expected[i];
+        expect(
+          (
+            row.kind,
+            row.key,
+            row.path,
+            row.label,
+            row.depth,
+            row.matchCount,
+            row.hitIndex,
+            row.collapsed,
+          ),
+          (
+            other.kind,
+            other.key,
+            other.path,
+            other.label,
+            other.depth,
+            other.matchCount,
+            other.hitIndex,
+            other.collapsed,
+          ),
+        );
+        expect(index.indexOf(row.key), i);
+      }
+      expect(index.indexOf('workspace-content-hit-0001'), isNull);
+      expect(index.indexOf('workspace-content-hit--1'), isNull);
+      expect(index.indexOf('workspace-content-hit-999999'), isNull);
+      expect(index.indexOf('unknown'), isNull);
+      expect(() => index.rowAt(-1), throwsRangeError);
+      expect(() => index.rowAt(index.length), throwsRangeError);
+      final visible = expected.map((r) => r.key).toSet();
+      for (var i = 0; i < groups.hitCount; i++) {
+        final key = mobileContentHitKey(i);
+        expect(index.indexOf(key) != null, visible.contains(key));
+      }
+    }
+
+    void toggle(String key) {
+      if (!overrides.add(key)) overrides.remove(key);
+      index.setCollapsed(key, collapsed(key));
+      check();
+    }
+
+    void all(bool value) {
+      defaultCollapsed = value;
+      overrides.clear();
+      index.refreshCollapseState();
+      check();
+    }
+
+    void switchView() {
+      tree = !tree;
+      index = groups.indexedRows(tree: tree, isCollapsed: collapsed);
+      check();
+    }
+
+    check();
+    groups.append([
+      hit('root.rs', 1),
+      hit('src/a.rs', 2),
+      hit('src/nested/b.rs', 3),
+      hit('src/a.rs', 4),
+    ]);
+    check();
+    toggle(mobileContentDirectoryKey('src'));
+    groups.append([
+      hit('src/new/c.rs', 5),
+      hit('src/a.rs', 6),
+      hit('tests/d.rs', 7),
+      hit('root.rs', 8),
+    ]);
+    check();
+    expect(index.indexOf(mobileContentHitKey(5)), isNull);
+    expect(index.indexOf(mobileContentFileKey('src/new/c.rs')), isNull);
+    toggle(mobileContentFileKey('src/a.rs'));
+    toggle(mobileContentDirectoryKey('src'));
+    expect(index.indexOf(mobileContentHitKey(5)), isNull);
+    switchView();
+    all(true);
+    groups.append([hit('src/new/c.rs', 9), hit('new/root.rs', 10)]);
+    check();
+    toggle(mobileContentFileKey('new/root.rs'));
+    switchView();
+    toggle(mobileContentDirectoryKey('new'));
+    all(false);
+    final deep = List.generate(30, (i) => 'd$i').join('/');
+    groups.append([hit('$deep/leaf.rs', 11), hit('$deep/other.rs', 12)]);
+    check();
+    switchView();
+  });
+
+  test('4000 hits use lazy rows and one weighted index across 63 pages', () {
+    const total = 4000;
+    const pageSize = 64;
+    final groups = MobileContentGroups([]);
+    var collapse = false;
+    final index = groups.indexedRows(tree: true, isCollapsed: (_) => collapse);
+    var flatRowVisits = 0;
+    for (var start = 0; start < total; start += pageSize) {
+      final end = (start + pageSize).clamp(0, total);
+      groups.append(
+        List.generate(end - start, (i) {
+          final n = start + i;
+          return hit('src/f${n % 200}.rs', n + 1);
+        }),
+      );
+      flatRowVisits += index.length;
+      expect(index.materializedMatchRowCount, 0);
+      expect(index.length, 1 + groups.fileCount + end);
+      expect(index.indexOf(mobileContentHitKey(end - 1)), isNotNull);
+    }
+    expect(index.groupCount, 201);
+    final firstRows = List.generate(24, index.rowAt);
+    final materialized = firstRows.where((row) => row.hitIndex != null).length;
+    expect(index.materializedMatchRowCount, materialized);
+    collapse = true;
+    index.refreshCollapseState();
+    expect(index.length, 1);
+    expect(index.indexOf(mobileContentHitKey(0)), isNull);
+    expect(index.materializedMatchRowCount, materialized);
+    collapse = false;
+    index.refreshCollapseState();
+    expect(index.length, 4201);
+    for (var i = 0; i < firstRows.length; i++) {
+      final row = firstRows[i];
+      if (row.hitIndex != null) {
+        expect(index.rowAt(i), same(row));
+      }
+    }
+    expect(index.materializedMatchRowCount, materialized);
+    debugPrint(
+      'Flat projection row visits=$flatRowVisits; weighted group nodes='
+      '${index.groupCount}; lazily materialized hits=$materialized',
+    );
+    final expected = groups.rows(tree: true, isCollapsed: (_) => false);
+    expect(index.length, expected.length);
+    for (var i = 0; i < expected.length; i++) {
+      expect(index.rowAt(i).key, expected[i].key);
+      expect(index.indexOf(expected[i].key), i);
+    }
+  });
+
   test('4000 results remain stable and fully collapsible', () {
     final groups = MobileContentGroups(
       List.generate(4000, (i) => hit('src/f${i % 200}.rs', i + 1)),
