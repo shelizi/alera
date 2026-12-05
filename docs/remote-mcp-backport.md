@@ -196,13 +196,45 @@ writer lock, so a signing failure cannot consume a usable refresh token.
 
 Tests use real SQLite files, independent pools, a local signing key and a
 fixture OAuth provider; the external Google/GitHub login flow has not yet
-been exercised against a deployed server. These methods are not mounted as
-HTTP endpoints. Mobile enrollment codes, public API compatibility, session
-maintenance/retention, authenticated relay key registration and runtime
-configuration remain future work. Session revocation blocks subsequent API
-authentication but does not immediately revoke an already-issued relay
-lease, whose existing wire claims do not contain a session family ID; use
-device/account revocation to retire the corresponding live relay connection.
+been exercised against a deployed server. The private router below now
+exposes the compatible sign-in and refresh endpoints.
+
+## Private SQLite HTTP and WebSocket router
+
+The separate private router implements health, JWKS, auth transactions,
+exchange, refresh, revoke, account details, relay identity registration,
+relay grants, mobile runtime discovery and the shared WebSocket transport.
+It reuses the existing request and response models. HTTP bodies are capped
+at 64 KiB and API responses use Cache-Control: no-store. The relay URL is
+derived from trusted operator configuration, never forwarded Host headers;
+it requires WSS except for loopback WS tests. Runtime IDs must be safe URL
+segments. Discovery reports currently connected, approved runtimes in the
+authenticated mobile's account, not stale last-seen records. Account detail
+uses zero push quota because delivery is not implemented.
+
+Key registration requires a live session and does not approve relay or MCP
+access. Replacing an existing key or version clears relay approval and MCP
+access until an administrator approves the device again. Key/version
+conflicts fail closed. Protected writes recheck account, device and session
+ownership inside their SQLite transaction.
+
+Migration 0003 records the issued lease ID, session family, target runtime
+and expiry, never the raw signed credential. Grant issuance rechecks the
+live session and registered keys after signing. Only recorded leases can
+connect to the private router; admission atomically rechecks the live family
+and consumes the grant. At most 8192 unexpired issued leases are retained.
+Sign-out and refresh replay invalidate existing leases on the next live
+authorization check (five-second polling interval, subject to bounded I/O).
+This preserves the existing wire token format without requiring the client
+to understand a new session claim.
+
+Loopback tests use real HTTP requests, SQLite files and WebSockets to verify
+login, key approval and rotation, refresh replay, account isolation, online
+discovery, opaque forwarding and session revocation. No public MCP OAuth
+endpoint, mobile enrollment-code flow, push delivery, configuration sync,
+startup selector, administration CLI or production TLS listener is enabled.
+The hosted PostgreSQL router is unchanged. Real mobile E2E and external
+OAuth login remain to be tested before deployment.
 
 ## Required before enabling remote execution
 

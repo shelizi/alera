@@ -1,0 +1,501 @@
+use super::*;
+use crate::{
+    api_models::ProviderKind, oauth::ProviderIdentity, signing::LocalEd25519Signer,
+    test_support::FakeOAuthProvider,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::time::Duration;
+use tokio::{
+    net::TcpListener,
+    task::JoinHandle,
+    time::{sleep, timeout, Instant},
+};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Error, Message},
+};
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    store: SqliteStore,
+    tokens: TokenService,
+    oauth: OAuthProviderRegistry,
+    account: Uuid,
+    base: String,
+    client: reqwest::Client,
+    server: JoinHandle<()>,
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+impl Fixture {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteStore::open(&dir.path().join("private.sqlite"))
+            .await
+            .unwrap();
+        let account = Uuid::new_v4();
+        store
+            .create_account(account, "owner@example.test")
+            .await
+            .unwrap();
+        store
+            .link_identity(account, "google", "owner-subject")
+            .await
+            .unwrap();
+        let tokens = TokenService::new(
+            Arc::new(
+                LocalEd25519Signer::from_seed_b64url(
+                    "fixture".into(),
+                    &URL_SAFE_NO_PAD.encode([9; 32]),
+                )
+                .unwrap(),
+            ),
+            "https://private.example.test".into(),
+            "alera-cloud".into(),
+        );
+        let oauth = OAuthProviderRegistry::new(vec![Arc::new(FakeOAuthProvider::new(
+            ProviderKind::Google,
+            ProviderIdentity {
+                provider: ProviderKind::Google,
+                provider_user_id: "owner-subject".into(),
+                email: "owner@example.test".into(),
+                email_verified: true,
+            },
+        ))]);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = router(
+            store.clone(),
+            tokens.clone(),
+            oauth.clone(),
+            Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
+        )
+        .unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        Self {
+            _dir: dir,
+            store,
+            tokens,
+            oauth,
+            account,
+            base: format!("http://{address}"),
+            client: reqwest::Client::new(),
+            server,
+        }
+    }
+    fn post(&self, path: &str, body: Value, token: Option<&str>) -> reqwest::RequestBuilder {
+        let request = self.client.post(format!("{}{path}", self.base)).json(&body);
+        match token {
+            Some(t) => request.bearer_auth(t),
+            None => request,
+        }
+    }
+    async fn login(&self, id: &str, kind: &str) -> Value {
+        let verifier = "a".repeat(43);
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let response = self
+            .post(
+                "/v1/auth/transactions",
+                json!({"provider":"google","redirectUri":"http://127.0.0.1:43121/callback/google",
+            "codeChallenge":challenge,"clientId":id,"clientKind":kind,"deviceName":id}),
+                None,
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let transaction: Value = response.json().await.unwrap();
+        let exchange = json!({"transactionId":transaction["transactionId"],"state":transaction["state"],"code":"fixture-authorization-code","codeVerifier":verifier});
+        let response = self
+            .post("/v1/auth/exchange", exchange.clone(), None)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let tokens: Value = response.json().await.unwrap();
+        assert_eq!(tokens["tokenType"], "Bearer");
+        assert_eq!(tokens["account"]["id"], self.account.to_string());
+        assert_eq!(tokens["client"]["id"], id);
+        assert_eq!(tokens["client"]["kind"], kind);
+        assert_eq!(
+            self.post("/v1/auth/exchange", exchange, None)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            400
+        );
+        tokens
+    }
+    async fn key(&self, t: &str, key: [u8; 32], version: i32) -> reqwest::Response {
+        self.post(
+            "/v1/relay/identity",
+            json!({"publicKey":URL_SAFE_NO_PAD.encode(key),"keyVersion":version}),
+            Some(t),
+        )
+        .send()
+        .await
+        .unwrap()
+    }
+    async fn grant(&self, t: &str, runtime: &str) -> reqwest::Response {
+        self.post("/v1/relay/grants", json!({"runtimeId":runtime}), Some(t))
+            .send()
+            .await
+            .unwrap()
+    }
+    async fn discover(&self, t: &str) -> Value {
+        self.client
+            .get(format!("{}/v1/mobile/runtimes", self.base))
+            .bearer_auth(t)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+}
+fn access(tokens: &Value) -> &str {
+    tokens["accessToken"].as_str().unwrap()
+}
+fn refresh_token(tokens: &Value) -> &str {
+    tokens["refreshToken"].as_str().unwrap()
+}
+async fn ws(
+    grant: &Value,
+) -> Result<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    Error,
+> {
+    let mut request = grant["relayUrl"]
+        .as_str()
+        .unwrap()
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        format!("Bearer {}", grant["grant"].as_str().unwrap())
+            .parse()
+            .unwrap(),
+    );
+    connect_async(request).await.map(|(ws, _)| ws)
+}
+fn frame(client: &str, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = (client.len() as u16).to_be_bytes().to_vec();
+    bytes.extend_from_slice(client.as_bytes());
+    bytes.extend_from_slice(payload);
+    bytes
+}
+
+#[test]
+fn private_api_relay_url_is_operator_bound_and_safe() {
+    for url in [
+        "https://example.test/v1/relay",
+        "ws://example.test/v1/relay",
+        "wss://user@example.test/v1/relay",
+        "wss://example.test/v1/relay?token=x",
+        "wss://example.test/other",
+        "wss://example.test/v1/relay#x",
+    ] {
+        assert!(
+            validate_relay_base(&Url::parse(url).unwrap()).is_err(),
+            "{url}"
+        );
+    }
+    let base = Url::parse("wss://relay.example.test/v1/relay/").unwrap();
+    assert!(validate_relay_base(&base).is_ok());
+    assert_eq!(
+        relay_url(&base, "runtime_1").unwrap(),
+        "wss://relay.example.test/v1/relay/runtime_1"
+    );
+    for id in [
+        "",
+        "..",
+        ".",
+        "../../admin",
+        "runtime?x=1",
+        "~mcp",
+        "runtime%2fother",
+        "with space",
+    ] {
+        assert!(relay_url(&base, id).is_err(), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn private_api_auth_registration_account_and_key_reapproval() {
+    let f = Fixture::start().await;
+    let health: Value = f
+        .client
+        .get(format!("{}/health", f.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["storage"], "sqlite");
+    let jwks: Value = f
+        .client
+        .get(format!("{}/.well-known/jwks.json", f.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(jwks["keys"][0]["kid"], "fixture");
+    assert_eq!(f.grant("invalid", "runtime").await.status(), 401);
+    let rt = f.login("runtime", "runtime").await;
+    let t = access(&rt);
+    let response = f.key(t, [2; 32], 1).await;
+    assert_eq!(response.status(), 200);
+    let identity: Value = response.json().await.unwrap();
+    assert_eq!(identity["clientId"], "runtime");
+    assert_eq!(identity["publicKey"], URL_SAFE_NO_PAD.encode([2; 32]));
+    assert_eq!(f.grant(t, "runtime").await.status(), 404);
+    f.store
+        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Read)
+        .await
+        .unwrap();
+    assert_eq!(f.key(t, [3; 32], 1).await.status(), 409);
+    assert_eq!(f.key(t, [2; 32], 1).await.status(), 200);
+    let grant: Value = f
+        .grant(t, "runtime")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(grant["clientKind"], "runtime");
+    assert_eq!(grant["clientKeyVersion"], 1);
+    assert!(grant.get("runtimePublicKey").is_none());
+    assert!(grant["relayUrl"]
+        .as_str()
+        .unwrap()
+        .starts_with("ws://127.0.0.1:"));
+    assert_eq!(f.grant(t, "another-runtime").await.status(), 403);
+    assert_eq!(f.grant(t, "../runtime").await.status(), 400);
+    let account: Value = f
+        .client
+        .get(format!("{}/v1/account", f.base))
+        .bearer_auth(t)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(account["id"], f.account.to_string());
+    assert_eq!(account["runtimes"][0]["id"], "runtime");
+    assert_eq!(account["quota"]["dailyLimit"], 0);
+    assert_eq!(f.key(t, [3; 32], 2).await.status(), 200);
+    assert_eq!(f.grant(t, "runtime").await.status(), 404);
+    f.store
+        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Off)
+        .await
+        .unwrap();
+    let grant: Value = f
+        .grant(t, "runtime")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(grant["clientPublicKey"], URL_SAFE_NO_PAD.encode([3; 32]));
+    let replacement: Value = f
+        .post(
+            "/v1/auth/refresh",
+            json!({"refreshToken":refresh_token(&rt)}),
+            None,
+        )
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(refresh_token(&rt), refresh_token(&replacement));
+    let replay = f
+        .post(
+            "/v1/auth/refresh",
+            json!({"refreshToken":refresh_token(&rt)}),
+            None,
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), 401);
+    let body: Value = replay.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "refresh_token_reuse");
+    assert_eq!(f.grant(access(&replacement), "runtime").await.status(), 401);
+    assert!(ws(&grant).await.is_err());
+}
+
+#[tokio::test]
+async fn private_api_live_discovery_and_session_bound_websocket_revocation() {
+    let f = Fixture::start().await;
+    let runtime = f.login("runtime", "runtime").await;
+    let mobile = f.login("mobile", "mobile").await;
+    assert_eq!(f.key(access(&runtime), [2; 32], 1).await.status(), 200);
+    assert_eq!(f.key(access(&mobile), [3; 32], 1).await.status(), 200);
+    f.store
+        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Off)
+        .await
+        .unwrap();
+    f.store
+        .set_policy(f.account, Role::Mobile, "mobile", true, McpAccess::Off)
+        .await
+        .unwrap();
+    assert_eq!(f.discover(access(&mobile)).await["runtimes"], json!([]));
+    // A different account cannot discover or request this runtime.
+    let other = Uuid::new_v4();
+    f.store
+        .create_account(other, "other@example.test")
+        .await
+        .unwrap();
+    f.store
+        .enroll(other, Role::Mobile, "other-mobile", "Other", &[4; 32], 1)
+        .await
+        .unwrap();
+    f.store
+        .set_policy(other, Role::Mobile, "other-mobile", true, McpAccess::Off)
+        .await
+        .unwrap();
+    let auth = SqliteAuth::new(f.store.clone(), f.tokens.clone(), f.oauth.clone());
+    let other = auth
+        .create_session(other, "other-mobile", ClientKind::Mobile)
+        .await
+        .unwrap();
+    assert_eq!(f.grant(&other.access_token, "runtime").await.status(), 404);
+    let runtime_grant: Value = f
+        .grant(access(&runtime), "runtime")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    // A valid signer-generated lease not issued by this API is rejected.
+    let key = URL_SAFE_NO_PAD.encode([2; 32]);
+    let unrecorded = f
+        .tokens
+        .issue_relay_grant(RelayGrantInput {
+            account_id: f.account,
+            runtime_id: "runtime",
+            client_id: "runtime",
+            role: "runtime",
+            key_version: 1,
+            client_public_key: &key,
+            runtime_public_key: &key,
+        })
+        .await
+        .unwrap();
+    let mut forged = runtime_grant.clone();
+    forged["grant"] = json!(unrecorded);
+    assert!(ws(&forged).await.is_err());
+    let mut rt = ws(&runtime_grant).await.unwrap();
+    let start = Instant::now();
+    loop {
+        let rows = f.discover(access(&mobile)).await;
+        if rows["runtimes"].as_array().unwrap().len() == 1 {
+            assert_eq!(rows["runtimes"][0]["id"], "runtime");
+            assert_eq!(rows["runtimes"][0]["relayPublicKey"], key);
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(3));
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(f.discover(&other.access_token).await["runtimes"], json!([]));
+    let mobile_grant: Value = f
+        .grant(access(&mobile), "runtime")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mobile_grant["runtimePublicKey"], key);
+    let mut phone = ws(&mobile_grant).await.unwrap();
+    let bytes = frame("mobile", &[1, 0, 255, 42]);
+    phone
+        .send(Message::Binary(bytes.clone().into()))
+        .await
+        .unwrap();
+    let message = timeout(Duration::from_secs(3), rt.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(message, Message::Binary(bytes.clone().into()));
+    rt.send(Message::Binary(bytes.clone().into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        timeout(Duration::from_secs(3), phone.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+        Message::Binary(bytes.into())
+    );
+    assert_eq!(
+        f.post(
+            "/v1/auth/revoke",
+            json!({"refreshToken":refresh_token(&mobile)}),
+            None
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        204
+    );
+    let closed = timeout(Duration::from_secs(8), phone.next()).await.unwrap();
+    assert!(matches!(
+        closed,
+        Some(Ok(Message::Close(_))) | Some(Err(_)) | None
+    ));
+    assert!(ws(&mobile_grant).await.is_err());
+    assert_eq!(f.grant(access(&mobile), "runtime").await.status(), 401);
+    // Mobile retirement notifies runtime, then runtime sign-out closes it.
+    let message = timeout(Duration::from_secs(3), rt.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(message, Message::Binary(frame("mobile", &[]).into()));
+    assert_eq!(
+        f.post(
+            "/v1/auth/revoke",
+            json!({"refreshToken":refresh_token(&runtime)}),
+            None
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        204
+    );
+    let closed = timeout(Duration::from_secs(8), rt.next()).await.unwrap();
+    assert!(matches!(
+        closed,
+        Some(Ok(Message::Close(_))) | Some(Err(_)) | None
+    ));
+}

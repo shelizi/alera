@@ -40,6 +40,25 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn authorize_mobile(&self, _identity: &PeerIdentity) -> Result<bool, ()> {
         Ok(false)
     }
+    /// Full verified peer identity, including the signed lease ID.
+    async fn authorize_peer(&self, identity: &PeerIdentity) -> Result<Option<McpAccess>, ()> {
+        match identity.role {
+            Role::Runtime => {
+                self.authorize(&RuntimeIdentity {
+                    account: identity.account,
+                    runtime: identity.runtime.clone(),
+                    key_version: identity.key_version,
+                    public_key: identity.client_key.clone(),
+                    expires: identity.expires,
+                })
+                .await
+            }
+            Role::Mobile => self
+                .authorize_mobile(identity)
+                .await
+                .map(|allowed| allowed.then_some(McpAccess::Off)),
+        }
+    }
     /// Optional durable admission hook for verified signed credentials.
     /// A storage-backed authorizer must atomically recheck live access and consume the lease.
     async fn admit_lease(&self, _identity: &PeerIdentity, _policy: McpAccess) -> Result<bool, ()> {
@@ -69,27 +88,7 @@ pub(crate) fn router(relay: McpRelay, authorizer: Arc<dyn RuntimeAuthorizer>) ->
 }
 
 async fn access(state: &RelayState, identity: &PeerIdentity) -> Result<McpAccess, StatusCode> {
-    let decision = async {
-        match identity.role {
-            Role::Runtime => {
-                state
-                    .authorizer
-                    .authorize(&RuntimeIdentity {
-                        account: identity.account,
-                        runtime: identity.runtime.clone(),
-                        key_version: identity.key_version,
-                        public_key: identity.client_key.clone(),
-                        expires: identity.expires,
-                    })
-                    .await
-            }
-            Role::Mobile => state
-                .authorizer
-                .authorize_mobile(identity)
-                .await
-                .map(|allowed| allowed.then_some(McpAccess::Off)),
-        }
-    };
+    let decision = state.authorizer.authorize_peer(identity);
     match tokio::time::timeout(POLICY_TIMEOUT, decision).await {
         Ok(Ok(Some(policy))) => Ok(policy),
         Ok(Ok(None)) => Err(StatusCode::FORBIDDEN),

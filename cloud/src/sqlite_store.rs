@@ -219,6 +219,23 @@ impl SqliteStore {
         identity: &PeerIdentity,
         policy: McpAccess,
     ) -> Result<bool, StoreError> {
+        self.consume_inner(identity, policy, false).await
+    }
+
+    pub(crate) async fn consume_issued(
+        &self,
+        identity: &PeerIdentity,
+        policy: McpAccess,
+    ) -> Result<bool, StoreError> {
+        self.consume_inner(identity, policy, true).await
+    }
+
+    async fn consume_inner(
+        &self,
+        identity: &PeerIdentity,
+        policy: McpAccess,
+        require_session: bool,
+    ) -> Result<bool, StoreError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let now = Utc::now().timestamp();
         if identity.expires <= now
@@ -228,6 +245,9 @@ impl SqliteStore {
             return Ok(false);
         }
         if peer_access(&mut tx, identity).await? != Some(policy) {
+            return Ok(false);
+        }
+        if require_session && !issued_session_live(&mut tx, identity, now).await? {
             return Ok(false);
         }
         sqlx::query("DELETE FROM relay_used_grants WHERE expires_at<=?")
@@ -253,7 +273,7 @@ impl SqliteStore {
 }
 
 /// Validate both client and target key in one SQL snapshot.
-async fn peer_access(
+pub(crate) async fn peer_access(
     conn: &mut SqliteConnection,
     identity: &PeerIdentity,
 ) -> Result<Option<McpAccess>, StoreError> {
@@ -286,6 +306,16 @@ async fn peer_access(
         None => Ok(None),
     }
 }
+pub(crate) async fn issued_session_live(
+    conn: &mut SqliteConnection,
+    identity: &PeerIdentity,
+    now: i64,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM relay_issued_grants g JOIN refresh_token_families f ON f.id=g.family_id JOIN refresh_tokens t ON t.family_id=f.id AND t.used_at IS NULL WHERE g.jti=? AND g.runtime_id=? AND g.expires_at=? AND g.expires_at>? AND f.account_id=? AND f.client_kind=? AND f.client_id=? AND f.revoked_at IS NULL AND f.absolute_expires_at>? AND t.inactivity_expires_at>?)")
+        .bind(&identity.jti).bind(&identity.runtime).bind(identity.expires).bind(now)
+        .bind(identity.account.to_string()).bind(kind(identity.role)).bind(&identity.client).bind(now).bind(now).fetch_one(conn).await
+}
+
 #[async_trait]
 impl RuntimeAuthorizer for SqliteStore {
     async fn authorize(&self, identity: &RuntimeIdentity) -> Result<Option<McpAccess>, ()> {

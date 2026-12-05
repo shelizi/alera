@@ -563,7 +563,7 @@ async fn load_refresh(
         .bind(hash).fetch_optional(conn).await?)
 }
 
-async fn account_summary(
+pub(crate) async fn account_summary(
     conn: &mut SqliteConnection,
     account: Uuid,
 ) -> Result<AccountSummary, ApiError> {

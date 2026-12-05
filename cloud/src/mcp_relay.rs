@@ -195,6 +195,19 @@ impl McpRelay {
         })
     }
 
+    pub(crate) fn online_runtimes(&self, account: Uuid) -> Vec<String> {
+        let Ok(mut state) = self.0.state.lock() else {
+            return Vec::new();
+        };
+        state.prune(chrono::Utc::now().timestamp());
+        state
+            .links
+            .keys()
+            .filter(|key| key.account == account)
+            .map(|key| key.runtime.clone())
+            .collect()
+    }
+
     #[cfg(test)]
     pub(crate) fn test_connection_id(&self, account: Uuid, runtime: &str) -> Option<Uuid> {
         self.0
