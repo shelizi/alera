@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -121,7 +122,11 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
 
   Future<void> _addProject(BuildContext context, WidgetRef ref) async {
     final choice = await showAddProjectSheet(context);
-    if (!context.mounted || choice == null) return;
+    if (!context.mounted ||
+        choice == null ||
+        !HostSectionActivity.canNavigate(context)) {
+      return;
+    }
     switch (choice) {
       case AddProjectChoice.existingFolder:
         final path = await Navigator.of(context).push<String>(
@@ -132,14 +137,22 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
             ),
           ),
         );
-        if (!context.mounted || path == null) return;
+        if (!context.mounted ||
+            path == null ||
+            !HostSectionActivity.canNavigate(context)) {
+          return;
+        }
         final name = await showOptionalProjectNameDialog(context, path);
-        if (!context.mounted || name == null) return;
+        if (!context.mounted ||
+            name == null ||
+            !HostSectionActivity.canNavigate(context)) {
+          return;
+        }
         try {
           final result = await ref
               .read(projectsControllerProvider(host.id).notifier)
               .registerProject(path: path, name: name);
-          if (context.mounted) {
+          if (context.mounted && HostSectionActivity.canNavigate(context)) {
             await Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
                 builder: (_) => WorkspaceTabsScreen(
@@ -157,7 +170,11 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
           context: context,
           builder: (_) => CloneProjectDialog(hostId: host.id),
         );
-        if (!context.mounted || draft == null) return;
+        if (!context.mounted ||
+            draft == null ||
+            !HostSectionActivity.canNavigate(context)) {
+          return;
+        }
         try {
           await ref
               .read(projectsControllerProvider(host.id).notifier)
@@ -223,7 +240,9 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
           final preview = await ref
               .read(projectsControllerProvider(host.id).notifier)
               .previewRemoval(project.id);
-          if (!context.mounted) return;
+          if (!context.mounted || !HostSectionActivity.canNavigate(context)) {
+            return;
+          }
           final confirmed = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
@@ -271,7 +290,7 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
       final workspace = workspaces
           .where((item) => item.id == workspaceId)
           .first;
-      if (context.mounted) {
+      if (context.mounted && HostSectionActivity.canNavigate(context)) {
         await Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
             builder: (_) =>

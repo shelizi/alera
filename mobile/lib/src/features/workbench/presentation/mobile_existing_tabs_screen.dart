@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_existing_
 import 'package:alera_mobile/src/features/workbench/application/mobile_existing_tabs_provider.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -80,7 +81,7 @@ class _MobileExistingTabsScreenState
         await client.listTabs(entry.workspace.id),
         entry,
       );
-      if (!mounted) return;
+      if (!mounted || !HostSectionActivity.canNavigate(context)) return;
       if (located != null &&
           (tab.id != located.tabId ||
               tab.terminalSessionId != located.sessionId ||

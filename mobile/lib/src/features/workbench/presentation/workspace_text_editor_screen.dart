@@ -106,13 +106,17 @@ class _WorkspaceTextEditorScreenState
       _openFind();
     } else {
       setState(() => _findOpen = false);
+      _editor.selectionOccurrencesEnabled = true;
       _editorFocus.requestFocus();
     }
   }
 
   void _openFind() {
     if (_saving) return;
-    if (!_findOpen) setState(() => _findOpen = true);
+    if (!_findOpen) {
+      _editor.selectionOccurrencesEnabled = false;
+      setState(() => _findOpen = true);
+    }
     _searchFocus.requestFocus();
   }
 

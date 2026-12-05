@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_occurrences.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -45,6 +47,49 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
   TextSpan? _cachedSpan;
   TextStyle? _cachedStyle;
   Brightness? _cachedBrightness;
+  Color? _cachedOccurrenceColor;
+  Timer? _occurrenceTimer;
+  bool _occurrenceEnabled = true;
+  TextSelection? _observedSelection;
+  TextRange? _observedComposing;
+  List<MobileOccurrenceRange> _occurrences = const [];
+
+  List<MobileOccurrenceRange> get selectionOccurrences => _occurrences;
+
+  set selectionOccurrencesEnabled(bool enabled) {
+    if (_disposed || _occurrenceEnabled == enabled) return;
+    _occurrenceEnabled = enabled;
+    _observeSelection(force: true);
+    notifyListeners();
+  }
+
+  void _observeSelection({required bool force}) {
+    if (!force &&
+        _observedSelection == selection &&
+        _observedComposing == value.composing) {
+      return;
+    }
+    _observedSelection = selection;
+    _observedComposing = value.composing;
+    _occurrenceTimer?.cancel();
+    _occurrenceTimer = null;
+    if (_occurrences.isNotEmpty) {
+      _occurrences = const [];
+      _cachedSpan = null;
+    }
+    if (!_occurrenceEnabled || !mobileOccurrenceSelectionEligible(value)) {
+      return;
+    }
+    _occurrenceTimer = Timer(mobileSelectionOccurrenceDebounce, () {
+      _occurrenceTimer = null;
+      if (_disposed || !_occurrenceEnabled) return;
+      final matches = mobileWorkspaceSelectedOccurrences(value, _lineIndex);
+      if (matches.isEmpty) return;
+      _occurrences = matches;
+      _cachedSpan = null;
+      notifyListeners();
+    });
+  }
 
   MobileWorkspaceLineIndex get lineIndex => _lineIndex;
   bool get highlightEnabled => _enabled;
@@ -71,12 +116,16 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
   }
 
   void _draftChanged() {
-    if (_disposed || text == _observedText) return;
-    _observedText = text;
-    _lineIndex = MobileWorkspaceLineIndex(text);
-    _fits = mobileWorkspaceSyntaxFits(text);
-    _invalidate();
-    _schedule();
+    if (_disposed) return;
+    final changed = text != _observedText;
+    if (changed) {
+      _observedText = text;
+      _lineIndex = MobileWorkspaceLineIndex(text);
+      _fits = mobileWorkspaceSyntaxFits(text);
+      _invalidate();
+      _schedule();
+    }
+    _observeSelection(force: changed);
   }
 
   void _schedule() {
@@ -156,8 +205,8 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
     required bool withComposing,
   }) {
     // Flutter owns IME composition decoration; do not split composing text.
-    if (!_enabled ||
-        _tokens.isEmpty ||
+    final tokens = _enabled ? _tokens : const <MobileSyntaxToken>[];
+    if ((tokens.isEmpty && _occurrences.isEmpty) ||
         (withComposing &&
             value.isComposingRangeValid &&
             !value.composing.isCollapsed)) {
@@ -167,31 +216,65 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
         withComposing: withComposing,
       );
     }
-    final brightness = Theme.of(context).brightness;
+    final theme = Theme.of(context);
+    final brightness = theme.brightness;
+    final occurrenceColor = theme.colorScheme.secondaryContainer.withValues(
+      alpha: .65,
+    );
     if (_cachedSpan != null &&
         style == _cachedStyle &&
-        brightness == _cachedBrightness) {
+        brightness == _cachedBrightness &&
+        occurrenceColor == _cachedOccurrenceColor) {
       return _cachedSpan!;
     }
+    // Merge two sorted, non-overlapping range streams. Split only at
+    // syntax or occurrence boundaries, retaining syntax foreground colors.
     final spans = <TextSpan>[];
     var offset = 0;
-    for (final token in _tokens) {
-      if (offset < token.start) {
-        spans.add(TextSpan(text: text.substring(offset, token.start)));
+    var tokenIndex = 0;
+    var occurrenceIndex = 0;
+    while (offset < text.length) {
+      while (tokenIndex < tokens.length && tokens[tokenIndex].end <= offset) {
+        tokenIndex++;
       }
+      while (occurrenceIndex < _occurrences.length &&
+          _occurrences[occurrenceIndex].end <= offset) {
+        occurrenceIndex++;
+      }
+      final token = tokenIndex < tokens.length ? tokens[tokenIndex] : null;
+      final occurrence = occurrenceIndex < _occurrences.length
+          ? _occurrences[occurrenceIndex]
+          : null;
+      final inToken = token != null && token.start <= offset;
+      final inOccurrence = occurrence != null && occurrence.start <= offset;
+      final next = math.min(
+        token == null
+            ? text.length
+            : inToken
+            ? token.end
+            : token.start,
+        occurrence == null
+            ? text.length
+            : inOccurrence
+            ? occurrence.end
+            : occurrence.start,
+      );
       spans.add(
         TextSpan(
-          text: text.substring(token.start, token.end),
-          style: TextStyle(color: _color(token.kind, brightness)),
+          text: text.substring(offset, next),
+          style: inToken || inOccurrence
+              ? TextStyle(
+                  color: inToken ? _color(token.kind, brightness) : null,
+                  backgroundColor: inOccurrence ? occurrenceColor : null,
+                )
+              : null,
         ),
       );
-      offset = token.end;
-    }
-    if (offset < text.length) {
-      spans.add(TextSpan(text: text.substring(offset)));
+      offset = next;
     }
     _cachedStyle = style;
     _cachedBrightness = brightness;
+    _cachedOccurrenceColor = occurrenceColor;
     return _cachedSpan = TextSpan(style: style, children: spans);
   }
 
@@ -199,6 +282,7 @@ class MobileWorkspaceSyntaxController extends TextEditingController {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _occurrenceTimer?.cancel();
     removeListener(_draftChanged);
     super.dispose();
   }

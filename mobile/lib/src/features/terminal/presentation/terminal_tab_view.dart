@@ -15,6 +15,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.da
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_image_picker.dart';
@@ -37,6 +38,9 @@ class const TerminalTabView({
   required final String hostId,
   required final String workspaceId,
   required final String tabId,
+  final ValueChanged<int>? onSwipeTab,
+  final TextEditingValue? initialDraft,
+  final ValueChanged<TextEditingValue>? onDraftChanged,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalTabView> createState() => _TerminalTabViewState();
@@ -49,6 +53,14 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   // Latches once the tab has attached, so a reconnect keeps the input bars
   // that a first start has not earned yet.
   bool _hadSession = false;
+  // Preserve the latest draft even if switching to Direct Input temporarily
+  // unmounts the composer before the workspace itself rebuilds.
+  late TextEditingValue? _latestDraft = widget.initialDraft;
+
+  void _draftChanged(TextEditingValue value) {
+    _latestDraft = value;
+    widget.onDraftChanged?.call(value);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +94,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         onInput: (data) => notifier.write(utf8.encode(data)),
         onViewportResize: notifier.resize,
         onReconnect: notifier.reconnect,
+        onSwipeTab: widget.onSwipeTab,
       ),
       AsyncError(:final error) => _SessionError(
         error: error,
@@ -116,6 +129,8 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
             TerminalComposeBar(
               hostId: widget.hostId,
               tabId: widget.tabId,
+              initialDraft: _latestDraft,
+              onDraftChanged: _draftChanged,
               onSend: notifier.sendComposedText,
               onPickAttachments: _canAttach ? _pickAttachments : null,
             ),
@@ -244,6 +259,7 @@ class const _TerminalSurface({
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
+  final ValueChanged<int>? onSwipeTab,
 }) extends StatefulWidget {
   @override
   State<_TerminalSurface> createState() => _TerminalSurfaceState();
@@ -431,6 +447,22 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
   }
 
+  bool _canSwipeTab() =>
+      widget.inputMode == TerminalInputMode.compose &&
+      !_terminal.isUsingAltBuffer &&
+      _terminal.mouseMode == MouseMode.none &&
+      _controller.selection == null;
+
+  Widget _withTabSwipe(Widget child) {
+    final onSwitch = widget.onSwipeTab;
+    if (onSwitch == null) return child;
+    return WorkspaceTabSwipeRegion(
+      canStart: _canSwipeTab,
+      onSwitch: onSwitch,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final direct = widget.inputMode == TerminalInputMode.direct;
@@ -449,24 +481,26 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
               valueListenable: _restoreProgress,
               builder: (context, progress, _) => progress != null
                   ? _TerminalRestoreState(progress: progress)
-                  : TerminalView(
-                      _terminal,
-                      key: ValueKey<int>(_viewGeneration),
-                      shortcuts: clipboardTerminalShortcuts,
-                      shiftOverridesMouseReporting: true,
-                      controller: _controller,
-                      scrollController: _scrollController,
-                      focusNode: _focusNode,
-                      // Compose mode keeps the terminal read-only so tapping it
-                      // scrolls instead of raising the soft keyboard; direct
-                      // mode streams keys.
-                      readOnly: !direct,
-                      autofocus: direct && _viewGeneration == 0,
-                      backgroundOpacity: 0,
-                      textStyle: const TerminalStyle(
-                        fontFamily: AleraTokens.monoFontFamily,
+                  : _withTabSwipe(
+                      TerminalView(
+                        _terminal,
+                        key: ValueKey<int>(_viewGeneration),
+                        shortcuts: clipboardTerminalShortcuts,
+                        shiftOverridesMouseReporting: true,
+                        controller: _controller,
+                        scrollController: _scrollController,
+                        focusNode: _focusNode,
+                        // Compose mode keeps the terminal read-only so tapping it
+                        // scrolls instead of raising the soft keyboard; direct
+                        // mode streams keys.
+                        readOnly: !direct,
+                        autofocus: direct && _viewGeneration == 0,
+                        backgroundOpacity: 0,
+                        textStyle: const TerminalStyle(
+                          fontFamily: AleraTokens.monoFontFamily,
+                        ),
+                        padding: const .all(AleraTokens.spaceSm),
                       ),
-                      padding: const .all(AleraTokens.spaceSm),
                     ),
             ),
           ),

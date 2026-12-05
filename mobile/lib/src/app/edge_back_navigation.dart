@@ -33,6 +33,13 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
   Route<dynamic>? _route;
   double _direction = 0;
   double _distance = 0;
+  bool _popInFlight = false;
+
+  bool _canSwipe(Route<dynamic>? route) =>
+      route is PageRoute<dynamic> ||
+      (route is ModalBottomSheetRoute<dynamic> &&
+          route.isDismissible &&
+          route.enableDrag);
 
   double _edgeAt(Offset position) {
     final navigator = widget.navigatorKey.currentState;
@@ -40,8 +47,9 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
     if (navigator == null ||
         !navigator.canPop() ||
         navigator.userGestureInProgress ||
-        route is! PageRoute<dynamic> ||
-        !route.isCurrent) {
+        _popInFlight ||
+        !_canSwipe(route) ||
+        route?.isCurrent != true) {
       return 0;
     }
     final media = MediaQuery.of(context);
@@ -57,7 +65,7 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
   }
 
   void _start(DragDownDetails details) {
-    _direction = _edgeAt(details.localPosition);
+    _direction = _edgeAt(details.globalPosition);
     _route = _direction == 0 ? null : widget.routeObserver.topRoute;
     _distance = 0;
   }
@@ -80,7 +88,7 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
     _direction = 0;
   }
 
-  void _end(DragEndDetails details) {
+  Future<void> _end(DragEndDetails details) async {
     final navigator = widget.navigatorKey.currentState;
     final route = _route;
     final velocity = _direction * (details.primaryVelocity ?? 0);
@@ -101,7 +109,12 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
       return;
     }
     // Unlike pop(), maybePop respects PopScope and unsaved draft guards.
-    unawaited(navigator.maybePop());
+    _popInFlight = true;
+    try {
+      await navigator.maybePop();
+    } finally {
+      _popInFlight = false;
+    }
   }
 
   @override
@@ -112,62 +125,70 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
     }
     final progress = (_distance / _commitDistance).clamp(0.0, 1.0);
     final colors = Theme.of(context).colorScheme;
-    return RawGestureDetector(
-      behavior: HitTestBehavior.translucent,
-      excludeFromSemantics: true,
-      gestures: {
-        _EdgeHorizontalDragRecognizer:
-            GestureRecognizerFactoryWithHandlers<_EdgeHorizontalDragRecognizer>(
-              () => _EdgeHorizontalDragRecognizer(debugOwner: this),
-              (recognizer) {
-                recognizer.acceptEdge = (position) => _edgeAt(position) != 0;
-                recognizer
-                  ..dragStartBehavior = DragStartBehavior.down
-                  ..onDown = _start
-                  ..onUpdate = _update
-                  ..onEnd = _end
-                  ..onCancel = _reset;
-              },
-            ),
-      },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          if (_distance > 0 && _direction != 0)
-            Align(
-              alignment: _direction > 0
-                  ? Alignment.centerLeft
-                  : Alignment.centerRight,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: Opacity(
-                    opacity: (progress * 2).clamp(0.0, 1.0),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 6),
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: progress >= 1
-                            ? colors.primary
-                            : colors.surfaceContainerHigh,
-                      ),
-                      child: Icon(
-                        _direction > 0
-                            ? Icons.chevron_left
-                            : Icons.chevron_right,
-                        color: progress >= 1
-                            ? colors.onPrimary
-                            : colors.onSurface,
-                      ),
+    // Hit-test the transparent overlay before the page. It contributes its
+    // edge recognizer to the arena first, but does not block the underlying
+    // widgets. Vertical scrolling, taps and non-edge drags remain normal.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            gestures: {
+              _EdgeHorizontalDragRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                    _EdgeHorizontalDragRecognizer
+                  >(() => _EdgeHorizontalDragRecognizer(debugOwner: this), (
+                    recognizer,
+                  ) {
+                    recognizer.acceptEdge = (position) =>
+                        _edgeAt(position) != 0;
+                    recognizer
+                      ..dragStartBehavior = DragStartBehavior.down
+                      ..onDown = _start
+                      ..onUpdate = _update
+                      ..onEnd = (details) {
+                        unawaited(_end(details));
+                      }
+                      ..onCancel = _reset;
+                  }),
+            },
+            child: const SizedBox.expand(),
+          ),
+        ),
+        if (_distance > 0 && _direction != 0)
+          Align(
+            alignment: _direction > 0
+                ? Alignment.centerLeft
+                : Alignment.centerRight,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Opacity(
+                  opacity: (progress * 2).clamp(0.0, 1.0),
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 6),
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: progress >= 1
+                          ? colors.primary
+                          : colors.surfaceContainerHigh,
+                    ),
+                    child: Icon(
+                      _direction > 0 ? Icons.chevron_left : Icons.chevron_right,
+                      color: progress >= 1
+                          ? colors.onPrimary
+                          : colors.onSurface,
                     ),
                   ),
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -180,6 +201,6 @@ class _EdgeHorizontalDragRecognizer extends HorizontalDragGestureRecognizer {
 
   @override
   bool isPointerAllowed(PointerEvent event) =>
-      (acceptEdge?.call(event.localPosition) ?? false) &&
+      (acceptEdge?.call(event.position) ?? false) &&
       super.isPointerAllowed(event);
 }

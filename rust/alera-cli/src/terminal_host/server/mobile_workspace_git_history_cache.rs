@@ -1,0 +1,204 @@
+//! Bounded, short-lived OID prefixes for mobile history. Each request still
+//! opens its registered repository, resolves current branch tips, validates
+//! the cursor digest, and reads the requested commit objects from Git.
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use git2::{Oid, Repository};
+
+use crate::terminal_host::host_error::{HostError, HostResult};
+
+const MAX_ENTRIES: usize = 24;
+const MAX_IDS: usize = 1001;
+const TTL: Duration = Duration::from_secs(30);
+
+type Key = [u8; 32];
+
+#[derive(Clone)]
+struct Prefix {
+    ids: Arc<[Oid]>,
+    complete: bool,
+    created: Instant,
+}
+
+#[derive(Default)]
+struct Cache {
+    entries: VecDeque<(Key, Prefix)>,
+}
+
+impl Cache {
+    fn get(&mut self, key: Key, required: usize, now: Instant) -> Option<Prefix> {
+        self.entries.retain(|(_, entry)| now.saturating_duration_since(entry.created) < TTL);
+        let position = self.entries.iter().position(|(candidate, entry)| {
+            *candidate == key && (entry.complete || entry.ids.len() >= required)
+        })?;
+        let entry = self.entries.remove(position)?;
+        let result = entry.1.clone();
+        self.entries.push_back(entry);
+        Some(result)
+    }
+
+    fn insert(&mut self, key: Key, prefix: Prefix) {
+        self.entries.retain(|(_, entry)| prefix.created.saturating_duration_since(entry.created) < TTL);
+        if let Some(position) = self.entries.iter().position(|(candidate, _)| *candidate == key) {
+            let old = self.entries.remove(position).expect("known cache position").1;
+            if old.complete || old.ids.len() > prefix.ids.len() {
+                self.entries.push_back((key, old));
+                return;
+            }
+        }
+        self.entries.push_back((key, prefix));
+        while self.entries.len() > MAX_ENTRIES {
+            self.entries.pop_front();
+        }
+    }
+}
+
+static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+
+fn cache() -> &'static Mutex<Cache> {
+    CACHE.get_or_init(|| Mutex::new(Cache::default()))
+}
+
+/// A shallow boundary or graft can change ancestry without changing a tip
+/// OID. Avoid caching these repositories. Linked worktrees use a shared
+/// gitdir; inspect the common directory's graft marker too.
+pub(super) fn eligible(repo: &Repository) -> bool {
+    if repo.is_shallow() || repo.path().join("info/grafts").exists() {
+        return false;
+    }
+    let common = repo.path().join("commondir");
+    if common.exists() {
+        let Ok(metadata) = std::fs::metadata(&common) else { return false };
+        if metadata.len() > 4096 {
+            return false;
+        }
+        let Ok(value) = std::fs::read_to_string(common) else { return false };
+        let dir = Path::new(value.trim());
+        if dir.as_os_str().is_empty() || repo.path().join(dir).join("info/grafts").exists() {
+            return false;
+        }
+    }
+    // Replacement refs may also modify ancestry without moving branch tips.
+    repo.references_glob("refs/replace/*")
+        .map(|mut refs| refs.next().is_none())
+        .unwrap_or(false)
+}
+
+fn collect(
+    walk: impl Iterator<Item = Result<Oid, git2::Error>>,
+    required: usize,
+    target: usize,
+) -> HostResult<Prefix> {
+    let mut ids = Vec::with_capacity(target);
+    let mut complete = true;
+    for entry in walk.take(target) {
+        match entry {
+            Ok(id) => ids.push(id),
+            // Speculative lookahead must not make the requested page fail.
+            Err(_) if ids.len() >= required => {
+                complete = false;
+                break;
+            }
+            Err(error) => return Err(HostError::state(format!("Git history failed: {error}"))),
+        }
+    }
+    complete &= ids.len() < target;
+    Ok(Prefix { ids: Arc::from(ids), complete, created: Instant::now() })
+}
+
+/// The digest is computed from freshly resolved traversal roots, not from a
+/// client-supplied cursor. No network or Git IO happens under the cache lock.
+pub(super) fn history_ids(
+    key: Option<Key>,
+    required: usize,
+    extending: bool,
+    walk: impl Iterator<Item = Result<Oid, git2::Error>>,
+) -> HostResult<Arc<[Oid]>> {
+    if let Some(key) = key {
+        if let Some(prefix) = cache().lock().ok().and_then(|mut cache| cache.get(key, required, Instant::now())) {
+            return Ok(prefix.ids);
+        }
+    }
+    // Do not expand the first cold request. On the second page amortize
+    // additional walks by collecting the bounded remaining OID prefix.
+    let target = if extending && key.is_some() { MAX_IDS.max(required) } else { required };
+    let prefix = collect(walk, required, target)?;
+    let ids = prefix.ids.clone();
+    if let Some(key) = key {
+        if let Ok(mut cache) = cache().lock() {
+            cache.insert(key, prefix);
+        }
+    }
+    Ok(ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn oid(n: usize) -> Oid {
+        Oid::from_str(&format!("{n:040x}")).unwrap()
+    }
+
+    #[test]
+    fn mobile_git_history_cache_amortizes_pages_and_preserves_prefix() {
+        let key = [42; 32];
+        let count = Cell::new(0);
+        let walk = || (1..=1200).map(|n| {
+            count.set(count.get() + 1);
+            Ok(oid(n))
+        });
+        let first = history_ids(Some(key), 61, false, walk()).unwrap();
+        assert_eq!(first.len(), 61);
+        let all = history_ids(Some(key), 161, true, walk()).unwrap();
+        assert_eq!(all.len(), 1001);
+        assert_eq!(&all[..61], first.as_ref());
+        for offset in (160..1000).step_by(100) {
+            let prefix = history_ids(Some(key), (offset + 101).min(1001), true, walk()).unwrap();
+            assert!(Arc::ptr_eq(&prefix, &all));
+        }
+        assert_eq!(count.get(), 1062);
+        let warm = history_ids(Some(key), 61, false, walk()).unwrap();
+        assert!(Arc::ptr_eq(&warm, &all));
+        assert_eq!(count.get(), 1062);
+        // Different current tips must never hit the prior prefix.
+        let different = history_ids(Some([43; 32]), 61, false, (2000..2061).map(|n| Ok(oid(n)))).unwrap();
+        assert_eq!(different[0], oid(2000));
+        eprintln!("mobile Git history OID visits: cached=1062; previous=6111 (60 + subsequent 100-commit pages through 1000)");
+    }
+
+    #[test]
+    fn mobile_git_history_cache_bounds_and_expiration() {
+        let now = Instant::now();
+        let mut cache = Cache::default();
+        for n in 0..MAX_ENTRIES + 1 {
+            cache.insert([n as u8; 32], Prefix {
+                ids: Arc::from([oid(n)]),
+                complete: true,
+                created: now,
+            });
+        }
+        assert_eq!(cache.entries.len(), MAX_ENTRIES);
+        assert!(cache.get([0; 32], 100, now).is_none());
+        assert!(cache.get([1; 32], 100, now).is_some());
+        assert!(cache.get([1; 32], 100, now + TTL).is_none());
+        assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn mobile_git_history_cache_speculative_error_does_not_fail_current_page() {
+        let entries = || [
+            Ok(oid(1)),
+            Ok(oid(2)),
+            Err(git2::Error::from_str("missing object")),
+        ].into_iter();
+        let prefix = collect(entries(), 2, 100).unwrap();
+        assert_eq!(prefix.ids.len(), 2);
+        assert!(!prefix.complete);
+        assert!(collect(entries(), 3, 100).is_err());
+    }
+}

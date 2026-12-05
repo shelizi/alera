@@ -1436,6 +1436,11 @@ impl ServerActor {
                 required_non_blank(payload, "clientMutationId")?;
                 self.launch_agent_profile(Some(client_id), payload).await
             }
+            "mobile.agentTerminal.open" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.open_mobile_agent_terminal(client_id, payload).await
+            }
             "mobile.agentHistory.access" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;

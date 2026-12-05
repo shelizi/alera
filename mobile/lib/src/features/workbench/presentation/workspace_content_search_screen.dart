@@ -3,14 +3,17 @@ import 'dart:collection';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_content_groups.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_search_history.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_search_history_sheet.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
     show MobileRuntimeConflictException;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:logging/logging.dart';
 
 typedef MobileContentSearch =
     Future<MobileWorkspaceContentSearchResult> Function(
@@ -39,12 +42,14 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
     this.cursorClient,
     this.readForReplace,
     this.writeForReplace,
+    this.historyRepository,
   }) : assert(cursorClient == null || workspaceId != null);
 
   final String? workspaceId;
   final MobileWorkspaceContentCursorClient? cursorClient;
   final MobileReplaceSnapshotReader? readForReplace;
   final MobileReplaceFileWriter? writeForReplace;
+  final MobileWorkspaceSearchHistoryRepository? historyRepository;
   final MobileContentSearch search;
   final Future<void> Function(MobileWorkspaceContentHit hit) openHit;
   final Future<void> Function() quickOpen;
@@ -56,6 +61,7 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
 
 class _WorkspaceContentSearchScreenState
     extends State<WorkspaceContentSearchScreen> {
+  static final _logger = Logger('MobileWorkspaceSearchHistory');
   final _query = TextEditingController();
   final _include = TextEditingController();
   final _exclude = TextEditingController();
@@ -397,7 +403,74 @@ class _WorkspaceContentSearchScreenState
     }
   }
 
-  Future<void> _run() async {
+  MobileWorkspaceSearchRecipe get _currentRecipe => MobileWorkspaceSearchRecipe(
+    query: _query.text,
+    caseSensitive: _caseSensitive,
+    options: _advanced == null
+        ? const MobileWorkspaceContentSearchOptions()
+        : _options,
+  );
+
+  Future<void> _recordHistory(MobileWorkspaceSearchRecipe recipe) async {
+    final repository = widget.historyRepository;
+    if (repository == null) return;
+    try {
+      await repository.update((history) => history.record(recipe));
+    } on Object catch (error) {
+      // Search text and local-storage payloads must never reach logs.
+      _logger.warning('Search history write failed: ${error.runtimeType}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save local search history.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showHistory() async {
+    final repository = widget.historyRepository;
+    if (repository == null || _opening || _loading) return;
+    final generation = _generation;
+    _focus.unfocus();
+    setState(() => _opening = true);
+    try {
+      final history = await repository.load();
+      if (!mounted || !_current(generation) || !_routeCurrent) return;
+      final recipe = await showWorkspaceSearchHistorySheet(
+        context,
+        repository: repository,
+        initial: history,
+        current: _currentRecipe,
+        supportsAdvanced: _advanced != null,
+      );
+      if (!_current(generation) ||
+          recipe == null ||
+          !recipe.valid ||
+          (_advanced == null && !recipe.options.isDefault)) {
+        return;
+      }
+      _query.text = recipe.query;
+      _caseSensitive = recipe.caseSensitive;
+      _regex = recipe.options.regex;
+      _wholeWord = recipe.options.wholeWord;
+      _include.text = recipe.options.include;
+      _exclude.text = recipe.options.exclude;
+      _showPaths = _include.text.isNotEmpty || _exclude.text.isNotEmpty;
+      // Restoring a saved query never executes a Host search implicitly.
+      _invalidate();
+    } on Object catch (error) {
+      _logger.warning('Search history read failed: ${error.runtimeType}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open local search history.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  Future<void> _run({bool recordHistory = true}) async {
     if (_loading || !_validQuery) return;
     _focus.unfocus();
     final generation = ++_generation;
@@ -405,6 +478,7 @@ class _WorkspaceContentSearchScreenState
     final caseSensitive = _caseSensitive;
     final options = _options;
     final advanced = _advanced;
+    if (recordHistory) unawaited(_recordHistory(_currentRecipe));
     final previous = _session;
     _session = null;
     setState(() {
@@ -517,7 +591,7 @@ class _WorkspaceContentSearchScreenState
     );
     if (mounted && writeAttempted) {
       _invalidate();
-      await _run();
+      await _run(recordHistory: false);
     }
   }
 
@@ -571,6 +645,12 @@ class _WorkspaceContentSearchScreenState
       appBar: AppBar(
         title: const Text('Search in workspace'),
         actions: [
+          if (widget.historyRepository != null)
+            IconButton(
+              tooltip: 'Search history',
+              icon: const Icon(Icons.history),
+              onPressed: _loading || _opening ? null : _showHistory,
+            ),
           if (widget.readForReplace != null &&
               result != null &&
               result.items.isNotEmpty)

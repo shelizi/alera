@@ -27,6 +27,7 @@ pub(super) enum PostResponseAction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum DeferredReadRoute {
+    MobileAgentTerminalCatalog,
     ProjectConfigEffective,
     ProjectBranchesList,
     WorkspaceRepositoryWebUrl,
@@ -580,6 +581,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "workspace.sleep" => serialized_mobile(SerializedRuntimeMutation::SleepWorkspace),
         "workspace.archive" => serialized_mobile(SerializedRuntimeMutation::ArchiveWorkspace),
 
+        "mobile.agentTerminal.catalog" => mobile_deferred(DeferredReadRoute::MobileAgentTerminalCatalog),
         "projectConfig.effective" => mobile_deferred(DeferredReadRoute::ProjectConfigEffective),
         "project.branches.list" => mobile_deferred(DeferredReadRoute::ProjectBranchesList),
         "workspace.repositoryWebUrl" => {
@@ -631,6 +633,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "agentPresence.list"
         | "agentProfile.launch"
         | "agentProfile.launchIdempotent"
+        | "mobile.agentTerminal.open"
         | "agentProfile.list"
         | "aiText.cancel"
         | "automation.cancel"

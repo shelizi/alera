@@ -1,5 +1,10 @@
 part of 'workspace_tabs_screen.dart';
 
+List<WorkspaceTabSummary> _orderedTabs(List<WorkspaceTabSummary> tabs) => [
+  ...tabs.where((tab) => tab.isPinned),
+  ...tabs.where((tab) => !tab.isPinned),
+];
+
 class const _TabStrip({
   required final List<WorkspaceTabSummary> tabs,
   required final String? selectedTabId,
@@ -9,46 +14,124 @@ class const _TabStrip({
   required final ValueChanged<WorkspaceTabSummary> onClose,
   required final ValueChanged<WorkspaceTabSummary> onActions,
   required final VoidCallback onNewTab,
-}) extends StatelessWidget {
+}) extends StatefulWidget {
+  @override
+  State<_TabStrip> createState() => _TabStripState();
+}
+
+class _TabStripState extends State<_TabStrip> {
+  final _scroll = ScrollController();
+  final _keys = <String, GlobalKey>{};
+  final _viewportKey = GlobalKey();
+  int _revealRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleReveal();
+  }
+
+  @override
+  void didUpdateWidget(_TabStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = _orderedTabs(oldWidget.tabs);
+    final after = _orderedTabs(widget.tabs);
+    if (oldWidget.selectedTabId != widget.selectedTabId ||
+        before.length != after.length ||
+        before.asMap().entries.any(
+          (entry) =>
+              entry.key >= after.length ||
+              entry.value.id != after[entry.key].id,
+        )) {
+      _scheduleReveal();
+    }
+  }
+
+  void _scheduleReveal() {
+    final revision = ++_revealRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || revision != _revealRevision || !_scroll.hasClients) {
+        return;
+      }
+      final chip = _keys[widget.selectedTabId]?.currentContext;
+      final viewport = _viewportKey.currentContext?.findRenderObject();
+      final render = chip?.findRenderObject();
+      if (chip == null ||
+          viewport is! RenderBox ||
+          render is! RenderBox ||
+          !render.attached ||
+          !render.hasSize ||
+          !viewport.hasSize) {
+        return;
+      }
+      final start = render.localToGlobal(Offset.zero, ancestor: viewport).dx;
+      if (start >= 0 && start + render.size.width <= viewport.size.width) {
+        return;
+      }
+      unawaited(
+        Scrollable.ensureVisible(
+          chip,
+          alignment: .5,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tabs = _orderedTabs(widget.tabs);
+    final ids = tabs.map((tab) => tab.id).toSet();
+    _keys.removeWhere((id, _) => !ids.contains(id));
     return SizedBox(
       height: AleraTokens.tabStripHeight,
       child: Row(
         children: <Widget>[
           Expanded(
-            child: ListView(
-              scrollDirection: .horizontal,
-              padding: const EdgeInsets.only(
-                left: AleraTokens.spaceSm,
-                top: AleraTokens.spaceXs,
-                bottom: AleraTokens.spaceXs,
+            child: SizedBox(
+              key: _viewportKey,
+              child: SingleChildScrollView(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(
+                  left: AleraTokens.spaceSm,
+                  top: AleraTokens.spaceXs,
+                  bottom: AleraTokens.spaceXs,
+                ),
+                child: Row(
+                  children: [
+                    for (final tab in tabs) ...[
+                      KeyedSubtree(
+                        key: _keys.putIfAbsent(tab.id, GlobalKey.new),
+                        child: _TabChip(
+                          tab: tab,
+                          selected: tab.id == widget.selectedTabId,
+                          presence: widget.presenceByTabId[tab.id],
+                          onSelect: widget.onSelect,
+                          onClose: widget.onClose,
+                          onActions: widget.onActions,
+                        ),
+                      ),
+                      const SizedBox(width: AleraTokens.spaceSm),
+                    ],
+                  ],
+                ),
               ),
-              children: <Widget>[
-                for (final tab in [
-                  ...tabs.where((tab) => tab.isPinned),
-                  ...tabs.where((tab) => !tab.isPinned),
-                ]) ...<Widget>[
-                  _TabChip(
-                    tab: tab,
-                    selected: tab.id == selectedTabId,
-                    presence: presenceByTabId[tab.id],
-                    onSelect: onSelect,
-                    onClose: onClose,
-                    onActions: onActions,
-                  ),
-                  const SizedBox(width: AleraTokens.spaceSm),
-                ],
-              ],
             ),
           ),
-          // Outside the scroll view: creating a tab must not depend on how far
-          // the strip happens to be scrolled.
-          // No right inset: the button's tap target reaches the edge, like the
-          // toolbar directly above it.
           Padding(
             padding: const EdgeInsets.only(left: AleraTokens.spaceSm),
-            child: _NewTabButton(creating: creating, onPressed: onNewTab),
+            child: _NewTabButton(
+              creating: widget.creating,
+              onPressed: widget.onNewTab,
+            ),
           ),
         ],
       ),
@@ -56,7 +139,7 @@ class const _TabStrip({
   }
 }
 
-/// Only Terminal creation is supported on mobile; do not add a redundant menu.
+/// New Tab presents the paired Host's installed Agents and saved profiles.
 class const _NewTabButton({
   required final bool creating,
   required final VoidCallback onPressed,
@@ -64,7 +147,7 @@ class const _NewTabButton({
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      tooltip: 'New Terminal',
+      tooltip: 'New Tab',
       onPressed: creating ? null : onPressed,
       icon: creating
           ? const SizedBox.square(

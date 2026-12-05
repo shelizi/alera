@@ -66,6 +66,76 @@ Future<void> _swipe(
 }
 
 void main() {
+  testWidgets(
+    'edge back wins over a horizontal child but center stays native',
+    (tester) async {
+      final app = _Harness();
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await app.mount(
+        tester,
+        page: Scaffold(
+          appBar: AppBar(title: const Text('Graph')),
+          body: SingleChildScrollView(
+            controller: scroll,
+            scrollDirection: Axis.horizontal,
+            child: const SizedBox(width: 2000, height: 500),
+          ),
+        ),
+      );
+      await tester.dragFrom(const Offset(400, 300), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(0));
+      await _swipe(tester, right: true);
+      expect(find.text('Host list'), findsOneWidget);
+    },
+  );
+
+  testWidgets('dismissible sheet returns to its page without popping page', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(tester, page: _page());
+    showModalBottomSheet<void>(
+      context: tester.element(find.text('Workspace')),
+      builder: (_) => const SizedBox(height: 500, child: Text('Actions')),
+    );
+    await tester.pumpAndSettle();
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final height =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    await tester.timedDragFrom(
+      Offset(width - 4, height - 140),
+      const Offset(-150, 0),
+      const Duration(milliseconds: 500),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Actions'), findsNothing);
+    expect(find.text('Workspace'), findsOneWidget);
+    await _swipe(tester);
+    expect(find.text('Host list'), findsOneWidget);
+  });
+
+  testWidgets('non-dismissible sheet retains its explicit guard', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(tester, page: _page());
+    showModalBottomSheet<void>(
+      context: tester.element(find.text('Workspace')),
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) =>
+          const SizedBox(height: 500, child: Text('Required action')),
+    );
+    await tester.pumpAndSettle();
+    await _swipe(tester);
+    expect(find.text('Required action'), findsOneWidget);
+    app.navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace'), findsOneWidget);
+  });
+
   testWidgets('left and right edge return exactly one route', (tester) async {
     final app = _Harness();
     await app.mount(tester, page: _page());

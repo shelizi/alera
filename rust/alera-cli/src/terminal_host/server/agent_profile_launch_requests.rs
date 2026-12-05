@@ -45,8 +45,26 @@ impl ServerActor {
         client_id: Option<u64>,
         payload: &Value,
     ) -> HostResult<Value> {
-        self.launch_agent_profile_inner(client_id, payload, None)
+        self.launch_agent_profile_inner(client_id, payload, None, false)
             .await
+    }
+
+    /// Open an interactive profile without injecting a task or append prompt.
+    /// Require a durable caller-scoped mutation identity for safe retry.
+    pub(super) async fn open_agent_profile_terminal(
+        &mut self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        required_non_blank(payload, "clientMutationId")?;
+        if payload.get("prompt").is_some()
+            || payload.get("automationRunId").is_some()
+            || payload.get("automationOwned").is_some()
+            || payload.get("agyAccountId").is_some()
+        {
+            return Err(HostError::format("Interactive Agent open accepts no task or automation fields."));
+        }
+        self.launch_agent_profile_inner(Some(client_id), payload, None, true).await
     }
 
     /// Called exclusively after the local Host verified the exact original
@@ -57,7 +75,7 @@ impl ServerActor {
         payload: &Value,
         verified: VerifiedHistoryResume,
     ) -> HostResult<Value> {
-        self.launch_agent_profile_inner(Some(client_id), payload, Some(verified))
+        self.launch_agent_profile_inner(Some(client_id), payload, Some(verified), false)
             .await
     }
 
@@ -66,6 +84,7 @@ impl ServerActor {
         client_id: Option<u64>,
         payload: &Value,
         verified_history: Option<VerifiedHistoryResume>,
+        open_only: bool,
     ) -> HostResult<Value> {
         let workspace_id = required_non_blank(payload, "workspaceId")?;
         if !self.mutation_queue.permits_workspace_execution(
@@ -74,7 +93,11 @@ impl ServerActor {
             return Err(HostError::state("A runtime mutation is in progress for this execution scope."));
         }
         let profile_id = required_non_blank(payload, "profileId")?;
-        let prompt = required_non_blank(payload, "prompt")?;
+        let prompt = if open_only {
+            String::new()
+        } else {
+            required_non_blank(payload, "prompt")?
+        };
         // Validate the requested account before idempotency lookup. Nondefault
         // accounts must pass live SSH verification before any new PTY is made.
         let selected_agy_account = verify_agy_profile_account_request(payload)?;
@@ -125,6 +148,9 @@ impl ServerActor {
                 automation_run_id.as_deref(),
                 automation_owned,
             );
+            if open_only {
+                digest = hex::encode(Sha256::digest(format!("{digest}\0interactive_open").as_bytes()));
+            }
             if let Some(history) = verified_history.as_ref() {
                 digest = hex::encode(Sha256::digest(
                     format!(
@@ -236,7 +262,7 @@ impl ServerActor {
         let title_prompt = prompt.clone();
         // Resuming an existing conversation must NOT send a new task,
         // profile custom prompt or project append instructions.
-        let prompt = if verified_history.is_some() {
+        let prompt = if open_only || verified_history.is_some() {
             String::new()
         } else {
             compose_agent_prompt(
@@ -288,7 +314,7 @@ impl ServerActor {
             AgentInitialDeliveryReplayV1::Once,
         )
         .map_err(HostError::format)?;
-        let prompt_after_ready = verified_history.is_none()
+        let prompt_after_ready = !open_only && verified_history.is_none()
             && launch_snapshot.initial_delivery.mechanism
                 == AgentInitialDeliveryMechanismV1::TerminalAfterReady;
         let id = uuid::Uuid::new_v4().to_string();
@@ -297,7 +323,7 @@ impl ServerActor {
             "terminalSessionId": id,
             // Most adapters take the prompt at launch. fx receives it
             // after its built-in lifecycle reports that the TUI is ready.
-            "initialPrompt": (verified_history.is_none() && !prompt_after_ready).then(|| prompt.clone()),
+            "initialPrompt": (!open_only && verified_history.is_none() && !prompt_after_ready).then(|| prompt.clone()),
             "pendingAgentPrompt": prompt_after_ready.then(|| json!({
                 "agent": descriptor.id,
                 "prompt": prompt,

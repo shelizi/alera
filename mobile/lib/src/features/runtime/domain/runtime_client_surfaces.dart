@@ -196,6 +196,18 @@ abstract interface class MobileAgentTitleClient {
 const String agentProfilePromptLaunchCapability = 'agentProfilePromptLaunchV1';
 const String agentProfileLaunchIdempotencyCapability =
     'agentProfileLaunchIdempotencyV1';
+const String mobileAgentTerminalCapability = 'mobileAgentTerminalV1';
+
+abstract interface class MobileAgentTerminalClient {
+  bool get supportsAgentTerminals;
+  Future<MobileAgentTerminalCatalog> listAgentTerminalChoices();
+  Future<AgentProfileLaunchResult> openAgentTerminal({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  });
+}
+
 const String mobileCodexWorkspaceFilesCapability =
     'mobileCodexWorkspaceFilesV1';
 const String mobileWorkspaceFileDiffCapability = 'mobileWorkspaceFileDiffV1';

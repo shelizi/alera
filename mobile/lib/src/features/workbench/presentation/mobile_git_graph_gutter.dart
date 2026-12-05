@@ -10,12 +10,14 @@ class MobileGitGraphGutter extends StatelessWidget {
     required this.row,
     required this.firstLane,
     required this.visibleLanes,
+    this.spacing = laneWidth,
   });
 
   static const laneWidth = 12.0;
   final MobileGitGraphRow row;
   final int firstLane;
   final int visibleLanes;
+  final double spacing;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +29,7 @@ class MobileGitGraphGutter extends StatelessWidget {
           row: row,
           firstLane: firstLane,
           visibleLanes: visibleLanes,
+          spacing: spacing,
           palette: [
             colors.primary,
             colors.tertiary,
@@ -46,6 +49,7 @@ class const _GitGraphPainter({
   required final MobileGitGraphRow row,
   required final int firstLane,
   required final int visibleLanes,
+  required final double spacing,
   required final List<Color> palette,
   required final Color surface,
 }) extends CustomPainter {
@@ -54,18 +58,17 @@ class const _GitGraphPainter({
     if (size.isEmpty) return;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    double x(int lane) =>
-        (lane - firstLane + 0.5) * MobileGitGraphGutter.laneWidth;
+    double x(int lane) => (lane - firstLane + 0.5) * spacing;
     Color color(int index) => palette[index % palette.length];
 
-    for (final segment in row.segments) {
+    final linePaint = Paint()
+      ..strokeWidth = spacing < 8 ? 1.0 : 1.7
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    for (final segment in row.visibleSegments(firstLane, visibleLanes)) {
       final start = Offset(x(segment.fromLane), size.height * segment.fromY);
       final end = Offset(x(segment.toLane), size.height * segment.toY);
-      final paint = Paint()
-        ..color = color(segment.colorIndex)
-        ..strokeWidth = 1.7
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke;
+      final paint = linePaint..color = color(segment.colorIndex);
       if (segment.fromLane == segment.toLane) {
         canvas.drawLine(start, end, paint);
       } else {
@@ -79,12 +82,13 @@ class const _GitGraphPainter({
 
     final center = Offset(x(row.lane), size.height / 2);
     if (row.lane >= firstLane && row.lane < firstLane + visibleLanes) {
-      canvas.drawCircle(center, 4.6, Paint()..color = surface);
-      canvas.drawCircle(center, 3.4, Paint()..color = color(row.colorIndex));
+      final radius = (spacing * .28).clamp(1.4, 4.0);
+      canvas.drawCircle(center, radius + .9, Paint()..color = surface);
+      canvas.drawCircle(center, radius, Paint()..color = color(row.colorIndex));
       if (row.merge) {
         canvas.drawCircle(
           center,
-          4.9,
+          radius + 1.0,
           Paint()
             ..color = color(row.colorIndex)
             ..style = PaintingStyle.stroke
@@ -111,6 +115,7 @@ class const _GitGraphPainter({
       oldDelegate.row != row ||
       oldDelegate.firstLane != firstLane ||
       oldDelegate.visibleLanes != visibleLanes ||
+      oldDelegate.spacing != spacing ||
       oldDelegate.surface != surface ||
       !listEquals(oldDelegate.palette, palette);
 }

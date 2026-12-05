@@ -18,6 +18,8 @@ class const TerminalComposeBar({
   required final String tabId,
   required this.onSend,
   this.onPickAttachments,
+  final TextEditingValue? initialDraft,
+  final ValueChanged<TextEditingValue>? onDraftChanged,
 }) extends ConsumerStatefulWidget {
   /// Called with the composed text. How the text and the Enter reach the PTY is
   /// the controller's decision, not this bar's; see
@@ -34,14 +36,19 @@ class const TerminalComposeBar({
 }
 
 class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller =
+      TextEditingController.fromValue(widget.initialDraft);
   bool _hasText = false;
   bool _attaching = false;
 
   @override
   void initState() {
     super.initState();
+    _hasText = _controller.text.isNotEmpty;
     _controller.addListener(() {
+      widget.onDraftChanged?.call(
+        _controller.value.copyWith(composing: TextRange.empty),
+      );
       final hasText = _controller.text.isNotEmpty;
       if (hasText != _hasText) {
         setState(() {

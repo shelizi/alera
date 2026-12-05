@@ -44,6 +44,12 @@ impl DeferredReadRequestHandler {
         payload: &Value,
     ) -> HostResult<()> {
         match route {
+            DeferredReadRoute::MobileAgentTerminalCatalog => self.scheduler.schedule(
+                client_id,
+                request_id,
+                request_type,
+                super::mobile_agent_terminal_requests::catalog(self.runtime_store.clone()),
+            ),
             DeferredReadRoute::AgentHistorySearch | DeferredReadRoute::AgentHistoryClear => {
                 let handler = AgentSessionHistoryRequestHandler::new(
                     self.runtime_store.clone(),
@@ -108,6 +114,9 @@ impl DeferredReadRequestHandler {
         payload: &Value,
     ) -> HostResult<Value> {
         match route {
+            DeferredReadRoute::MobileAgentTerminalCatalog => {
+                super::mobile_agent_terminal_requests::catalog(self.runtime_store.clone()).await
+            }
             DeferredReadRoute::AgentHistorySearch => {
                 AgentSessionHistoryRequestHandler::new(
                     self.runtime_store.clone(),

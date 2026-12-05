@@ -30,6 +30,8 @@ use super::{ServerActor, ServerCommand};
 mod mobile_workspace_git_sync;
 #[path = "mobile_workspace_git_stash.rs"]
 mod mobile_workspace_git_stash;
+#[path = "mobile_workspace_git_history_cache.rs"]
+mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
 #[path = "mobile_workspace_content_search.rs"]
@@ -1460,12 +1462,19 @@ fn workspace_git_history_page(
     } else {
         limit
     };
-    for _ in 0..offset {
-        let id = walk
-            .next()
-            .transpose()
-            .map_err(|error| HostError::state(format!("Git history failed: {error}")))?
-            .ok_or_else(|| HostError::state("Git history changed. Refresh before loading more."))?;
+    let required = offset + limit + 1;
+    let cache_key = (page.enabled && mobile_workspace_git_history_cache::eligible(&repo))
+        .then(|| fingerprint.clone().finalize().into());
+    let ids = mobile_workspace_git_history_cache::history_ids(
+        cache_key,
+        required,
+        offset > 0,
+        walk,
+    )?;
+    if ids.len() < offset {
+        return Err(HostError::state("Git history changed. Refresh before loading more."));
+    }
+    for id in &ids[..offset] {
         fingerprint.update(id.as_bytes());
     }
     if let Some(cursor) = &page.cursor {
@@ -1476,13 +1485,8 @@ fn workspace_git_history_page(
         }
     }
     let mut commits = Vec::new();
-    let mut truncated = false;
-    for id in walk.take(limit + 1) {
-        let id = id.map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-        if commits.len() == limit {
-            truncated = true;
-            break;
-        }
+    let truncated = ids.len() > offset + limit;
+    for &id in ids.iter().skip(offset).take(limit) {
         if page.enabled {
             fingerprint.update(id.as_bytes());
         }

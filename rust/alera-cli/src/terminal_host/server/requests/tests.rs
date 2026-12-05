@@ -463,6 +463,8 @@ fn mobile_allowlist_includes_workspace_mutations() {
     assert!(mobile_request_allowed("agentProfile.list"));
     assert!(mobile_request_allowed("agentProfile.launch"));
     assert!(mobile_request_allowed("agentProfile.launchIdempotent"));
+    assert!(mobile_request_allowed("mobile.agentTerminal.catalog"));
+    assert!(mobile_request_allowed("mobile.agentTerminal.open"));
     assert!(mobile_request_allowed("aiText.workspaceIdentity.generate"));
     assert!(mobile_request_allowed("aiText.cancel"));
     assert!(mobile_request_allowed("mobile.promptImage.start"));
@@ -733,6 +735,7 @@ fn account_and_push_capabilities_are_additive_and_not_mobile_admin_verbs() {
     );
     assert!(MOBILE_HELLO_CAPABILITIES
         .contains(&RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY));
+    assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::agent_profile_capabilities::RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY));
 }
 
 #[test]

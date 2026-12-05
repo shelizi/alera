@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xterm2/xterm.dart';
 
 import 'support/fake_terminal_client.dart';
 
@@ -50,6 +51,134 @@ class _PinClient extends FakeTerminalClient
 }
 
 void main() {
+  testWidgets(
+    'horizontal swipe follows pinned order, skips unsupported tabs and preserves drafts',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeTerminalClient()
+        ..tabs = [
+          fakeTab(id: 'tab-2', title: 'Second terminal'),
+          fakeTab(id: 'graph', title: 'Commit Graph', kind: 'gitHistory'),
+          fakeTab(id: 'tab-1', title: 'First terminal', pinned: true),
+          fakeTab(id: 'tab-3', title: 'Third terminal'),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host-1')
+                .overrideWith((ref) async => client),
+            workspaceClientProvider('host-1')
+                .overrideWith((ref) async => client),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host-1',
+              initialTabId: 'tab-1',
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project-1',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      String selected() =>
+          tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId;
+      final field = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == 'Type a command',
+      );
+      expect(selected(), 'tab-1');
+      await tester.enterText(field, 'unsent first draft');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      Future<void> swipeBody(double delta) async {
+        final center = tester.getCenter(find.byType(TerminalView));
+        await tester.timedDragFrom(
+          center,
+          Offset(delta, 0),
+          const Duration(milliseconds: 500),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await swipeBody(-130);
+      expect(selected(), 'tab-2');
+      await tester.enterText(field, 'second draft');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await swipeBody(-130);
+      expect(selected(), 'tab-3');
+      expect(find.text('Third terminal').hitTestable(), findsOneWidget);
+      await swipeBody(-130);
+      expect(selected(), 'tab-3', reason: 'no wrapping at end');
+      await swipeBody(130);
+      expect(selected(), 'tab-2');
+      expect(tester.widget<TextField>(field).controller!.text, 'second draft');
+      await swipeBody(130);
+      expect(selected(), 'tab-1');
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'unsent first draft',
+      );
+      await swipeBody(25);
+      expect(selected(), 'tab-1');
+      expect(find.text('1/3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Switch To Direct Input'));
+      await tester.pumpAndSettle();
+      await swipeBody(-130);
+      expect(selected(), 'tab-1');
+      await tester.tap(find.byTooltip('Switch To Compose Input'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'unsent first draft',
+      );
+
+      // A text selection, mouse reporting or an alternate screen is not
+      // workspace navigation; the title remains a dedicated swipe surface.
+      final view = tester.widget<TerminalView>(find.byType(TerminalView));
+      view.controller!.setSelection(
+        view.terminal.buffer.createAnchor(0, 0),
+        view.terminal.buffer.createAnchor(1, 0),
+      );
+      await tester.pump();
+      await swipeBody(-130);
+      expect(selected(), 'tab-1');
+      view.controller!.clearSelection();
+      view.terminal.write('\x1b[?1000h');
+      await tester.pumpAndSettle();
+      await swipeBody(-130);
+      expect(selected(), 'tab-1');
+      view.terminal.write('\x1b[?1000l\x1b[?1049h');
+      await tester.pumpAndSettle();
+      await swipeBody(-130);
+      expect(selected(), 'tab-1');
+      final title = tester.getCenter(find.text('Workspace'));
+      await tester.timedDragFrom(
+        title,
+        const Offset(-110, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(selected(), 'tab-2');
+      expect(
+        client.calls.where(
+          (call) =>
+              call.startsWith('terminate ') || call.startsWith('removeTab '),
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('New terminal and legacy file search need only one tap', (
     tester,
   ) async {
@@ -82,7 +211,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byTooltip('Source Control'), findsNothing);
-    await tester.tap(find.byTooltip('New Terminal'));
+    await tester.tap(find.byTooltip('New Tab'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update the Host for Agent tabs'), findsOneWidget);
+    await tester.tap(find.text('New Terminal'));
     await tester.pumpAndSettle();
     expect(
       client.calls.where((call) => call.startsWith('create workspace-1 ')),
@@ -98,9 +230,7 @@ void main() {
     expect(find.byType(WorkspaceFilePickerSheet), findsOneWidget);
     expect(find.text('src/main.dart'), findsOneWidget);
     expect(client.calls, contains('startWorkspaceQuickOpen workspace-1'));
-    Navigator.of(
-      tester.element(find.byType(WorkspaceFilePickerSheet)),
-    ).pop();
+    Navigator.of(tester.element(find.byType(WorkspaceFilePickerSheet))).pop();
     await tester.pumpAndSettle();
     expect(client.stoppedQuickOpenSessions, hasLength(1));
     expect(

@@ -155,6 +155,7 @@ mod mobile_gateway_surface;
 mod mobile_hello_requests;
 #[cfg(test)]
 mod mobile_relay_presence_tests;
+mod mobile_agent_terminal_requests;
 mod mobile_terminal_requests;
 #[cfg(test)]
 mod mobile_terminal_viewport_tests;

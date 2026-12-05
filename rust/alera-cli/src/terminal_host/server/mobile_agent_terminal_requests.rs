@@ -1,0 +1,415 @@
+//! Host-owned interactive Agent tab discovery and creation. The phone sends
+//! only a registry Agent ID or a declared Profile ID, never executable paths
+//! or shell arguments. Discovery uses the same effective terminal PATH.
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use alera_core::agent_descriptor::{agent_descriptor, AgentDescriptor, AGENT_DESCRIPTORS};
+use alera_core::runtime::{AgentProfileLaunchReceiptOutcome, RuntimeStore, WorkspaceStatus};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::terminal_host::host_error::{HostError, HostResult};
+
+use super::host_service_requests::required_non_blank;
+use super::terminal_launch_defaults::terminal_environment;
+use super::workspace_tab_requests::WorkspaceTabStoreHandler;
+use super::ServerActor;
+
+fn runnable(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(windows)]
+    {
+        path.extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|value| {
+                ["exe", "com", "cmd", "bat"]
+                    .iter()
+                    .any(|ext| value.eq_ignore_ascii_case(ext))
+            })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        true
+    }
+}
+
+fn environment_value<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    if cfg!(windows) {
+        env.iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .map(|(_, value)| value.as_str())
+    } else {
+        env.get(key).map(String::as_str)
+    }
+}
+
+fn resolve_installed(
+    descriptor: &AgentDescriptor,
+    env: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    let path = environment_value(env, "PATH")?;
+    // Never search the checkout or a relative PATH entry on behalf of a
+    // remote caller. The executable must come from the Host environment.
+    let mut directories = std::env::split_paths(path)
+        .filter(|path| path.is_absolute())
+        .collect::<Vec<_>>();
+    #[cfg(windows)]
+    {
+        // Match the terminal launch resolver's package-manager fallbacks.
+        for (key, suffixes) in [
+            (
+                "USERPROFILE",
+                &["scoop/shims", ".cargo/bin", ".local/bin"][..],
+            ),
+            ("APPDATA", &["npm"][..]),
+            ("LOCALAPPDATA", &["pnpm"][..]),
+        ] {
+            if let Some(base) = environment_value(env, key) {
+                let base = Path::new(base);
+                if base.is_absolute() {
+                    directories.extend(suffixes.iter().map(|suffix| base.join(suffix)));
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    directories.dedup();
+    let names = if cfg!(windows) {
+        environment_value(env, "PATHEXT")
+            .unwrap_or(".COM;.EXE;.BAT;.CMD")
+            .split(';')
+            .map(str::trim)
+            .filter(|ext| {
+                [".com", ".exe", ".bat", ".cmd"]
+                    .iter()
+                    .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+            })
+            .map(|ext| format!("{}{}", descriptor.default_command, ext))
+            .collect::<Vec<_>>()
+    } else {
+        vec![descriptor.default_command.to_owned()]
+    };
+    for directory in directories {
+        for name in &names {
+            let candidate = directory.join(name);
+            if runnable(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+async fn agy_healthy(path: &Path, env: &BTreeMap<String, String>) -> bool {
+    let Some(executable) = path.to_str() else {
+        return false;
+    };
+    let mut command = alera_core::process_shell::windowless_async_shell_command(
+        executable,
+        &["--version".into()],
+        None,
+        environment_value(env, "PATH"),
+    );
+    use std::process::Stdio;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), command.status()).await,
+        Ok(Ok(status)) if status.success()
+    )
+}
+
+/// Deferred read: discovery (including the bounded AGY health check) must
+/// not block the Host actor that serves live terminal output and input.
+pub(super) async fn catalog(store: RuntimeStore) -> HostResult<Value> {
+    let env = terminal_environment().await;
+    let (env, resolved) = tokio::task::spawn_blocking(move || {
+        let resolved = AGENT_DESCRIPTORS
+            .iter()
+            .filter_map(|descriptor| {
+                resolve_installed(descriptor, &env).map(|path| (descriptor, path))
+            })
+            .collect::<Vec<_>>();
+        (env, resolved)
+    })
+    .await
+    .map_err(|_| HostError::state("Agent discovery failed."))?;
+    let mut installed = Vec::new();
+    for (descriptor, path) in resolved {
+        if descriptor.id == "agy" && !agy_healthy(&path, &env).await {
+            continue;
+        }
+        installed.push(json!({"id": descriptor.id, "name": descriptor.display_name}));
+    }
+    // Profiles are explicitly separate from installed CLIs. A saved profile
+    // may intentionally launch a remote wrapper or a configured executable.
+    let profiles = store
+        .list_agent_profiles()
+        .await
+        .map_err(|_| HostError::state("Agent profile discovery failed."))?;
+    let profiles = profiles.into_iter()
+        .filter(|profile| agent_descriptor(&profile.agent_type).is_some())
+        .map(|profile| json!({"id": profile.id, "name": profile.name, "agentType": profile.agent_type}))
+        .collect::<Vec<_>>();
+    Ok(json!({"installed": installed, "profiles": profiles}))
+}
+
+fn direct_digest(workspace: &str, agent: &str) -> String {
+    hex::encode(Sha256::digest(
+        serde_json::to_vec(&json!({
+            "kind": "mobileInstalledAgentOpenV1", "workspaceId": workspace, "agentId": agent,
+        }))
+        .expect("serializable Agent launch identity"),
+    ))
+}
+
+impl ServerActor {
+    pub(super) async fn open_mobile_agent_terminal(
+        &mut self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let object = payload
+            .as_object()
+            .ok_or_else(|| HostError::format("Agent open requires an object."))?;
+        if object.keys().any(|key| {
+            !matches!(
+                key.as_str(),
+                "workspaceId" | "agentId" | "profileId" | "clientMutationId"
+            )
+        }) {
+            return Err(HostError::format(
+                "Agent open accepts only Host catalog identities, not commands or prompts.",
+            ));
+        }
+        let workspace_id = required_non_blank(payload, "workspaceId")?;
+        let mutation_id = required_non_blank(payload, "clientMutationId")?;
+        if mutation_id.len() > 128 {
+            return Err(HostError::format(
+                "Agent open mutation identity is too long.",
+            ));
+        }
+        match (payload.get("agentId"), payload.get("profileId")) {
+            (None, Some(Value::String(_))) => {
+                let result = self.open_agent_profile_terminal(client_id, payload).await?;
+                let tab_id = result["tab"]["id"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Host returned no Agent tab identity."))?;
+                let agent_type = result["agentType"]
+                    .as_str()
+                    .ok_or_else(|| HostError::state("Host returned no Agent type."))?;
+                return Ok(json!({"tabId": tab_id, "agentType": agent_type}));
+            }
+            (Some(Value::String(_)), None) => {}
+            _ => {
+                return Err(HostError::format(
+                    "Select exactly one installed Agent or Profile.",
+                ))
+            }
+        }
+        let agent_id = required_non_blank(payload, "agentId")?;
+        let descriptor = agent_descriptor(&agent_id)
+            .filter(|descriptor| descriptor.id == agent_id)
+            .ok_or_else(|| HostError::format("Unknown installed Agent identity."))?;
+        if !self
+            .mutation_queue
+            .permits_workspace_execution(&self.runtime_store, &workspace_id, None)
+            .await
+        {
+            return Err(HostError::state(
+                "A runtime mutation is in progress for this execution scope.",
+            ));
+        }
+        let scope = self.agent_profile_launch_caller_scope(client_id)?;
+        let digest = direct_digest(&workspace_id, descriptor.id);
+        match self
+            .runtime_store
+            .find_agent_profile_launch_receipt(&scope, &workspace_id, &mutation_id, &digest)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?
+        {
+            Some(AgentProfileLaunchReceiptOutcome::Replay(result)) => return Ok(result),
+            Some(AgentProfileLaunchReceiptOutcome::Conflict) => {
+                return Err(HostError::state(
+                    "Agent open retry identity conflicts with another launch.",
+                ))
+            }
+            _ => {}
+        }
+        let workspace = self
+            .runtime_store
+            .find_workspace(&workspace_id)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?
+            .filter(|workspace| workspace.status == WorkspaceStatus::Active)
+            .ok_or_else(|| HostError::state("Selected workspace is no longer active."))?;
+        let env = terminal_environment().await;
+        let path = tokio::task::spawn_blocking(move || resolve_installed(descriptor, &env))
+            .await
+            .map_err(|_| HostError::state("Agent executable discovery failed."))?
+            .ok_or_else(|| {
+                HostError::state("Agent CLI is no longer installed. Refresh the menu.")
+            })?;
+        let executable_path = path
+            .to_str()
+            .ok_or_else(|| HostError::state("Agent executable path is not supported."))?
+            .to_owned();
+        let mut tab =
+            crate::tab_record_factory::agent_tab_from_args(crate::cli::TerminalCreateAgentArgs {
+                workspace_id: workspace.id.clone(),
+                agent_id: descriptor.id.to_owned(),
+                executable_path,
+            })
+            .map_err(HostError::format)?;
+        super::agent_title_state::initialize(&mut tab, "");
+        // Return only identity, not the resolved local executable path.
+        let result = json!({"tabId": tab.id, "agentType": descriptor.id});
+        match self
+            .runtime_store
+            .record_agent_profile_launch(
+                &scope,
+                &workspace_id,
+                &mutation_id,
+                &digest,
+                &result,
+                &tab,
+            )
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?
+        {
+            AgentProfileLaunchReceiptOutcome::Replay(result) => return Ok(result),
+            AgentProfileLaunchReceiptOutcome::Conflict => {
+                return Err(HostError::state(
+                    "Agent open retry identity conflicts with another launch.",
+                ))
+            }
+            AgentProfileLaunchReceiptOutcome::Created => {}
+        }
+        if let Err(error) = self.ensure_spawn_on_create_terminal(&tab).await {
+            if let Err(cleanup_error) = WorkspaceTabStoreHandler::new(&self.runtime_store)
+                .remove(&tab.id)
+                .await
+            {
+                tracing::error!(tab_id = %tab.id, "failed to roll back installed Agent launch: {cleanup_error}");
+            }
+            self.terminate_sessions_for_tab(&tab.id).await;
+            return Err(error);
+        }
+        self.broadcast_workspace_tabs_changed(Some(&workspace_id));
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal_host::client::ClientHandle;
+    use crate::terminal_host::server::actor_test_harness::{mobile_client, test_actor};
+    use std::collections::HashMap;
+
+    #[test]
+    fn mobile_agent_terminal_only_resolves_known_executables_on_absolute_host_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = agent_descriptor("codex").unwrap();
+        let binary = dir
+            .path()
+            .join(if cfg!(windows) { "codex.exe" } else { "codex" });
+        std::fs::write(&binary, b"fixture").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let env = BTreeMap::from([
+            ("PATH".to_owned(), dir.path().to_string_lossy().into_owned()),
+            ("PATHEXT".to_owned(), ".EXE;.TXT".to_owned()),
+        ]);
+        // Windows PATHEXT may use a different letter case than the file name.
+        assert_eq!(
+            resolve_installed(descriptor, &env).unwrap().canonicalize().unwrap(),
+            binary.canonicalize().unwrap(),
+        );
+        assert!(resolve_installed(agent_descriptor("claude").unwrap(), &env).is_none());
+        std::fs::remove_file(&binary).unwrap();
+        assert!(resolve_installed(descriptor, &env).is_none());
+        assert!(!runnable(Path::new("relative.exe")));
+    }
+
+    #[tokio::test]
+    async fn mobile_agent_terminal_rejects_commands_and_replays_exact_receipt_without_respawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let (handle, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([(1, mobile_client(handle, "phone"))]),
+            HashMap::new(),
+        )
+        .await;
+        let args = json!({"workspaceId": "workspace-1", "agentId": "codex", "clientMutationId": "launch-1"});
+        for key in [
+            "command",
+            "executablePath",
+            "prompt",
+            "arguments",
+            "profileId",
+        ] {
+            let mut invalid = args.clone();
+            invalid[key] = json!("untrusted");
+            assert!(actor.open_mobile_agent_terminal(1, &invalid).await.is_err());
+        }
+        let mut missing = args.clone();
+        missing.as_object_mut().unwrap().remove("clientMutationId");
+        assert!(actor.open_mobile_agent_terminal(1, &missing).await.is_err());
+        let exe = std::env::current_exe().unwrap();
+        let tab =
+            crate::tab_record_factory::agent_tab_from_args(crate::cli::TerminalCreateAgentArgs {
+                workspace_id: "workspace-1".into(),
+                agent_id: "codex".into(),
+                executable_path: exe.to_string_lossy().into_owned(),
+            })
+            .unwrap();
+        assert_eq!(
+            tab.payload["initialManagedAgentLaunch"]["arguments"],
+            json!([])
+        );
+        assert!(tab.payload.get("initialPrompt").is_none());
+        let result = json!({"tabId": tab.id, "agentType": "codex"});
+        actor
+            .runtime_store
+            .record_agent_profile_launch(
+                "mobile:phone",
+                "workspace-1",
+                "launch-1",
+                &direct_digest("workspace-1", "codex"),
+                &result,
+                &tab,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            actor.open_mobile_agent_terminal(1, &args).await.unwrap(),
+            result
+        );
+        let mut changed = args;
+        changed["agentId"] = json!("claude");
+        assert!(actor.open_mobile_agent_terminal(1, &changed).await.is_err());
+        assert!(actor.sessions.is_empty());
+    }
+}

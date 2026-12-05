@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -13,6 +15,8 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_session_
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_new_tab_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
@@ -47,7 +51,39 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
   String? _requiredInitialSessionId;
   String? _requiredInitialConversationId;
   bool _creating = false;
+  bool _choosingTab = false;
+  (MobileAgentTerminalChoice, String)? _pendingAgentOpen;
   bool _pinning = false;
+  final _drafts = <String, TextEditingValue>{};
+
+  void _select(WorkspaceTabSummary tab) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _selectedTabId = tab.id;
+      _requiredInitialSessionId = null;
+      _requiredInitialConversationId = null;
+    });
+  }
+
+  void _swipeTab(String from, int direction) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false || _creating) {
+      return;
+    }
+    final tabs = ref
+        .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
+        .value;
+    if (tabs == null || _selectedTab(tabs)?.id != from) return;
+    final ordered = _orderedTabs(tabs)
+        .where(
+          (tab) => tab.isTerminal && tab.workspaceId == widget.workspace.id,
+        )
+        .toList();
+    final index = ordered.indexWhere((tab) => tab.id == from);
+    final next = index + direction;
+    if (index < 0 || next < 0 || next >= ordered.length) return;
+    _select(ordered[next]);
+  }
 
   @override
   void initState() {
@@ -75,20 +111,86 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     }
   }
 
-  Future<void> _createTab() async {
-    if (_creating) {
-      return;
+  Future<MobileAgentTerminalCatalog?> _loadAgentCatalog() async {
+    final client = await ref.read(
+      workspaceClientProvider(widget.hostId).future,
+    );
+    if (client is! MobileAgentTerminalClient ||
+        !(client as MobileAgentTerminalClient).supportsAgentTerminals) {
+      return null;
     }
-    setState(() {
-      _creating = true;
-    });
+    return (client as MobileAgentTerminalClient).listAgentTerminalChoices();
+  }
+
+  String _newAgentMutationId() {
+    final random = Random.secure();
+    final nonce = List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    return 'mobile-tab-agent-$nonce';
+  }
+
+  Future<void> _createTab() async {
+    if (_creating || _choosingTab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _choosingTab = true);
     try {
-      final tabId = await ref
-          .read(
-            tabsControllerProvider(widget.hostId, widget.workspace.id).notifier,
-          )
-          .createTerminalTab();
-      if (mounted) {
+      final selection = await showMobileNewTabSheet(
+        context,
+        loadCatalog: _loadAgentCatalog,
+        pendingAgent: _pendingAgentOpen?.$1,
+      );
+      if (selection == null ||
+          !mounted ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (selection.action == MobileNewTabAction.discard) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Discard pending request?'),
+            content: const Text(
+              'This does not close any Agent the Host may already have opened. Check the existing tabs before starting a new Agent.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        );
+        if (mounted && confirmed == true) {
+          _pendingAgentOpen = null;
+        }
+        return;
+      }
+      setState(() {
+        _choosingTab = false;
+        _creating = true;
+      });
+      final controller = ref.read(
+        tabsControllerProvider(widget.hostId, widget.workspace.id).notifier,
+      );
+      final String tabId;
+      if (selection.action == MobileNewTabAction.terminal) {
+        tabId = await controller.createTerminalTab();
+      } else {
+        if (selection.action == MobileNewTabAction.agent) {
+          _pendingAgentOpen = (selection.agent!, _newAgentMutationId());
+        }
+        final pending = _pendingAgentOpen;
+        if (pending == null) return;
+        tabId = await controller.createAgentTab(pending.$1, pending.$2);
+        _pendingAgentOpen = null;
+      }
+      if (mounted && ModalRoute.of(context)?.isCurrent != false) {
         setState(() {
           _selectedTabId = tabId;
           _requiredInitialSessionId = null;
@@ -96,15 +198,28 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         });
       }
     } on Object catch (error, stackTrace) {
-      _logger.warning('Could not create terminal tab.', error, stackTrace);
+      // Keep the original immutable request for an uncertain Agent launch.
+      // Do not include Host-provided paths/commands in the visible error.
+      _logger.warning(
+        'Could not confirm new tab: ${error.runtimeType}',
+        null,
+        stackTrace,
+      );
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Could not create tab: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _pendingAgentOpen == null
+                  ? 'Could not create tab. Check the Host connection.'
+                  : 'Agent open not confirmed. Use New Tab to retry the same request.',
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) {
         setState(() {
+          _choosingTab = false;
           _creating = false;
         });
       }
@@ -315,6 +430,26 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     );
     final tabs = ref.watch(tabsProvider);
     final selectedTab = tabs.value == null ? null : _selectedTab(tabs.value!);
+    final ordered = tabs.value == null
+        ? const <WorkspaceTabSummary>[]
+        : _orderedTabs(tabs.value!)
+              .where(
+                (tab) =>
+                    tab.isTerminal && tab.workspaceId == widget.workspace.id,
+              )
+              .toList();
+    final selectableCount = ordered.length;
+    final selectedIndex = ordered.indexWhere(
+      (tab) => tab.id == selectedTab?.id,
+    );
+    final canSwipe =
+        selectedTab != null &&
+        selectedIndex >= 0 &&
+        selectableCount > 1 &&
+        !_creating && !_choosingTab;
+    final ValueChanged<int>? onSwipe = canSwipe
+        ? (direction) => _swipeTab(selectedTab.id, direction)
+        : null;
     final titleClient = ref.watch(workspaceClientProvider(widget.hostId)).value;
     final canGenerateTitle =
         titleClient is MobileAgentTitleClient &&
@@ -351,7 +486,31 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         // toolbar leaves ~18dp of dead space under the title before the chips
         // start; 48dp still fits the back button exactly.
         toolbarHeight: AleraTokens.minTapTarget,
-        title: Text(widget.workspace.name, overflow: .ellipsis),
+        title: WorkspaceTabSwipeRegion(
+          key: ValueKey('workspace-tab-swipe-title-${selectedTab?.id}'),
+          enabled: canSwipe,
+          onSwitch: onSwipe ?? (_) {},
+          child: Tooltip(
+            message: canSwipe
+                ? 'Swipe left or right to switch terminal tabs'
+                : widget.workspace.name,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(widget.workspace.name, overflow: .ellipsis),
+                ),
+                if (canSwipe) ...[
+                  const SizedBox(width: AleraTokens.space4),
+                  Text(
+                    '${selectedIndex + 1}/$selectableCount',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
         actions: <Widget>[
           if (titleClient is MobileCodexWorkspaceClient &&
               (titleClient as MobileCodexWorkspaceClient)
@@ -397,13 +556,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
                   selectedTabId: _selectedTab(tabs.value!)?.id,
                   creating: _creating,
                   presenceByTabId: _presenceByTabId(),
-                  onSelect: (tab) {
-                    setState(() {
-                      _selectedTabId = tab.id;
-                      _requiredInitialSessionId = null;
-                      _requiredInitialConversationId = null;
-                    });
-                  },
+                  onSelect: _select,
                   onClose: _closeTab,
                   onActions: (tab) => _showTabActions(
                     tab,
@@ -428,6 +581,15 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
               hostId: widget.hostId,
               workspaceId: tab.workspaceId,
               tabId: tab.id,
+              onSwipeTab: onSwipe,
+              initialDraft: _drafts[tab.id],
+              onDraftChanged: (draft) {
+                if (draft.text.isEmpty) {
+                  _drafts.remove(tab.id);
+                } else {
+                  _drafts[tab.id] = draft;
+                }
+              },
             ),
             null => _EmptyTabs(
               creating: _creating,
