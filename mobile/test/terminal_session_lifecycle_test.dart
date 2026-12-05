@@ -122,6 +122,55 @@ void main() {
     expect(client.calls, contains('detach session-tab-1'));
   });
 
+  test('Returning to a tab waits for its retired attachment only', () async {
+    final oldAttach = Completer<void>();
+    final oldDetach = Completer<void>();
+    final client = _DelayedDetachTerminalClient(oldDetach.future)
+      ..tabs = [
+        fakeTab(id: 'tab-1', title: 'Terminal 1'),
+        fakeTab(id: 'tab-2', title: 'Terminal 2'),
+      ]
+      ..attachCompletion = oldAttach.future;
+    final container = ProviderContainer(
+      overrides: [
+        terminalClientProvider('host-1').overrideWith((ref) async => client),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(client.dispose);
+    final firstProvider = terminalSessionControllerProvider('host-1', 'tab-1');
+    final secondProvider = terminalSessionControllerProvider('host-1', 'tab-2');
+    final oldSubscription = container.listen(firstProvider, (_, _) {});
+    final oldSession = container.read(firstProvider.future);
+    await _waitUntil(() => client.attachments.length == 1);
+    oldSubscription.close();
+    await pumpEventQueue();
+
+    client.attachCompletion = null;
+    final otherSubscription = container.listen(secondProvider, (_, _) {});
+    addTearDown(otherSubscription.close);
+    await container.read(secondProvider.future);
+
+    final newSubscription = container.listen(firstProvider, (_, _) {});
+    addTearDown(newSubscription.close);
+    final newSession = container.read(firstProvider.future);
+    await pumpEventQueue();
+    expect(client.attachments.map((item) => item.tabId), ['tab-1', 'tab-2']);
+
+    oldAttach.complete();
+    await _waitUntil(() => client.calls.contains('detach session-tab-1'));
+    expect(client.attachments.map((item) => item.tabId), ['tab-1', 'tab-2']);
+    oldDetach.complete();
+    await oldSession;
+    expect((await newSession).sessionId, 'session-tab-1');
+    expect(
+      client.calls.where(
+        (call) => call == 'attach tab-1' || call == 'detach session-tab-1',
+      ),
+      ['attach tab-1', 'detach session-tab-1', 'attach tab-1'],
+    );
+  });
+
   test(
     'Disposing during recovery does not bind to closed client events',
     () async {
@@ -162,14 +211,14 @@ void main() {
             client.calls
                 .where((call) => call == 'detach session-tab-1')
                 .length ==
-            2,
+            1,
       );
 
       await client.dispose();
       await pumpEventQueue();
       expect(
         client.calls.where((call) => call == 'detach session-tab-1'),
-        hasLength(2),
+        hasLength(1),
       );
     },
   );
@@ -349,6 +398,38 @@ void main() {
     },
   );
 
+  test('Late stale writes reuse a completed attachment recovery', () async {
+    final client = _DelayedWriteTerminalClient()
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    final container = ProviderContainer(
+      overrides: [
+        terminalClientProvider('host-1').overrideWith((ref) async => client),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(client.dispose);
+    final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await container.read(provider.future);
+    final notifier = container.read(provider.notifier);
+
+    final first = notifier.write([1]);
+    final second = notifier.write([2]);
+    await _waitUntil(() => client.initialWriteAttempts == 2);
+    client.firstFailure.complete();
+    await first;
+    expect(client.attachments, hasLength(2));
+
+    client.secondFailure.complete();
+    await second;
+    expect(client.attachments, hasLength(2));
+    expect(client.writes, [
+      [1],
+      [2],
+    ]);
+  });
+
   test('Unrelated terminal write failures still propagate', () async {
     final client = FakeTerminalClient()
       ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
@@ -428,11 +509,60 @@ void main() {
             client.calls
                 .where((call) => call == 'detach session-tab-1')
                 .length ==
-            2,
+            1,
+      );
+      await pumpEventQueue();
+      expect(
+        client.calls.where((call) => call == 'detach session-tab-1'),
+        hasLength(1),
       );
       expect(client.writes, isEmpty);
     },
   );
+}
+
+class _DelayedDetachTerminalClient extends FakeTerminalClient {
+  _DelayedDetachTerminalClient(this.firstDetach);
+
+  final Future<void> firstDetach;
+  bool _blocked = false;
+
+  @override
+  Future<void> detachTerminal(String sessionId) async {
+    await super.detachTerminal(sessionId);
+    if (sessionId == 'session-tab-1' && !_blocked) {
+      _blocked = true;
+      await firstDetach;
+    }
+  }
+}
+
+class _DelayedWriteTerminalClient extends FakeTerminalClient {
+  final firstFailure = Completer<void>();
+  final secondFailure = Completer<void>();
+  int initialWriteAttempts = 0;
+
+  @override
+  Future<void> writeTerminal(
+    String sessionId,
+    List<int> bytes, {
+    bool bracketedPaste = false,
+    bool deferredEnter = false,
+  }) async {
+    if (initialWriteAttempts < 2) {
+      final failure = initialWriteAttempts++ == 0
+          ? firstFailure
+          : secondFailure;
+      await failure.future;
+      throw StateError('Terminal session is not attached: $sessionId');
+    }
+    return super.writeTerminal(
+      sessionId,
+      bytes,
+      bracketedPaste: bracketedPaste,
+      deferredEnter: deferredEnter,
+    );
+  }
 }
 
 Future<void> _waitUntil(bool Function() condition) async {

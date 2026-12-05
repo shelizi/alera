@@ -19,6 +19,30 @@ part 'terminal_session_input.dart';
 
 const Duration _foregroundProbeTimeout = Duration(seconds: 8);
 
+// Legacy Hosts detach at the connection/session level. Even named leases
+// share the connection's output watermark. A returning tab must not attach
+// until the previous incarnation has finished its attach and cleanup.
+// Weak client keys and empty-lane removal avoid retaining idle connections.
+final _attachmentLanes = Expando<Map<String, Future<void>>>();
+
+Future<T> _inAttachmentLane<T>(
+  MobileTerminalClient client,
+  String tabId,
+  Future<T> Function() operation,
+) async {
+  final lanes = _attachmentLanes[client] ??= {};
+  final previous = lanes[tabId];
+  final released = Completer<void>();
+  lanes[tabId] = released.future;
+  try {
+    if (previous != null) await previous;
+    return await operation();
+  } finally {
+    if (identical(lanes[tabId], released.future)) lanes.remove(tabId);
+    released.complete();
+  }
+}
+
 String _newMobileTerminalViewLeaseId() {
   final random = Random.secure();
   return base64UrlEncode(List<int>.generate(24, (_) => random.nextInt(256)))
@@ -144,8 +168,7 @@ class TerminalSessionController extends _$TerminalSessionController {
         // An initial reply can arrive after the provider switched sockets.
         // Record its actual lease so verified handoff can release it, but
         // never publish that obsolete connection to the visible Terminal.
-        final session = await _attachAfterVerifiedHandoff(client);
-        final bound = _bindSession(client, session);
+        final bound = await _attachAndBind(client);
         if (_disposed) return bound;
         final latest = ref.read(terminalClientProvider(hostId));
         if (latest is AsyncData<MobileTerminalClient> &&
@@ -223,22 +246,41 @@ class TerminalSessionController extends _$TerminalSessionController {
       final client = _client;
       final sessionId = _sessionId;
       if (client != null && sessionId != null) {
-        unawaited(_detachQuietly(client, sessionId));
+        unawaited(_detachInOrder(client, sessionId));
       }
     });
   }
 
-  TerminalTabSession _bindSession(
+  Future<TerminalTabSession> _attachAndBind(MobileTerminalClient client) =>
+      _inAttachmentLane(client, tabId, () async {
+        // A controller that disappeared while queued must not send an RPC.
+        if (_disposed) {
+          throw StateError('Terminal controller disposed before attach.');
+        }
+        if (_desktopReclaimed) throw const DesktopReclaimedTerminal();
+        final session = await _attachAfterVerifiedHandoff(client);
+        return _bindSession(client, session);
+      });
+
+  Future<void> _detachInOrder(MobileTerminalClient client, String sessionId) =>
+      _inAttachmentLane(client, tabId, () => _detachQuietly(client, sessionId));
+
+  // Bind (or retire a late response) before releasing the attachment lane.
+  Future<TerminalTabSession> _bindSession(
     MobileTerminalClient client,
     MobileTerminalSession session,
-  ) {
+  ) async {
     final sessionId = session.attachment.sessionId;
     if (_disposed) {
       session.outputHandoff?.discard();
       _logger.warning(
         'discarding terminal session $sessionId after controller disposal',
       );
-      unawaited(_detachQuietly(client, sessionId));
+      // Disposal already queued cleanup for the last bound session. Do not
+      // send a second detach if this late reattach returned the same one.
+      if (!identical(_client, client) || _sessionId != sessionId) {
+        await _detachQuietly(client, sessionId);
+      }
       return TerminalTabSession(
         sessionId: sessionId,
         snapshot: session.attachment.snapshot,
@@ -263,7 +305,7 @@ class TerminalSessionController extends _$TerminalSessionController {
         previousSessionId != null &&
         (!identical(previousClient, client) ||
             previousSessionId != sessionId)) {
-      unawaited(_detachQuietly(previousClient, previousSessionId));
+      unawaited(_detachInOrder(previousClient, previousSessionId));
     }
     _client = client;
     _sessionId = sessionId;
@@ -435,16 +477,9 @@ class TerminalSessionController extends _$TerminalSessionController {
             : const AsyncLoading<TerminalTabSession>(progress: 0.25);
         showStartingState = false;
         try {
-          final session = await _attachAfterVerifiedHandoff(nextClient);
-          if (_disposed) {
-            _logger.warning(
-              'discarding terminal recovery session after controller disposal',
-            );
-            session.outputHandoff?.discard();
-            unawaited(_detachQuietly(nextClient, session.attachment.sessionId));
-            break;
-          }
-          final bound = _bindSession(nextClient, session);
+          final bound = await _attachAndBind(nextClient);
+          if (_disposed) break;
+          if (_desktopReclaimed) break;
           final pending = _pendingRecoveryClient;
           final current = ref.read(terminalClientProvider(hostId));
           if ((pending == null || identical(pending, nextClient)) &&
@@ -547,32 +582,36 @@ class TerminalSessionController extends _$TerminalSessionController {
     try {
       // A restart mints a new PTY, so unlike attach it always needs a size;
       // an unmeasured terminal has nothing better than the default to give.
-      final scoped = client is MobileScopedTerminalViewLeaseClient
-          ? client as MobileScopedTerminalViewLeaseClient
-          : null;
-      final session = scoped != null && scoped.supportsNamedTerminalViewLease
-          ? await scoped.restartTerminalWithViewLease(
-              tabId,
-              sessionId: _sessionId,
-              viewLeaseId: _viewLeaseId,
-              cols: _cols ?? defaultTerminalCols,
-              rows: _rows ?? defaultTerminalRows,
-            )
-          : await client.restartTerminal(
-              tabId,
-              sessionId: _sessionId,
-              cols: _cols ?? defaultTerminalCols,
-              rows: _rows ?? defaultTerminalRows,
-            );
-      if (_disposed) {
-        _logger.warning(
-          'discarding terminal restart session after controller disposal',
-        );
-        session.outputHandoff?.discard();
-        unawaited(_detachQuietly(client, session.attachment.sessionId));
-        return;
-      }
-      state = AsyncData(_bindSession(client, session));
+      final bound = await _inAttachmentLane(client, tabId, () async {
+        if (_disposed) {
+          throw StateError('Terminal controller disposed before restart.');
+        }
+        if (_desktopReclaimed) throw const DesktopReclaimedTerminal();
+        final current = ref.read(terminalClientProvider(hostId));
+        if (current is! AsyncData<MobileTerminalClient> ||
+            !identical(current.value, client)) {
+          throw StateError('Host connection changed before terminal restart.');
+        }
+        final scoped = client is MobileScopedTerminalViewLeaseClient
+            ? client as MobileScopedTerminalViewLeaseClient
+            : null;
+        final session = scoped != null && scoped.supportsNamedTerminalViewLease
+            ? await scoped.restartTerminalWithViewLease(
+                tabId,
+                sessionId: _sessionId,
+                viewLeaseId: _viewLeaseId,
+                cols: _cols ?? defaultTerminalCols,
+                rows: _rows ?? defaultTerminalRows,
+              )
+            : await client.restartTerminal(
+                tabId,
+                sessionId: _sessionId,
+                cols: _cols ?? defaultTerminalCols,
+                rows: _rows ?? defaultTerminalRows,
+              );
+        return _bindSession(client, session);
+      });
+      if (!_disposed && !_desktopReclaimed) state = AsyncData(bound);
     } catch (error, stackTrace) {
       if (_disposed) {
         _logger.warning(
@@ -598,6 +637,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     if (client == null) {
       throw StateError('Terminal session has no bound client.');
     }
+    final revision = _attachmentRevision;
     try {
       await operation(client, session.sessionId);
       return;
@@ -605,8 +645,17 @@ class TerminalSessionController extends _$TerminalSessionController {
       if (!_isSessionNotAttached(error)) {
         rethrow;
       }
-      await (_recoveryCompletion?.future ?? _recoverWithClient(client));
-      if (_disposed) {
+      if (_disposed || _desktopReclaimed) return;
+      final activeRecovery = _recoveryCompletion;
+      if (activeRecovery != null) {
+        await activeRecovery.future;
+      } else if (revision == _attachmentRevision) {
+        await _recoverWithClient(client);
+      }
+      // Concurrent operations can fail against the previous attachment even
+      // after a recovery succeeded. Reuse that recovery instead of attaching
+      // again and resetting the output handoff for the visible view.
+      if (_disposed || _desktopReclaimed) {
         return;
       }
       if (state case AsyncError(:final error, :final stackTrace)) {
