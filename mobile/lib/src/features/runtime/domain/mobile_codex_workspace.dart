@@ -65,12 +65,16 @@ class const MobileWorkspaceContentSearchResult({
   required final int scannedFiles,
   required final int skippedFiles,
   required final bool limited,
+  final int? readBytes,
+  final int? indexSkippedFiles,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final items = json['items'];
     final scanned = json['scannedFiles'];
     final skipped = json['skippedFiles'];
     final limited = json['limited'];
+    final readBytes = json['readBytes'];
+    final indexSkipped = json['indexSkippedFiles'];
     if (items is! List ||
         items.length > 200 ||
         scanned is! int ||
@@ -82,6 +86,16 @@ class const MobileWorkspaceContentSearchResult({
         limited is! bool) {
       throw const FormatException('Invalid workspace search result');
     }
+    if ((readBytes == null) != (indexSkipped == null) ||
+        (readBytes != null &&
+            (readBytes is! int ||
+                readBytes < 0 ||
+                readBytes > 256 * 1024 * 1024 ||
+                indexSkipped is! int ||
+                indexSkipped < 0 ||
+                indexSkipped > scanned))) {
+      throw const FormatException('Invalid workspace search index statistics');
+    }
     return MobileWorkspaceContentSearchResult(
       items: List.unmodifiable(
         items.map(
@@ -91,6 +105,8 @@ class const MobileWorkspaceContentSearchResult({
       scannedFiles: scanned,
       skippedFiles: skipped,
       limited: limited,
+      readBytes: readBytes as int?,
+      indexSkippedFiles: indexSkipped as int?,
     );
   }
 }

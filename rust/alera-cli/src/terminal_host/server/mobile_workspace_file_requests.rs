@@ -36,6 +36,12 @@ mod mobile_workspace_git_discard;
 mod mobile_workspace_content_search;
 #[path = "mobile_workspace_content_cursor.rs"]
 mod mobile_workspace_content_cursor;
+#[path = "mobile_workspace_content_index.rs"]
+mod mobile_workspace_content_index;
+
+pub(super) fn note_workspace_content_change(root: &Path, event: Option<&notify::Event>) {
+    mobile_workspace_content_index::note_change(root, event);
+}
 
 static MOBILE_CONTENT_SEARCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -195,6 +201,7 @@ async fn handle_mobile_workspace_file_request(
                 let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
                 mobile_workspace_content_cursor::start(
                     client_id, workspace.id, workspace.path, root, &query, case_sensitive,
+                    Some(&runtime_dir),
                 )
             }).await
         }

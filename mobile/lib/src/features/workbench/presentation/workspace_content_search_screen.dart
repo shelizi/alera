@@ -129,7 +129,11 @@ class _WorkspaceContentSearchScreenState
       final result = page.result;
       if (page.totalMatches != oldItems.length + result.items.length ||
           result.scannedFiles < (previous?.scannedFiles ?? 0) ||
-          result.skippedFiles < (previous?.skippedFiles ?? 0)) {
+          result.skippedFiles < (previous?.skippedFiles ?? 0) ||
+          (previous?.readBytes != null &&
+              (result.readBytes == null ||
+                  result.readBytes! < previous!.readBytes! ||
+                  result.indexSkippedFiles! < previous.indexSkippedFiles!))) {
         throw const FormatException('Workspace search page is inconsistent');
       }
       setState(() {
@@ -138,6 +142,8 @@ class _WorkspaceContentSearchScreenState
           scannedFiles: result.scannedFiles,
           skippedFiles: result.skippedFiles,
           limited: result.limited,
+          readBytes: result.readBytes,
+          indexSkippedFiles: result.indexSkippedFiles,
         );
         _nextPage++;
       });
@@ -324,6 +330,20 @@ class _WorkspaceContentSearchScreenState
                 ),
               ),
             ),
+            if (result?.readBytes != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    'Index avoided reading ${result!.indexSkippedFiles} files · ${(result.readBytes! / 1024).toStringAsFixed(1)} KiB read',
+                    key: const ValueKey('workspace-content-index-stats'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ),
             if (result != null)
               SliverList.builder(
                 itemCount: result.items.length,

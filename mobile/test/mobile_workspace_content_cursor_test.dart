@@ -29,12 +29,16 @@ MobileWorkspaceContentCursorPage _page(
   int total, {
   bool done = false,
   int scanned = 1,
+  int? readBytes,
+  int? indexSkippedFiles,
 }) => MobileWorkspaceContentCursorPage(
   result: MobileWorkspaceContentSearchResult(
     items: lines.map(_hit).toList(),
     scannedFiles: scanned,
     skippedFiles: 0,
     limited: false,
+    readBytes: readBytes,
+    indexSkippedFiles: indexSkippedFiles,
   ),
   totalMatches: total,
   done: done,
@@ -99,6 +103,83 @@ Future<void> _open(WidgetTester tester, _FakeCursor client) async {
 }
 
 void main() {
+  test('index counters are optional but strictly bounded', () {
+    final json = <String, Object?>{
+      'items': [],
+      'scannedFiles': 3,
+      'skippedFiles': 0,
+      'limited': false,
+      'readBytes': 1024,
+      'indexSkippedFiles': 2,
+    };
+    final result = MobileWorkspaceContentSearchResult.fromJson(json);
+    expect(result.readBytes, 1024);
+    expect(result.indexSkippedFiles, 2);
+    for (final invalid in [
+      {'readBytes': -1},
+      {'readBytes': 256 * 1024 * 1024 + 1},
+      {'indexSkippedFiles': 4},
+      {'indexSkippedFiles': null},
+      {'readBytes': '1024'},
+    ]) {
+      expect(
+        () =>
+            MobileWorkspaceContentSearchResult.fromJson({...json, ...invalid}),
+        throwsFormatException,
+      );
+    }
+    expect(
+      MobileWorkspaceContentSearchResult.fromJson({
+        ...json,
+        'readBytes': null,
+        'indexSkippedFiles': null,
+      }).readBytes,
+      isNull,
+    );
+  });
+
+  testWidgets('index counters accumulate and decreasing pages are rejected', (
+    tester,
+  ) async {
+    final client = _FakeCursor();
+    await _open(tester, client);
+    client.responses[0].complete(
+      _page([10], 1, scanned: 4, readBytes: 1024, indexSkippedFiles: 3),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Index avoided reading 3 files · 1.0 KiB read'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Load more results'));
+    await tester.pump();
+    client.responses[1].complete(
+      _page([20], 2, scanned: 5, readBytes: 512, indexSkippedFiles: 3),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Page unavailable'), findsOneWidget);
+    expect(find.text('Line 20 · Column 1'), findsNothing);
+    await tester.tap(find.text('Retry page'));
+    await tester.pump();
+    expect(client.requests, [0, 1, 1]);
+    client.responses[2].complete(
+      _page(
+        [20],
+        2,
+        scanned: 6,
+        done: true,
+        readBytes: 2048,
+        indexSkippedFiles: 4,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Index avoided reading 4 files · 2.0 KiB read'),
+      findsOneWidget,
+    );
+    expect(find.text('Line 20 · Column 1'), findsOneWidget);
+  });
+
   testWidgets(
     'pulls empty pages then appends hits, cancels active next and ignores late response',
     (tester) async {

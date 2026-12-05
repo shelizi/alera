@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use alera_core::workspace_files::{
     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, WorkspaceFileRoot,
     is_protected_workspace_path, nested_git_worktree_paths,
-    read_workspace_text_snapshot_from_root,
+    open_workspace_text_snapshot_reader,
 };
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
@@ -19,6 +19,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::agent_session_history_scan::HistoryFileStamp;
+use super::mobile_workspace_content_index::{ContentIndex, QueryFilter};
 
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
@@ -86,12 +88,16 @@ struct Scan {
     root: WorkspaceFileRoot,
     walker: ignore::Walk,
     regex: Regex,
+    filter: QueryFilter,
+    index: Option<ContentIndex>,
     file: Option<FileCursor>,
     pending: Option<Value>,
     visited: usize,
     scanned: usize,
     skipped: usize,
     bytes: u64,
+    read_bytes: u64,
+    index_skipped: usize,
     matches: usize,
     result_bytes: usize,
     done: bool,
@@ -128,9 +134,15 @@ impl Scan {
                 })
             });
         let walker = builder.build();
-        Ok(Self { root, walker, regex, file: None, pending: None, visited: 0,
-            scanned: 0, skipped: 0, bytes: 0, matches: 0, result_bytes: 0,
+        Ok(Self { root, walker, regex, filter: QueryFilter::new(query, case_sensitive),
+            index: None, file: None, pending: None, visited: 0,
+            scanned: 0, skipped: 0, bytes: 0, read_bytes: 0, index_skipped: 0,
+            matches: 0, result_bytes: 0,
             done: false, limited: false })
+    }
+
+    fn enable_index(&mut self, runtime_dir: &Path, workspace_id: &str) {
+        self.index = ContentIndex::open(runtime_dir, workspace_id, self.root.canonical_path());
     }
 
     fn limit(&mut self) {
@@ -211,12 +223,31 @@ impl Scan {
                 break;
             }
             self.bytes += size;
-            let Ok(Some(mut text)) = read_workspace_text_snapshot_from_root(
+            let Ok(Some(mut reader)) = open_workspace_text_snapshot_reader(
                 &self.root, &relative, MAX_FILE_BYTES
             ) else { self.skipped += 1; continue; };
+            if reader.size_bytes() != size {
+                self.skipped += 1;
+                continue;
+            }
+            let stamp = self.index.as_ref().and_then(|_| HistoryFileStamp::read(reader.file()));
+            if let (Some(index), Some(stamp)) = (&mut self.index, &stamp) {
+                if index.excludes(&relative, stamp, &self.filter) {
+                    self.scanned += 1;
+                    self.index_skipped += 1;
+                    continue;
+                }
+            }
+            self.read_bytes += size;
+            let Ok(Some(mut text)) = reader.read_text() else { self.skipped += 1; continue; };
             if text.len() as u64 != size {
                 self.skipped += 1;
                 continue;
+            }
+            if let (Some(index), Some(stamp)) = (&mut self.index, stamp) {
+                if HistoryFileStamp::read(reader.file()).as_ref() == Some(&stamp) {
+                    index.remember(&relative, &stamp, &text);
+                }
             }
             if text.starts_with('\u{feff}') { text.drain(..3); }
             self.scanned += 1;
@@ -225,10 +256,17 @@ impl Scan {
         if cancelled.load(Ordering::Acquire) {
             return Err(HostError::state("Workspace search cancelled"));
         }
+        if let Some(index) = &mut self.index {
+            index.flush();
+        }
+        if cancelled.load(Ordering::Acquire) {
+            return Err(HostError::state("Workspace search cancelled"));
+        }
         Ok(json!({
             "items": items, "scannedFiles": self.scanned,
             "skippedFiles": self.skipped, "limited": self.limited,
             "done": self.done, "totalMatches": self.matches,
+            "readBytes": self.read_bytes, "indexSkippedFiles": self.index_skipped,
         }))
     }
 }
@@ -265,8 +303,12 @@ fn prune(sessions: &mut Registry) {
 pub(super) fn start(
     owner: u64, workspace_id: String, workspace_path: String,
     root: WorkspaceFileRoot, query: &str, case_sensitive: bool,
+    runtime_dir: Option<&Path>,
 ) -> HostResult<Value> {
-    let scan = Scan::new(root, query, case_sensitive)?;
+    let mut scan = Scan::new(root, query, case_sensitive)?;
+    if let Some(runtime_dir) = runtime_dir {
+        scan.enable_index(runtime_dir, &workspace_id);
+    }
     let mut sessions = registry()?;
     prune(&mut sessions);
     if sessions.len() >= MAX_SESSIONS || sessions.values().any(|s| s.owner == owner) {
@@ -356,13 +398,91 @@ mod tests {
     use alera_core::workspace_files::open_workspace_file_root;
     use std::fs;
 
+    /// Compare every emitted hit against the original full scan, not just
+    /// counts. Reopen SQLite between queries to exercise actual persistence.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn content_cursor_persistent_index_reduces_reads_and_revalidates_changes() {
+        let workspace = tempfile::tempdir().unwrap();
+        let runtime = tempfile::tempdir().unwrap();
+        let root_path = workspace.path().to_owned();
+        let runtime_path = runtime.path().to_owned();
+        let root = open_workspace_file_root(root_path.to_str().unwrap()).unwrap();
+        let filler = "ordinary alphabet and punctuation\n".repeat(128);
+        for i in 0..96 {
+            fs::write(root_path.join(format!("file-{i:03}.txt")), &filler).unwrap();
+        }
+        fs::write(root_path.join("hit.txt"), "start\r\nneedle UNIQUE_MARKER\n").unwrap();
+        fs::write(root_path.join("unicode.txt"), "😀 UNIQUE_MARKER 中文\n").unwrap();
+        let report = tokio::task::spawn_blocking(move || {
+            fn scan(root: &Path, runtime: Option<&Path>, query: &str, case: bool) -> (Vec<Value>, Value, Duration) {
+                let started = Instant::now();
+                let root = open_workspace_file_root(root.to_str().unwrap()).unwrap();
+                let mut scan = Scan::new(root, query, case).unwrap();
+                if let Some(runtime) = runtime {
+                    scan.enable_index(runtime, "test-workspace");
+                    assert!(scan.index.is_some(), "index must be enabled");
+                }
+                let mut items = Vec::new();
+                let cancelled = AtomicBool::new(false);
+                for _ in 0..1000 {
+                    let page = scan.page(&cancelled).unwrap();
+                    items.extend(page["items"].as_array().unwrap().iter().cloned());
+                    if page["done"] == true {
+                        assert_eq!(page["limited"], false);
+                        items.sort_by_key(Value::to_string);
+                        return (items, page, started.elapsed());
+                    }
+                }
+                panic!("search did not finish");
+            }
+            let (baseline, baseline_stats, baseline_time) = scan(&root_path, None, "unique_marker", false);
+            let (cold, cold_stats, cold_time) = scan(&root_path, Some(&runtime_path), "unique_marker", false);
+            let (warm, warm_stats, warm_time) = scan(&root_path, Some(&runtime_path), "unique_marker", false);
+            assert_eq!(baseline.len(), 2);
+            assert_eq!(cold, baseline);
+            assert_eq!(warm, baseline);
+            assert_eq!(cold_stats["readBytes"], baseline_stats["readBytes"]);
+            assert_eq!(warm_stats["indexSkippedFiles"], 96);
+            assert!(warm_stats["readBytes"].as_u64().unwrap() < cold_stats["readBytes"].as_u64().unwrap() / 10);
+            println!("content index baseline: bytes={}, elapsed={:?}; cold: bytes={}, elapsed={:?}; warm: bytes={}, skipped={}, elapsed={:?}",
+                baseline_stats["readBytes"], baseline_time, cold_stats["readBytes"], cold_time,
+                warm_stats["readBytes"], warm_stats["indexSkippedFiles"], warm_time);
+            // Same-length rewrite: the change-time stamp must invalidate the
+            // old negative even if the file remains the same size.
+            let mut changed = filler.clone();
+            changed.replace_range(..13, "UNIQUE_MARKER");
+            assert_eq!(changed.len(), filler.len());
+            fs::write(root_path.join("file-000.txt"), changed).unwrap();
+            fs::rename(root_path.join("hit.txt"), root_path.join("renamed.txt")).unwrap();
+            fs::remove_file(root_path.join("file-001.txt")).unwrap();
+            fs::write(root_path.join(".gitignore"), "unicode.txt\n").unwrap();
+            let (expected, _, _) = scan(&root_path, None, "unique_marker", false);
+            let (actual, stats, _) = scan(&root_path, Some(&runtime_path), "unique_marker", false);
+            assert_eq!(actual, expected);
+            assert_eq!(actual.len(), 2);
+            assert!(actual.iter().any(|hit| hit["relativePath"] == "file-000.txt"));
+            assert!(actual.iter().any(|hit| hit["relativePath"] == "renamed.txt"));
+            assert!(stats["indexSkippedFiles"].as_u64().unwrap() >= 90);
+            // Unicode simple case folding and short queries must retain the
+            // exact regex semantics, even when the filter cannot help.
+            fs::write(root_path.join("fold.txt"), "Kelvin ſignal").unwrap();
+            for (query, case) in [("kelvin", false), ("si", false), ("UNIQUE_MARKER", true)] {
+                let (expected, _, _) = scan(&root_path, None, query, case);
+                let (actual, _, _) = scan(&root_path, Some(&runtime_path), query, case);
+                assert_eq!(actual, expected, "query: {query}");
+            }
+            drop(root);
+        }).await;
+        report.unwrap();
+    }
+
     #[test]
     fn content_cursor_pages_replay_exact_dense_file_and_owner_scope() {
         let dir = tempfile::tempdir().unwrap();
         let root_path = dir.path().to_string_lossy().to_string();
         fs::write(dir.path().join("dense.txt"), "😀needle needle\r\n".repeat(100)).unwrap();
         let root = open_workspace_file_root(&root_path).unwrap();
-        let id = start(101, "workspace".into(), root_path.clone(), root, "needle", true)
+        let id = start(101, "workspace".into(), root_path.clone(), root, "needle", true, None)
             .unwrap()["sessionId"].as_str().unwrap().to_owned();
         assert!(next(102, "workspace", &root_path, &id, 0).is_err());
         assert!(next(101, "other", &root_path, &id, 0).is_err());
@@ -397,12 +517,12 @@ mod tests {
         assert!(scan.page(&cancelled).is_err());
         assert_eq!(scan.visited, 0);
         let root = open_workspace_file_root(&path).unwrap();
-        let id = start(201, "workspace".into(), path.clone(), root, "match", true)
+        let id = start(201, "workspace".into(), path.clone(), root, "match", true, None)
             .unwrap()["sessionId"].as_str().unwrap().to_owned();
         disconnect(201);
         assert!(next(201, "workspace", &path, &id, 0).is_err());
         let root = open_workspace_file_root(&path).unwrap();
-        assert!(start(201, "workspace".into(), path, root, "match", true).is_ok());
+        assert!(start(201, "workspace".into(), path, root, "match", true, None).is_ok());
         disconnect(201);
     }
 }

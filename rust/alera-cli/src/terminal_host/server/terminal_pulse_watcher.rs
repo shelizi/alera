@@ -170,6 +170,7 @@ impl WorkspacePulseWatcher {
                 let mut event = match event {
                     Ok(event) => event,
                     Err(error) => {
+                        crate::terminal_host::server::mobile_workspace_file_requests::note_workspace_content_change(&callback_root, None);
                         callback_cancelled.store(true, Ordering::Relaxed);
                         report_watcher_failure(
                             &callback_identity,
@@ -184,6 +185,7 @@ impl WorkspacePulseWatcher {
                 if matches!(event.kind, EventKind::Access(_)) {
                     return;
                 }
+                crate::terminal_host::server::mobile_workspace_file_requests::note_workspace_content_change(&callback_root, Some(&event));
                 if event_invalidates_workspace_root(&callback_root, &event) {
                     callback_cancelled.store(true, Ordering::Relaxed);
                     report_watcher_failure(
