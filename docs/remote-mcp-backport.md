@@ -86,11 +86,32 @@ timeout or cancellation enqueues `mcp.cancel`; if the queue is full the
 connection is retired instead. Results and credentials are not persisted
 or logged by this module. Replay records are in-process only.
 
-This router has no public HTTP or WebSocket endpoint. Its registration
-policy and dispatch inputs must come from trusted gateway code after live
-account, consent, revocation and audit checks. A transport adapter must
-close its socket when the connection is retired and respect expiry during
-writes. No mobile forwarding or self-host database migration is enabled.
+This call router has no public dispatch endpoint. Its registration policy
+and dispatch inputs must come from trusted gateway code after live account,
+consent, revocation and audit checks.
+
+## Staged Rust WebSocket transport
+
+The cloud crate includes an opt-in Axum router for `/v1/relay/{runtime_id}`.
+It authenticates the signed runtime-role Bearer grant and binds the path to
+the verified runtime ID. An injected trusted `RuntimeAuthorizer` must verify
+live account, ownership, registered key and MCP consent. The adapter
+rechecks authorization after upgrade, during renewal and periodically
+(five-second interval, two-second policy timeout). Denial, policy change or
+unavailability closes the connection. Registration occurs after upgrade;
+replacement, expiry and cancellation settle calls through the same router.
+
+The adapter supports `alera-relay-control-v1` renewal acknowledgments and
+the reserved `~mcp` binary frame channel only. Frame and message size are
+limited to 1 MiB, writes are time-bounded, and a 20-second heartbeat checks
+for 40 seconds of inactivity. The socket is retired before a bounded close
+handshake. Loopback integration tests exercise real HTTP upgrades, calls,
+timeouts, renewal, replacement and policy revocation.
+
+The adapter is intentionally not mounted in the production cloud router.
+It is not yet a replacement for the existing mobile encrypted relay. TLS
+termination, production authorization storage, OAuth call admission and
+explicit runtime consent wiring remain required before deployment.
 
 ## Required before enabling remote execution
 
@@ -102,8 +123,8 @@ writes. No mobile forwarding or self-host database migration is enabled.
   mutation semantics and authorization; do not dispatch arbitrary shell
   commands. Pass catalog access, never an
   untrusted client's requested access value, into local admission.
-- Connect the staged gateway call router to an authenticated WebSocket
-  transport and wire explicit local consent into the runtime relay.
+- Connect the staged WebSocket router to a production live authorizer,
+  TLS listener and explicit local consent in the runtime relay.
 - Re-check expiry, current runtime policy and revocation immediately before
   dispatch. Add persistent replay protection if restart-safe replay rejection
   is required.

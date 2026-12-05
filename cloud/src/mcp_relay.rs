@@ -74,6 +74,16 @@ struct RuntimeKey {
     runtime: String,
 }
 
+/// The gateway policy receives only signature-verified identity fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RuntimeIdentity {
+    pub(crate) account: Uuid,
+    pub(crate) runtime: String,
+    pub(crate) key_version: i32,
+    pub(crate) public_key: String,
+    pub(crate) expires: i64,
+}
+
 type CallResult = Result<Value, RelayError>;
 
 #[derive(Clone, Copy)]
@@ -128,6 +138,43 @@ impl McpRelay {
             tokens,
             state: Mutex::new(State::default()),
         }))
+    }
+
+    pub(crate) fn authenticate(
+        &self,
+        token: &str,
+        path_runtime: &str,
+    ) -> Result<RuntimeIdentity, RelayError> {
+        let verified = self
+            .0
+            .tokens
+            .verify_runtime_relay(token)
+            .map_err(|_| RelayError::InvalidCredential)?;
+        let claims = verified.claims();
+        if claims.runtime_id != path_runtime {
+            return Err(RelayError::InvalidCredential);
+        }
+        Ok(RuntimeIdentity {
+            account: claims.account_id,
+            runtime: claims.runtime_id.clone(),
+            key_version: claims.key_version,
+            public_key: claims.client_public_key.clone(),
+            expires: claims.exp,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_connection_id(&self, account: Uuid, runtime: &str) -> Option<Uuid> {
+        self.0
+            .state
+            .lock()
+            .ok()?
+            .links
+            .get(&RuntimeKey {
+                account,
+                runtime: runtime.to_owned(),
+            })
+            .map(|link| link.id)
     }
 
     /// Accept only a verified runtime-role lease. The access argument comes
@@ -360,7 +407,30 @@ pub(crate) struct RuntimeLink {
     lifecycle: watch::Receiver<LinkStatus>,
 }
 
+pub(crate) struct LinkGuard(watch::Receiver<LinkStatus>);
+impl LinkGuard {
+    pub(crate) async fn closed(&mut self) {
+        loop {
+            let status = *self.0.borrow_and_update();
+            let LinkStatus::Live(expires) = status else {
+                return;
+            };
+            let remaining = expires.saturating_sub(Utc::now().timestamp());
+            if remaining <= 0 {
+                return;
+            }
+            tokio::select! {
+                changed = self.0.changed() => { if changed.is_err() { return; } }
+                _ = tokio::time::sleep(Duration::from_secs(remaining as u64)) => {},
+            }
+        }
+    }
+}
+
 impl RuntimeLink {
+    pub(crate) fn guard(&self) -> LinkGuard {
+        LinkGuard(self.lifecycle.clone())
+    }
     pub(crate) async fn next_frame(&mut self) -> Option<Vec<u8>> {
         loop {
             let status = *self.lifecycle.borrow_and_update();

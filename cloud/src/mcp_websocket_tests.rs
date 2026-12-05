@@ -1,0 +1,334 @@
+use super::*;
+use crate::{
+    auth::{McpCallGrantInput, McpToolAccess, RelayGrantInput, TokenService},
+    mcp_relay::RelayError,
+    signing::LocalEd25519Signer,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use futures_util::{SinkExt, StreamExt};
+use std::sync::atomic::{AtomicU8, Ordering};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    task::JoinHandle,
+};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Error, Message as WireMessage},
+    MaybeTlsStream, WebSocketStream,
+};
+use uuid::Uuid;
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+struct Policy {
+    account: Uuid,
+    mode: AtomicU8,
+}
+#[async_trait]
+impl RuntimeAuthorizer for Policy {
+    async fn authorize(&self, identity: &RuntimeIdentity) -> Result<Option<McpAccess>, ()> {
+        if identity.account != self.account
+            || identity.runtime != "runtime"
+            || identity.key_version != 1
+            || identity.public_key != URL_SAFE_NO_PAD.encode([2_u8; 32])
+        {
+            return Ok(None);
+        }
+        match self.mode.load(Ordering::Acquire) {
+            0 => Ok(None),
+            1 => Ok(Some(McpAccess::Read)),
+            _ => Err(()),
+        }
+    }
+}
+struct Fixture {
+    tokens: TokenService,
+    relay: McpRelay,
+    policy: Arc<Policy>,
+    origin: String,
+    server: JoinHandle<()>,
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+impl Fixture {
+    async fn start() -> Self {
+        let tokens = TokenService::new(
+            Arc::new(
+                LocalEd25519Signer::from_seed_b64url(
+                    "fixture".into(),
+                    &URL_SAFE_NO_PAD.encode([9_u8; 32]),
+                )
+                .unwrap(),
+            ),
+            "https://issuer.example".into(),
+            "alera-cloud".into(),
+        );
+        let relay = McpRelay::new(tokens.clone());
+        let policy = Arc::new(Policy {
+            account: Uuid::new_v4(),
+            mode: AtomicU8::new(1),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("ws://{}", listener.local_addr().unwrap());
+        let app = router(relay.clone(), policy.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        Self {
+            tokens,
+            relay,
+            policy,
+            origin,
+            server,
+        }
+    }
+    async fn lease(&self, role: &str, account: Uuid, version: i32) -> String {
+        let key = URL_SAFE_NO_PAD.encode([2_u8; 32]);
+        self.tokens
+            .issue_relay_grant(RelayGrantInput {
+                account_id: account,
+                runtime_id: "runtime",
+                client_id: "runtime",
+                role,
+                key_version: version,
+                client_public_key: &key,
+                runtime_public_key: &key,
+            })
+            .await
+            .unwrap()
+    }
+    async fn connect(&self, token: &str, path: &str) -> Result<Socket, Error> {
+        let previous = self
+            .relay
+            .test_connection_id(self.policy.account, "runtime");
+        let mut request = format!("{}/v1/relay/{path}", self.origin).into_client_request()?;
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            CONTROL_PROTOCOL.parse().unwrap(),
+        );
+        let (socket, response) = connect_async(request).await?;
+        assert_eq!(
+            response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
+            CONTROL_PROTOCOL
+        );
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let current = self
+                    .relay
+                    .test_connection_id(self.policy.account, "runtime");
+                if current.is_some() && current != previous {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        Ok(socket)
+    }
+    async fn call(&self) -> (Uuid, String) {
+        let id = Uuid::new_v4();
+        let token = self
+            .tokens
+            .issue_mcp_call_grant(McpCallGrantInput {
+                call_id: id,
+                account_id: self.policy.account,
+                runtime_id: "runtime",
+                grant_id: Uuid::new_v4(),
+                client_id: "fixture-client",
+                client_name: "Fixture",
+                tool: "list_projects",
+                access: McpToolAccess::Read,
+            })
+            .await
+            .unwrap();
+        (id, token)
+    }
+    fn dispatch(
+        &self,
+        token: String,
+        timeout_ms: u64,
+    ) -> JoinHandle<Result<serde_json::Value, RelayError>> {
+        let relay = self.relay.clone();
+        tokio::spawn(async move { relay.dispatch(&token, json!({}), timeout_ms).await })
+    }
+}
+fn http_status(error: Error) -> u16 {
+    match error {
+        Error::Http(response) => response.status().as_u16(),
+        other => panic!("unexpected handshake failure: {other:?}"),
+    }
+}
+async fn receive(socket: &mut Socket) -> Vec<u8> {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match socket.next().await.unwrap().unwrap() {
+                WireMessage::Binary(bytes) => return bytes.to_vec(),
+                WireMessage::Ping(_) | WireMessage::Pong(_) => {}
+                other => panic!("unexpected frame: {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+fn data(frame: Vec<u8>) -> serde_json::Value {
+    assert_eq!(&frame[..6], b"\x00\x04~mcp");
+    serde_json::from_slice(&frame[6..]).unwrap()
+}
+fn wire_result(id: Uuid) -> WireMessage {
+    let mut frame = b"\x00\x04~mcp".to_vec();
+    frame.extend(serde_json::to_vec(&json!({
+        "type":"mcp.result","id":id,"result":{"content":[{"type":"text","text":"fixture"}],"structuredContent":{"items":[]},"isError":false}
+    })).unwrap());
+    WireMessage::Binary(frame.into())
+}
+async fn expect_close(socket: &mut Socket, seconds: u64) {
+    tokio::time::timeout(Duration::from_secs(seconds), async {
+        loop {
+            match socket.next().await {
+                None | Some(Err(_)) | Some(Ok(WireMessage::Close(_))) => return,
+                Some(Ok(WireMessage::Ping(_) | WireMessage::Pong(_))) => {}
+                other => panic!("unexpected frame while closing: {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn websocket_handshake_rejects_wrong_role_account_path_key_and_disabled_access() {
+    let fixture = Fixture::start().await;
+    assert_eq!(
+        http_status(fixture.connect("invalid", "runtime").await.unwrap_err()),
+        401
+    );
+    let mobile = fixture.lease("mobile", fixture.policy.account, 1).await;
+    assert_eq!(
+        http_status(fixture.connect(&mobile, "runtime").await.unwrap_err()),
+        401
+    );
+    let correct = fixture.lease("runtime", fixture.policy.account, 1).await;
+    assert_eq!(
+        http_status(fixture.connect(&correct, "wrong").await.unwrap_err()),
+        401
+    );
+    let other = fixture.lease("runtime", Uuid::new_v4(), 1).await;
+    assert_eq!(
+        http_status(fixture.connect(&other, "runtime").await.unwrap_err()),
+        403
+    );
+    let wrong_key = fixture.lease("runtime", fixture.policy.account, 2).await;
+    assert_eq!(
+        http_status(fixture.connect(&wrong_key, "runtime").await.unwrap_err()),
+        403
+    );
+    fixture.policy.mode.store(0, Ordering::Release);
+    assert_eq!(
+        http_status(fixture.connect(&correct, "runtime").await.unwrap_err()),
+        403
+    );
+}
+
+#[tokio::test]
+async fn websocket_real_roundtrip_timeout_cancel_and_disconnect() {
+    let fixture = Fixture::start().await;
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut socket = fixture.connect(&lease, "runtime").await.unwrap();
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    let call = data(receive(&mut socket).await);
+    assert_eq!(call["type"], "mcp.call");
+    assert_eq!(call["id"], id.to_string());
+    assert_eq!(call["tool"], "list_projects");
+    socket.send(wire_result(id)).await.unwrap();
+    assert_eq!(
+        task.await.unwrap().unwrap()["structuredContent"],
+        json!({"items":[]})
+    );
+
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 250);
+    assert_eq!(data(receive(&mut socket).await)["id"], id.to_string());
+    assert_eq!(task.await.unwrap().unwrap_err(), RelayError::Timeout);
+    assert_eq!(
+        data(receive(&mut socket).await),
+        json!({"type":"mcp.cancel","id":id})
+    );
+    // A late result cannot settle another call.
+    socket.send(wire_result(id)).await.unwrap();
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    assert_eq!(data(receive(&mut socket).await)["id"], id.to_string());
+    socket.close(None).await.unwrap();
+    let outcome = tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome, Err(RelayError::Offline));
+}
+
+#[tokio::test]
+async fn websocket_renewal_and_replacement_are_bound_to_the_live_socket() {
+    let fixture = Fixture::start().await;
+    let first = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut old = fixture.connect(&first, "runtime").await.unwrap();
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    assert_eq!(data(receive(&mut old).await)["id"], id.to_string());
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let renewed = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut bytes = vec![0, 0];
+    bytes.extend(serde_json::to_vec(&json!({"type":"auth.renew","id":1,"grant":renewed})).unwrap());
+    old.send(WireMessage::Binary(bytes.into())).await.unwrap();
+    let ack = receive(&mut old).await;
+    assert_eq!(&ack[..2], &[0, 0]);
+    let ack: serde_json::Value = serde_json::from_slice(&ack[2..]).unwrap();
+    assert_eq!(ack["type"], "auth.renewed");
+    assert_eq!(ack["id"], 1);
+    assert!(ack["expiresAt"].as_i64().unwrap() > chrono::Utc::now().timestamp());
+    old.send(wire_result(id)).await.unwrap();
+    assert!(task.await.unwrap().is_ok());
+
+    let (_, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    let _ = receive(&mut old).await;
+    let new_lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut new = fixture.connect(&new_lease, "runtime").await.unwrap();
+    expect_close(&mut old, 3).await;
+    let outcome = tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome, Err(RelayError::Offline));
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    assert_eq!(data(receive(&mut new).await)["id"], id.to_string());
+    new.send(wire_result(id)).await.unwrap();
+    assert!(task.await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn websocket_live_policy_revocation_retires_connection_and_pending_call() {
+    let fixture = Fixture::start().await;
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut socket = fixture.connect(&lease, "runtime").await.unwrap();
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    assert_eq!(data(receive(&mut socket).await)["id"], id.to_string());
+    fixture.policy.mode.store(0, Ordering::Release);
+    expect_close(&mut socket, 8).await;
+    let outcome = tokio::time::timeout(Duration::from_secs(3), task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(outcome, Err(RelayError::Offline));
+}

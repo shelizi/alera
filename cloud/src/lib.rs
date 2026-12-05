@@ -12,6 +12,8 @@ pub mod maintenance;
 // Staged gateway routing; intentionally no public HTTP listener yet.
 #[allow(dead_code)]
 mod mcp_relay;
+#[allow(dead_code)]
+mod mcp_websocket;
 pub mod mobile;
 pub mod oauth;
 pub mod push;
