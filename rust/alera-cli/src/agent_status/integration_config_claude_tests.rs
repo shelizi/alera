@@ -1,6 +1,58 @@
 use super::*;
 
 #[test]
+fn claude_reconcile_preserves_mixed_user_handlers_and_metadata() {
+    let original = json!({"matcher": "Read|Bash", "description": "keep", "hooks": [
+        {"type": "command", "command": "echo first", "timeout": 12},
+        {"type": "command", "command": "alera-runtime-agent-hook.cmd"},
+        {"type": "prompt", "prompt": "Review alera-claude-hook.cmd"},
+        {"type": "command", "command": "echo last", "async": true}
+    ]});
+    let expected = json!({"matcher": "Read|Bash", "description": "keep", "hooks": [
+        {"type": "command", "command": "echo first", "timeout": 12},
+        {"type": "prompt", "prompt": "Review alera-claude-hook.cmd"},
+        {"type": "command", "command": "echo last", "async": true}
+    ]});
+    let mut settings = Map::from_iter([("hooks".to_string(), json!({"PreToolUse": [original]}))]);
+    install_claude_hooks_into(&mut settings, Path::new("alera-runtime-agent-hook.cmd"));
+    assert_eq!(settings["hooks"]["PreToolUse"][0], expected);
+    let first = settings.clone();
+    install_claude_hooks_into(&mut settings, Path::new("alera-runtime-agent-hook.cmd"));
+    assert_eq!(settings, first);
+}
+
+#[test]
+fn claude_cleanup_writes_nested_handler_removals_to_user_and_ccs_files() {
+    let home = tempfile::tempdir().unwrap();
+    let settings = Map::from_iter([(
+        "hooks".to_string(),
+        json!({"Stop": [{"matcher": "x", "hooks": [
+            {"type": "command", "command": "echo keep"},
+            {"type": "command", "powershell": "alera-claude-hook.ps1"}
+        ]}]}),
+    )]);
+    let paths = [
+        home.path().join(".claude/settings.json"),
+        home.path().join(".ccs/instances/work/settings.local.json"),
+    ];
+    for path in &paths {
+        write_json_object(path, &settings).unwrap();
+    }
+    user_hooks::cleanup_claude_user_hooks(home.path()).unwrap();
+    ccs::remove_ccs_claude_hooks(home.path(), &BTreeMap::new()).unwrap();
+    for path in &paths {
+        let config = read_json_object(path).unwrap().unwrap();
+        assert_eq!(
+            config["hooks"]["Stop"],
+            json!([{"matcher": "x", "hooks": [{"type": "command", "command": "echo keep"}]}])
+        );
+        let before = std::fs::read(path).unwrap();
+        user_hooks::cleanup_claude_hooks_file(path).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
+}
+
+#[test]
 fn claude_cleanup_removes_alera_definitions_and_keeps_the_users_own() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join(".claude/settings.json");
