@@ -213,6 +213,52 @@ pub fn read_workspace_file_range_from_root(
     })
 }
 
+/// Read a complete bounded UTF-8 snapshot through one no-follow file handle.
+/// Unlike range preview, this does not reread a separate encoding sample.
+/// None represents a binary/non-UTF-8 file; oversized or changed files error.
+pub fn read_workspace_text_snapshot_from_root(
+    root: &WorkspaceFileRoot,
+    relative_path: &str,
+    max_bytes: u64,
+) -> Result<Option<String>, WorkspaceFileError> {
+    if max_bytes == 0 || max_bytes > 512 * 1024 {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::InvalidPath,
+            "Invalid workspace text snapshot limit",
+        ));
+    }
+    let (mut file, relative) = open_workspace_file_without_symlinks(root, relative_path)?;
+    let before = file.metadata()
+        .map_err(|error| WorkspaceFileError::from_io(error, relative_path))?;
+    if !before.is_file() || before.len() > max_bytes {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::Unsupported,
+            "Workspace text snapshot is not a bounded regular file",
+        ));
+    }
+    if path_has_binary_preview_mime(&relative) {
+        return Ok(None);
+    }
+    let mut bytes = Vec::with_capacity(before.len() as usize);
+    (&mut file).take(max_bytes + 1).read_to_end(&mut bytes)
+        .map_err(|error| WorkspaceFileError::from_io(error, relative_path))?;
+    let after = file.metadata()
+        .map_err(|error| WorkspaceFileError::from_io(error, relative_path))?;
+    if bytes.len() as u64 != before.len()
+        || after.len() != before.len()
+        || after.modified().ok() != before.modified().ok()
+    {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::Conflict,
+            "Workspace file changed during text snapshot",
+        ));
+    }
+    if bytes.contains(&0) {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(bytes).ok())
+}
+
 /// List one bounded page from a workspace directory without following any
 /// symlink on the way to the target. Protected VCS metadata is never exposed.
 pub fn list_workspace_directory_from_root(

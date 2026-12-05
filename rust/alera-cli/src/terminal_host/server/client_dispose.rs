@@ -68,6 +68,7 @@ impl ServerActor {
         self.cancel_queued_runtime_mutations(client_id);
         self.release_mobile_driver_for_client(client_id);
         self.deferred_admission.disconnect_client(client_id);
+        self.disconnect_mobile_workspace_content(client_id);
         let admission_still_occupied = admission_occupied(&self.deferred_admission.snapshot());
         self.cancel_mobile_prompt_file_uploads(client_id);
         self.cancel_mobile_prompt_image_uploads(client_id);

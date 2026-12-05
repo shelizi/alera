@@ -107,6 +107,8 @@ class _WorkspaceDirectoryBrowserScreenState
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceContentSearchScreen(
+            workspaceId: widget.workspaceId,
+            cursorClient: client.supportsWorkspaceContentCursor ? client : null,
             search: (query, caseSensitive) => client.searchWorkspaceContent(
               workspaceId: widget.workspaceId,
               query: query,

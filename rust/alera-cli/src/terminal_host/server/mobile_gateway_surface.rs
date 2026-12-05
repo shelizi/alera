@@ -93,6 +93,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_PROMPT_ATTACHMENT_READ_CAPABILITY,
     RUNTIME_HOST_MOBILE_CODEX_WORKSPACE_FILES_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_SEARCH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_CURSOR_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_GIT_STATUS_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY,
@@ -248,6 +249,12 @@ mod mobile_codex_file_surface_tests {
             &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_SEARCH_CAPABILITY
         ));
         assert!(mobile_request_allowed("mobile.workspaceContent.search"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(
+            &crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_WORKSPACE_CONTENT_CURSOR_CAPABILITY
+        ));
+        for route in ["mobile.workspaceContent.start", "mobile.workspaceContent.next", "mobile.workspaceContent.cancel"] {
+            assert!(mobile_request_allowed(route), "{route}");
+        }
     }
 
     #[test]

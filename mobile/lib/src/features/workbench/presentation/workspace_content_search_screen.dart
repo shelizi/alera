@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -14,8 +17,12 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
     required this.search,
     required this.openHit,
     required this.quickOpen,
-  });
+    this.workspaceId,
+    this.cursorClient,
+  }) : assert(cursorClient == null || workspaceId != null);
 
+  final String? workspaceId;
+  final MobileWorkspaceContentCursorClient? cursorClient;
   final MobileContentSearch search;
   final Future<void> Function(MobileWorkspaceContentHit hit) openHit;
   final Future<void> Function() quickOpen;
@@ -29,6 +36,33 @@ class _WorkspaceContentSearchScreenState
     extends State<WorkspaceContentSearchScreen> {
   final _query = TextEditingController();
   final _focus = FocusNode();
+  final _scroll = ScrollController();
+  MobileWorkspaceContentCursorSession? _session;
+  int _nextPage = 0;
+  Future<void>? _closing;
+  bool _stopped = false;
+
+  bool get _paged => widget.cursorClient != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_loadNearEnd);
+  }
+
+  void _loadNearEnd() {
+    if (_loading ||
+        _session == null ||
+        !_scroll.hasClients ||
+        _scroll.offset <= 0 ||
+        _scroll.position.extentAfter > 240) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_more());
+    });
+  }
+
   bool _caseSensitive = false;
   bool _loading = false;
   bool _opening = false;
@@ -38,18 +72,40 @@ class _WorkspaceContentSearchScreenState
 
   @override
   void dispose() {
+    _generation++;
+    final session = _session;
+    _session = null;
+    if (session != null) unawaited(_close(session));
     _query.dispose();
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _invalidate() {
+  Future<void> _close(MobileWorkspaceContentCursorSession session) async {
+    try {
+      await widget.cursorClient!.cancelWorkspaceContentCursor(session);
+    } on Object {
+      // Disconnect and idle expiry also release Host cursors. Do not apply
+      // an obsolete response or claim a failed cancellation was acknowledged.
+    }
+  }
+
+  void _stop({required bool clear}) {
     _generation++;
+    final session = _session;
+    _session = null;
+    if (session != null) {
+      _closing = _close(session);
+    }
     setState(() {
-      _result = null;
+      _stopped = !clear;
+      if (clear) _result = null;
       _error = null;
     });
   }
+
+  void _invalidate() => _stop(clear: true);
 
   bool get _validQuery =>
       _query.text.isNotEmpty &&
@@ -58,26 +114,101 @@ class _WorkspaceContentSearchScreenState
       !_query.text.contains('\r') &&
       !_query.text.contains('\u0000');
 
+  bool _current(int generation) => mounted && generation == _generation;
+
+  Future<void> _loadPages(int generation) async {
+    final client = widget.cursorClient!;
+    final session = _session!;
+    // Empty pages are progress, not completion. Pull until a nonempty page
+    // or done; every RPC releases the Host's bulk slot between slices.
+    while (_current(generation) && identical(_session, session)) {
+      final page = await client.nextWorkspaceContentCursor(session, _nextPage);
+      if (!_current(generation) || !identical(_session, session)) return;
+      final previous = _result;
+      final oldItems = previous?.items ?? const <MobileWorkspaceContentHit>[];
+      final result = page.result;
+      if (page.totalMatches != oldItems.length + result.items.length ||
+          result.scannedFiles < (previous?.scannedFiles ?? 0) ||
+          result.skippedFiles < (previous?.skippedFiles ?? 0)) {
+        throw const FormatException('Workspace search page is inconsistent');
+      }
+      setState(() {
+        _result = MobileWorkspaceContentSearchResult(
+          items: List.unmodifiable([...oldItems, ...result.items]),
+          scannedFiles: result.scannedFiles,
+          skippedFiles: result.skippedFiles,
+          limited: result.limited,
+        );
+        _nextPage++;
+      });
+      if (page.done) {
+        _session = null;
+        await _close(session);
+        return;
+      }
+      if (result.items.isNotEmpty) return;
+    }
+  }
+
   Future<void> _run() async {
     if (_loading || !_validQuery) return;
     _focus.unfocus();
     final generation = ++_generation;
     final query = _query.text;
     final caseSensitive = _caseSensitive;
+    final previous = _session;
+    _session = null;
     setState(() {
       _loading = true;
+      _stopped = false;
       _result = null;
       _error = null;
     });
     try {
-      final result = await widget.search(query, caseSensitive);
-      if (mounted && generation == _generation) {
-        setState(() => _result = result);
+      await _closing;
+      if (previous != null) await _close(previous);
+      if (!_current(generation)) return;
+      if (_paged) {
+        final session = await widget.cursorClient!.startWorkspaceContentCursor(
+          workspaceId: widget.workspaceId!,
+          query: query,
+          caseSensitive: caseSensitive,
+        );
+        if (!_current(generation)) {
+          await _close(session);
+          return;
+        }
+        _session = session;
+        _nextPage = 0;
+        await _loadPages(generation);
+      } else {
+        final result = await widget.search(query, caseSensitive);
+        if (_current(generation)) setState(() => _result = result);
       }
     } on Object {
-      if (mounted && generation == _generation) {
+      if (_current(generation)) {
         setState(
           () => _error = 'Search failed. Retry when the host is available.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _more() async {
+    if (_loading || _session == null) return;
+    final generation = _generation;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await _loadPages(generation);
+    } on Object {
+      if (_current(generation)) {
+        setState(
+          () => _error = 'Page unavailable. Retry or restart the search.',
         );
       }
     } finally {
@@ -118,6 +249,7 @@ class _WorkspaceContentSearchScreenState
       ),
       body: SafeArea(
         child: CustomScrollView(
+          controller: _scroll,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             SliverToBoxAdapter(
@@ -152,6 +284,12 @@ class _WorkspaceContentSearchScreenState
                         _invalidate();
                       },
                     ),
+                    if (_paged && (_session != null || _loading) && !_stopped)
+                      IconButton(
+                        tooltip: 'Cancel workspace search',
+                        icon: const Icon(Icons.stop_circle_outlined),
+                        onPressed: () => _stop(clear: false),
+                      ),
                     IconButton(
                       tooltip: 'Search workspace',
                       icon: const Icon(Icons.arrow_forward),
@@ -170,12 +308,18 @@ class _WorkspaceContentSearchScreenState
                   vertical: 8,
                 ),
                 child: Text(
-                  _loading
-                      ? 'Searching on host…'
+                  _stopped
+                      ? 'Search stopped on device · ${result?.items.length ?? 0} partial matches'
                       : _error ??
                             (result == null
-                                ? 'Literal search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.'
-                                : '${result.items.length}${result.limited ? '+' : ''} matches · ${result.scannedFiles} text files searched · ${result.skippedFiles} skipped${result.limited ? '. Search limit reached; refine your query.' : ''}'),
+                                ? (_loading
+                                      ? 'Searching on host…'
+                                      : 'Literal search in UTF-8 files up to 512 KiB. Ignored files and build directories are excluded.')
+                                : '${result.items.length}${result.limited ? '+' : ''} matches · ${result.scannedFiles} text files searched · ${result.skippedFiles} skipped${_loading
+                                      ? ' · Searching…'
+                                      : _session != null
+                                      ? ' · More files to search'
+                                      : ''}${result.limited ? '. Search limit reached; refine your query.' : ''}'),
                   key: const ValueKey('workspace-content-search-status'),
                 ),
               ),
@@ -220,6 +364,18 @@ class _WorkspaceContentSearchScreenState
                     onTap: () => _open(() => widget.openHit(hit)),
                   );
                 },
+              ),
+            if (_session != null && !_loading)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: OutlinedButton(
+                    onPressed: _more,
+                    child: Text(
+                      _error == null ? 'Load more results' : 'Retry page',
+                    ),
+                  ),
+                ),
               ),
           ],
         ),

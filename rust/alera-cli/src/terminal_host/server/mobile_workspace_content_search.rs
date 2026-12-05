@@ -2,8 +2,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use alera_core::workspace_files::{
-    DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_READ_BYTES, WorkspaceFileRoot,
-    is_protected_workspace_path, nested_git_worktree_paths, read_workspace_file_range_from_root,
+    DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, WorkspaceFileRoot,
+    is_protected_workspace_path, nested_git_worktree_paths, read_workspace_text_snapshot_from_root,
 };
 use regex::RegexBuilder;
 use serde_json::{Value, json};
@@ -104,42 +104,18 @@ pub(super) fn search(root: &WorkspaceFileRoot, query: &str, case_sensitive: bool
             limited = true;
             break;
         }
-        // All reads use the existing pinned root, including no-follow opens of
-        // every component. The walker is only a source of candidate paths.
-        let Ok(first) = read_workspace_file_range_from_root(root, &relative, 0, MAX_REMOTE_READ_BYTES) else {
+        // Count the candidate size even when it is binary or unavailable.
+        // A complete snapshot reads the file once using a held no-follow handle.
+        bytes += size;
+        let Ok(Some(content)) = read_workspace_text_snapshot_from_root(root, &relative, MAX_FILE_BYTES) else {
             skipped += 1;
             continue;
         };
-        bytes += first.bytes.len() as u64;
-        if !first.is_text {
-            continue;
-        }
-        if first.total_bytes != size {
+        if content.len() as u64 != size {
             skipped += 1;
             continue;
         }
-        let mut content = first.bytes;
-        if first.next_offset < size {
-            let Ok(rest) = read_workspace_file_range_from_root(
-                root, &relative, first.next_offset, MAX_REMOTE_READ_BYTES,
-            ) else {
-                skipped += 1;
-                continue;
-            };
-            bytes += rest.bytes.len() as u64;
-            if rest.total_bytes != size || rest.next_offset != size || !rest.is_text {
-                skipped += 1;
-                continue;
-            }
-            content.extend(rest.bytes);
-        }
-        let Ok(text) = std::str::from_utf8(&content) else {
-            skipped += 1;
-            continue;
-        };
-        if text.contains('\0') {
-            continue;
-        }
+        let text = content.as_str();
         scanned += 1;
         // Dart's UTF-8 decoder strips a leading BOM. Align wire positions.
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -193,6 +169,7 @@ pub(super) fn search(root: &WorkspaceFileRoot, query: &str, case_sensitive: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alera_core::workspace_files::MAX_REMOTE_READ_BYTES;
     use alera_core::workspace_files::open_workspace_file_root;
     use std::fs;
 

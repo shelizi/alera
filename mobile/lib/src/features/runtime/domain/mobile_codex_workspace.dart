@@ -95,6 +95,51 @@ class const MobileWorkspaceContentSearchResult({
   }
 }
 
+const maxMobileWorkspaceContentCursorMatches = 4000;
+
+class const MobileWorkspaceContentCursorSession({
+  required final String id,
+  required final String workspaceId,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final id = json.requiredString('sessionId');
+    if (!RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    ).hasMatch(id)) {
+      throw const FormatException('Invalid content cursor session');
+    }
+    return MobileWorkspaceContentCursorSession(
+      id: id,
+      workspaceId: json.requiredString('workspaceId'),
+    );
+  }
+}
+
+class const MobileWorkspaceContentCursorPage({
+  required final MobileWorkspaceContentSearchResult result,
+  required final int totalMatches,
+  required final bool done,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final result = MobileWorkspaceContentSearchResult.fromJson(json);
+    final total = json['totalMatches'];
+    final done = json['done'];
+    if (result.items.length > 64 ||
+        total is! int ||
+        total < result.items.length ||
+        total > maxMobileWorkspaceContentCursorMatches ||
+        done is! bool ||
+        (result.limited && !done)) {
+      throw const FormatException('Invalid content cursor page');
+    }
+    return MobileWorkspaceContentCursorPage(
+      result: result,
+      totalMatches: total,
+      done: done,
+    );
+  }
+}
+
 class const MobileWorkspaceTextSaveResult({
   required final String relativePath,
   required final String sha256,
