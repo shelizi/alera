@@ -31,9 +31,11 @@ class TerminalSessionController extends _$TerminalSessionController {
   MobileTerminalClient? _client;
   String? _sessionId;
   StreamSubscription<MobileRuntimeEvent>? _driverSub;
+  MobileTerminalAttachmentOutput? _boundOutputHandoff;
   bool _cleanupRegistered = false;
   bool _disposed = false;
   bool _recovering = false;
+  bool _initialAttaching = true;
   bool _desktopReclaimed = false;
   int _lifecycleEpoch = 0;
   // A phone tab owns its own Host view, not one shared socket. Retain across
@@ -113,6 +115,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     // controller on every reconnect. Recovery owns the loading phase so the UI
     // can distinguish reconnecting from a first start.
     ref.listen(terminalClientProvider(hostId), (_, next) {
+      if (_initialAttaching) return;
       switch (next) {
         case AsyncLoading()
             when !_disposed && _client != null && !_desktopReclaimed:
@@ -131,11 +134,31 @@ class TerminalSessionController extends _$TerminalSessionController {
       }
     });
     ref.listen(appLifecycleControllerProvider, _handleLifecycleChange);
-    final client = await ref.read(terminalClientProvider(hostId).future);
-    // The runtime restarts exited sessions under the same handle during
-    // attach, so a single attach always yields a usable session.
-    final session = await _attachWithOriginalView(client);
-    return _bindSession(client, session);
+    try {
+      var client = await ref.read(terminalClientProvider(hostId).future);
+      while (true) {
+        if (_disposed) {
+          throw StateError('Terminal controller disposed before attach.');
+        }
+        if (_desktopReclaimed) throw const DesktopReclaimedTerminal();
+        // An initial reply can arrive after the provider switched sockets.
+        // Record its actual lease so verified handoff can release it, but
+        // never publish that obsolete connection to the visible Terminal.
+        final session = await _attachAfterVerifiedHandoff(client);
+        final bound = _bindSession(client, session);
+        if (_disposed) return bound;
+        final latest = ref.read(terminalClientProvider(hostId));
+        if (latest is AsyncData<MobileTerminalClient> &&
+            identical(latest.value, client)) {
+          return bound;
+        }
+        _boundOutputHandoff?.discard();
+        _boundOutputHandoff = null;
+        client = await ref.read(terminalClientProvider(hostId).future);
+      }
+    } finally {
+      _initialAttaching = false;
+    }
   }
 
   void _handleLifecycleChange(
@@ -194,6 +217,8 @@ class TerminalSessionController extends _$TerminalSessionController {
     _cleanupRegistered = true;
     ref.onDispose(() {
       _disposed = true;
+      _boundOutputHandoff?.discard();
+      _boundOutputHandoff = null;
       unawaited(_driverSub?.cancel());
       final client = _client;
       final sessionId = _sessionId;
@@ -209,6 +234,7 @@ class TerminalSessionController extends _$TerminalSessionController {
   ) {
     final sessionId = session.attachment.sessionId;
     if (_disposed) {
+      session.outputHandoff?.discard();
       _logger.warning(
         'discarding terminal session $sessionId after controller disposal',
       );
@@ -228,6 +254,10 @@ class TerminalSessionController extends _$TerminalSessionController {
     }
     final previousClient = _client;
     final previousSessionId = _sessionId;
+    if (!identical(_boundOutputHandoff, session.outputHandoff)) {
+      _boundOutputHandoff?.discard();
+      _boundOutputHandoff = session.outputHandoff;
+    }
     unawaited(_driverSub?.cancel());
     if (previousClient != null &&
         previousSessionId != null &&
@@ -237,10 +267,12 @@ class TerminalSessionController extends _$TerminalSessionController {
     }
     _client = client;
     _sessionId = sessionId;
-    _attachmentRevision += 1;
+    final revision = ++_attachmentRevision;
     _driverSub = client.events.listen(
       (event) {
         if (_disposed ||
+            !identical(_client, client) ||
+            _attachmentRevision != revision ||
             event.name != 'terminalDriverChanged' ||
             event.payload['sessionId'] != sessionId) {
           return;
@@ -248,6 +280,8 @@ class TerminalSessionController extends _$TerminalSessionController {
         final driver = asJsonMap(event.payload['driver']);
         if (driver['kind'] == 'desktop') {
           _desktopReclaimed = true;
+          _boundOutputHandoff?.discard();
+          _boundOutputHandoff = null;
           state = AsyncError(const DesktopReclaimedTerminal(), .current);
         }
       },
@@ -260,7 +294,10 @@ class TerminalSessionController extends _$TerminalSessionController {
           );
           return;
         }
-        if (!_recovering && identical(_client, client)) {
+        if (!_initialAttaching &&
+            !_recovering &&
+            identical(_client, client) &&
+            _attachmentRevision == revision) {
           state = AsyncError(error, stackTrace);
         }
       },
@@ -269,7 +306,10 @@ class TerminalSessionController extends _$TerminalSessionController {
           _logger.warning('terminal client ended after controller disposal');
           return;
         }
-        if (!_recovering && identical(_client, client)) {
+        if (!_initialAttaching &&
+            !_recovering &&
+            identical(_client, client) &&
+            _attachmentRevision == revision) {
           state = AsyncError(const RuntimeConnectionLost(), .current);
         }
       },
@@ -282,9 +322,9 @@ class TerminalSessionController extends _$TerminalSessionController {
       running: session.attachment.running,
       snapshotCols: session.attachment.snapshotCols,
       snapshotRows: session.attachment.snapshotRows,
-      output: client.terminalOutput.where(
-        (event) => event.sessionId == sessionId,
-      ),
+      output:
+          session.outputHandoff?.stream ??
+          client.terminalOutput.where((event) => event.sessionId == sessionId),
     );
   }
 
@@ -400,10 +440,23 @@ class TerminalSessionController extends _$TerminalSessionController {
             _logger.warning(
               'discarding terminal recovery session after controller disposal',
             );
+            session.outputHandoff?.discard();
             unawaited(_detachQuietly(nextClient, session.attachment.sessionId));
             break;
           }
-          state = AsyncData(_bindSession(nextClient, session));
+          final bound = _bindSession(nextClient, session);
+          final pending = _pendingRecoveryClient;
+          final current = ref.read(terminalClientProvider(hostId));
+          if ((pending == null || identical(pending, nextClient)) &&
+              current is AsyncData<MobileTerminalClient> &&
+              identical(current.value, nextClient)) {
+            state = AsyncData(bound);
+          } else {
+            // Keep the actual lease for verified handoff, not the output
+            // buffer or a transient ready state from an obsolete socket.
+            _boundOutputHandoff?.discard();
+            _boundOutputHandoff = null;
+          }
         } catch (error, stackTrace) {
           if (_disposed) {
             _logger.warning(
@@ -515,6 +568,7 @@ class TerminalSessionController extends _$TerminalSessionController {
         _logger.warning(
           'discarding terminal restart session after controller disposal',
         );
+        session.outputHandoff?.discard();
         unawaited(_detachQuietly(client, session.attachment.sessionId));
         return;
       }

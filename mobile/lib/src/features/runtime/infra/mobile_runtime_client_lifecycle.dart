@@ -35,6 +35,8 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
       }
     }
     _pending.clear();
+    _replyObservers.clear();
+    _discardUnclaimedTerminalOutputs();
     final transportClose = () async {
       await _subscription.cancel();
       await _channel.sink.close();

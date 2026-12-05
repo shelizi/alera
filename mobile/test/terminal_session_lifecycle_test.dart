@@ -51,6 +51,46 @@ void main() {
     },
   );
 
+  test('initial attach never publishes a superseded Host connection', () async {
+    final oldGate = Completer<void>();
+    final oldClient = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachCompletion = oldGate.future
+      ..attachmentSnapshot = [111, 108, 100];
+    final newClient = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = [110, 101, 119];
+    var selected = oldClient;
+    final connection = terminalClientProvider('host-1');
+    final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+    final container = ProviderContainer(
+      overrides: [connection.overrideWith((ref) async => selected)],
+    );
+    addTearDown(container.dispose);
+    addTearDown(oldClient.dispose);
+    addTearDown(newClient.dispose);
+    final published = <TerminalTabSession>[];
+    final sub = container.listen(provider, (_, next) {
+      if (next case AsyncData(value: final session)) published.add(session);
+    });
+    addTearDown(sub.close);
+    final first = container.read(provider.future);
+    await _waitUntil(() => oldClient.attachments.length == 1);
+    selected = newClient;
+    container.invalidate(connection);
+    await container.read(connection.future);
+    oldGate.complete();
+    final attached = await first;
+    expect(attached.replaySource, same(newClient));
+    expect(attached.takeSnapshot(), [110, 101, 119]);
+    expect(
+      published.map((session) => session.replaySource),
+      everyElement(same(newClient)),
+    );
+    expect(oldClient.calls, contains('detach session-tab-1'));
+    expect(newClient.attachments, hasLength(1));
+  });
+
   test('Disposing during the initial attach does not bind a driver', () async {
     final attachCompletion = Completer<void>();
     final client = FakeTerminalClient()

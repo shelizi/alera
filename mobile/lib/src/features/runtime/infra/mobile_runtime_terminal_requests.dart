@@ -17,6 +17,46 @@ mixin MobileRuntimeTerminalRequests
   bool get isConnectionUsable;
   Set<String> get runtimeCapabilities;
 
+  Future<Map<String, Object?>> _requestMapAtReply(
+    String type,
+    Map<String, Object?> payload,
+    void Function(Map<String, Object?>) observer,
+  );
+
+  MobileTerminalAttachmentOutput _openTerminalOutputHandoff(String sessionId);
+
+  Future<(Map<String, Object?>, MobileTerminalAttachmentOutput?)>
+  _requestAttachmentAtReply(
+    String type,
+    String tabId,
+    Map<String, Object?> fields,
+  ) async {
+    // Snapshot-prefix support alone does not guarantee the ordering of
+    // relay output and control replies. Negotiate that contract separately.
+    if (!runtimeCapabilities.contains(mobileTerminalOrderedAttachCapability)) {
+      return (await requestMap(type, fields), null);
+    }
+    MobileTerminalAttachmentOutput? handoff;
+    try {
+      final payload = await _requestMapAtReply(type, fields, (reply) {
+        final tab = reply.mapValue('tab');
+        final attachment = reply.mapValue('attachment');
+        final sessionId = attachment['sessionId'];
+        if (tab['id'] != tabId ||
+            sessionId is! String ||
+            sessionId.isEmpty ||
+            attachment['delta'] == true) {
+          throw const FormatException('Invalid ordered terminal attachment.');
+        }
+        handoff = _openTerminalOutputHandoff(sessionId);
+      });
+      return (payload, handoff);
+    } on Object {
+      handoff?.discard();
+      rethrow;
+    }
+  }
+
   Future<MobileTerminalSession> _attachWithSnapshotPrefix(
     String tabId,
     Map<String, Object?> fields,
@@ -28,14 +68,18 @@ mixin MobileRuntimeTerminalRequests
     // eviction must never substitute a different cache entry on readback.
     final cached = supported ? _terminalSnapshotCache.remove(tabId) : null;
     if (cached != null) _terminalSnapshotCache[tabId] = cached;
-    final payload = await requestMap('terminal.attach', <String, Object?>{
-      ...fields,
-      if (cached != null) 'snapshotPrefix': cached.proof,
-    });
+    final (payload, handoff) = await _requestAttachmentAtReply(
+      'terminal.attach',
+      tabId,
+      <String, Object?>{
+        ...fields,
+        if (cached != null) 'snapshotPrefix': cached.proof,
+      },
+    );
     final rawAttachment = payload.mapValue('attachment');
     final reused = rawAttachment['snapshotReusedBytes'];
     try {
-      final session = MobileTerminalSession.fromJson(payload);
+      final session = _sessionWithHandoff(payload, handoff);
       if (reused != null) {
         final attachment = session.attachment;
         if (cached == null ||
@@ -76,6 +120,7 @@ mixin MobileRuntimeTerminalRequests
     } on Object {
       // A malformed acknowledgement cannot be treated as a complete
       // snapshot. A later explicit reattach starts from a full snapshot.
+      handoff?.discard();
       _terminalSnapshotCache.remove(tabId);
       rethrow;
     }
@@ -122,6 +167,23 @@ mixin MobileRuntimeTerminalRequests
     return _sessionWithSnapshot(session, entry.bytes);
   }
 
+  MobileTerminalSession _sessionWithHandoff(
+    Map<String, Object?> payload,
+    MobileTerminalAttachmentOutput? handoff,
+  ) {
+    try {
+      final parsed = MobileTerminalSession.fromJson(payload);
+      return MobileTerminalSession(
+        tab: parsed.tab,
+        attachment: parsed.attachment,
+        outputHandoff: handoff,
+      );
+    } on Object {
+      handoff?.discard();
+      rethrow;
+    }
+  }
+
   MobileTerminalSession _sessionWithSnapshot(
     MobileTerminalSession session,
     List<int> snapshot,
@@ -129,6 +191,7 @@ mixin MobileRuntimeTerminalRequests
     final attachment = session.attachment;
     return MobileTerminalSession(
       tab: session.tab,
+      outputHandoff: session.outputHandoff,
       attachment: MobileTerminalAttachment(
         sessionId: attachment.sessionId,
         created: attachment.created,
@@ -280,13 +343,17 @@ mixin MobileRuntimeTerminalRequests
     int rows = defaultTerminalRows,
   }) async {
     _terminalSnapshotCache.remove(tabId);
-    final payload = await requestMap('terminal.restart', <String, Object?>{
-      'tabId': tabId,
-      'sessionId': ?sessionId,
-      'cols': cols,
-      'rows': rows,
-    });
-    return MobileTerminalSession.fromJson(payload);
+    final (payload, handoff) = await _requestAttachmentAtReply(
+      'terminal.restart',
+      tabId,
+      <String, Object?>{
+        'tabId': tabId,
+        'sessionId': ?sessionId,
+        'cols': cols,
+        'rows': rows,
+      },
+    );
+    return _sessionWithHandoff(payload, handoff);
   }
 
   @override
@@ -306,14 +373,18 @@ mixin MobileRuntimeTerminalRequests
       throw StateError('Restart requires the same named phone Terminal view.');
     }
     _terminalSnapshotCache.remove(tabId);
-    final payload = await requestMap('terminal.restart', <String, Object?>{
-      'tabId': tabId,
-      'sessionId': ?sessionId,
-      'viewLeaseId': viewLeaseId,
-      'cols': cols,
-      'rows': rows,
-    });
-    return MobileTerminalSession.fromJson(payload);
+    final (payload, handoff) = await _requestAttachmentAtReply(
+      'terminal.restart',
+      tabId,
+      <String, Object?>{
+        'tabId': tabId,
+        'sessionId': ?sessionId,
+        'viewLeaseId': viewLeaseId,
+        'cols': cols,
+        'rows': rows,
+      },
+    );
+    return _sessionWithHandoff(payload, handoff);
   }
 
   Future<void> writeTerminal(

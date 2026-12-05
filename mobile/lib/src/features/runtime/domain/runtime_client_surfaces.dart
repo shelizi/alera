@@ -175,6 +175,9 @@ const String terminalRestartCapability = 'terminalRestartV1';
 const String terminalNamedViewLeaseCapability = 'terminalNamedViewLeaseV1';
 const String mobileTerminalSnapshotPrefixCapability =
     'mobileTerminalSnapshotPrefixV1';
+const String mobileTerminalOrderedAttachCapability =
+    'mobileTerminalOrderedAttachV1';
+
 const String runtimeHostRestartCapability = 'runtimeHostRestartV1';
 const String mobileTerminalTitlesCapability = 'mobileTerminalTitlesV1';
 const String mobilePortableSettingsCapability = 'mobilePortableSettingsV1';
@@ -355,6 +358,12 @@ class const MobileTerminalOutputEvent(
   /// The size the replacing snapshot was written at, when the host states one.
   /// Only meaningful alongside [replacesScrollback].
   final int? snapshotCols;
+}
+
+/// Local, one-consumer handoff opened at the ordered Host reply boundary.
+abstract interface class MobileTerminalAttachmentOutput {
+  Stream<MobileTerminalOutputEvent> get stream;
+  void discard();
 }
 
 const int defaultTerminalCols = 80;
