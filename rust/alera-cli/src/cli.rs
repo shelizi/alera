@@ -129,6 +129,8 @@ pub struct McpCommand {
 pub enum McpAction {
     /// Serve newline-delimited MCP JSON-RPC on stdin/stdout (no network listener).
     Serve,
+    /// Print the staged Remote MCP tool catalog; does not enable remote access.
+    RemoteTools,
 }
 
 #[derive(Debug, Args)]

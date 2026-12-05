@@ -19,17 +19,44 @@ upstream #924.
   unexpired IDs to 4096, and fails closed on capacity exhaustion. It does not
   persist across a runtime process restart.
 
+## Staged read-only catalog and executor
+
+The next backport adds a deliberately small runtime-wide read catalog:
+`list_projects`, `list_workspaces`, `list_tabs`, `list_agent_profiles`,
+`list_terminals`, `show_terminal` and `read_terminal`.
+Run `alera mcp remote-tools` to inspect its generated schema. This command
+does not start the Host, open a listener or enable Remote MCP.
+
+Instead of spawning the upstream CLI for every tool call, the portable
+implementation uses the existing authenticated loopback Host RPC client
+with fixed methods and validated payloads. The executor checks a signed
+call grant and local policy, limits concurrency to four calls, times out at
+15 seconds and cancels outstanding reads when local policy changes. It
+never starts an unavailable Host or retries a consumed grant. List pages
+are capped at 100 items, sorted by identity, and projected to scalar
+allowlists; outgoing results are capped at 256 KiB. Terminal reads are
+capped at 8192 input bytes with cursor pagination, without a duplicate
+base64 field. Host errors are replaced with fixed public messages.
+
+The catalog omits paths, commands, tab payloads and profile configuration;
+terminal text and user-chosen display names can still contain sensitive
+information. Explicit consent to runtime-wide read access is required.
+This executor is internal only, runs outside the Host actor, and does not
+change the existing PTY-scoped local MCP server. Write tools, transport
+admission, consent management and live cloud revocation are not wired yet.
+
 ## Required before enabling remote execution
 
 - Live consent, revocation, OAuth resource/audience separation, PKCE and
   refresh-token rotation must be implemented at the authorization gateway.
 - Persist audit admission and perform scope/runtime/account checks before
   calling the signing primitive. Do not expose a public grant-signing route.
-- Build the authoritative, typed tool catalog and argument validation;
-  do not dispatch arbitrary shell commands. Pass catalog access, never an
+- Extend the staged authoritative, typed read catalog only after reviewing
+  mutation semantics and authorization; do not dispatch arbitrary shell
+  commands. Pass catalog access, never an
   untrusted client's requested access value, into local admission.
-- Bind relay connection identity to the authenticated runtime and handle
-  cancellation, bounded execution/output, disconnects and concurrency.
+- Bind relay connection identity to the authenticated runtime and wire
+  cancellation, disconnects and the bounded read executor into the relay.
 - Re-check expiry, current runtime policy and revocation immediately before
   dispatch. Add persistent replay protection if restart-safe replay rejection
   is required.
