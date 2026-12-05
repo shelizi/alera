@@ -354,6 +354,32 @@ void main() {
     },
   );
 
+  testWidgets(
+    'progress-only pages preserve loaded rows and continue sequentially',
+    (tester) async {
+      final client = _FakeCursor();
+      await _open(tester, client);
+      client.responses[0].complete(_page([10], 1, scanned: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load more results'));
+      await tester.pump();
+      client.responses[1].complete(_page([], 1, scanned: 1025));
+      await tester.pump();
+      expect(client.requests, [0, 1, 2]);
+      expect(find.text('Line 10 · Column 1'), findsOneWidget);
+      client.responses[2].complete(_page([], 1, scanned: 2049));
+      await tester.pump();
+      expect(client.requests, [0, 1, 2, 3]);
+      expect(find.text('Line 10 · Column 1'), findsOneWidget);
+      client.responses[3].complete(_page([20], 2, scanned: 2050, done: true));
+      await tester.pumpAndSettle();
+      expect(find.text('Line 10 · Column 1'), findsOneWidget);
+      expect(find.text('Line 20 · Column 1'), findsOneWidget);
+      expect(client.cancelled, [_id]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('late start is cancelled after changing the query', (
     tester,
   ) async {

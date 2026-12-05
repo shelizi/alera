@@ -57,6 +57,7 @@ class _WorkspaceContentSearchScreenState
   bool _showPaths = false;
   bool _tree = false;
   bool _collapsedByDefault = false;
+  bool _nearEndScheduled = false;
   final _collapseOverrides = <String>{};
   List<MobileWorkspaceContentHit>? _projectedItems;
   MobileContentGroups? _groups;
@@ -119,7 +120,8 @@ class _WorkspaceContentSearchScreenState
   }
 
   void _loadNearEnd() {
-    if (_loading ||
+    if (_nearEndScheduled ||
+        _loading ||
         _opening ||
         _session == null ||
         !_scroll.hasClients ||
@@ -129,7 +131,9 @@ class _WorkspaceContentSearchScreenState
     }
     final generation = _generation;
     final session = _session;
+    _nearEndScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _nearEndScheduled = false;
       if (_current(generation) && !_opening && identical(session, _session)) {
         unawaited(_more());
       }
@@ -219,7 +223,10 @@ class _WorkspaceContentSearchScreenState
       }
       setState(() {
         _result = MobileWorkspaceContentSearchResult(
-          items: List.unmodifiable([...oldItems, ...result.items]),
+          // Progress-only pages must not copy or regroup previously loaded hits.
+          items: result.items.isEmpty
+              ? oldItems
+              : List.unmodifiable([...oldItems, ...result.items]),
           scannedFiles: result.scannedFiles,
           skippedFiles: result.skippedFiles,
           limited: result.limited,

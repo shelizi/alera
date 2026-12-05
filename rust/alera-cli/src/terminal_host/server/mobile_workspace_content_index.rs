@@ -10,6 +10,7 @@ use alera_core::runtime::{
     open_private_runtime_file, prepare_private_runtime_directory,
 };
 use alera_core::workspace_files::is_protected_workspace_path;
+use futures_util::TryStreamExt;
 use notify::{Event, EventKind};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode};
@@ -44,7 +45,7 @@ fn gram_positions(bytes: &[u8]) -> (usize, usize) {
 #[derive(Clone)]
 struct Signature {
     ascii: bool,
-    bits: Box<[u8; GRAM_BYTES]>,
+    bits: Arc<[u8; GRAM_BYTES]>,
 }
 
 impl Signature {
@@ -69,7 +70,7 @@ impl Signature {
                 return None;
             }
         }
-        Some(Self { ascii: text.is_ascii(), bits })
+        Some(Self { ascii: text.is_ascii(), bits: Arc::from(bits) })
     }
 
     fn contains(&self, position: usize) -> bool {
@@ -90,6 +91,11 @@ impl QueryFilter {
             case_sensitive,
             ascii: query.is_ascii(),
         }
+    }
+
+    /// A query that cannot exclude any signature must not load or build an index.
+    pub(super) fn can_exclude(&self) -> bool {
+        !self.grams.is_empty() && (self.case_sensitive || self.ascii)
     }
 
     fn excludes(&self, signature: &Signature) -> bool {
@@ -324,32 +330,36 @@ async fn connect(path: &Path) -> anyhow::Result<SqliteConnection> {
 
 async fn load(path: &Path, scope: &Key) -> anyhow::Result<HashMap<Key, Entry>> {
     let mut db = connect(path).await?;
-    let rows = sqlx::query("SELECT path_key,stamp,ascii,grams,checksum FROM signatures
-        WHERE scope=? AND length(path_key)=32 AND length(stamp)=32
-          AND length(grams)=1024 AND length(checksum)=32 AND ascii IN (0,1)
-        ORDER BY touched DESC LIMIT ?")
-        .bind(scope.as_slice()).bind(MAX_SCOPE_ROWS as i64)
-        .fetch_all(&mut db).await?;
-    db.close().await?;
-    let mut entries = HashMap::with_capacity(rows.len());
-    for row in rows {
-        let path: Vec<u8> = row.try_get("path_key")?;
-        let stamp: Vec<u8> = row.try_get("stamp")?;
-        let ascii: i64 = row.try_get("ascii")?;
-        let grams: Vec<u8> = row.try_get("grams")?;
-        let stored_checksum: Vec<u8> = row.try_get("checksum")?;
-        let (Ok(key), Ok(stamp), Ok(bits)) = (
-            Key::try_from(path), Key::try_from(stamp),
-            <[u8; GRAM_BYTES]>::try_from(grams),
-        ) else { continue };
-        if !matches!(ascii, 0 | 1) { continue; }
-        let entry = Entry { stamp, signature: Signature {
-            ascii: ascii == 1, bits: Box::new(bits),
-        }};
-        if checksum(scope, &key, &entry).as_slice() == stored_checksum.as_slice() {
-            entries.insert(key, entry);
+    // Stream rows straight into the bounded map. Do not retain an additional
+    // Vec<SqliteRow> containing every signature while constructing the map.
+    let mut entries = HashMap::new();
+    {
+        let mut rows = sqlx::query("SELECT path_key,stamp,ascii,grams,checksum FROM signatures
+            WHERE scope=? AND length(path_key)=32 AND length(stamp)=32
+              AND length(grams)=1024 AND length(checksum)=32 AND ascii IN (0,1)
+            ORDER BY touched DESC LIMIT ?")
+            .bind(scope.as_slice()).bind(MAX_SCOPE_ROWS as i64)
+            .fetch(&mut db);
+        while let Some(row) = rows.try_next().await? {
+            let path: Vec<u8> = row.try_get("path_key")?;
+            let stamp: Vec<u8> = row.try_get("stamp")?;
+            let ascii: i64 = row.try_get("ascii")?;
+            let grams: Vec<u8> = row.try_get("grams")?;
+            let stored_checksum: Vec<u8> = row.try_get("checksum")?;
+            let (Ok(key), Ok(stamp), Ok(bits)) = (
+                Key::try_from(path), Key::try_from(stamp),
+                <[u8; GRAM_BYTES]>::try_from(grams),
+            ) else { continue };
+            if !matches!(ascii, 0 | 1) { continue; }
+            let entry = Entry { stamp, signature: Signature {
+                ascii: ascii == 1, bits: Arc::new(bits),
+            }};
+            if checksum(scope, &key, &entry).as_slice() == stored_checksum.as_slice() {
+                entries.insert(key, entry);
+            }
         }
     }
+    db.close().await?;
     Ok(entries)
 }
 
@@ -518,6 +528,19 @@ impl ContentIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_filter_capability_and_shared_signature_storage() {
+        assert!(!QueryFilter::new("abc", true).can_exclude());
+        assert!(!QueryFilter::new("猫猫", false).can_exclude());
+        assert!(QueryFilter::new("猫猫", true).can_exclude());
+        assert!(QueryFilter::new("abcd", false).can_exclude());
+        let signature = Signature::build("alpha beta gamma").unwrap();
+        let copy = signature.clone();
+        assert!(Arc::ptr_eq(&signature.bits, &copy.bits));
+        assert_eq!(Arc::strong_count(&signature.bits), 2);
+        assert!(QueryFilter::new("very-unlikely-marker", false).excludes(&copy));
+    }
 
     #[test]
     fn byte_gram_filter_never_rejects_supported_literal_matches() {
