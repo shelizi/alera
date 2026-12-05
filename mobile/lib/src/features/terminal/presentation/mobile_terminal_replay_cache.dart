@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:xterm2/xterm.dart';
 
 /// A small, route-owned cache of already parsed *safe history*. No provider,
@@ -9,7 +10,7 @@ import 'package:xterm2/xterm.dart';
 /// queries, incomplete control/UTF-8 sequences) is deliberately not cached.
 /// It must be replayed from a fresh emulator. Text and complete SGR color
 /// sequences are deterministic when replayed at the same cell geometry.
-class MobileTerminalReplayCache {
+class MobileTerminalReplayCache extends ChangeNotifier {
   static const maxEntries = 2;
   static const maxSnapshotBytes = 512 * 1024;
   static const maxCellsPerEntry = 200000;
@@ -20,6 +21,51 @@ class MobileTerminalReplayCache {
 
   int get generation => _generation;
   int get length => _entries.length;
+
+  /// A bounded, non-interactive historical preview. This never lends the
+  /// emulator to a view before the authenticated attachment is verified.
+  String? previewText({
+    required String tabId,
+    required Object? source,
+    required String? sessionId,
+  }) {
+    final entry = _entries[tabId];
+    if (_disposed ||
+        entry == null ||
+        source == null ||
+        !identical(entry.source, source) ||
+        entry.sessionId != sessionId) {
+      return null;
+    }
+    final lines = entry.terminal.mainBuffer.lines;
+    final visibleRows = entry.rows < 64 ? entry.rows : 64;
+    final start = lines.length > visibleRows ? lines.length - visibleRows : 0;
+    final result = <String>[];
+    for (var row = start; row < lines.length; row++) {
+      final line = lines[row];
+      final end = line.length < 120 ? line.length : 120;
+      // Plain text has no terminal palette. Omit concealed lines entirely.
+      var concealed = false;
+      for (var col = 0; col < end; col++) {
+        if ((line.getAttributes(col) & CellAttr.invisible) != 0 ||
+            (line.getForeground(col) != 0 &&
+                line.getForeground(col) == line.getBackground(col))) {
+          concealed = true;
+          break;
+        }
+      }
+      result.add(
+        concealed
+            ? ''
+            : String.fromCharCodes(line.getText(0, end).runes.take(240)),
+      );
+    }
+    while (result.isNotEmpty && result.last.trim().isEmpty) {
+      result.removeLast();
+    }
+    if (result.isEmpty) return null;
+    return result.skip(result.length > 12 ? result.length - 12 : 0).join('\n');
+  }
 
   /// Validate only a small raw snapshot before it can become a cache entry.
   /// This scanner never needs to allocate a decoded copy or run a regexp.
@@ -161,7 +207,7 @@ class MobileTerminalReplayCache {
     return true;
   }
 
-  void clear() {
+  void _clearEntries() {
     _generation++;
     for (final entry in _entries.values) {
       entry.terminal.dispose();
@@ -169,9 +215,17 @@ class MobileTerminalReplayCache {
     _entries.clear();
   }
 
+  void clear() {
+    if (_disposed) return;
+    _clearEntries();
+    notifyListeners();
+  }
+
+  @override
   void dispose() {
     _disposed = true;
-    clear();
+    _clearEntries();
+    super.dispose();
   }
 }
 

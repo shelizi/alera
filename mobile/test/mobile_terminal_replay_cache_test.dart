@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -94,6 +95,41 @@ void main() {
     expect(take(), isNull);
   });
 
+  test('preview is bounded to the same session and hides concealed text', () {
+    final cache = MobileTerminalReplayCache();
+    addTearDown(cache.dispose);
+    final source = Object();
+    final history =
+        List.generate(16, (i) => 'line-$i\r\n').join() +
+        '\x1b[8mconcealed-secret\x1b[0m\r\nlast-visible';
+    final terminal = Terminal()..write(history);
+    final entry = MobileTerminalReplayEntry(
+      source: source,
+      sessionId: 'session',
+      cols: terminal.viewWidth,
+      rows: terminal.viewHeight,
+      snapshot: MobileTerminalReplayCache.capture(utf8.encode(history))!,
+      terminal: terminal,
+    );
+    expect(cache.put('a', cache.generation, entry), isTrue);
+    String? preview(Object? client, String? session) =>
+        cache.previewText(tabId: 'a', source: client, sessionId: session);
+    final text = preview(source, 'session')!;
+    expect(text, contains('last-visible'));
+    expect(text, isNot(contains('concealed-secret')));
+    expect(text, isNot(contains('line-0')));
+    expect(text.split('\n').length, lessThanOrEqualTo(12));
+    expect(preview(Object(), 'session'), isNull);
+    expect(preview(source, 'other'), isNull);
+    expect(preview(null, 'session'), isNull);
+    expect(preview(source, null), isNull);
+    var invalidations = 0;
+    cache.addListener(() => invalidations++);
+    cache.clear();
+    expect(invalidations, 1);
+    expect(preview(source, 'session'), isNull);
+  });
+
   testWidgets(
     'switching tabs reuses verified parsed history and confirmed live output',
     (tester) async {
@@ -149,7 +185,34 @@ void main() {
       // Only the newly appended historical suffix needs to be parsed.
       const suffix = 'additional e\u0301 中文😀\r\n';
       client.attachmentSnapshot = utf8.encode(history + suffix);
-      await select('Second');
+      final delayedAttach = Completer<void>();
+      client.attachCompletion = delayedAttach.future;
+      final attachmentCount = client.attachments.length;
+      await tester.tap(find.text('Second').hitTestable());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      const previewKey = ValueKey('cached-terminal-preview-text');
+      final preview = find.byKey(previewKey);
+      expect(find.text('Cached preview · verifying terminal'), findsOneWidget);
+      expect(tester.widget<Text>(preview).data, contains('0123456789 中文😀'));
+      expect(find.byType(TerminalView), findsNothing);
+      expect(client.attachments.length, attachmentCount + 1);
+      expect(client.writes, isEmpty);
+      final animation = find.ancestor(
+        of: preview,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is FractionalTranslation && widget.translation.dx > 0,
+        ),
+      );
+      expect(animation, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1000));
+      expect(preview, findsOneWidget);
+      expect(find.byType(TerminalView), findsNothing);
+      client.attachCompletion = null;
+      delayedAttach.complete();
+      await tester.pumpAndSettle();
+      expect(preview, findsNothing);
       expect(terminal(), same(second));
       final expected =
           Terminal(maxLines: 40000, preserveOrphanCombiningMarks: true)
@@ -224,9 +287,19 @@ void main() {
       expect(terminal().buffer.getText(), contains('confirmed live'));
       final afterSplit = terminal();
       await select('First');
+      final pressureAttach = Completer<void>();
+      client.attachCompletion = pressureAttach.future;
+      await tester.tap(find.text('Second').hitTestable());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byKey(previewKey), findsOneWidget);
       tester.binding.handleMemoryPressure();
       await tester.pump();
-      await select('Second');
+      expect(find.byKey(previewKey), findsNothing);
+      expect(find.byType(TerminalView), findsNothing);
+      client.attachCompletion = null;
+      pressureAttach.complete();
+      await tester.pumpAndSettle();
       expect(
         terminal(),
         isNot(same(afterSplit)),

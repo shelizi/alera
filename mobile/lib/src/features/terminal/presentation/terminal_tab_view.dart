@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_accessory_layout_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_input_mode_controller.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
@@ -40,6 +41,7 @@ class const TerminalTabView({
   required final String hostId,
   required final String workspaceId,
   required final String tabId,
+  final String? expectedSessionId,
   final ValueChanged<int>? onSwipeTab,
   final MobileTerminalReplayCache? replayCache,
   final TextEditingValue? initialDraft,
@@ -108,13 +110,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
             ? () => _confirmRestart(context, notifier)
             : null,
       ),
-      AsyncLoading(:final progress) => _SessionLoading(
-        operation: switch (progress) {
-          0.25 => _TerminalLoadingOperation.reconnecting,
-          0.75 => _TerminalLoadingOperation.restarting,
-          _ => _TerminalLoadingOperation.starting,
-        },
-      ),
+      AsyncLoading(:final progress) => _loadingSurface(progress, inputMode),
     };
     final content = Column(
       children: <Widget>[
@@ -185,6 +181,37 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _loadingSurface(num? progress, TerminalInputMode inputMode) {
+    final fallback = _SessionLoading(
+      operation: switch (progress) {
+        0.25 => _TerminalLoadingOperation.reconnecting,
+        0.75 => _TerminalLoadingOperation.restarting,
+        _ => _TerminalLoadingOperation.starting,
+      },
+    );
+    final cache = widget.replayCache;
+    if (_hadSession || progress != null || cache == null) return fallback;
+    final client = ref.watch(terminalClientProvider(widget.hostId));
+    if (client is! AsyncData) return fallback;
+
+    return ListenableBuilder(
+      listenable: cache,
+      builder: (context, _) {
+        final preview = cache.previewText(
+          tabId: widget.tabId,
+          source: client.value,
+          sessionId: widget.expectedSessionId,
+        );
+        if (preview == null) return fallback;
+        final view = _CachedTerminalPreview(text: preview);
+        final swipe = widget.onSwipeTab;
+        return swipe != null && inputMode == TerminalInputMode.compose
+            ? WorkspaceTabSwipeRegion(onSwitch: swipe, child: view)
+            : view;
+      },
     );
   }
 

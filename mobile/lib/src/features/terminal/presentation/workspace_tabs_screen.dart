@@ -52,6 +52,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     with WidgetsBindingObserver {
   static final Logger _logger = Logger('WorkspaceTabsScreen');
   String? _selectedTabId;
+  String? _animatedTabId;
+  int _tabTransitionDirection = 0;
   String? _requiredInitialSessionId;
   String? _requiredInitialConversationId;
   bool _creating = false;
@@ -78,8 +80,21 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
 
   void _select(WorkspaceTabSummary tab) {
     if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    final tabs = ref
+        .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
+        .value;
+    final selected = tabs == null ? null : _selectedTab(tabs);
+    final ordered = tabs == null
+        ? const <WorkspaceTabSummary>[]
+        : _orderedTabs(tabs);
+    final from = ordered.indexWhere((item) => item.id == selected?.id);
+    final to = ordered.indexWhere((item) => item.id == tab.id);
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
+      _animatedTabId = tab.id;
+      _tabTransitionDirection = from < 0 || to < 0 || from == to
+          ? 0
+          : (to > from ? 1 : -1);
       _selectedTabId = tab.id;
       _requiredInitialSessionId = null;
       _requiredInitialConversationId = null;
@@ -120,6 +135,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     if (oldWidget.hostId != widget.hostId ||
         oldWidget.workspace.id != widget.workspace.id) {
       _scopeEpoch++;
+      _animatedTabId = null;
+      _tabTransitionDirection = 0;
       _selectedTabId = widget.initialTabId;
       _requiredInitialSessionId = widget.initialTerminalSessionId;
       _requiredInitialConversationId = widget.initialAgentConversationId;
@@ -560,6 +577,30 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     return supported.first;
   }
 
+  /// Animate only the incoming body, never keep the outgoing Terminal alive.
+  Widget _animateIncomingTab(
+    BuildContext context,
+    MobileAgentOpenScope scope,
+    String tabId,
+    Widget child,
+  ) {
+    final direction = _animatedTabId == tabId ? _tabTransitionDirection : 0;
+    final animate = direction != 0 && !MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      key: ValueKey((scope, tabId)),
+      tween: Tween(begin: animate ? 0.08 * direction : 0.0, end: 0),
+      duration: animate ? const Duration(milliseconds: 160) : Duration.zero,
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (context, offset, child) => ClipRect(
+        child: FractionalTranslation(
+          translation: Offset(offset, 0),
+          child: child!,
+        ),
+      ),
+    );
+  }
+
   /// Agent state per tab, so a chip can say whether its agent is working or
   /// waiting without opening it. Absent while presence is still loading, which
   /// leaves the chip exactly as it was before.
@@ -594,8 +635,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       final before = previous?.value;
       final after = next.value;
       if (!_sameScope(scope, epoch) || before == null || after == null) return;
-      final currentIds = after.map((tab) => tab.id).toSet();
-      if (before.any((tab) => !currentIds.contains(tab.id))) {
+      final current = {for (final tab in after) tab.id: tab};
+      if (before.any((tab) {
+        final next = current[tab.id];
+        return next == null ||
+            next.workspaceId != tab.workspaceId ||
+            next.terminalSessionId != tab.terminalSessionId;
+      })) {
         _replayCache.clear();
       }
     });
@@ -749,22 +795,28 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         // dropped an attachment whose upload was still in flight.
         child: switch (tabs) {
           AsyncValue(value: final tabList?) => switch (_selectedTab(tabList)) {
-            final WorkspaceTabSummary tab => TerminalTabView(
-              key: ValueKey((scope, tab.id)),
-              hostId: widget.hostId,
-              workspaceId: tab.workspaceId,
-              tabId: tab.id,
-              onSwipeTab: onSwipe,
-              replayCache: _replayCache,
-              initialDraft: _drafts[tab.id],
-              onDraftChanged: (draft) {
-                if (!_sameScope(scope, epoch)) return;
-                if (draft.text.isEmpty) {
-                  _drafts.remove(tab.id);
-                } else {
-                  _drafts[tab.id] = draft;
-                }
-              },
+            final WorkspaceTabSummary tab => _animateIncomingTab(
+              context,
+              scope,
+              tab.id,
+              TerminalTabView(
+                key: ValueKey((scope, tab.id)),
+                hostId: widget.hostId,
+                workspaceId: tab.workspaceId,
+                tabId: tab.id,
+                expectedSessionId: tab.terminalSessionId,
+                onSwipeTab: onSwipe,
+                replayCache: _replayCache,
+                initialDraft: _drafts[tab.id],
+                onDraftChanged: (draft) {
+                  if (!_sameScope(scope, epoch)) return;
+                  if (draft.text.isEmpty) {
+                    _drafts.remove(tab.id);
+                  } else {
+                    _drafts[tab.id] = draft;
+                  }
+                },
+              ),
             ),
             null => _EmptyTabs(
               creating: _creating,
