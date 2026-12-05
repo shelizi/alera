@@ -1,4 +1,5 @@
 mod handlers;
+mod mcp_call_grants;
 mod sessions;
 mod tokens;
 mod transactions;
@@ -12,6 +13,9 @@ use uuid::Uuid;
 use crate::{api_models::ClientKind, error::ApiError, state::AppState};
 
 pub use handlers::{create_transaction, exchange, jwks, refresh, revoke};
+pub use mcp_call_grants::{
+    McpCallGrantInput, McpToolAccess, MCP_CALL_AUDIENCE, MCP_CALL_GRANT_SECONDS,
+};
 pub use sessions::{create_session, revoke_family, rotate_session};
 pub use tokens::{AccessClaims, RelayGrantInput, TokenService};
 pub use transactions::create_link_transaction;

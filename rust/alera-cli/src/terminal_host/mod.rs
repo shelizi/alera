@@ -30,6 +30,9 @@ pub mod relay_crypto;
 mod relay_runtime;
 #[allow(dead_code)]
 mod relay_runtime_auth;
+// Admission foundation for the future Remote MCP gateway; no dispatch yet.
+#[allow(dead_code)]
+mod remote_mcp_policy;
 #[allow(dead_code)]
 pub mod relay_wire;
 pub mod resources;

@@ -28,7 +28,7 @@ pub struct RelayGrantInput<'a> {
 #[derive(Clone)]
 pub struct TokenService {
     signer: Arc<dyn TokenSigner>,
-    issuer: String,
+    pub(super) issuer: String,
     audience: String,
 }
 
@@ -100,29 +100,7 @@ impl TokenService {
             auth_time: authenticated_at.timestamp(),
             scope: client_kind.scopes().join(" "),
         };
-        let header = TokenHeader {
-            alg: "EdDSA",
-            kid: self.signer.key_id(),
-            typ: "at+jwt",
-        };
-        let encoded_header = URL_SAFE_NO_PAD.encode(
-            serde_json::to_vec(&header)
-                .map_err(|error| ApiError::internal(anyhow::Error::from(error)))?,
-        );
-        let encoded_claims = URL_SAFE_NO_PAD.encode(
-            serde_json::to_vec(&claims)
-                .map_err(|error| ApiError::internal(anyhow::Error::from(error)))?,
-        );
-        let signing_input = format!("{encoded_header}.{encoded_claims}");
-        let signature = self
-            .signer
-            .sign(signing_input.as_bytes())
-            .await
-            .map_err(ApiError::internal)?;
-        Ok(format!(
-            "{signing_input}.{}",
-            URL_SAFE_NO_PAD.encode(signature)
-        ))
+        self.sign_jwt("at+jwt", &claims).await
     }
 
     pub async fn issue_relay_grant(&self, input: RelayGrantInput<'_>) -> Result<String, ApiError> {
@@ -143,17 +121,25 @@ impl TokenService {
             client_public_key: input.client_public_key.to_owned(),
             runtime_public_key: input.runtime_public_key.to_owned(),
         };
+        self.sign_jwt("relay+jwt", &claims).await
+    }
+
+    pub(super) async fn sign_jwt<T: Serialize>(
+        &self,
+        typ: &'static str,
+        claims: &T,
+    ) -> Result<String, ApiError> {
         let header = TokenHeader {
             alg: "EdDSA",
             kid: self.signer.key_id(),
-            typ: "relay+jwt",
+            typ,
         };
         let encoded_header = URL_SAFE_NO_PAD.encode(
             serde_json::to_vec(&header)
                 .map_err(|error| ApiError::internal(anyhow::Error::from(error)))?,
         );
         let encoded_claims = URL_SAFE_NO_PAD.encode(
-            serde_json::to_vec(&claims)
+            serde_json::to_vec(claims)
                 .map_err(|error| ApiError::internal(anyhow::Error::from(error)))?,
         );
         let signing_input = format!("{encoded_header}.{encoded_claims}");
