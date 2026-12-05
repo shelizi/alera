@@ -1,7 +1,7 @@
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:flutter/material.dart';
 
-enum MobileNewTabAction { terminal, agent, retry, discard }
+enum MobileNewTabAction { terminal, agent, retry, recover, discard }
 
 class MobileNewTabSelection {
   const MobileNewTabSelection(this.action, [this.agent]);
@@ -15,6 +15,7 @@ Future<MobileNewTabSelection?> showMobileNewTabSheet(
   BuildContext context, {
   required Future<MobileAgentTerminalCatalog?> Function() loadCatalog,
   MobileAgentTerminalChoice? pendingAgent,
+  Future<String?> Function()? loadReceipt,
   bool Function()? isScopeCurrent,
 }) => showModalBottomSheet<MobileNewTabSelection>(
   context: context,
@@ -24,6 +25,7 @@ Future<MobileNewTabSelection?> showMobileNewTabSheet(
   builder: (_) => _NewTabSheet(
     loadCatalog: loadCatalog,
     pendingAgent: pendingAgent,
+    loadReceipt: loadReceipt,
     isScopeCurrent: isScopeCurrent,
   ),
 );
@@ -32,10 +34,12 @@ class _NewTabSheet extends StatefulWidget {
   const _NewTabSheet({
     required this.loadCatalog,
     required this.pendingAgent,
+    required this.loadReceipt,
     required this.isScopeCurrent,
   });
   final Future<MobileAgentTerminalCatalog?> Function() loadCatalog;
   final MobileAgentTerminalChoice? pendingAgent;
+  final Future<String?> Function()? loadReceipt;
   final bool Function()? isScopeCurrent;
 
   @override
@@ -44,6 +48,7 @@ class _NewTabSheet extends StatefulWidget {
 
 class _NewTabSheetState extends State<_NewTabSheet> {
   Future<MobileAgentTerminalCatalog?>? _catalog;
+  Future<String?>? _receipt;
   final _queryController = TextEditingController();
   bool _searching = false;
   String _query = '';
@@ -53,6 +58,8 @@ class _NewTabSheetState extends State<_NewTabSheet> {
     super.initState();
     if (widget.pendingAgent == null) {
       _catalog = Future.sync(widget.loadCatalog);
+    } else if (widget.loadReceipt != null) {
+      _receipt = Future.sync(widget.loadReceipt!);
     }
   }
 
@@ -184,6 +191,76 @@ class _NewTabSheetState extends State<_NewTabSheet> {
     ];
   }
 
+  List<Widget> _pendingItems(MobileAgentTerminalChoice pending) => [
+    ListTile(
+      leading: const Icon(Icons.info_outline),
+      title: Text('Pending Agent: ${pending.name}'),
+      subtitle: const Text(
+        'The Host may already have opened this tab. Check the original request before starting another.',
+      ),
+    ),
+    FutureBuilder<String?>(
+      future: _receipt,
+      builder: (context, receipt) {
+        if (receipt.connectionState == ConnectionState.waiting) {
+          return const ListTile(
+            leading: SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            title: Text('Checking original Agent tab…'),
+          );
+        }
+        if (receipt.hasData) {
+          return ListTile(
+            leading: const Icon(Icons.open_in_new),
+            title: const Text('Open existing Agent tab'),
+            subtitle: const Text(
+              'Confirmed by the Host. No new Agent will be launched.',
+            ),
+            onTap: () => _choose(MobileNewTabAction.recover),
+          );
+        }
+        return Column(
+          children: [
+            ListTile(
+              title: Text(
+                receipt.hasError
+                    ? 'Could not check original Agent tab'
+                    : 'No confirmed Agent tab found',
+              ),
+              subtitle: const Text(
+                'A missing receipt does not prove the Agent was never opened.',
+              ),
+              trailing: widget.loadReceipt == null
+                  ? null
+                  : IconButton(
+                      tooltip: 'Check Agent receipt again',
+                      icon: const Icon(Icons.refresh),
+                      onPressed: () {
+                        final next = Future.sync(widget.loadReceipt!);
+                        setState(() {
+                          _receipt = next;
+                        });
+                      },
+                    ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.refresh),
+              title: const Text('Retry Agent open'),
+              onTap: () => _choose(MobileNewTabAction.retry),
+            ),
+          ],
+        );
+      },
+    ),
+    ListTile(
+      leading: const Icon(Icons.close),
+      title: const Text('Discard pending request'),
+      onTap: () => _choose(MobileNewTabAction.discard),
+    ),
+  ];
+
   Widget _body(AsyncSnapshot<MobileAgentTerminalCatalog?> snapshot) {
     final pending = widget.pendingAgent;
     return SafeArea(
@@ -227,25 +304,7 @@ class _NewTabSheetState extends State<_NewTabSheet> {
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   children: pending != null
-                      ? [
-                          ListTile(
-                            leading: const Icon(Icons.info_outline),
-                            title: Text('Pending Agent: ${pending.name}'),
-                            subtitle: const Text(
-                              'The Host may already have opened this tab. Retry the same request before starting another.',
-                            ),
-                          ),
-                          ListTile(
-                            leading: const Icon(Icons.refresh),
-                            title: const Text('Retry Agent open'),
-                            onTap: () => _choose(MobileNewTabAction.retry),
-                          ),
-                          ListTile(
-                            leading: const Icon(Icons.close),
-                            title: const Text('Discard pending request'),
-                            onTap: () => _choose(MobileNewTabAction.discard),
-                          ),
-                        ]
+                      ? _pendingItems(pending)
                       : [
                           ListTile(
                             leading: const Icon(Icons.terminal),

@@ -170,20 +170,38 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     final scope = _scope;
     final epoch = _scopeEpoch;
     final registry = ref.read(mobilePendingAgentOpensProvider);
-    final observed = registry.pending(scope);
-    if (observed?.running == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Agent open is already in progress.')),
-      );
-      return;
-    }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _choosingTab = true);
     try {
+      final observed = await registry.restore(scope);
+      if (!mounted ||
+          !_sameScope(scope, epoch) ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (observed?.running == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Agent open is already in progress.')),
+        );
+        return;
+      }
       final selection = await showMobileNewTabSheet(
         context,
         loadCatalog: () => _loadAgentCatalog(scope, epoch),
         pendingAgent: observed?.choice,
+        loadReceipt: observed == null
+            ? null
+            : () async {
+                if (!_sameScope(scope, epoch)) return null;
+                final controller = ref.read(
+                  tabsControllerProvider(scope.$1, scope.$2).notifier,
+                );
+                final tab = await controller.findExistingAgentTab(
+                  observed.choice,
+                  observed.mutationId,
+                );
+                return _sameScope(scope, epoch) ? tab : null;
+              },
         isScopeCurrent: () => _sameScope(scope, epoch),
       );
       if (selection == null ||
@@ -213,13 +231,41 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
           ),
         );
         if (_sameScope(scope, epoch) && confirmed == true && observed != null) {
-          registry.discard(scope, observed);
+          await registry.discard(scope, observed);
         }
         return;
       }
       // The menu may have been open while another route started an Agent.
       // Never overwrite or replay a different unresolved launch.
       if (!identical(registry.pending(scope), observed)) return;
+      if (selection.action == MobileNewTabAction.retry &&
+          observed?.restored == true) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Retry unconfirmed Agent open?'),
+            content: const Text(
+              'The original Host receipt may have expired or been removed. Retrying can create another Agent if the old receipt is gone. Check existing tabs first.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted ||
+            !_sameScope(scope, epoch) ||
+            confirmed != true ||
+            !identical(registry.pending(scope), observed)) {
+          return;
+        }
+      }
       final controller = ref.read(
         tabsControllerProvider(scope.$1, scope.$2).notifier,
       );
@@ -232,22 +278,40 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         if (observed != null) return;
         tabId = await controller.createTerminalTab();
       } else {
-        final retry = selection.action == MobileNewTabAction.retry;
+        final recovering = selection.action == MobileNewTabAction.recover;
+        final retry =
+            recovering || selection.action == MobileNewTabAction.retry;
         final pending = retry
             ? observed
             : MobilePendingAgentOpen(selection.agent!, _newAgentMutationId());
-        if (pending == null || !registry.begin(scope, pending, retry: retry)) {
+        if (pending == null ||
+            !await registry.begin(scope, pending, retry: retry)) {
           return;
         }
         var confirmed = false;
         try {
-          tabId = await controller.createAgentTab(
-            pending.choice,
-            pending.mutationId,
-          );
+          if (!_sameScope(scope, epoch)) return;
+          if (recovering) {
+            final existing = await controller.findExistingAgentTab(
+              pending.choice,
+              pending.mutationId,
+            );
+            if (existing == null) {
+              throw StateError('Original Agent tab is no longer confirmed.');
+            }
+            tabId = existing;
+            if (_sameScope(scope, epoch)) {
+              ref.invalidate(tabsControllerProvider(scope.$1, scope.$2));
+            }
+          } else {
+            tabId = await controller.createAgentTab(
+              pending.choice,
+              pending.mutationId,
+            );
+          }
           confirmed = true;
         } finally {
-          registry.finish(scope, pending, confirmed: confirmed);
+          await registry.finish(scope, pending, confirmed: confirmed);
         }
       }
       if (mounted &&
@@ -275,7 +339,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
           SnackBar(
             content: Text(
               pending == null
-                  ? 'Could not create tab. Check the Host connection.'
+                  ? 'Could not create tab. Check the Host connection and local recovery storage.'
                   : 'Agent open not confirmed. Retry the same request.',
             ),
             action: pending == null

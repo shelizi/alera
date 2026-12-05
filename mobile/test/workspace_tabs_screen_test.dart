@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:xterm2/xterm.dart';
 
 import 'support/fake_terminal_client.dart';
@@ -51,6 +52,7 @@ class _PinClient extends FakeTerminalClient
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   testWidgets(
     'horizontal swipe follows pinned order, skips unsupported tabs and preserves drafts',
     (tester) async {

@@ -634,6 +634,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "agentProfile.launch"
         | "agentProfile.launchIdempotent"
         | "mobile.agentTerminal.open"
+        | "mobile.agentTerminal.receipt"
         | "agentProfile.list"
         | "aiText.cancel"
         | "automation.cancel"

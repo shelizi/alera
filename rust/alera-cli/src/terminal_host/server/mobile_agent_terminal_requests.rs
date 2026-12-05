@@ -295,6 +295,50 @@ fn direct_digest(workspace: &str, agent: &str) -> String {
 }
 
 impl ServerActor {
+    /// Query the existing durable receipt without launching, attaching or
+    /// refreshing its retention. The authenticated caller must match exactly.
+    pub(super) async fn read_mobile_agent_terminal_receipt(
+        &self,
+        client_id: u64,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let object = payload.as_object().ok_or_else(|| HostError::format("Agent receipt requires an object."))?;
+        if object.keys().any(|key| !matches!(key.as_str(), "workspaceId" | "agentId" | "profileId" | "clientMutationId")) {
+            return Err(HostError::format("Agent receipt accepts only catalog identities."));
+        }
+        let workspace = required_non_blank(payload, "workspaceId")?;
+        let mutation = required_non_blank(payload, "clientMutationId")?;
+        if mutation.len() > 128 {
+            return Err(HostError::format("Agent receipt identity is too long."));
+        }
+        let (digest, profile) = match (payload.get("agentId"), payload.get("profileId")) {
+            (Some(Value::String(_)), None) => {
+                let id = required_non_blank(payload, "agentId")?;
+                let descriptor = agent_descriptor(&id)
+                    .filter(|descriptor| descriptor.id == id)
+                    .ok_or_else(|| HostError::format("Unknown installed Agent identity."))?;
+                (direct_digest(&workspace, descriptor.id), false)
+            }
+            (None, Some(Value::String(_))) => {
+                let id = required_non_blank(payload, "profileId")?;
+                (super::agent_profile_launch_requests::interactive_profile_open_digest(&workspace, &id), true)
+            }
+            _ => return Err(HostError::format("Select exactly one Agent or Profile.")),
+        };
+        let scope = self.agent_profile_launch_caller_scope(client_id)?;
+        match self.runtime_store.read_agent_profile_launch_receipt(&scope, &workspace, &mutation, &digest)
+            .await.map_err(|_| HostError::state("Agent receipt lookup failed."))? {
+            Some(AgentProfileLaunchReceiptOutcome::Replay(result)) => {
+                let tab = if profile { &result["tab"]["id"] } else { &result["tabId"] };
+                let tab_id = tab.as_str().filter(|id| !id.is_empty()).ok_or_else(|| HostError::state("Invalid stored Agent receipt."))?;
+                let agent_type = result["agentType"].as_str().filter(|id| !id.is_empty()).ok_or_else(|| HostError::state("Invalid stored Agent receipt."))?;
+                Ok(json!({"status":"found","tabId":tab_id,"agentType":agent_type}))
+            }
+            Some(AgentProfileLaunchReceiptOutcome::Conflict) => Err(HostError::state("Agent receipt identity conflicts with another launch.")),
+            _ => Ok(json!({"status":"unknown"})),
+        }
+    }
+
     pub(super) async fn open_mobile_agent_terminal(
         &mut self,
         client_id: u64,
@@ -549,9 +593,10 @@ mod tests {
     async fn mobile_agent_terminal_rejects_commands_and_replays_exact_receipt_without_respawn() {
         let dir = tempfile::tempdir().unwrap();
         let (handle, _) = ClientHandle::test_channels();
+        let (other_handle, _) = ClientHandle::test_channels();
         let mut actor = test_actor(
             &dir,
-            HashMap::from([(1, mobile_client(handle, "phone"))]),
+            HashMap::from([(1, mobile_client(handle, "phone")), (2, mobile_client(other_handle, "another-phone"))]),
             HashMap::new(),
         )
         .await;
@@ -600,9 +645,35 @@ mod tests {
             actor.open_mobile_agent_terminal(1, &args).await.unwrap(),
             result
         );
-        let mut changed = args;
+        let found = json!({"status":"found","tabId":tab.id,"agentType":"codex"});
+        assert_eq!(actor.read_mobile_agent_terminal_receipt(1, &args).await.unwrap(), found);
+        assert_eq!(actor.read_mobile_agent_terminal_receipt(2, &args).await.unwrap(), json!({"status":"unknown"}));
+        let mut other_workspace = args.clone();
+        other_workspace["workspaceId"] = json!("other-workspace");
+        assert_eq!(actor.read_mobile_agent_terminal_receipt(1, &other_workspace).await.unwrap(), json!({"status":"unknown"}));
+        let mut changed = args.clone();
         changed["agentId"] = json!("claude");
         assert!(actor.open_mobile_agent_terminal(1, &changed).await.is_err());
+        assert!(actor.read_mobile_agent_terminal_receipt(1, &changed).await.is_err());
+        let mut invalid = args.clone();
+        invalid["command"] = json!("no");
+        assert!(actor.read_mobile_agent_terminal_receipt(1, &invalid).await.is_err());
+
+        let profile_tab = crate::tab_record_factory::agent_tab_from_args(crate::cli::TerminalCreateAgentArgs {
+            workspace_id: "workspace-1".into(),
+            agent_id: "codex".into(),
+            executable_path: exe.to_string_lossy().into_owned(),
+        }).unwrap();
+        let profile_args = json!({"workspaceId":"workspace-1","profileId":"saved-profile","clientMutationId":"profile-1"});
+        actor.runtime_store.record_agent_profile_launch(
+            "mobile:phone", "workspace-1", "profile-1",
+            &super::super::agent_profile_launch_requests::interactive_profile_open_digest("workspace-1", "saved-profile"),
+            &json!({"tab":{"id":profile_tab.id,"payload":{"private":"never return"}},"agentType":"codex"}), &profile_tab,
+        ).await.unwrap();
+        assert_eq!(actor.read_mobile_agent_terminal_receipt(1, &profile_args).await.unwrap(), json!({"status":"found","tabId":profile_tab.id,"agentType":"codex"}));
+
+        actor.runtime_store.remove_workspace_tab(&tab.id).await.unwrap();
+        assert_eq!(actor.read_mobile_agent_terminal_receipt(1, &args).await.unwrap(), json!({"status":"unknown"}));
         assert!(actor.sessions.is_empty());
     }
 }

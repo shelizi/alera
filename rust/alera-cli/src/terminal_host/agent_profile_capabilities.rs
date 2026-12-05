@@ -19,3 +19,7 @@ pub(crate) const RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY: &str =
 /// Local desktop executable overrides consumed by the Host's Agent catalog.
 pub(crate) const RUNTIME_HOST_DESKTOP_AGENT_EXECUTABLES_CAPABILITY: &str =
     "desktopAgentExecutablesV1";
+
+/// Read-only recovery of an exact interactive Agent launch receipt.
+pub(crate) const RUNTIME_HOST_MOBILE_AGENT_TERMINAL_RECEIPT_CAPABILITY: &str =
+    "mobileAgentTerminalReceiptV1";

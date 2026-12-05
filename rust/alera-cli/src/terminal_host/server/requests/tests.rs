@@ -465,6 +465,7 @@ fn mobile_allowlist_includes_workspace_mutations() {
     assert!(mobile_request_allowed("agentProfile.launchIdempotent"));
     assert!(mobile_request_allowed("mobile.agentTerminal.catalog"));
     assert!(mobile_request_allowed("mobile.agentTerminal.open"));
+    assert!(mobile_request_allowed("mobile.agentTerminal.receipt"));
     assert!(!mobile_request_allowed("desktopAgentExecutables.publish"));
     assert!(mobile_request_allowed("aiText.workspaceIdentity.generate"));
     assert!(mobile_request_allowed("aiText.cancel"));

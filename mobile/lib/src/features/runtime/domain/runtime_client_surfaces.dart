@@ -197,6 +197,18 @@ const String agentProfilePromptLaunchCapability = 'agentProfilePromptLaunchV1';
 const String agentProfileLaunchIdempotencyCapability =
     'agentProfileLaunchIdempotencyV1';
 const String mobileAgentTerminalCapability = 'mobileAgentTerminalV1';
+const String mobileAgentTerminalReceiptCapability =
+    'mobileAgentTerminalReceiptV1';
+
+/// Optional read-only recovery, separate from legacy Agent open support.
+abstract interface class MobileAgentTerminalReceiptClient {
+  bool get supportsAgentTerminalReceipts;
+  Future<AgentProfileLaunchResult?> findAgentTerminalReceipt({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  });
+}
 
 abstract interface class MobileAgentTerminalClient {
   bool get supportsAgentTerminals;

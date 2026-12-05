@@ -1441,6 +1441,11 @@ impl ServerActor {
                 self.require_request_allowed(client_id, request_type)?;
                 super::mobile_agent_terminal_requests::publish_desktop_overrides(&self.runtime_store, payload).await
             }
+            "mobile.agentTerminal.receipt" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                self.read_mobile_agent_terminal_receipt(client_id, payload).await
+            }
             "mobile.agentTerminal.open" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;

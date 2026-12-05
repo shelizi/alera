@@ -28,6 +28,7 @@ mixin MobileRuntimeWorkspaceClient
         MobileObservedTabPinClient,
         MobileAgentContextClient,
         MobileAgentTerminalClient,
+        MobileAgentTerminalReceiptClient,
         MobileAgentHistoryClient,
         MobileAgentHistoryRecoveryClient,
         MobileWorkspaceArchiveClient,
@@ -567,6 +568,41 @@ mixin MobileRuntimeWorkspaceClient
     final agentType = response.requiredString('agentType');
     if (tabId.isEmpty || agentType.isEmpty || agentType != choice.agentType) {
       throw StateError('Host did not confirm the selected Agent tab.');
+    }
+    return AgentProfileLaunchResult(tabId: tabId, agentType: agentType);
+  }
+
+  @override
+  bool get supportsAgentTerminalReceipts =>
+      runtimeCapabilities.contains(mobileAgentTerminalReceiptCapability);
+
+  @override
+  Future<AgentProfileLaunchResult?> findAgentTerminalReceipt({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  }) async {
+    if (!supportsAgentTerminalReceipts) {
+      throw UnsupportedError(
+        'Update the paired Host for Agent receipt recovery.',
+      );
+    }
+    final response = await requestMap('mobile.agentTerminal.receipt', {
+      'workspaceId': workspaceId,
+      if (choice.kind == MobileAgentTerminalKind.installed)
+        'agentId': choice.id
+      else
+        'profileId': choice.id,
+      'clientMutationId': clientMutationId,
+    }, const Duration(seconds: 8));
+    if (response['status'] == 'unknown') return null;
+    if (response['status'] != 'found') {
+      throw const FormatException('Invalid Agent receipt status.');
+    }
+    final tabId = response.requiredString('tabId');
+    final agentType = response.requiredString('agentType');
+    if (tabId.isEmpty || agentType != choice.agentType) {
+      throw StateError('Host did not confirm the selected Agent receipt.');
     }
     return AgentProfileLaunchResult(tabId: tabId, agentType: agentType);
   }

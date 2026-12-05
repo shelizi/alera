@@ -118,6 +118,42 @@ class TabsController extends _$TabsController {
     }
   }
 
+  /// This never sends an Agent launch request, even when the receipt is gone.
+  Future<String?> findExistingAgentTab(
+    MobileAgentTerminalChoice choice,
+    String mutationId,
+  ) async {
+    final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (!ref.mounted ||
+        client is! MobileAgentTerminalReceiptClient ||
+        !(client as MobileAgentTerminalReceiptClient)
+            .supportsAgentTerminalReceipts) {
+      return null;
+    }
+    final receipt = await (client as MobileAgentTerminalReceiptClient)
+        .findAgentTerminalReceipt(
+          workspaceId: workspaceId,
+          choice: choice,
+          clientMutationId: mutationId,
+        );
+    if (!ref.mounted || receipt == null) return null;
+    if (receipt.tabId.isEmpty || receipt.agentType != choice.agentType) {
+      throw StateError('Host did not confirm the selected Agent receipt.');
+    }
+    final terminals = await ref.read(terminalClientProvider(hostId).future);
+    if (!ref.mounted) return null;
+    final tabs = await terminals.listTabs(workspaceId);
+    if (!ref.mounted) return null;
+    final exists = tabs.any(
+      (tab) =>
+          tab.id == receipt.tabId &&
+          tab.workspaceId == workspaceId &&
+          tab.isTerminal,
+    );
+    if (!exists) return null;
+    return receipt.tabId;
+  }
+
   Future<bool> closeTab(WorkspaceTabSummary tab) async {
     if (tab.hasMalformedTransferEvidence) {
       throw StateError(

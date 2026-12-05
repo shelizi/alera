@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'support/fake_terminal_client.dart';
 
@@ -33,10 +34,60 @@ const _catalog = MobileAgentTerminalCatalog(
   profiles: [_profile],
 );
 
+class _ControlledJournal implements MobilePendingAgentOpenStorage {
+  MobilePendingAgentOpen? record;
+  bool failWrite = false;
+  bool failRemove = false;
+  Completer<void>? writeGate;
+
+  @override
+  Future<MobilePendingAgentOpen?> read(MobileAgentOpenScope scope) async =>
+      record;
+
+  @override
+  Future<void> write(
+    MobileAgentOpenScope scope,
+    MobilePendingAgentOpen request,
+  ) async {
+    await writeGate?.future;
+    // The platform can commit a write but report an error to the caller.
+    record = MobilePendingAgentOpen.fromJson(request.toJson());
+    if (failWrite) throw StateError('Storage write acknowledgement lost');
+  }
+
+  @override
+  Future<void> remove(MobileAgentOpenScope scope) async {
+    if (failRemove) throw StateError('Storage deletion failed');
+    record = null;
+  }
+}
+
 class _AgentClient extends FakeTerminalClient
-    implements MobileAgentTerminalClient {
+    implements MobileAgentTerminalClient, MobileAgentTerminalReceiptClient {
   @override
   bool supportsAgentTerminals = true;
+  @override
+  bool supportsAgentTerminalReceipts = false;
+  bool receiptMissing = false;
+  int receiptReads = 0;
+
+  @override
+  Future<AgentProfileLaunchResult?> findAgentTerminalReceipt({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  }) async {
+    receiptReads++;
+    if (receiptMissing) return null;
+    final original = opens.where(
+      (open) =>
+          open.$1 == workspaceId &&
+          open.$2.id == choice.id &&
+          open.$3 == clientMutationId,
+    );
+    return original.isEmpty ? null : receipts[clientMutationId];
+  }
+
   int catalogReads = 0;
   int errors = 0;
   bool loseResponse = false;
@@ -90,13 +141,19 @@ class _AgentClient extends FakeTerminalClient
   }
 }
 
-Future<void> _mount(WidgetTester tester, _AgentClient client) async {
+Future<void> _mount(
+  WidgetTester tester,
+  _AgentClient client, {
+  bool restarting = false,
+}) async {
   tester.view.physicalSize = const Size(320, 720);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  addTearDown(client.dispose);
-  client.tabs = [fakeTab(id: 'first', title: 'Terminal 1')];
+  if (!restarting) {
+    addTearDown(client.dispose);
+    client.tabs = [fakeTab(id: 'first', title: 'Terminal 1')];
+  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -120,32 +177,196 @@ Future<void> _mount(WidgetTester tester, _AgentClient client) async {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  test('journal commits before permitting launch and preserves uncertain write/delete', () async {
+    const scope = ('host', 'workspace');
+    final request = MobilePendingAgentOpen(
+      _installed,
+      'mobile-tab-agent-0123456789abcdef0123456789abcdef',
+    );
+    final storage = _ControlledJournal()..writeGate = Completer<void>();
+    final registry = MobilePendingAgentOpens(storage: storage);
+    var permitted = false;
+    final begin = registry.begin(scope, request, retry: false).then((value) {
+      permitted = value;
+      return value;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(permitted, isFalse);
+    expect(request.running, isFalse);
+    storage.writeGate!.complete();
+    expect(await begin, isTrue);
+    expect(storage.record?.mutationId, request.mutationId);
+    storage.failRemove = true;
+    await expectLater(
+      registry.finish(scope, request, confirmed: true),
+      throwsStateError,
+    );
+    expect(registry.pending(scope), same(request));
+    expect(request.running, isFalse);
+    storage.failRemove = false;
+    await registry.discard(scope, request);
+
+    storage.failWrite = true;
+    await expectLater(
+      registry.begin(scope, request, retry: false),
+      throwsStateError,
+    );
+    expect(request.running, isFalse);
+    final restored = await registry.restore(scope);
+    expect(restored?.mutationId, request.mutationId);
+    expect(restored?.restored, isTrue);
+    expect(await registry.begin(scope, request, retry: false), isFalse);
+  });
+
+  test(
+    'secure journal persists exact request and fails closed on malformed data',
+    () async {
+      const scope = ('host-a', 'workspace-1');
+      const other = ('host-b', 'workspace-1');
+      final request = MobilePendingAgentOpen(
+        _installed,
+        'mobile-tab-agent-0123456789abcdef0123456789abcdef',
+      );
+      final storage = LocalPendingAgentOpenStorage();
+      final first = MobilePendingAgentOpens(storage: storage);
+      expect(await first.begin(scope, request, retry: false), isTrue);
+      // A newly created registry represents a fresh application process. The
+      // original process's in-memory running state cannot be trusted.
+      final second = MobilePendingAgentOpens(
+        storage: LocalPendingAgentOpenStorage(),
+      );
+      final restored = await second.restore(scope);
+      expect(restored, isNotNull);
+      expect(restored!.mutationId, request.mutationId);
+      expect(restored.choice.id, request.choice.id);
+      expect(restored.restored, isTrue);
+      expect(restored.running, isFalse);
+      expect(await second.restore(other), isNull);
+      expect(await second.begin(scope, request, retry: false), isFalse);
+      expect(await second.begin(scope, restored, retry: true), isTrue);
+      await second.finish(scope, restored, confirmed: true);
+      expect(
+        await MobilePendingAgentOpens(storage: storage).restore(scope),
+        isNull,
+      );
+      expect(
+        () => MobilePendingAgentOpen.fromJson({
+          'version': 1,
+          'mutationId': 'invalid',
+        }),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets(
+    'fresh app recovers exact Agent tab through receipt without resending launch',
+    (tester) async {
+      final client = _AgentClient()
+        ..loseResponse = true
+        ..supportsAgentTerminalReceipts = true;
+      await _mount(tester, client);
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('new-tab-agent-installed-claude')),
+      );
+      await tester.pumpAndSettle();
+      expect(client.opens, hasLength(1));
+      final mutation = client.opens.single.$3;
+      expect(
+        (await LocalPendingAgentOpenStorage().read(('host', 'workspace-1')))
+            ?.mutationId,
+        mutation,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      await _mount(tester, client, restarting: true);
+      await tester.tap(find.byTooltip('New Tab'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open existing Agent tab'), findsOneWidget);
+      expect(find.text('Retry Agent open'), findsNothing);
+      expect(client.receiptReads, 1);
+      await tester.tap(find.text('Open existing Agent tab'));
+      await tester.pumpAndSettle();
+      expect(client.receiptReads, 2);
+      expect(client.opens, hasLength(1));
+      expect(client.tabs, hasLength(2));
+      expect(
+        tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+        'agent-1',
+      );
+      expect(
+        await LocalPendingAgentOpenStorage().read(('host', 'workspace-1')),
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('unknown restored receipt cannot silently launch another Agent', (
+    tester,
+  ) async {
+    final client = _AgentClient()
+      ..loseResponse = true
+      ..supportsAgentTerminalReceipts = true;
+    await _mount(tester, client);
+    await tester.tap(find.byTooltip('New Tab'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('new-tab-agent-installed-claude')),
+    );
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    client.receiptMissing = true;
+    await _mount(tester, client, restarting: true);
+    await tester.tap(find.byTooltip('New Tab'));
+    await tester.pumpAndSettle();
+    expect(find.text('No confirmed Agent tab found'), findsOneWidget);
+    expect(client.opens, hasLength(1));
+    await tester.tap(find.text('Retry Agent open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry unconfirmed Agent open?'), findsOneWidget);
+    expect(client.opens, hasLength(1));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(client.opens, hasLength(1));
+    expect(client.tabs, hasLength(2));
+    expect(
+      await LocalPendingAgentOpenStorage().read(('host', 'workspace-1')),
+      isNotNull,
+    );
+  });
+
   test(
     'pending opens are isolated by host and workspace and single-flight',
-    () {
+    () async {
       final registry = MobilePendingAgentOpens();
       const a = ('host-a', 'shared-workspace');
       const b = ('host-b', 'shared-workspace');
       const c = ('host-a', 'other-workspace');
       final pending = MobilePendingAgentOpen(_installed, 'mutation-1');
       final another = MobilePendingAgentOpen(_profile, 'mutation-2');
-      expect(registry.begin(a, pending, retry: false), isTrue);
+      expect(await registry.begin(a, pending, retry: false), isTrue);
       expect(registry.pending(b), isNull);
       expect(registry.pending(c), isNull);
-      expect(registry.begin(a, another, retry: false), isFalse);
-      expect(registry.begin(a, pending, retry: true), isFalse);
-      expect(registry.discard(a, pending), isFalse);
-      expect(registry.begin(b, another, retry: false), isTrue);
-      registry.finish(a, pending, confirmed: false);
+      expect(await registry.begin(a, another, retry: false), isFalse);
+      expect(await registry.begin(a, pending, retry: true), isFalse);
+      expect(await registry.discard(a, pending), isFalse);
+      expect(await registry.begin(b, another, retry: false), isTrue);
+      await registry.finish(a, pending, confirmed: false);
       expect(registry.pending(a), same(pending));
       expect(pending.running, isFalse);
-      expect(registry.begin(a, pending, retry: true), isTrue);
-      registry.finish(a, pending, confirmed: true);
+      expect(await registry.begin(a, pending, retry: true), isTrue);
+      await registry.finish(a, pending, confirmed: true);
       expect(registry.pending(a), isNull);
       expect(registry.pending(b), same(another));
-      registry.finish(b, another, confirmed: false);
-      expect(registry.discard(b, another), isTrue);
-      expect(registry.begin(b, another, retry: true), isFalse);
+      await registry.finish(b, another, confirmed: false);
+      expect(await registry.discard(b, another), isTrue);
+      expect(await registry.begin(b, another, retry: true), isFalse);
     },
   );
 
@@ -486,7 +707,8 @@ void main() {
           final type = message['type'];
           if (type != 'mobile.hello' &&
               type != 'mobile.agentTerminal.catalog' &&
-              type != 'mobile.agentTerminal.open') {
+              type != 'mobile.agentTerminal.open' &&
+              type != 'mobile.agentTerminal.receipt') {
             return;
           }
           if (socket.readyState != WebSocket.open) return;
@@ -495,7 +717,10 @@ void main() {
           final response = <String, Object?>{
             if (type == 'mobile.hello')
               'runtimeCapabilities': [
-                if (advertised) mobileAgentTerminalCapability,
+                if (advertised) ...[
+                  mobileAgentTerminalCapability,
+                  mobileAgentTerminalReceiptCapability,
+                ],
               ]
             else if (type == 'mobile.agentTerminal.catalog') ...{
               'installed': [
@@ -508,6 +733,14 @@ void main() {
                   'agentType': 'codex',
                 },
               ],
+            } else if (type == 'mobile.agentTerminal.receipt') ...{
+              if (input['clientMutationId'] == 'missing')
+                'status': 'unknown'
+              else ...{
+                'status': 'found',
+                'tabId': 'agent-tab',
+                'agentType': input['agentId'] ?? 'codex',
+              },
             } else ...{
               'tabId': 'agent-tab',
               'agentType': input['agentId'] ?? 'codex',
@@ -524,6 +757,15 @@ void main() {
       addTearDown(client.dispose);
       await client.authenticate(deviceId: 'phone', deviceToken: 'token');
       expect(client.supportsAgentTerminals, advertised);
+      expect(client.supportsAgentTerminalReceipts, advertised);
+      Future<AgentProfileLaunchResult?> receipt(
+        MobileAgentTerminalChoice choice, {
+        String mutation = 'stable-id',
+      }) => client.findAgentTerminalReceipt(
+        workspaceId: 'ws',
+        choice: choice,
+        clientMutationId: mutation,
+      );
       Future<AgentProfileLaunchResult> open(MobileAgentTerminalChoice choice) =>
           client.openAgentTerminal(
             workspaceId: 'ws',
@@ -537,6 +779,7 @@ void main() {
           throwsUnsupportedError,
         );
         await expectLater(open(_installed), throwsUnsupportedError);
+        await expectLater(receipt(_installed), throwsUnsupportedError);
         expect(requests.length, count);
         return;
       }
@@ -556,6 +799,32 @@ void main() {
         'profileId': 'custom-profile',
         'clientMutationId': 'stable-id',
       });
+      final mutations = requests
+          .where((request) => request['type'] == 'mobile.agentTerminal.open')
+          .length;
+      expect((await receipt(catalog.installed.single))?.tabId, 'agent-tab');
+      expect(requests.last['type'], 'mobile.agentTerminal.receipt');
+      expect(requests.last['payload'], {
+        'workspaceId': 'ws',
+        'agentId': 'claude',
+        'clientMutationId': 'stable-id',
+      });
+      expect((await receipt(catalog.profiles.single))?.agentType, 'codex');
+      expect(requests.last['payload'], {
+        'workspaceId': 'ws',
+        'profileId': 'custom-profile',
+        'clientMutationId': 'stable-id',
+      });
+      expect(
+        await receipt(catalog.installed.single, mutation: 'missing'),
+        isNull,
+      );
+      expect(
+        requests
+            .where((request) => request['type'] == 'mobile.agentTerminal.open')
+            .length,
+        mutations,
+      );
     });
   }
 }
