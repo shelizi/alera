@@ -66,6 +66,7 @@ class _WorkspaceTextEditorScreenState
   bool _findOpen = false;
   bool _saving = false;
   bool _discarding = false;
+  bool _confirmingDiscard = false;
 
   bool get _dirty => _editor.text != widget.originalText;
 
@@ -348,32 +349,40 @@ class _WorkspaceTextEditorScreenState
   }
 
   Future<void> _confirmDiscard() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard edits?'),
-        content: const Text('Unsaved changes will be lost.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
-    );
-    if (discard == true && mounted) {
-      setState(() => _discarding = true);
-      Navigator.of(context).pop(false);
+    if (_saving || _confirmingDiscard || !mounted) return;
+    _confirmingDiscard = true;
+    try {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Discard edits?'),
+          content: const Text('Unsaved changes will be lost.'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (discard == true &&
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _discarding = true);
+        Navigator.of(context).pop(false);
+      }
+    } finally {
+      _confirmingDiscard = false;
     }
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_dirty || _discarding,
+    canPop: _discarding || (!_saving && !_dirty),
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && mounted && !_saving) _confirmDiscard();
     },
