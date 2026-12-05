@@ -16,6 +16,8 @@ mod mcp_relay;
 mod mcp_websocket;
 #[allow(dead_code)]
 mod mobile_relay;
+#[allow(dead_code)]
+mod sqlite_store;
 pub mod mobile;
 pub mod oauth;
 pub mod push;

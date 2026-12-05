@@ -136,6 +136,37 @@ The adapter is intentionally not mounted in the production cloud router.
 TLS termination, production authorization storage, OAuth call admission and
 explicit runtime consent wiring remain required before deployment.
 
+## Private SQLite relay storage
+
+`SqliteStore` uses a separate migration directory and a bundled SQLite engine.
+The database runs in WAL mode with FULL synchronous durability, foreign keys,
+a five-second busy timeout and at most four pooled connections. Keep it on
+local storage; use SQLite-aware backups rather than copying a live DB alone.
+The existing PostgreSQL migrations and application state remain unchanged.
+
+The initial schema stores accounts, verified provider identity bindings,
+explicitly enrolled runtime/mobile devices, public keys, monotonic key versions,
+relay enablement, MCP access policy and revocation timestamps. New devices
+start disabled; revoked records cannot silently re-enroll, and runtime IDs
+cannot be transferred by enrollment. These are trusted administration methods,
+not public enrollment or OAuth endpoints.
+
+The SQLite implementation of `RuntimeAuthorizer` validates the live account,
+device, target runtime and registered keys. Its durable admission hook consumes
+the signed relay credential ID in the same immediate write transaction as the
+policy check. Only unexpired credential IDs are retained (maximum 8192); no
+raw tokens, E2E keys or message payloads are stored. A consumed credential
+remains consumed if the subsequent socket registration fails; clients must
+request a fresh grant. A revoked live socket is retired on the periodic
+authorization check, not by an instantaneous database notification.
+
+This storage layer is exercised with an actual on-disk SQLite database and
+loopback WebSocket server, including competing independent pools, reopen,
+key rotation and revocation. It does not yet implement login transactions,
+refresh-token rotation, mobile enrollment codes, account HTTP APIs, MCP
+OAuth consent/audit storage or persistent MCP call replay protection. The
+production router is still unchanged; there is no deployed SQLite service.
+
 ## Required before enabling remote execution
 
 - Live consent, revocation, OAuth resource/audience separation, PKCE and

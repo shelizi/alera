@@ -40,6 +40,11 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn authorize_mobile(&self, _identity: &PeerIdentity) -> Result<bool, ()> {
         Ok(false)
     }
+    /// Optional durable admission hook for verified signed credentials.
+    /// A storage-backed authorizer must atomically recheck live access and consume the lease.
+    async fn admit_lease(&self, _identity: &PeerIdentity, _policy: McpAccess) -> Result<bool, ()> {
+        Ok(true)
+    }
 }
 
 #[derive(Clone)]
@@ -208,6 +213,17 @@ async fn serve(
     if access(&state, &identity).await != Ok(policy) {
         return;
     }
+    if !matches!(
+        tokio::time::timeout(
+            POLICY_TIMEOUT,
+            state.authorizer.admit_lease(&identity, policy)
+        )
+        .await,
+        Ok(Ok(true))
+    ) {
+        close(&mut socket, 4003).await;
+        return;
+    }
     let registered = (|| {
         let _lock = state.admission.lock().map_err(|_| RelayError::Busy)?;
         let peer = state.mobile.register(identity.clone(), negotiated)?;
@@ -271,6 +287,12 @@ async fn serve(
                                     current = access(&state,&next) => current,
                                 };
                                 if current != Ok(policy) { break 4003; }
+                                let admitted = tokio::select! {
+                                    biased;
+                                    closed = guard.closed() => break closed,
+                                    result = tokio::time::timeout(POLICY_TIMEOUT,state.authorizer.admit_lease(&next,policy)) => result,
+                                };
+                                if !matches!(admitted,Ok(Ok(true))) { break 4003; }
                                 let renewed = (|| {
                                     let _lock = state.admission.lock().map_err(|_| RelayError::Busy)?;
                                     peer.renew(next.clone())?;
