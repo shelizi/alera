@@ -201,8 +201,8 @@ use alera_gpui_desktop::workspace_sidebar_order::{
     order_worktree_rows_indexed, visible_worktree_rows,
 };
 use alera_gpui_desktop::workspace_tree::WorkspaceTree;
-use alera_gpui_desktop::worktree_content_search::{
 use alera_gpui_desktop::project_search::{ContentSearchOptions, SearchPathFilters};
+use alera_gpui_desktop::worktree_content_search::{
     search_worktree_contents, search_worktree_contents_with_filters, worktree_hit_requires_switch, WorktreeContentMatch,
     WorktreeContentScope, content_file_key, content_display_rows, content_directory_keys, ContentFileKey, ContentDirectoryKey, ContentDisplayRow, GROUPED_CONTENT_ROW_HEIGHT,
 };
@@ -1077,7 +1077,6 @@ struct Workbench {
     file_index_loading: bool,
     file_index_request: u64,
     content_query: Option<Entity<QuickOpenInput>>,
-    workspace_replace: Option<native_workspace_replace_ui::NativeWorkspaceReplace>,
     content_include_input: Entity<QuickOpenInput>,
     content_exclude_input: Entity<QuickOpenInput>,
     content_search_subscriptions: Vec<gpui::Subscription>,
@@ -1085,13 +1084,14 @@ struct Workbench {
     content_search_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     content_details_visible: bool,
     content_include_ignored: bool,
+    workspace_replace: Option<native_workspace_replace_ui::NativeWorkspaceReplace>,
     workspace_replace_ticket: u64,
     content_search_scope: WorktreeContentScope,
-    content_worktrees_searched: usize,
     content_search_options: ContentSearchOptions,
     content_collapsed_files: std::collections::HashSet<ContentFileKey>,
     content_collapsed_dirs: std::collections::HashSet<ContentDirectoryKey>,
     content_view_as_tree: bool,
+    content_worktrees_searched: usize,
     content_worktrees_skipped: usize,
     content_loading: bool,
     content_matches: Arc<Vec<WorktreeContentMatch>>,
@@ -1619,9 +1619,9 @@ impl Workbench {
         self.explorer_selection = Some(path.to_path_buf());
         self.explorer_delete_confirmed = false;
         self.explorer_delete_pending = None;
-        if self.focus_detached_editor_path(path, None, cx).is_some() {
         // Classic's ordinary file activation is editable. Keep existing dirty
         // buffers and pane ownership; never create a read-only duplicate.
+        if self.focus_detached_editor_path(path, None, cx).is_some() {
             self.explorer_preview_active = false;
             return;
         }
@@ -1648,7 +1648,6 @@ impl Workbench {
         cx.notify();
     }
 
-    fn refresh_project_tree(&mut self, cx: &mut Context<Self>) {
     /// The unsupported-file action captures an exact workspace file; no
     /// automatic external process launch and no unsupported editor tab.
     fn offer_default_application(
@@ -1708,6 +1707,7 @@ impl Workbench {
         }).detach();
     }
 
+    fn refresh_project_tree(&mut self, cx: &mut Context<Self>) {
         let saved = self.saved_projects.clone();
         let recent = self.recent_workspaces.clone();
         let active = self.model.root().to_path_buf();
@@ -2626,8 +2626,8 @@ impl Workbench {
             instance,
         });
         self.center_view = CenterView::Editor;
-    }
         true
+    }
 
     fn all_editor_files_and_active(
         &self,
@@ -6115,10 +6115,10 @@ impl Workbench {
             self.content_query =
                 Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx)));
         }
-        if let Some(input) = &self.content_query {
         if self.content_search_subscriptions.is_empty() {
             self.install_content_search_observers(cx);
         }
+        if let Some(input) = &self.content_query {
             window.focus(&input.read(cx).focus_handle(cx), cx);
         }
         self.save_sidebar_layout(cx);
@@ -6345,9 +6345,9 @@ impl Workbench {
     }
 
     fn clear_content_search_matches(&mut self) {
-        self.content_matches = Arc::default();
         self.content_collapsed_files.clear();
         self.content_collapsed_dirs.clear();
+        self.content_matches = Arc::default();
         self.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
     }
 
@@ -6366,7 +6366,6 @@ impl Workbench {
         cx.notify();
     }
 
-    fn search_project_contents(&mut self, cx: &mut Context<Self>) {
     fn refresh_content_search_options(&mut self, cx: &mut Context<Self>) {
         if self.content_query.as_ref().is_some_and(|input| !input.read(cx).query().is_empty()) {
             self.search_project_contents(cx);
@@ -6552,14 +6551,15 @@ impl Workbench {
         }).detach();
     }
 
+    fn search_project_contents(&mut self, cx: &mut Context<Self>) {
         if self.workspace_replace.is_some() {
             self.request_workspace_replace_preview(cx);
             return;
         }
-        let Some(query) = self
         if self.content_search_inputs_composing(cx) { return; }
         self.content_input_snapshot = self.content_search_input_snapshot(cx);
         self.cancel_content_search_worker();
+        let Some(query) = self
             .content_query
             .as_ref()
             .map(|input| input.read(cx).query().trim().to_owned())
@@ -6583,7 +6583,6 @@ impl Workbench {
         let generation = self.workspace_generation;
         let root = self.model.root().to_path_buf();
         let scope = self.content_search_scope;
-        self.content_loading = true;
         let options = self.content_search_options;
         let filters = SearchPathFilters {
             include: self.content_input_snapshot.1.clone(),
@@ -6592,6 +6591,7 @@ impl Workbench {
         };
         let cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.content_search_cancel = Some(cancellation.clone());
+        self.content_loading = true;
         cx.spawn(async move |view, cx| {
             // Git worktree discovery, directory walking, decoding and content
             // matching all run off the GPUI UI thread. Results retain the
@@ -6604,8 +6604,8 @@ impl Workbench {
                     return;
                 }
                 view.content_loading = false;
-                match result {
                 view.content_search_cancel = None;
+                match result {
                     Ok(results) => {
                         view.content_matches = Arc::new(results.matches);
                         view.content_truncated = results.truncated;
@@ -7522,20 +7522,20 @@ impl Workbench {
         self.file_index = None;
         self.file_index_loading = false;
         self.file_index_request = self.file_index_request.wrapping_add(1);
-        self.content_query =
         self.cancel_content_search_worker();
         self.content_search_subscriptions.clear();
+        self.content_query =
             Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx)));
-        self.workspace_replace = None;
         self.content_include_input = cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx));
         self.content_exclude_input = cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx));
         self.content_details_visible = false;
         self.content_include_ignored = false;
         self.install_content_search_observers(cx);
+        self.workspace_replace = None;
         self.workspace_replace_ticket = self.workspace_replace_ticket.wrapping_add(1);
         self.content_search_scope = WorktreeContentScope::Current;
-        self.content_worktrees_searched = 0;
         self.content_search_options = ContentSearchOptions::classic();
+        self.content_worktrees_searched = 0;
         self.content_worktrees_skipped = 0;
         self.content_loading = false;
         self.clear_content_search_matches();
@@ -10054,7 +10054,6 @@ impl Workbench {
         }
     }
 
-    fn copy_terminal_text_for_pane(
     /// Render one bounded page, scoped to the exact retained Host tab.
     /// Paging is local-only and never authorizes Terminal input.
     fn render_terminal_transcript(
@@ -10098,6 +10097,7 @@ impl Workbench {
             .into_any_element()
     }
 
+    fn copy_terminal_text_for_pane(
         &mut self,
         pane: PaneSlot,
         selected_only: bool,
@@ -11720,7 +11720,6 @@ impl Workbench {
             cx.notify();
             return;
         }
-        // A real Editor/Terminal/Git tab leaves the center Dashboard without
         // Validate native activation before changing the mixed-tab selection
         // or dismissing overlays. A blocked IME must keep the old owner active.
         if let WorkbenchTabIdentity::Editor { instance, .. } = id {
@@ -11731,6 +11730,7 @@ impl Workbench {
                 return;
             }
         }
+        // A real Editor/Terminal/Git tab leaves the center Dashboard without
         // touching the Agent Host session or unsaved editor contents.
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
@@ -12827,8 +12827,8 @@ impl Workbench {
         let mut parsed_bytes = 0;
         let mut repaint = false;
         let mut disconnected = false;
-        for update in updates {
         let mut unsafe_delta = false;
+        for update in updates {
             match update {
                 StreamViewUpdate::RecoveryReady {
                     session_id,
@@ -12878,7 +12878,6 @@ impl Workbench {
                         repaint = true;
                     }
                 }
-                StreamViewUpdate::Output { identity, bytes } => {
                 StreamViewUpdate::Resumed { identity, from_cursor, rows, cols } => {
                     if !self.terminals.resume_stream_delta(&identity.session_id, &identity.workspace_id,
                         &identity.tab_id, from_cursor, rows, cols)
@@ -12891,6 +12890,7 @@ impl Workbench {
                     self.terminal_stream_retry.recovered(Instant::now());
                     repaint = true;
                 }
+                StreamViewUpdate::Output { identity, bytes } => {
                     if self.terminals.apply_stream_output(
                         &identity.session_id,
                         &identity.workspace_id,
@@ -12951,8 +12951,8 @@ impl Workbench {
                     // incremental output. Rehydrate from retained Host
                     // scrollback instead of keeping the broken stream alive.
                     disconnected = true;
-                    self.terminals.status =
                     unsafe_delta = true;
+                    self.terminals.status =
                         format!("Terminal stream: {reason}; switching to CLI read fallback");
                     repaint = true;
                 }
@@ -13336,8 +13336,8 @@ impl Render for Workbench {
             | WorkbenchTabIdentity::GitConflictCompare(_) => None,
         });
         let mixed_secondary_key_target = mixed_secondary_host.clone();
-        let mixed_secondary_vt_rows: Option<Vec<StyledRow>> =
         let mixed_secondary_transcript_target = mixed_secondary_host.clone().filter(|_| self.terminals.view_mode == TerminalViewMode::Transcript);
+        let mixed_secondary_vt_rows: Option<Vec<StyledRow>> =
             if self.terminals.view_mode == TerminalViewMode::Screen {
                 mixed_secondary_host
                     .as_ref()
@@ -14325,8 +14325,8 @@ impl Render for Workbench {
                         div()
                             .id("native-right-sidebar-scroll")
                             .w(px(context_width))
-                            .flex_shrink_0()
                             .min_h_0().min_w_0().overflow_hidden()
+                            .flex_shrink_0()
                             .flex()
                             .flex_col()
                             .when(!self.right_sidebar_visible, |panel| panel.hidden())
@@ -14434,8 +14434,8 @@ impl Render for Workbench {
                                 div()
                                     .id("right-explorer-header")
                                     .h(px(SECTION_HEADER_HEIGHT))
-                                    .px_3()
                                     .flex_shrink_0()
+                                    .px_3()
                                     .flex()
                                     .justify_between()
                                     .items_center()
@@ -14908,26 +14908,6 @@ impl Render for Workbench {
                                         None,
                                     )),
                             )
-                            )
-                            .child(
-                                div()
-                                    .id("right-references-panel")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .min_w_0().overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h(px(SECTION_HEADER_HEIGHT))
-                                            .px_2()
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .border_b_1()
-                                            .border_color(rgb(BORDER))
-                                            .child(div()
-                                                .min_w_0()
                             ))
                             .when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(
                                 div().id("right-search-panel").flex_1().min_h_0().min_w_0()
@@ -14974,8 +14954,8 @@ impl Render for Workbench {
                                     .child(icon_button("content-search-refresh", UiIcon::Refresh, tr(self.settings_menu_locale, "Refresh"), content_loading)
                                         .disabled(content_loading || self.workspace_replace.is_some())
                                         .on_click(cx.listener(|this, _, _, cx| this.search_project_contents(cx)))),
-                                                .flex_1()
-                                                .truncate()
+                            )
+                            .child(
                                 div()
                                     .id("content-search-panel")
                                     .min_w_0()
@@ -15114,6 +15094,26 @@ impl Render for Workbench {
                             )
                             ))
                             .when(self.right_sidebar_view == RightSidebarView::References, |sidebar| sidebar.child(
+                                div()
+                                    .id("right-references-panel")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0().overflow_hidden()
+                                    .child(
+                                        div()
+                                            .h(px(SECTION_HEADER_HEIGHT))
+                                            .px_2()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .border_b_1()
+                                            .border_color(rgb(BORDER))
+                                            .child(div()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .truncate()
                                                 .text_xs()
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .child(match &reference_symbol {
@@ -15747,6 +15747,10 @@ impl Render for Workbench {
                                 div().h(px(0.0)).into_any_element()
                             })
                             .child(git_filter_input)
+                            .when(git_sidebar_matches != git_sidebar_total, |panel| panel.child(
+                                div().px_2().text_xs().text_color(rgb(MUTED)).truncate()
+                                    .child(format!("{git_sidebar_matches} / {git_sidebar_total} changes"))
+                            ))
                             .when(git_selected_count > 0, |panel| panel.child(
                                 div()
                                     .flex()
@@ -15767,10 +15771,6 @@ impl Render for Workbench {
                                             }))
                                     ))
                                     .when(!git_discard_paths.is_empty(), |bar| bar.child(
-                            .when(git_sidebar_matches != git_sidebar_total, |panel| panel.child(
-                                div().px_2().text_xs().text_color(rgb(MUTED)).truncate()
-                                    .child(format!("{git_sidebar_matches} / {git_sidebar_total} changes"))
-                            ))
                                         icon_button("git-discard-selected", if git_discard_confirm { UiIcon::Check } else { UiIcon::GitDiscard },
                                             if git_discard_confirm { "Confirm Discard selected unstaged tracked files" } else { "Discard selected unstaged tracked changes (confirm)" },
                                             git_discard_confirm)
@@ -17392,6 +17392,8 @@ impl Render for Workbench {
                                                                     )
                                                             }))
                                                             .into_any_element()
+                                                    } else if mixed_secondary_transcript_target.is_some() {
+                                                        self.render_terminal_transcript(mixed_secondary_transcript_target, "mixed-secondary-transcript", cx)
                                                     } else {
                                                         div()
                                                             .id("mixed-secondary-plain-text")
@@ -17412,8 +17414,6 @@ impl Render for Workbench {
                     .child(
                         div()
                             .id("projects-sidebar-resize-handle")
-                                                    } else if mixed_secondary_transcript_target.is_some() {
-                                                        self.render_terminal_transcript(mixed_secondary_transcript_target, "mixed-secondary-transcript", cx)
                             .relative()
                             .when(self.projects_sidebar_collapsed, |handle| handle.hidden())
                             .w(px(SIDEBAR_RESIZE_HANDLE_WIDTH))
@@ -18367,9 +18367,13 @@ impl Render for Workbench {
             .child(
                 div()
                     .h(px(STATUS_BAR_HEIGHT))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .overflow_hidden()
                     .px_3()
                     .flex()
                     .items_center()
+                    .gap_2()
                     .justify_between()
                     .bg(rgb(TOOLBAR))
                     .text_sm()
@@ -18377,8 +18381,12 @@ impl Render for Workbench {
                     .child(
                         div()
                             .id("native-runtime-status")
+                            .flex_1()
                             .max_w(px(320.0))
                             .min_w_0()
+                            .h(px(STATUS_BAR_HEIGHT))
+                            .flex()
+                            .items_center()
                             .overflow_hidden()
                             .tooltip({
                                 let detail = status.clone();
@@ -18392,13 +18400,9 @@ impl Render for Workbench {
                             native_agent_quota_ui::agent_state_summary_chips(
                                 agent_state_summary, agent_ui_locale, true,
                             )
-                    .flex_shrink_0()
-                    .min_w_0()
-                    .overflow_hidden()
                         )
                     })
                     .child(self.render_native_quota_status(cx))
-                    .gap_2()
                     .child(self.render_status_branch_popover(
                         format!("{} · {}", branch, NATIVE_APP_NAME),
                         window,
@@ -18406,12 +18410,8 @@ impl Render for Workbench {
                     )),
             )
             .when(self.global_agent_inspector.is_some(), |root| {
-                            .flex_1()
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
-                            .h(px(STATUS_BAR_HEIGHT))
-                            .flex()
-                            .items_center()
     }
 }
 
@@ -18974,9 +18974,20 @@ fn main() {
                             content_query: Some(cx.new(|cx| {
                                 QuickOpenInput::with_placeholder("Search in files…", cx)
                             })),
+                            content_include_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx)),
+                            content_exclude_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx)),
+                            content_search_subscriptions: Vec::new(),
+                            content_input_snapshot: Default::default(),
+                            content_search_cancel: None,
+                            content_details_visible: false,
+                            content_include_ignored: false,
                             workspace_replace: None,
                             workspace_replace_ticket: 0,
                             content_search_scope: WorktreeContentScope::Current,
+                            content_search_options: ContentSearchOptions::classic(),
+                            content_collapsed_files: std::collections::HashSet::new(),
+                            content_collapsed_dirs: std::collections::HashSet::new(),
+                            content_view_as_tree: false,
                             content_worktrees_searched: 0,
                             content_worktrees_skipped: 0,
                             content_loading: false,
@@ -18994,20 +19005,9 @@ fn main() {
                             references_truncated: false,
                             references_request: 0,
                             review_browser_url: initial_review_url,
-                            content_include_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx)),
-                            content_exclude_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx)),
-                            content_search_subscriptions: Vec::new(),
-                            content_input_snapshot: Default::default(),
-                            content_search_cancel: None,
-                            content_details_visible: false,
-                            content_include_ignored: false,
                             review_browser_error: None,
                             git_snapshot: None,
                             git_local_branches: Vec::new(),
-                            content_search_options: ContentSearchOptions::classic(),
-                            content_collapsed_files: std::collections::HashSet::new(),
-                            content_collapsed_dirs: std::collections::HashSet::new(),
-                            content_view_as_tree: false,
                             git_graph_selected_commit: None,
                             git_graph_range_anchor: None,
                             git_original_tabs: GitOriginalTabs::default(),
@@ -19451,6 +19451,7 @@ fn main() {
                             terminal_stream_view_snapshot: Vec::new(),
                             terminal_tick: 0,
                         };
+                        workbench.install_content_search_observers(cx);
                         if !graph_smoke {
                             workbench.restore_scratch_tabs(cx);
                             workbench.load_terminal_layout();
@@ -19471,7 +19472,6 @@ fn main() {
                     cx.intercept_keystrokes(move |event, window, cx| {
                         if window.window_handle() != recorder_window {
                             return;
-                        workbench.install_content_search_observers(cx);
                         }
                         let Some(owner) = recorder.upgrade() else { return; };
                         let recording = owner.read(cx).keyboard_recording.is_some();
