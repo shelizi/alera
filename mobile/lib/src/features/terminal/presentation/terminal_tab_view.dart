@@ -274,6 +274,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       ValueNotifier<TerminalRestoreProgress?>(null);
   TerminalOutputBatcher? _batcher;
   StreamSubscription<MobileTerminalOutputEvent>? _outputSub;
+  ByteConversionSink? _utf8Input;
+  bool _decodingSnapshot = false;
+  int _outputEpoch = 0;
   bool _outputEnded = false;
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
@@ -298,7 +301,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   @override
   void dispose() {
+    _outputEpoch++;
     unawaited(_outputSub?.cancel());
+    _utf8Input = null;
     _batcher?.dispose();
     _terminal.dispose();
     _restoreProgress.dispose();
@@ -309,24 +314,27 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _bindSession(TerminalTabSession session, {required bool notify}) {
+    final epoch = ++_outputEpoch;
     unawaited(_outputSub?.cancel());
     _outputSub = null;
     _outputEnded = false;
     _replaceEmulator(notify: notify);
-    final snapshot = session.takeSnapshot();
-    if (snapshot.isNotEmpty) {
-      _restoreSnapshot(
-        utf8.decode(snapshot, allowMalformed: true),
-        cols: session.snapshotCols,
-        rows: session.snapshotRows,
-      );
-    }
+    _restoreSnapshot(
+      session.takeSnapshot(),
+      cols: session.snapshotCols,
+      rows: session.snapshotRows,
+    );
     _outputSub = session.output.listen(
-      _handleOutput,
-      // A closed or errored source is otherwise indistinguishable from a
-      // terminal that simply has nothing to say.
-      onError: (Object _, StackTrace _) => _markOutputEnded(),
-      onDone: _markOutputEnded,
+      (event) {
+        if (mounted && epoch == _outputEpoch) _handleOutput(event);
+      },
+      // Old stream callbacks cannot mark a replacement session as ended.
+      onError: (Object _, StackTrace _) {
+        if (mounted && epoch == _outputEpoch) _markOutputEnded();
+      },
+      onDone: () {
+        if (mounted && epoch == _outputEpoch) _markOutputEnded();
+      },
     );
   }
 
@@ -335,6 +343,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   void _replaceEmulator({required bool notify}) {
     final previous = _batcher == null ? null : _terminal;
     _batcher?.dispose();
+    // A replacement snapshot is an independent byte stream. Never append an
+    // incomplete UTF-8 prefix from the previous connection to its first byte.
+    _utf8Input = null;
+    _decodingSnapshot = false;
     _controller.clearSelection();
     final next = Terminal(
       maxLines: mobileTerminalScrollbackLines,
@@ -365,6 +377,16 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       write: next.write,
       onRestoreProgress: _handleRestoreProgress,
     );
+    _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
+      _TerminalDecodedTextSink((text) {
+        final batcher = _batcher!;
+        if (_decodingSnapshot) {
+          batcher.addSnapshot(text);
+        } else {
+          batcher.add(text);
+        }
+      }),
+    );
     previous?.dispose();
     if (notify) {
       setState(() => _terminal = next);
@@ -374,17 +396,18 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _handleOutput(MobileTerminalOutputEvent event) {
-    final text = utf8.decode(event.data, allowMalformed: true);
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
       _restoreSnapshot(
-        text,
+        event.data,
         cols: event.snapshotCols,
         rows: event.snapshotRows,
       );
       return;
     }
-    _batcher!.add(text);
+    // PTY frames do not align to Unicode code points. Keep at most the
+    // decoder's incomplete suffix between frames, including snapshot/live.
+    _utf8Input!.add(event.data);
   }
 
   /// Replays restored history at the size it was written at.
@@ -399,14 +422,24 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   ///
   /// The view stays unmounted until the last byte is in, so the resize that
   /// reflows happens once, against the whole history rather than a prefix.
-  void _restoreSnapshot(String text, {required int? cols, required int? rows}) {
+  void _restoreSnapshot(
+    List<int> bytes, {
+    required int? cols,
+    required int? rows,
+  }) {
+    if (bytes.isEmpty) return;
     if (cols != null && rows != null) {
       // The PTY is already this size; echoing it back would be a pointless
       // round trip, and a wrong one once the view states the real viewport.
       _suppressedViewportSize = (cols, rows);
       _terminal.resize(cols, rows);
     }
-    _batcher!.addSnapshot(text);
+    _decodingSnapshot = true;
+    try {
+      _utf8Input!.add(bytes);
+    } finally {
+      _decodingSnapshot = false;
+    }
   }
 
   void _handleRestoreProgress(TerminalRestoreProgress? progress) {
@@ -508,4 +541,30 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       ],
     );
   }
+}
+
+/// Forward decoded text immediately instead of accumulating the full PTY
+/// stream. Dart's chunked UTF-8 decoder owns only its incomplete byte suffix.
+class _TerminalDecodedTextSink extends StringConversionSinkBase {
+  _TerminalDecodedTextSink(this.onText);
+
+  final void Function(String) onText;
+
+  @override
+  void add(String chunk) {
+    if (chunk.isNotEmpty) onText(chunk);
+  }
+
+  @override
+  void addSlice(String chunk, int start, int end, bool isLast) {
+    if (start < end) {
+      onText(
+        start == 0 && end == chunk.length ? chunk : chunk.substring(start, end),
+      );
+    }
+    if (isLast) close();
+  }
+
+  @override
+  void close() {}
 }

@@ -112,6 +112,14 @@ class TerminalOutputBatcher({
     if (_flushScheduled || _disposed) {
       return;
     }
+    // History is already bounded by the Host and the per-frame work limit.
+    // Drain on consecutive display frames rather than adding the live
+    // output cadence floor to every chunk of a restore. No extra PTY
+    // attachment, memory retention or larger frame budget is necessary.
+    if (_pending.first.source == _OutputSource.restore) {
+      _requestFrame();
+      return;
+    }
     final sinceLastRequest = _sinceFlushRequest.isRunning
         ? _sinceFlushRequest.elapsed
         : minFlushInterval;
@@ -153,9 +161,14 @@ class TerminalOutputBatcher({
       return;
     }
     final frame = StringBuffer();
+    // A replay is not a live PTY request. Never mix historical and live
+    // commands in one emulator write, even when both fit the frame budget.
+    final source = _pending.first.source;
     var written = 0;
     var restoreWritten = 0;
-    while (_pending.isNotEmpty && written < maxCharsPerFrame) {
+    while (_pending.isNotEmpty &&
+        _pending.first.source == source &&
+        written < maxCharsPerFrame) {
       final chunk = _pending.first;
       final remaining = maxCharsPerFrame - written;
       if (chunk.remaining <= remaining) {
@@ -241,7 +254,11 @@ class TerminalOutputBatcher({
       _pendingLiveChars -= count;
     }
     if (chunk.remaining == 0) {
-      _pending.remove(chunk);
+      if (identical(_pending.first, chunk)) {
+        _pending.removeFirst();
+      } else {
+        _pending.remove(chunk);
+      }
     }
   }
 }

@@ -92,6 +92,38 @@ void main() {
     },
   );
 
+  test(
+    'large restore uses consecutive frames without relaxing live cadence',
+    () {
+      final frames = Queue<void Function()>();
+      final subject = TerminalOutputBatcher(
+        write: writes.add,
+        maxCharsPerFrame: 64 * 1024,
+        minFlushInterval: const Duration(seconds: 30),
+        scheduleFrame: frames.add,
+      );
+      addTearDown(subject.dispose);
+      // A 1 MiB restore should request exactly sixteen consecutive frames,
+      // not sixteen independently throttled live flushes.
+      final history = 's' * (1024 * 1024);
+      subject.addSnapshot(history);
+      subject.add('live');
+      for (var frame = 0; frame < 16; frame++) {
+        expect(frames, hasLength(1));
+        frames.removeFirst()();
+        expect(writes.last.length, 64 * 1024);
+        expect(subject.debugRestoring, frame < 15);
+      }
+      expect(writes.join(), history);
+      expect(subject.pendingChars, 4);
+      expect(frames, isEmpty);
+      expect(subject.debugFlushDeferred, isTrue);
+      subject.flushFrame();
+      expect(writes.last, 'live');
+      expect(subject.pendingChars, 0);
+    },
+  );
+
   test('a runaway process cannot grow the backlog without bound', () {
     final subject = TerminalOutputBatcher(
       write: writes.add,
@@ -236,6 +268,28 @@ void main() {
 
       expect(reported.last, isNull);
       expect(subject.pendingChars, 500);
+    });
+
+    test('historical and live queries never share an emulator write', () {
+      final restoringAtWrite = <bool>[];
+      late final TerminalOutputBatcher subject;
+      subject = TerminalOutputBatcher(
+        write: (text) {
+          writes.add(text);
+          restoringAtWrite.add(subject.debugRestoring);
+        },
+        maxCharsPerFrame: 100,
+        minFlushInterval: Duration.zero,
+      );
+      addTearDown(subject.dispose);
+      subject.addSnapshot('history query');
+      subject.add('live query');
+      subject.flushFrame();
+      expect(writes, ['history query']);
+      expect(subject.debugRestoring, isFalse);
+      subject.flushFrame();
+      expect(writes, ['history query', 'live query']);
+      expect(restoringAtWrite, [true, false]);
     });
 
     test('a batcher discarded mid-restore takes its own cover down', () {
