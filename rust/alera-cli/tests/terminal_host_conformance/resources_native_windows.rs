@@ -186,6 +186,63 @@ fn check_snapshot(snapshot: &Value, count: usize) {
     assert!(snapshot["host"]["totalMemoryBytes"].as_u64().unwrap() > 0);
 }
 
+// Real private Host + ConPTY, using the actual GPUI CLI bridge and Dock.
+// Build desktop_gpui/examples/terminal_reconnect_smoke first, then run this
+// explicitly with ALERA_GPUI_RECONNECT_SMOKE pointing to that executable.
+#[test]
+#[ignore = "real isolated Windows Host + GPUI CLI; opt in with isolated-host-conformance"]
+fn gpui_reconnect_real_pty_preserves_older_history() {
+    let example = std::path::PathBuf::from(std::env::var_os("ALERA_GPUI_RECONNECT_SMOKE")
+        .expect("ALERA_GPUI_RECONNECT_SMOKE must point to the built GPUI example"));
+    assert!(example.is_file(), "GPUI reconnect example is missing");
+    let sandbox = tempfile::tempdir().unwrap();
+    let root = sandbox.path();
+    let token = uuid::Uuid::new_v4().to_string();
+    let (_host, port) = isolated_host(root, &token, true);
+    let mut client = Client::new(port, &token);
+    assert!(records(root).iter().any(|r| r["msg"] == "isolated host skipped global integration writes"),
+        "private Host did not confirm integration isolation");
+    std::fs::write(root.join("gpui-reconnect-fixture.marker"), "isolated-host-conformance").unwrap();
+    let mut launch = terminal_host_test_platform::long_running_launch();
+    launch["arguments"][3] = json!(r#"
+$ErrorActionPreference='Stop'
+function Wait-Flag([string]$Name) {
+    $deadline=(Get-Date).AddSeconds(70)
+    while(-not (Test-Path -LiteralPath $Name)) {
+        if((Get-Date) -gt $deadline) { exit 5 }
+        Start-Sleep -Milliseconds 20
+    }
+}
+Wait-Flag 'phase1.trigger'
+[Console]::WriteLine('ALERA_OLD_HISTORY_ANCHOR')
+for($i=0;$i -lt 3000;$i++){
+    [Console]::WriteLine(('fixture row {0:D4}: retained terminal history' -f $i))
+}
+[Console]::WriteLine('ALERA_BEFORE_DISCONNECT')
+Wait-Flag 'phase2.trigger'
+[Console]::WriteLine('ALERA_DURING_DISCONNECT')
+[IO.File]::WriteAllText((Join-Path (Get-Location).Path 'phase2.ready'),'1')
+Wait-Flag 'phase3.trigger'
+[Console]::WriteLine('ALERA_LIVE_AFTER_RESUME')
+Wait-Flag 'stop.trigger'
+"#);
+    let reply = client.call("createOrAttach", json!({
+        "sessionId":"gpui-reconnect-fixture","workspaceId":"gpui-reconnect-workspace",
+        "tabId":"gpui-reconnect-tab","workingDirectory":root.to_str().unwrap(),
+        "launch":launch,"cols":80,"rows":24
+    }));
+    assert_eq!(reply["running"], true);
+    // The real Host owns the shell; the Native example only observes it.
+    let status = std::process::Command::new(example)
+        .arg(env!("CARGO_BIN_EXE_alera")).arg(root).status();
+    // Clean up exactly this private fixture, including on test failure.
+    let _ = std::fs::write(root.join("stop.trigger"), b"1");
+    client.call("terminate", json!({"sessionId":"gpui-reconnect-fixture"}));
+    client.call("host.shutdown", json!({"force":true}));
+    assert!(status.expect("start GPUI reconnect example").success());
+    println!("REAL_RECONNECT_PASS private Host and ConPTY completed");
+}
+
 #[test]
 #[ignore = "real isolated Windows Host and PTYs; run explicitly with the isolated-host-conformance feature"]
 fn native_backend_real_rpc_and_legacy_fallback() {
