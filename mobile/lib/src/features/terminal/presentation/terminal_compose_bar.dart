@@ -187,9 +187,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                       left: widget.onPickAttachments == null
                           ? AleraTokens.spaceMd
                           : AleraTokens.spaceXs,
-                      right: dictationEnabled && !_hasText
-                          ? 0
-                          : AleraTokens.spaceMd,
+                      right: dictationEnabled ? 0 : AleraTokens.spaceMd,
                     ),
                     decoration: BoxDecoration(
                       color: AleraTokens.surfaceElevated,
@@ -266,9 +264,9 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                             ),
                           ),
                         ),
-                        // Dictation is for starting a message, not editing one:
-                        // the first typed character gives the space back to text.
-                        if (dictationEnabled && !_hasText)
+                        // Keep the microphone mounted while editing, including
+                        // when a recording or an existing draft contains text.
+                        if (dictationEnabled)
                           SizedBox.square(
                             dimension: AleraTokens.minTapTarget,
                             child: MobileAiDictationControl(

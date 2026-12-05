@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_settings_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_state.dart';
+import 'package:alera_mobile/src/features/ai_dictation/domain/mobile_ai_dictation_settings.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_accessory_layout_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
@@ -12,10 +16,54 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/xterm.dart';
 
+import 'support/fake_ai_dictation_settings.dart';
 import 'support/fake_terminal_client.dart';
 import 'support/memory_accessory_layout_repository.dart';
 
 void main() {
+  testWidgets('Dictation remains available when the terminal draft has text', (
+    tester,
+  ) async {
+    final sent = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mobileAiDictationControllerProvider(
+            'host-1',
+            'terminal-tab-1',
+          ).overrideWith(_FakeDictationController.new),
+          mobileAiDictationSettingsControllerProvider.overrideWith(
+            () => FakeMobileAiDictationSettingsController(
+              const MobileAiDictationSettings(enabled: true),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: TerminalComposeBar(
+              hostId: 'host-1',
+              tabId: 'tab-1',
+              onSend: (text, {required withEnter}) => sent.add(text),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Start Dictation'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'echo hola');
+    await tester.pump();
+    expect(find.byTooltip('Start Dictation'), findsOneWidget);
+    expect(find.byTooltip('Send'), findsOneWidget);
+    await tester.tap(find.byTooltip('Start Dictation'));
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      'echo hola mundo',
+    );
+    expect(sent, isEmpty);
+  });
+
   testWidgets('The composer outlives a session reload with its text', (
     tester,
   ) async {
@@ -78,6 +126,21 @@ void main() {
       'echo hola',
     );
   });
+}
+
+class _FakeDictationController extends MobileAiDictationController {
+  @override
+  MobileAiDictationState build(String hostId, String targetKey) =>
+      const MobileAiDictationState();
+
+  @override
+  Future<void> start({
+    required void Function(String text) onText,
+    String? workspaceId,
+    String? tabId,
+  }) async {
+    onText(' mundo');
+  }
 }
 
 class _ComposerLifecycleController extends AppLifecycleController {
