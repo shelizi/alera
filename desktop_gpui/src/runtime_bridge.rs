@@ -563,6 +563,20 @@ impl RuntimeCliBridge {
                         uuid::Uuid::parse_str(value).is_ok_and(|parsed| parsed.to_string() == value)
                     })
             }
+            (Some("history-messages"), false) => {
+                // Only the exact consented, read-only original-history request.
+                matches!(args.len(), 8 | 10)
+                    && [(1, "--workspace-id"), (3, "--tab-id"), (5, "--max-messages"),
+                        (7, "--confirm-read")].iter().all(|(index, flag)|
+                            args[*index] == OsString::from(flag))
+                    && [2, 4].iter().all(|index| args[*index].to_str().is_some_and(|id|
+                        !id.is_empty() && id.len() <= 256 && !id.starts_with('-')
+                            && !id.chars().any(char::is_control)))
+                    && args[6] == OsString::from("30")
+                    && (args.len() == 8 || (args[8] == OsString::from("--before")
+                        && args[9].to_str().and_then(|value| value.parse::<u64>().ok())
+                            .is_some_and(|cursor| cursor > 0)))
+            }
             (Some("context-summarize"), false) => {
                 matches!(args.len(), 11 | 12)
                     && ["--workspace-id", "--tab-id", "--session-id", "--conversation-id"]
@@ -646,17 +660,23 @@ impl RuntimeCliBridge {
             .stdout
             .take()
             .ok_or_else(|| io::Error::other("CLI stdout pipe unavailable"))?;
-        const TERMINAL_OUTPUT_LIMIT: u64 = 512 * 1024;
+        // A page may contain 30 x 8,000 chars, escaped into JSON.
+        // Keep the original 512 KiB limit on all other terminal verbs.
+        let output_limit = if verb == Some("history-messages") {
+            2 * 1024 * 1024
+        } else {
+            512 * 1024
+        };
         let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
             let mut bytes = Vec::new();
             stdout
-                .take(TERMINAL_OUTPUT_LIMIT + 1)
+                .take(output_limit + 1)
                 .read_to_end(&mut bytes)?;
             Ok(bytes)
         });
         let deadline = if matches!(
             verb,
-            Some("history-search" | "history-resume" | "history-locate")
+            Some("history-search" | "history-resume" | "history-locate" | "history-messages")
         ) {
             Duration::from_secs(45)
         } else {
@@ -677,10 +697,10 @@ impl RuntimeCliBridge {
                 "Alera CLI failed ({status}): Host may be offline, incompatible, or CLI lacks --no-start"
             )));
         }
-        if bytes.len() as u64 > TERMINAL_OUTPUT_LIMIT {
+        if bytes.len() as u64 > output_limit {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Terminal CLI output exceeded 512 KiB",
+                format!("Terminal CLI output exceeded {} KiB", output_limit / 1024),
             ));
         }
         serde_json::from_slice(&bytes)
@@ -2792,6 +2812,32 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
         assert!(!dir.path().join("host.json").exists());
+    }
+
+    #[test]
+    fn original_history_pages_require_exact_read_consent_and_never_start_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let bridge = RuntimeCliBridge::new(dir.path().join("missing-cli"), dir.path());
+        let base: Vec<OsString> = ["history-messages", "--workspace-id", "worktree",
+            "--tab-id", "tab", "--max-messages", "30", "--confirm-read"]
+            .iter().map(OsString::from).collect();
+        for before in [None, Some(4096)] {
+            assert_eq!(bridge.read_resumed_agent_messages("worktree", "tab", before)
+                .unwrap_err().kind(), ErrorKind::NotConnected);
+        }
+        assert_eq!(bridge.terminal_json_with_input(&base, b"unexpected").unwrap_err().kind(), ErrorKind::PermissionDenied);
+        let mut no_consent = base.clone(); no_consent.pop();
+        let mut oversized = base.clone(); oversized[6] = "60".into();
+        let mut wrong_id = base.clone(); wrong_id[4] = "--confirm-read".into();
+        for args in [no_consent, oversized, wrong_id] {
+            assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::PermissionDenied);
+        }
+        for cursor in ["0", "-1", "not-a-number", "18446744073709551616"] {
+            let mut args = base.clone(); args.extend(["--before", cursor].iter().map(OsString::from));
+            assert_eq!(bridge.terminal_json(&args).unwrap_err().kind(), ErrorKind::PermissionDenied);
+        }
+        assert!(!dir.path().join("host.json").exists());
+        assert!(!dir.path().join("runtime-host.json").exists());
     }
 
     #[test]

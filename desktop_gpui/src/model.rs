@@ -137,6 +137,17 @@ impl WorkbenchModel {
     pub fn selected_path(&self) -> Option<&Path> {
         self.active_document().map(|tab| tab.path.as_path())
     }
+    /// Only offer an external application for a valid workspace file that
+    /// exceeds the text preview limit or is not valid supported text.
+    pub fn external_open_reason(&self, candidate: &Path) -> Option<String> {
+        let path = dunce::canonicalize(candidate).ok()?;
+        if !path.starts_with(&self.root) || !path.is_file() {
+            return None;
+        }
+        let error = read_preview(&path).err()?;
+        (error.kind() == io::ErrorKind::InvalidData).then(|| error.to_string())
+    }
+
     pub fn content(&self) -> &str {
         self.active_document()
             .map(|tab| tab.content.as_str())
@@ -416,7 +427,23 @@ impl WorkbenchModel {
     }
 }
 
+/// Office, packaged documents, media and archives have no native text editor.
+pub fn external_document_format(path: &Path) -> bool {
+    let extension = path.extension().and_then(|value| value.to_str())
+        .unwrap_or_default().to_ascii_lowercase();
+    matches!(extension.as_str(),
+        "doc" | "docx" | "docm" | "xls" | "xlsx" | "xlsm" | "ppt" | "pptx" | "pptm"
+        | "pdf" | "odt" | "ods" | "odp" | "rtf" | "epub"
+        | "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "tif" | "tiff"
+        | "mp3" | "mp4" | "wav" | "mov" | "avi" | "mkv"
+        | "zip" | "7z" | "rar" | "gz" | "tar" | "exe" | "dll")
+}
+
 fn read_preview(path: &Path) -> io::Result<String> {
+    if external_document_format(path) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData,
+            "This file format requires a system application"));
+    }
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() {
         return Err(io::Error::new(
@@ -452,6 +479,27 @@ fn read_preview(path: &Path) -> io::Result<String> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn unsupported_documents_offer_external_open_without_preview_tab() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut model = WorkbenchModel::new(temp.path()).unwrap();
+        for name in ["report.DOCX", "sheet.xlsx", "slide.pptx", "paper.pdf"] {
+            let file = model.root().join(name);
+            fs::write(&file, "even a text payload cannot make this an editable Office document").unwrap();
+            assert!(!model.open_path(&file));
+            assert!(!model.preview_path(&file));
+            assert!(model.external_open_reason(&file).is_some());
+        }
+        let binary = model.root().join("unknown.bin");
+        fs::write(&binary, [0, 255, 0]).unwrap();
+        assert!(model.external_open_reason(&binary).is_some());
+        let text = model.root().join("source.rs");
+        fs::write(&text, "fn main() {}").unwrap();
+        assert!(model.external_open_reason(&text).is_none());
+        assert!(model.external_open_reason(&model.root().join("absent.docx")).is_none());
+        assert!(model.tabs().is_empty());
+    }
 
     #[test]
     fn single_click_reuses_one_transient_preview_while_explicit_open_pins_it() {

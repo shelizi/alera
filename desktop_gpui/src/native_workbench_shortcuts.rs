@@ -94,7 +94,7 @@ impl Workbench {
             && !self.secondary_terminal_input.read(cx).composing()
             && self
                 .all_editor_owners()
-                .all(|editor| editor.read(cx).can_receive_tab())
+                .all(|editor| editor.read(cx).can_receive_tab(cx))
     }
 
     pub(super) fn can_request_directional_split(

@@ -70,8 +70,8 @@ fn workspace_folder_key(keys: &str) -> bool {
 
 fn binding_context(def: &ClassicShortcut, terminal_first: bool, keys: &str) -> String {
     let mut context = match def.id {
-        "saveFile" => "AleraGpuiEditor".to_owned(),
-        "reloadDocument" | "findReferences" => "AleraGpuiEditor && !!AleraGpuiWorkbench".to_owned(),
+        "saveFile" => "(AleraGpuiEditor || AleraKitEditor)".to_owned(),
+        "reloadDocument" | "findReferences" => "(AleraGpuiEditor || AleraKitEditor) && !!AleraGpuiWorkbench".to_owned(),
         "findInTerminal" | "toggleTerminalComposer" => "!!AleraGpuiWorkbench && (!!AleraGpuiTerminalRaw || !!AleraGpuiTerminalInput || !!AleraGpuiTerminalTool)".to_owned(),
         _ => "!!AleraGpuiWorkbench".to_owned(),
     };
@@ -715,6 +715,24 @@ mod tests {
         ))
         .unwrap();
         assert!(close.depth_of(&[root, tool]).is_none());
+    }
+
+    #[test]
+    fn shared_file_shortcuts_accept_kit_editor_but_not_other_inputs() {
+        let root = gpui::KeyContext::parse("AleraGpuiWorkbench").unwrap();
+        let detached = gpui::KeyContext::parse("AleraGpuiDetachedEditor").unwrap();
+        let surface = gpui::KeyContext::parse("AleraGpuiEditorSurface").unwrap();
+        let kit = gpui::KeyContext::parse("AleraKitEditor").unwrap();
+        let input = gpui::KeyContext::parse("Input").unwrap();
+        let search = gpui::KeyContext::parse("AleraGpuiSearch").unwrap();
+        for id in ["saveFile", "reloadDocument", "findReferences"] {
+            let predicate = KeyBindingContextPredicate::parse(&binding_context(
+                definition(id).unwrap(), true, "ctrl-s",
+            )).unwrap();
+            assert!(predicate.depth_of(&[root.clone(), surface.clone(), kit.clone(), input.clone()]).is_some(), "{id}");
+            assert_eq!(predicate.depth_of(&[detached.clone(), surface.clone(), kit.clone(), input.clone()]).is_some(), id == "saveFile", "{id}");
+            assert!(predicate.depth_of(&[root.clone(), search.clone(), input.clone()]).is_none(), "{id}");
+        }
     }
 
     #[test]

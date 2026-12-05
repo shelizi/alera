@@ -61,13 +61,13 @@ impl NativeEditor {
         self.tabs
             .document()
             .is_some_and(|doc| doc.marked().is_none())
-            && !self.find.composing(window, cx)
+            && !self.kit_has_pending_input(cx) && !self.find.composing(window, cx)
     }
 
     pub(super) fn show_find(&mut self, _: &ShowFind, window: &mut Window, cx: &mut Context<Self>) {
         // Hidden search fields may still have a pending programmatic value
         // update. Mount them first rather than blocking Ctrl+F indefinitely.
-        if self.tabs.document().is_none_or(|doc| doc.marked().is_some())
+        if self.kit_has_pending_input(cx) || self.tabs.document().is_none_or(|doc| doc.marked().is_some())
             || (self.find.visible && !self.find_ready(window, cx))
         {
             return;
@@ -83,7 +83,7 @@ impl NativeEditor {
             return;
         }
         self.find.visible = false;
-        window.focus(&self.focus, cx);
+        window.focus(&self.focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -133,13 +133,14 @@ impl NativeEditor {
             Ok(None) => "No matching text".into(),
             Err(error) => format!("Find rejected: {error}"),
         };
+        self.sync_kit_after_document_action(window, cx);
         self.navigated(cx);
     }
 
     fn replace_match(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         // Recheck at dispatch time: a queued click may outlive the last tab
         // or arrive after native IME composition has started in any input.
-        let composing = self.find.composing(window, cx);
+        let composing = self.kit_has_pending_input(cx) || self.find.composing(window, cx);
         let search = self.find.search(cx);
         let replacement = self.find.replacement.read(cx).query().to_owned();
         let result = replace_document(
@@ -157,6 +158,7 @@ impl NativeEditor {
             Ok(count) => {
                 self.status = format!("Replaced {count} match(es)");
                 self.line_geometry.clear();
+                self.sync_kit_after_document_action(window, cx);
                 self.edit_result(Ok(()), cx);
             }
             Err(error) => self.edit_result(Err(error), cx),

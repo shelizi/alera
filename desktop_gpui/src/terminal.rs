@@ -20,7 +20,119 @@ pub const MAX_TERMINALS: usize = 128;
 pub const HOST_SESSION_LIST_SCOPE: &str =
     "Existing Host sessions · all workspaces · input only to selected session";
 pub const MAX_OPEN_TABS: usize = MAX_TERMINALS;
-const MAX_TRANSCRIPT_BYTES: usize = 48 * 1024;
+// Keep decoded text bounded independently from the raw Host ring and VT grid.
+// 256 bytes per configured line matches Classic's restore-budget heuristic.
+const MIN_TRANSCRIPT_BYTES: usize = 48 * 1024;
+const MAX_TRANSCRIPT_BYTES: usize = 10_000_000;
+pub const TRANSCRIPT_PAGE_BYTES: usize = 16 * 1024;
+
+pub fn transcript_byte_budget(scrollback_lines: usize) -> usize {
+    scrollback_lines.saturating_mul(256).clamp(MIN_TRANSCRIPT_BYTES, MAX_TRANSCRIPT_BYTES)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptPageMove { Older, Newer, Latest }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptPage {
+    pub text: String,
+    /// Byte offsets relative to the currently retained transcript.
+    pub start: usize,
+    pub end: usize,
+    pub retained_bytes: usize,
+    pub discarded_bytes: u64,
+    pub following_latest: bool,
+}
+
+#[derive(Debug)]
+struct TranscriptHistory {
+    byte_limit: usize,
+    discarded_bytes: u64,
+    /// Stable absolute decoded-byte offsets; separate from Host PTY cursors.
+    pinned_range: Option<(u64, u64)>,
+}
+
+fn transcript_floor_boundary(text: &str, mut index: usize) -> usize {
+    index = index.min(text.len());
+    while !text.is_char_boundary(index) { index -= 1; }
+    index
+}
+
+fn transcript_ceil_boundary(text: &str, mut index: usize) -> usize {
+    index = index.min(text.len());
+    while !text.is_char_boundary(index) { index += 1; }
+    index
+}
+
+impl TranscriptHistory {
+    fn new(lines: usize) -> Self {
+        Self { byte_limit: transcript_byte_budget(lines), discarded_bytes: 0, pinned_range: None }
+    }
+
+    fn reset(&mut self) {
+        self.discarded_bytes = 0;
+        self.pinned_range = None;
+    }
+
+    fn trim(&mut self, text: &mut String) {
+        if text.len() <= self.byte_limit { return; }
+        // Evict in small batches rather than moving the entire retained
+        // multi-MiB String for every incoming keystroke at the cap.
+        let reserve = (self.byte_limit / 16).min(32 * 1024);
+        let remove = transcript_ceil_boundary(text, text.len() - self.byte_limit + reserve);
+        text.drain(..remove);
+        self.discarded_bytes = self.discarded_bytes.saturating_add(remove as u64);
+    }
+
+    fn set_lines(&mut self, text: &mut String, lines: usize) {
+        self.byte_limit = transcript_byte_budget(lines);
+        self.trim(text);
+    }
+
+    fn range(&self, text: &str) -> std::ops::Range<usize> {
+        let len = text.len();
+        if let Some((start, end)) = self.pinned_range {
+            let rel = |n: u64| n.saturating_sub(self.discarded_bytes).min(len as u64) as usize;
+            let start = transcript_ceil_boundary(text, rel(start));
+            let end = transcript_floor_boundary(text, rel(end));
+            if start < end { return start..end; }
+            // The selected page was evicted by live output: reveal the
+            // earliest remaining bytes, never silently jump to live output.
+            return 0..transcript_floor_boundary(text, len.min(TRANSCRIPT_PAGE_BYTES));
+        }
+        transcript_ceil_boundary(text, len.saturating_sub(TRANSCRIPT_PAGE_BYTES))..len
+    }
+
+    fn page(&self, text: &str) -> TranscriptPage {
+        let range = self.range(text);
+        TranscriptPage {
+            text: text[range.clone()].to_owned(),
+            start: range.start, end: range.end, retained_bytes: text.len(),
+            discarded_bytes: self.discarded_bytes, following_latest: self.pinned_range.is_none(),
+        }
+    }
+
+    fn navigate(&mut self, text: &str, direction: TranscriptPageMove) -> bool {
+        let range = self.range(text);
+        let absolute = |n: usize| self.discarded_bytes.saturating_add(n as u64);
+        let next = match direction {
+            TranscriptPageMove::Older if range.start > 0 => {
+                let start = transcript_ceil_boundary(text, range.start.saturating_sub(TRANSCRIPT_PAGE_BYTES));
+                Some((absolute(start), absolute(range.start)))
+            }
+            TranscriptPageMove::Newer if range.end < text.len() => {
+                let end = transcript_floor_boundary(text, range.end.saturating_add(TRANSCRIPT_PAGE_BYTES).min(text.len()));
+                // Keep exact adjacent pages; Latest is a separate action.
+                Some((absolute(range.end), absolute(end)))
+            }
+            TranscriptPageMove::Latest => None,
+            _ => return false,
+        };
+        if next == self.pinned_range { return false; }
+        self.pinned_range = next;
+        true
+    }
+}
 const MAX_HOST_WORKSPACES: usize = 256;
 const MAX_HOST_PATH_BYTES: usize = 4096;
 
@@ -1923,13 +2035,6 @@ impl TextDecoder {
                 }
             }
         }
-        if into.len() > MAX_TRANSCRIPT_BYTES {
-            let mut remove = into.len() - MAX_TRANSCRIPT_BYTES;
-            while !into.is_char_boundary(remove) {
-                remove += 1;
-            }
-            into.drain(..remove);
-        }
     }
 }
 
@@ -1941,6 +2046,7 @@ pub struct TerminalTab {
     pub title: String,
     pub running: bool,
     pub output: String,
+    transcript: TranscriptHistory,
     pub next_cursor: Option<u64>,
     pub screen: VtScreen,
     parse_budget: TerminalParseBudget,
@@ -1949,6 +2055,8 @@ pub struct TerminalTab {
     stream_utf8_pending: Vec<u8>,
     stream_attached: bool,
     stream_fallback_pending: bool,
+    stream_resume_cursor: Option<u64>,
+    stream_resume_deadline: Option<Instant>,
     staged_snapshot: Option<StagedTerminalSnapshot>,
 }
 
@@ -1958,6 +2066,7 @@ pub struct TerminalTab {
 struct StagedTerminalSnapshot {
     screen: VtScreen,
     output: String,
+    transcript: TranscriptHistory,
     decoder: TextDecoder,
     utf8_pending: Vec<u8>,
     parse_budget: TerminalParseBudget,
@@ -1969,6 +2078,7 @@ impl StagedTerminalSnapshot {
         Self {
             screen: VtScreen::with_scrollback(rows, cols, scrollback_lines),
             output: String::new(),
+            transcript: TranscriptHistory::new(scrollback_lines),
             decoder: TextDecoder::default(),
             utf8_pending: Vec::new(),
             parse_budget: TerminalParseBudget::default(),
@@ -1981,6 +2091,7 @@ impl StagedTerminalSnapshot {
         let text = decode_terminal_stream_text(&mut self.utf8_pending, bytes);
         self.screen.feed(&text);
         self.decoder.append(&mut self.output, &text);
+        self.transcript.trim(&mut self.output);
         self.parse_budget
             .observe(Instant::now(), bytes.len(), started.elapsed());
         self.cursor = self.cursor.saturating_add(bytes.len() as u64);
@@ -2428,6 +2539,7 @@ impl TerminalTab {
                 .unwrap_or_else(|| "Terminal".into()),
             running: session.running,
             output: String::new(),
+            transcript: TranscriptHistory::new(scrollback_lines),
             next_cursor: None,
             screen: VtScreen::with_scrollback(24, 80, scrollback_lines),
             parse_budget: TerminalParseBudget::default(),
@@ -2436,8 +2548,29 @@ impl TerminalTab {
             stream_utf8_pending: Vec::new(),
             stream_attached: false,
             stream_fallback_pending: false,
+            stream_resume_cursor: None,
+            stream_resume_deadline: None,
             staged_snapshot: None,
         }
+    }
+
+    pub fn transcript_page(&self) -> TranscriptPage {
+        self.transcript.page(&self.output)
+    }
+
+    pub fn navigate_transcript(&mut self, direction: TranscriptPageMove) -> bool {
+        self.transcript.navigate(&self.output, direction)
+    }
+
+    pub fn retained_stream_resume_cursor(&self) -> Option<u64> {
+        self.stream_resume_cursor.filter(|_| self.stream_fallback_pending && self.staged_snapshot.is_none())
+    }
+
+    /// Briefly prefer a validated Host delta to a destructive CLI reread.
+    /// The fallback remains available after the grace period.
+    pub fn defer_stream_fallback(&self) -> bool {
+        self.retained_stream_resume_cursor().is_some()
+            && self.stream_resume_deadline.is_some_and(|deadline| Instant::now() < deadline)
     }
 
     fn apply(&mut self, chunk: TerminalChunk) -> bool {
@@ -2450,11 +2583,14 @@ impl TerminalTab {
             // polled read from Host's actual retained cursor, never append
             // it to stale partial stream-rendered output.
             self.output.clear();
+            self.transcript.reset();
             self.screen.reset();
             self.decoder = TextDecoder::default();
             self.stream_utf8_pending.clear();
             self.parse_budget = TerminalParseBudget::default();
             self.stream_fallback_pending = false;
+            self.stream_resume_cursor = None;
+            self.stream_resume_deadline = None;
             self.stream_attached = false;
         }
         if let Some(last) = self.next_cursor {
@@ -2462,6 +2598,7 @@ impl TerminalTab {
                 // Host restarted / scrollback reset; next read starts from
                 // the fresh tail, rather than using an invalid old cursor.
                 self.output.clear();
+                self.transcript.reset();
                 self.decoder = TextDecoder::default();
                 self.screen.reset();
                 self.stream_utf8_pending.clear();
@@ -2488,6 +2625,7 @@ impl TerminalTab {
         let parse_started = Instant::now();
         self.screen.feed(&chunk.text);
         self.decoder.append(&mut self.output, &chunk.text);
+        self.transcript.trim(&mut self.output);
         self.parse_budget
             .observe(Instant::now(), chunk.text.len(), parse_started.elapsed());
         self.next_cursor = Some(chunk.next_cursor);
@@ -2921,6 +3059,11 @@ impl TerminalDock {
         self.scrollback_lines = lines;
         for tab in &mut self.tabs {
             tab.screen.set_scrollback_lines(lines);
+            tab.transcript.set_lines(&mut tab.output, lines);
+            if let Some(staged) = tab.staged_snapshot.as_mut() {
+                staged.screen.set_scrollback_lines(lines);
+                staged.transcript.set_lines(&mut staged.output, lines);
+            }
         }
     }
 
@@ -2948,11 +3091,49 @@ impl TerminalDock {
     pub fn invalidate_stream_observers(&mut self) {
         for tab in &mut self.tabs {
             tab.staged_snapshot = None;
+            tab.stream_resume_cursor = None;
+            tab.stream_resume_deadline = None;
             if tab.stream_attached {
                 tab.next_cursor = None;
                 tab.stream_fallback_pending = true;
             }
         }
+    }
+
+    /// Planned stream replacement (e.g. another tab closed) and a clean
+    /// transport disconnect may retain the last completed emulator state.
+    /// Never resume a partially replayed snapshot or a polled text state.
+    pub fn prepare_stream_reconnect(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        for tab in &mut self.tabs {
+            let cursor = if tab.stream_attached && !tab.stream_fallback_pending
+                && tab.staged_snapshot.is_none() { tab.next_cursor } else { None };
+            tab.staged_snapshot = None;
+            tab.stream_resume_cursor = cursor;
+            tab.stream_resume_deadline = cursor.map(|_| deadline);
+            if tab.stream_attached {
+                tab.next_cursor = None;
+                tab.stream_fallback_pending = true;
+            }
+        }
+    }
+
+    /// Accept a delta only against the still-intact exact emulator and
+    /// original PTY geometry. A late CLI fallback or recycled identity
+    /// cannot authorize appending raw bytes to a different screen.
+    pub fn resume_stream_delta(
+        &mut self, session_id: &str, workspace_id: &str, tab_id: &str,
+        from_cursor: u64, rows: u16, cols: u16,
+    ) -> bool {
+        let Some(tab) = self.live_stream_tab_mut(session_id, workspace_id, tab_id) else { return false; };
+        if tab.retained_stream_resume_cursor() != Some(from_cursor)
+            || tab.screen.dimensions() != (rows, cols) || !tab.stream_attached
+        { return false; }
+        tab.next_cursor = Some(from_cursor);
+        tab.stream_fallback_pending = false;
+        tab.stream_resume_cursor = None;
+        tab.stream_resume_deadline = None;
+        true
     }
 
     fn live_stream_tab_mut(
@@ -2997,6 +3178,8 @@ impl TerminalDock {
             output_cursor.saturating_sub(bytes.len() as u64),
         );
         staged.feed(bytes);
+        tab.stream_resume_cursor = None;
+        tab.stream_resume_deadline = None;
         tab.staged_snapshot = Some(staged);
         true
     }
@@ -3018,6 +3201,7 @@ impl TerminalDock {
         };
         tab.screen = staged.screen;
         tab.output = staged.output;
+        tab.transcript = staged.transcript;
         tab.decoder = staged.decoder;
         tab.stream_utf8_pending = staged.utf8_pending;
         tab.parse_budget = staged.parse_budget;
@@ -3025,6 +3209,8 @@ impl TerminalDock {
         tab.running = true;
         tab.stream_attached = true;
         tab.stream_fallback_pending = false;
+        tab.stream_resume_cursor = None;
+        tab.stream_resume_deadline = None;
         true
     }
 
@@ -3066,10 +3252,12 @@ impl TerminalDock {
             staged.feed(bytes);
             return true;
         }
+        if !tab.stream_attached || tab.stream_fallback_pending { return false; }
         let started = Instant::now();
         let text = decode_terminal_stream_text(&mut tab.stream_utf8_pending, bytes);
         tab.screen.feed(&text);
         tab.decoder.append(&mut tab.output, &text);
+        tab.transcript.trim(&mut tab.output);
         tab.parse_budget
             .observe(Instant::now(), bytes.len(), started.elapsed());
         tab.next_cursor = tab
@@ -3085,7 +3273,7 @@ impl TerminalDock {
         self.context_target_is_live(target)
             && self.index_for_context(target).is_some_and(|index| {
                 let tab = &self.tabs[index];
-                tab.stream_attached && tab.staged_snapshot.is_none()
+                tab.stream_attached && !tab.stream_fallback_pending && tab.staged_snapshot.is_none()
             })
     }
 
@@ -3541,7 +3729,7 @@ impl TerminalDock {
         // cursor, so cursor/generation equality alone cannot prevent it
         // overwriting fresh stream output. Only a confirmed stream loss
         // unlocks the full retained-Host-read fallback.
-        if tab.staged_snapshot.is_some()
+        if tab.staged_snapshot.is_some() || tab.defer_stream_fallback()
             || (tab.stream_attached && !tab.stream_fallback_pending)
         {
             return false;
@@ -4664,6 +4852,60 @@ mod tests {
             b"hello\n"
         ));
         assert_eq!(dock.active().unwrap().screen.dimensions(), (36, 44));
+    }
+
+    #[test]
+    fn reconnect_delta_preserves_old_grid_and_split_utf8_across_unrelated_tab_close() {
+        let mut dock = TerminalDock::for_workspace(7);
+        assert!(dock.apply_session_list(7, vec![session("pty-1"), session("pty-2")]));
+        assert!(dock.open("pty-1"));
+        let snapshot = format!("OLD_ANCHOR\r\n{}", "ordinary row\r\n".repeat(9000));
+        let cursor = snapshot.len() as u64;
+        assert!(dock.apply_stream_snapshot("pty-1", "workspace-1", "tab-pty-1", cursor, 24, 80, snapshot.as_bytes()));
+        let utf8 = "貓".as_bytes();
+        assert!(dock.apply_stream_output("pty-1", "workspace-1", "tab-pty-1", &utf8[..1]));
+        let end = cursor + 1;
+        let before = dock.active().unwrap().screen.search_literal("OLD_ANCHOR");
+        assert_eq!(before.total_matches, 1);
+        let old_rows = dock.active().unwrap().screen.scrollback_available();
+        dock.prepare_stream_reconnect();
+        assert_eq!(dock.active().unwrap().retained_stream_resume_cursor(), Some(end));
+        assert!(dock.active().unwrap().defer_stream_fallback());
+        let late_poll = dock.active_ticket().unwrap();
+        assert_eq!(late_poll.cursor, None);
+        assert!(!dock.apply_workspace_read(7, &late_poll, chunk("pty-1", 0, 3, "bad")));
+        assert!(!dock.resume_stream_delta("pty-1", "wrong", "tab-pty-1", end, 24, 80));
+        assert!(!dock.resume_stream_delta("pty-1", "workspace-1", "tab-pty-1", end + 1, 24, 80));
+        assert!(!dock.resume_stream_delta("pty-1", "workspace-1", "tab-pty-1", end, 30, 80));
+        assert!(!dock.apply_stream_output("pty-1", "workspace-1", "tab-pty-1", b"unconfirmed"));
+        assert!(dock.resume_stream_delta("pty-1", "workspace-1", "tab-pty-1", end, 24, 80));
+        assert!(dock.apply_stream_output("pty-1", "workspace-1", "tab-pty-1", &utf8[1..]));
+        assert!(dock.apply_stream_output("pty-1", "workspace-1", "tab-pty-1", b" new"));
+        let tab = dock.active().unwrap();
+        assert!(tab.output.ends_with("貓 new"));
+        assert_eq!(tab.next_cursor, Some(end + 6));
+        assert_eq!(tab.screen.search_literal("OLD_ANCHOR").total_matches, 1);
+        assert!(tab.screen.scrollback_available() >= old_rows);
+        assert!(!dock.apply_workspace_read(7, &late_poll, chunk("pty-1", 0, 4, "late")));
+    }
+
+    #[test]
+    fn reconnect_snapshot_or_expired_fallback_retires_saved_delta_cursor() {
+        let mut dock = TerminalDock::for_workspace(4);
+        dock.update_sessions(vec![session("pty-1")]);
+        assert!(dock.open("pty-1"));
+        assert!(dock.apply_stream_snapshot("pty-1", "workspace-1", "tab-pty-1", 100, 24, 80, b"old"));
+        dock.prepare_stream_reconnect();
+        assert!(dock.apply_stream_snapshot("pty-1", "workspace-1", "tab-pty-1", 200, 24, 80, b"authoritative"));
+        assert_eq!(dock.active().unwrap().retained_stream_resume_cursor(), None);
+        assert!(!dock.resume_stream_delta("pty-1", "workspace-1", "tab-pty-1", 100, 24, 80));
+        dock.prepare_stream_reconnect();
+        // Simulate a bounded retry grace expiring without sleeping.
+        dock.tabs[0].stream_resume_deadline = Some(Instant::now() - Duration::from_secs(1));
+        let ticket = dock.active_ticket().unwrap();
+        assert!(dock.apply_workspace_read(4, &ticket, chunk("pty-1", 0, 8, "fallback")));
+        assert!(!dock.resume_stream_delta("pty-1", "workspace-1", "tab-pty-1", 200, 24, 80));
+        assert_eq!(dock.active().unwrap().output, "fallback");
     }
 
     #[test]
@@ -5845,15 +6087,82 @@ mod tests {
     }
 
     #[test]
+    fn transcript_retention_follows_scrollback_and_history_pages_are_bounded() {
+        let mut dock = TerminalDock::for_workspace(9);
+        dock.update_sessions(vec![session("term-1"), session("term-2")]);
+        assert!(dock.open("term-1"));
+        let old = format!("OLD_AGENT_ANCHOR\r\n{}", "甲🙂 line\r\n".repeat(10000));
+        let cursor = old.len() as u64;
+        assert!(dock.apply_stream_snapshot("term-1", "workspace-1", "tab-term-1", cursor, 24, 80, old.as_bytes()));
+        let tab = &mut dock.tabs[0];
+        assert!(tab.output.len() > 48 * 1024);
+        assert!(tab.output.contains("OLD_AGENT_ANCHOR"));
+        assert_eq!(tab.transcript.byte_limit, 2_560_000);
+        let latest = tab.transcript_page();
+        assert!(latest.following_latest && latest.start > 0 && latest.text.len() <= TRANSCRIPT_PAGE_BYTES);
+        let mut complete = latest.text;
+        let mut last_start = latest.start;
+        while tab.navigate_transcript(TranscriptPageMove::Older) {
+            let page = tab.transcript_page();
+            assert_eq!(page.end, last_start);
+            assert!(page.text.len() <= TRANSCRIPT_PAGE_BYTES);
+            complete.insert_str(0, &page.text);
+            last_start = page.start;
+        }
+        assert_eq!(last_start, 0);
+        assert_eq!(complete, tab.output);
+        assert!(complete.starts_with("OLD_AGENT_ANCHOR"));
+        let first = tab.transcript_page();
+        assert!(dock.apply_stream_output("term-1", "workspace-1", "tab-term-1", "晚來訊息".as_bytes()));
+        assert_eq!(dock.tabs[0].transcript_page().text, first.text);
+        assert!(dock.tabs[0].navigate_transcript(TranscriptPageMove::Newer));
+        assert_eq!(dock.tabs[0].transcript_page().start, first.end);
+        assert!(dock.open("term-2"));
+        assert!(dock.active().unwrap().transcript_page().following_latest);
+        assert!(dock.tabs[0].navigate_transcript(TranscriptPageMove::Latest));
+        assert!(dock.tabs[0].transcript_page().text.ends_with("晚來訊息"));
+        dock.set_scrollback_lines(100);
+        assert!(dock.tabs[0].output.len() <= MIN_TRANSCRIPT_BYTES);
+        assert!(dock.tabs[0].transcript_page().discarded_bytes > 0);
+        assert_eq!(transcript_byte_budget(200_000), MAX_TRANSCRIPT_BYTES);
+    }
+
+    #[test]
+    fn transcript_eviction_clamps_pinned_history_and_snapshot_resets_page() {
+        let mut dock = TerminalDock::for_workspace(1);
+        dock.set_scrollback_lines(100);
+        dock.update_sessions(vec![session("term-1")]);
+        assert!(dock.open("term-1"));
+        let text = "甲🙂".repeat(6000);
+        assert!(dock.apply_stream_snapshot("term-1", "workspace-1", "tab-term-1", text.len() as u64, 24, 80, text.as_bytes()));
+        while dock.tabs[0].navigate_transcript(TranscriptPageMove::Older) {}
+        assert_eq!(dock.tabs[0].transcript_page().start, 0);
+        assert!(dock.apply_stream_output("term-1", "workspace-1", "tab-term-1", "後🙂".repeat(15000).as_bytes()));
+        let page = dock.tabs[0].transcript_page();
+        assert!(page.discarded_bytes > text.len() as u64);
+        assert_eq!(page.start, 0);
+        assert!(!page.following_latest);
+        assert!(page.text.len() <= TRANSCRIPT_PAGE_BYTES);
+        assert!(page.text.chars().all(|c| c == '後' || c == '🙂'));
+        assert!(dock.apply_stream_snapshot("term-1", "workspace-1", "tab-term-1", 999_999, 24, 80, "new".as_bytes()));
+        let page = dock.tabs[0].transcript_page();
+        assert_eq!(page.text, "new");
+        assert_eq!(page.discarded_bytes, 0);
+        assert!(page.following_latest);
+    }
+
+    #[test]
     fn terminal_transcript_is_bounded_and_utf8_safe() {
         let mut dock = TerminalDock::default();
+        dock.set_scrollback_lines(100);
         dock.update_sessions(vec![session("term-1")]);
         dock.open("term-1");
         for i in 1..=65 {
             dock.apply_chunk(chunk("term-1", (i - 1) * 900, i * 900, &"你".repeat(300)));
         }
         let output = &dock.active().unwrap().output;
-        assert!(output.len() <= MAX_TRANSCRIPT_BYTES);
+        assert!(output.len() <= MIN_TRANSCRIPT_BYTES);
+        assert!(dock.active().unwrap().transcript_page().discarded_bytes > 0);
         assert!(output.chars().all(|c| c == '你'));
     }
 

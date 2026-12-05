@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 
-use crate::project_search::{ContentMatch, ProjectSearch, SearchLimits};
+use crate::project_search::{ContentMatch, ContentSearchOptions, ProjectSearch, SearchLimits};
 use crate::worktree_manager::WorktreeManager;
 
 const MAX_SEARCH_WORKTREES: usize = 24;
@@ -30,6 +30,141 @@ pub struct WorktreeContentMatch {
 pub const CONTENT_RESULT_ROW_HEIGHT: f32 = 72.0;
 pub const REFERENCE_RESULT_ROW_HEIGHT: f32 = 48.0;
 pub const REFERENCE_HEADER_HEIGHT: f32 = 32.0;
+
+/// Group headers are keyed by checkout AND relative path, even when the same
+/// file exists in more than one worktree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentResultRow {
+    File { first: usize, count: usize },
+    Match(usize),
+}
+
+pub type ContentFileKey = (PathBuf, PathBuf);
+
+pub fn content_file_key(hit: &WorktreeContentMatch) -> ContentFileKey {
+    (hit.root.clone(), hit.hit.path.clone())
+}
+
+pub fn grouped_content_rows(
+    matches: &[WorktreeContentMatch],
+    collapsed: &HashSet<ContentFileKey>,
+) -> Vec<ContentResultRow> {
+    let mut rows = Vec::with_capacity(matches.len().saturating_mul(2));
+    let mut first = 0;
+    while first < matches.len() {
+        let key = content_file_key(&matches[first]);
+        let mut end = first + 1;
+        while end < matches.len()
+            && matches[end].root == key.0 && matches[end].hit.path == key.1
+        {
+            end += 1;
+        }
+        rows.push(ContentResultRow::File { first, count: end - first });
+        if !collapsed.contains(&key) {
+            rows.extend((first..end).map(ContentResultRow::Match));
+        }
+        first = end;
+    }
+    rows
+}
+
+/// Directory keys are independently scoped by checkout. Empty relative path
+/// denotes that checkout's root header in all-worktree tree view.
+pub type ContentDirectoryKey = (PathBuf, PathBuf);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentDisplayRow {
+    Directory { key: ContentDirectoryKey, first: usize, count: usize, depth: usize },
+    File { first: usize, count: usize, depth: usize },
+    Match { index: usize, depth: usize },
+}
+
+#[derive(Default)]
+struct ResultDirectory {
+    children: std::collections::BTreeMap<PathBuf, ResultDirectory>,
+    files: Vec<(usize, usize)>,
+    first: usize,
+    count: usize,
+}
+
+impl ResultDirectory {
+    fn insert(&mut self, directories: &[PathBuf], first: usize, count: usize) {
+        if self.count == 0 { self.first = first; }
+        self.count += count;
+        if let Some((name, rest)) = directories.split_first() {
+            self.children.entry(name.clone()).or_default().insert(rest, first, count);
+        } else {
+            self.files.push((first, count));
+        }
+    }
+
+    fn append(&self, root: &Path, path: &Path, depth: usize, show_header: bool,
+        matches: &[WorktreeContentMatch], collapsed_files: &HashSet<ContentFileKey>,
+        collapsed_dirs: &HashSet<ContentDirectoryKey>, rows: &mut Vec<ContentDisplayRow>)
+    {
+        let depth = if show_header {
+            let key = (root.to_path_buf(), path.to_path_buf());
+            let collapsed = collapsed_dirs.contains(&key);
+            rows.push(ContentDisplayRow::Directory { key, first: self.first, count: self.count, depth });
+            if collapsed { return; }
+            depth + 1
+        } else { depth };
+        for (name, child) in &self.children {
+            child.append(root, &path.join(name), depth, true, matches, collapsed_files, collapsed_dirs, rows);
+        }
+        for &(first, count) in &self.files {
+            rows.push(ContentDisplayRow::File { first, count, depth });
+            if !collapsed_files.contains(&content_file_key(&matches[first])) {
+                rows.extend((first..first+count).map(|index| ContentDisplayRow::Match { index, depth: depth + 1 }));
+            }
+        }
+    }
+}
+
+pub fn content_display_rows(
+    matches: &[WorktreeContentMatch], collapsed_files: &HashSet<ContentFileKey>,
+    collapsed_dirs: &HashSet<ContentDirectoryKey>, tree: bool, all_worktrees: bool,
+) -> Vec<ContentDisplayRow> {
+    if !tree {
+        return grouped_content_rows(matches, collapsed_files).into_iter().map(|row| match row {
+            ContentResultRow::File { first, count } => ContentDisplayRow::File { first, count, depth: 0 },
+            ContentResultRow::Match(index) => ContentDisplayRow::Match { index, depth: 1 },
+        }).collect();
+    }
+    let mut roots = Vec::<(PathBuf, ResultDirectory)>::new();
+    let mut root_indices = std::collections::HashMap::new();
+    for row in grouped_content_rows(matches, &HashSet::new()) {
+        let ContentResultRow::File { first, count } = row else { continue; };
+        let hit = &matches[first];
+        let index = *root_indices.entry(hit.root.clone()).or_insert_with(|| {
+            roots.push((hit.root.clone(), ResultDirectory::default()));
+            roots.len() - 1
+        });
+        let directories: Vec<PathBuf> = hit.hit.path.parent().into_iter()
+            .flat_map(Path::components).map(|part| PathBuf::from(part.as_os_str())).collect();
+        roots[index].1.insert(&directories, first, count);
+    }
+    let mut rows = Vec::new();
+    for (root, directory) in roots {
+        directory.append(&root, Path::new(""), 0, all_worktrees,
+            matches, collapsed_files, collapsed_dirs, &mut rows);
+    }
+    rows
+}
+
+pub fn content_directory_keys(matches: &[WorktreeContentMatch], all_worktrees: bool) -> HashSet<ContentDirectoryKey> {
+    let mut keys = HashSet::new();
+    for hit in matches {
+        for parent in hit.hit.path.ancestors().skip(1) {
+            if all_worktrees || !parent.as_os_str().is_empty() {
+                keys.insert((hit.root.clone(), parent.to_path_buf()));
+            }
+        }
+    }
+    keys
+}
+
+pub const GROUPED_CONTENT_ROW_HEIGHT: f32 = 30.0;
 
 /// A file header belongs to the exact checkout and relative file, not the
 /// current viewport's first row. This also handles a viewport beginning mid-file.
@@ -103,6 +238,31 @@ pub fn search_worktree_contents(
     query: &str,
     scope: WorktreeContentScope,
 ) -> io::Result<WorktreeContentResults> {
+    search_worktree_contents_with_options(active_root, query, scope, ContentSearchOptions::default())
+}
+
+pub fn search_worktree_contents_with_options(
+    active_root: &Path,
+    query: &str,
+    scope: WorktreeContentScope,
+    options: ContentSearchOptions,
+) -> io::Result<WorktreeContentResults> {
+    search_worktree_contents_impl(active_root, query, scope, options, None)
+}
+
+pub fn search_worktree_contents_with_filters(
+    active_root: &Path, query: &str, scope: WorktreeContentScope, options: ContentSearchOptions,
+    filters: &crate::project_search::SearchPathFilters, cancellation: &std::sync::atomic::AtomicBool,
+) -> io::Result<WorktreeContentResults> {
+    search_worktree_contents_impl(active_root, query, scope, options, Some((filters, cancellation)))
+}
+
+fn search_worktree_contents_impl(
+    active_root: &Path, query: &str, scope: WorktreeContentScope, options: ContentSearchOptions,
+    filters: Option<(&crate::project_search::SearchPathFilters, &std::sync::atomic::AtomicBool)>,
+) -> io::Result<WorktreeContentResults> {
+    // Validate before scanning all worktrees; an invalid regex is not a
+    // skipped checkout. The first root always exists.
     let active_root = dunce::canonicalize(active_root)?;
     let mut roots = vec![(active_root.clone(), None)];
     let mut out = WorktreeContentResults::default();
@@ -132,20 +292,20 @@ pub fn search_worktree_contents(
 
     for (root, branch) in roots {
         let scan = ProjectSearch::new(&root).and_then(|search| {
-            if scope == WorktreeContentScope::Current {
-                search.search(query)
+            let limits = if scope == WorktreeContentScope::Current {
+                SearchLimits::default()
             } else {
-                search.search_with_limits(
-                    query,
-                    SearchLimits {
-                        max_results: MAX_MATCHES_PER_WORKTREE,
-                        ..SearchLimits::default()
-                    },
-                )
+                SearchLimits { max_results: MAX_MATCHES_PER_WORKTREE, ..SearchLimits::default() }
+            };
+            if let Some((filters, cancellation)) = filters {
+                search.search_with_filters(query, limits, options, filters, cancellation)
+            } else {
+                search.search_with_options(query, limits, options)
             }
         });
         let result = match scan {
             Ok(result) => result,
+            Err(error) if matches!(error.kind(), ErrorKind::InvalidInput | ErrorKind::Interrupted) => return Err(error),
             Err(error) if scope == WorktreeContentScope::AllWorktrees => {
                 let _ = error;
                 out.skipped_worktrees += 1;
@@ -180,10 +340,64 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn content_groups_preserve_exact_worktree_identity_and_match_indices() {
+        let hit = |root: &str, path: &str, line| WorktreeContentMatch {
+            root: root.into(), branch: None,
+            hit: ContentMatch { path: path.into(), line, column: 1, snippet: "needle".into(), snippet_match: 0..6 },
+        };
+        let matches = [
+            hit("first", "same.rs", 1),
+            hit("first", "same.rs", 2),
+            hit("second", "same.rs", 4),
+        ];
+        let mut collapsed = HashSet::new();
+        assert_eq!(grouped_content_rows(&matches, &collapsed), [
+            ContentResultRow::File { first: 0, count: 2 },
+            ContentResultRow::Match(0), ContentResultRow::Match(1),
+            ContentResultRow::File { first: 2, count: 1 }, ContentResultRow::Match(2),
+        ]);
+        collapsed.insert(content_file_key(&matches[0]));
+        assert_eq!(grouped_content_rows(&matches, &collapsed), [
+            ContentResultRow::File { first: 0, count: 2 },
+            ContentResultRow::File { first: 2, count: 1 }, ContentResultRow::Match(2),
+        ]);
+        assert!(grouped_content_rows(&[], &collapsed).is_empty());
+    }
+
+    #[test]
+    fn content_tree_preserves_directory_counts_and_checkout_identity() {
+        let hit = |root: &str, path: &str, line| WorktreeContentMatch {
+            root: root.into(), branch: None,
+            hit: ContentMatch { path: path.into(), line, column: 1, snippet: "needle".into(), snippet_match: 0..6 },
+        };
+        let matches = [
+            hit("first", "src/deep/a.rs", 1), hit("first", "src/deep/a.rs", 2),
+            hit("first", "src/z.rs", 3), hit("first", "root.rs", 4),
+            hit("second", "src/deep/a.rs", 5),
+        ];
+        let files = HashSet::new();
+        let mut dirs = HashSet::new();
+        let key = (PathBuf::from("first"), PathBuf::from("src"));
+        let rows = content_display_rows(&matches, &files, &dirs, true, true);
+        assert!(rows.contains(&ContentDisplayRow::Directory { key: key.clone(), first: 0, count: 3, depth: 1 }));
+        assert!(rows.contains(&ContentDisplayRow::File { first: 0, count: 2, depth: 3 }));
+        assert!(rows.contains(&ContentDisplayRow::Match { index: 1, depth: 4 }));
+        dirs.insert(key);
+        let collapsed = content_display_rows(&matches, &files, &dirs, true, true);
+        assert!(!collapsed.iter().any(|r| matches!(r, ContentDisplayRow::Match { index: 0..=2, .. })));
+        assert!(collapsed.iter().any(|r| matches!(r, ContentDisplayRow::Match { index: 4, .. })));
+        let flat = content_display_rows(&matches, &files, &dirs, false, true);
+        assert_eq!(flat.len(), 9);
+        assert!(flat.iter().all(|r| !matches!(r, ContentDisplayRow::Directory { .. })));
+        assert_eq!(content_directory_keys(&matches, true).len(), 6);
+        assert_eq!(content_directory_keys(&matches, false).len(), 4);
+    }
+
+    #[test]
     fn reference_headers_are_absolute_to_the_logical_result_set() {
         let hit = |root: &str, path: &str, line| WorktreeContentMatch {
             root: root.into(), branch: None,
-            hit: ContentMatch { path: path.into(), line, column: 1, snippet: "needle".into() },
+            hit: ContentMatch { path: path.into(), line, column: 1, snippet: "needle".into(), snippet_match: 0..6 },
         };
         let rows = [
             hit("first", "same.rs", 1),

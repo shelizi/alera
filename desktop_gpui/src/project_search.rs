@@ -12,6 +12,99 @@ use std::path::{Component, Path, PathBuf};
 const MAX_QUERY_BYTES: usize = 4096;
 const MAX_SNIPPET_CHARS: usize = 240;
 
+/// Shared read-only search and replacement matching options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentSearchOptions {
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub regex: bool,
+}
+
+impl Default for ContentSearchOptions {
+    fn default() -> Self {
+        Self { case_sensitive: true, whole_word: false, regex: false }
+    }
+}
+
+impl ContentSearchOptions {
+    pub fn classic() -> Self {
+        Self { case_sensitive: false, ..Self::default() }
+    }
+
+    pub(crate) fn matcher(self, query: &str) -> io::Result<Option<regex::Regex>> {
+        if query.is_empty() || self == Self::default() {
+            return Ok(None);
+        }
+        let pattern = if self.regex { query.to_owned() } else { regex::escape(query) };
+        let pattern = if self.whole_word { format!(r"\b(?:{pattern})\b") } else { pattern };
+        regex::RegexBuilder::new(&pattern)
+            .case_insensitive(!self.case_sensitive)
+            .size_limit(2 * 1024 * 1024)
+            .dfa_size_limit(2 * 1024 * 1024)
+            .build()
+            .map(Some)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("Invalid search pattern: {error}")))
+    }
+}
+
+
+/// Classic-style path filters shared by read-only search and immutable replacement previews.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchPathFilters {
+    pub include: String,
+    pub exclude: String,
+    pub include_ignored: bool,
+}
+
+struct CompiledPathFilters {
+    include: Option<globset::GlobSet>,
+    exclude: Option<globset::GlobSet>,
+    include_ignored: bool,
+}
+
+impl SearchPathFilters {
+    fn compile(&self) -> io::Result<CompiledPathFilters> {
+        Ok(CompiledPathFilters {
+            include: compile_search_globs(&self.include)?,
+            exclude: compile_search_globs(&self.exclude)?,
+            include_ignored: self.include_ignored,
+        })
+    }
+}
+
+fn compile_search_globs(patterns: &str) -> io::Result<Option<globset::GlobSet>> {
+    // Same comma-separated syntax and escaped comma semantics as Classic.
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut chars = patterns.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && chars.peek() == Some(&',') {
+            current.push(',');
+            chars.next();
+        } else if ch == ',' {
+            parts.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    parts.push(current);
+    let mut builder = globset::GlobSetBuilder::new();
+    let mut any = false;
+    for pattern in parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        let normalized = pattern.replace('\\', "/");
+        for glob in std::iter::once(normalized.clone())
+            .chain((!normalized.contains('/')).then(|| format!("**/{normalized}")))
+        {
+            builder.add(globset::Glob::new(&glob).map_err(|err|
+                io::Error::new(io::ErrorKind::InvalidInput, format!("Invalid path pattern: {err}")))?);
+        }
+        any = true;
+    }
+    if !any { return Ok(None); }
+    builder.build().map(Some).map_err(|err|
+        io::Error::new(io::ErrorKind::InvalidInput, format!("Invalid path pattern: {err}")))
+}
+
 /// Callers may lower limits. Values above the defaults are clamped to them.
 #[derive(Debug, Clone, Copy)]
 pub struct SearchLimits {
@@ -60,6 +153,28 @@ pub struct ContentMatch {
     pub column: usize,
     /// At most 240 Unicode scalars, starting up to 80 scalars before the match.
     pub snippet: String,
+    /// Exact UTF-8 byte range within the bounded snippet, not the original
+    /// line. A very long regex match may be clipped at the snippet boundary.
+    pub snippet_match: Range<usize>,
+}
+
+impl ContentMatch {
+    /// Keep the full snippet for tooltips, but leave room for the actual
+    /// match in the narrow virtualized sidebar.
+    pub fn display_snippet(&self) -> (String, Range<usize>) {
+        let Some(prefix) = self.snippet.get(..self.snippet_match.start) else {
+            return (self.snippet.clone(), 0..0);
+        };
+        if self.snippet.get(self.snippet_match.clone()).is_none() {
+            return (self.snippet.clone(), 0..0);
+        }
+        let start = prefix.char_indices().rev().nth(7).map_or(0, |(byte, _)| byte);
+        if start == 0 { return (self.snippet.clone(), self.snippet_match.clone()); }
+        let mut text = String::from("…");
+        let marker = text.len();
+        text.push_str(&self.snippet[start..]);
+        (text, marker + self.snippet_match.start - start..marker + self.snippet_match.end - start)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -119,7 +234,19 @@ impl ProjectSearch {
         query: &str,
         limits: SearchLimits,
     ) -> io::Result<SearchResults> {
-        self.search_inner(query, limits, None)
+        self.search_with_options(query, limits, ContentSearchOptions::default())
+    }
+
+    pub fn search_with_options(&self, query: &str, limits: SearchLimits, options: ContentSearchOptions) -> io::Result<SearchResults> {
+        self.search_inner(query, limits, options, None, None)
+    }
+
+    pub fn search_with_filters(
+        &self, query: &str, limits: SearchLimits, options: ContentSearchOptions,
+        filters: &SearchPathFilters, cancellation: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<SearchResults> {
+        let compiled = filters.compile()?;
+        self.search_inner(query, limits, options, None, Some((&compiled, cancellation)))
     }
 
     pub(crate) fn replacement_sources(
@@ -128,7 +255,24 @@ impl ProjectSearch {
         limits: SearchLimits,
     ) -> io::Result<(SearchResults, BTreeMap<PathBuf, ReplaceSource>)> {
         let mut sources = BTreeMap::new();
-        let results = self.search_inner(query, limits, Some(&mut sources))?;
+        let results = self.search_inner(query, limits, ContentSearchOptions::default(), Some(&mut sources), None)?;
+        Ok((results, sources))
+    }
+
+    pub(crate) fn filtered_replacement_sources(
+        &self,
+        query: &str,
+        limits: SearchLimits,
+        options: ContentSearchOptions,
+        filters: &SearchPathFilters,
+        cancellation: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<(SearchResults, BTreeMap<PathBuf, ReplaceSource>)> {
+        let compiled = filters.compile()?;
+        let mut sources = BTreeMap::new();
+        let results = self.search_inner(
+            query, limits, options, Some(&mut sources),
+            Some((&compiled, cancellation)),
+        )?;
         Ok((results, sources))
     }
 
@@ -136,7 +280,9 @@ impl ProjectSearch {
         &self,
         query: &str,
         limits: SearchLimits,
+        options: ContentSearchOptions,
         replacement_sources: Option<&mut BTreeMap<PathBuf, ReplaceSource>>,
+        filters: Option<(&CompiledPathFilters, &std::sync::atomic::AtomicBool)>,
     ) -> io::Result<SearchResults> {
         if query.len() > MAX_QUERY_BYTES || query.contains(['\n', '\r']) {
             return Err(io::Error::new(
@@ -147,6 +293,7 @@ impl ProjectSearch {
         let mut run = SearchRun {
             search: self,
             query,
+            matcher: options.matcher(query)?,
             limits: limits.bounded(),
             result: SearchResults::default(),
             replacement_sources,
@@ -160,7 +307,11 @@ impl ProjectSearch {
                 "Not a workspace",
             ));
         }
-        run.visit_directory(&self.root, 0)?;
+        if let Some((filters, cancellation)) = filters {
+            run.visit_filtered(filters, cancellation)?;
+        } else {
+            run.visit_directory(&self.root, 0)?;
+        }
         run.result.matches.sort_by(|a, b| {
             a.path
                 .cmp(&b.path)
@@ -194,6 +345,7 @@ impl ProjectSearch {
 struct SearchRun<'a> {
     search: &'a ProjectSearch,
     query: &'a str,
+    matcher: Option<regex::Regex>,
     limits: SearchLimits,
     result: SearchResults,
     replacement_sources: Option<&'a mut BTreeMap<PathBuf, ReplaceSource>>,
@@ -271,8 +423,56 @@ impl SearchRun<'_> {
         Ok(())
     }
 
+    fn visit_filtered(&mut self, filters: &CompiledPathFilters, cancellation: &std::sync::atomic::AtomicBool) -> io::Result<()> {
+        use std::sync::atomic::Ordering;
+        let root = self.search.root.clone();
+        let nested_worktrees = alera_core::workspace_files::nested_git_worktree_paths(&root);
+        let filter_root = root.clone();
+        let mut walker = ignore::WalkBuilder::new(&root);
+        walker.hidden(false).follow_links(false).git_ignore(true).git_exclude(true)
+            .parents(true).max_depth(Some(self.limits.max_depth + 1))
+            .filter_entry(move |entry| {
+                let path = entry.path();
+                path == filter_root || (!nested_worktrees.contains(path)
+                    && !matches!(path.file_name().and_then(|name| name.to_str()), Some(".git" | ".hg" | ".svn" | ".worktrees"))
+                    && !entry.file_type().is_some_and(|kind| kind.is_dir() && generated_directory(path)))
+            });
+        if filters.include_ignored {
+            walker.ignore(false).git_global(false).git_ignore(false).git_exclude(false);
+        }
+        for entry in walker.build() {
+            if cancellation.load(Ordering::Relaxed) {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "Search cancelled"));
+            }
+            if self.exhausted() { break; }
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => { self.result.truncated = true; continue; }
+            };
+            if entry.depth() == 0 { continue; }
+            self.result.entries_visited += 1;
+            if entry.depth() == self.limits.max_depth + 1 && entry.file_type().is_some_and(|kind| kind.is_dir()) {
+                self.result.truncated = true;
+            }
+            if !entry.file_type().is_some_and(|kind| kind.is_file() && !kind.is_symlink()) {
+                continue;
+            }
+            let path = entry.path();
+            let relative = path.strip_prefix(&root).map_err(|_| blocked_path())?
+                .to_string_lossy().replace('\\', "/");
+            if filters.include.as_ref().is_some_and(|set| !set.is_match(&relative))
+                || filters.exclude.as_ref().is_some_and(|set| set.is_match(&relative))
+            {
+                continue;
+            }
+            self.result.files_visited += 1;
+            if self.search_file(path).is_err() { self.result.truncated = true; }
+        }
+        Ok(())
+    }
+
     fn search_file(&mut self, path: &Path) -> io::Result<()> {
-        if self.replacement_sources.is_some() && protected_replace_path(&self.search.root, path) {
+        if crate::model::external_document_format(path) || (self.replacement_sources.is_some() && protected_replace_path(&self.search.root, path)) {
             return Ok(());
         }
         let metadata = self.search.checked_metadata(path)?;
@@ -318,7 +518,14 @@ impl SearchRun<'_> {
         for (line_number, line) in text.lines().enumerate() {
             let mut previous_byte = 0;
             let mut column = 1;
-            for (byte, _) in line.match_indices(self.query) {
+            // Keep the literal fast path; advanced matching remains line-based.
+            // Zero-width regex matches have no selectable text and are skipped.
+            let matches: Box<dyn Iterator<Item = Range<usize>> + '_> = match self.matcher.as_ref() {
+                Some(matcher) => Box::new(matcher.find_iter(line).filter(|m| !m.is_empty()).map(|m| m.range())),
+                None => Box::new(line.match_indices(self.query).map(|(byte, text)| byte..byte + text.len())),
+            };
+            for range in matches {
+                let byte = range.start;
                 column += line[previous_byte..byte].chars().count();
                 previous_byte = byte;
                 let start = line[..byte]
@@ -326,11 +533,16 @@ impl SearchRun<'_> {
                     .rev()
                     .nth(79)
                     .map_or(0, |(byte, _)| byte);
+                let snippet: String = line[start..].chars().take(MAX_SNIPPET_CHARS).collect();
+                // Carry exact ranges from the matcher, never re-search the
+                // display text (repeated text and case folding can differ).
+                let snippet_match = range.start - start..(range.end - start).min(snippet.len());
                 self.result.matches.push(ContentMatch {
                     path: relative.to_path_buf(),
                     line: line_number + 1,
                     column,
-                    snippet: line[start..].chars().take(MAX_SNIPPET_CHARS).collect(),
+                    snippet,
+                    snippet_match,
                 });
                 if let Some(sources) = self.replacement_sources.as_mut() {
                     let source =
@@ -344,8 +556,7 @@ impl SearchRun<'_> {
                     // buffer. This preserves CRLF/BOM and scalar columns without
                     // converting the displayed snippet back to a byte offset.
                     let line_offset = line.as_ptr() as usize - text.as_ptr() as usize;
-                    let start = line_offset + byte;
-                    source.ranges.push(start..start + self.query.len());
+                    source.ranges.push(line_offset + range.start..line_offset + range.end);
                 }
                 if self.result.matches.len() >= self.limits.max_results {
                     self.result.truncated = true;
@@ -439,6 +650,78 @@ fn generated_directory(path: &Path) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn exact_highlight_survives_unicode_regex_and_clipped_long_match() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("highlight.txt");
+        let prefix = "甲🙂".repeat(65);
+        fs::write(&path, format!("{prefix}CaT_12 cat_345\r\n{}\n", "猫".repeat(350))).unwrap();
+        let search = ProjectSearch::new(root.path()).unwrap();
+        let options = ContentSearchOptions { regex: true, case_sensitive: false, whole_word: false };
+        let hits = search.search_with_options(r"cat_\d+", SearchLimits::default(), options).unwrap().matches;
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].column, 131);
+        assert_eq!(&hits[0].snippet[hits[0].snippet_match.clone()], "CaT_12");
+        assert_eq!(&hits[1].snippet[hits[1].snippet_match.clone()], "cat_345");
+        for hit in hits {
+            let (display, range) = hit.display_snippet();
+            assert!(display.starts_with('…'));
+            assert_eq!(&display[range], &hit.snippet[hit.snippet_match]);
+        }
+        let result = search.search_with_options("猫+", SearchLimits::default(), options).unwrap();
+        let hit = &result.matches[0];
+        assert_eq!(hit.snippet.chars().count(), MAX_SNIPPET_CHARS);
+        assert_eq!(hit.snippet_match, 0..hit.snippet.len());
+        assert_eq!(hit.display_snippet(), (hit.snippet.clone(), hit.snippet_match.clone()));
+    }
+
+    #[test]
+    fn filtered_read_only_search_matches_classic_globs_and_ignore_toggle() {
+        let root = tempfile::tempdir().unwrap();
+        git2::Repository::init(root.path()).unwrap();
+        fs::create_dir(root.path().join("src")).unwrap();
+        fs::create_dir(root.path().join("target")).unwrap();
+        fs::write(root.path().join(".gitignore"), "ignored.rs\n").unwrap();
+        for name in ["a.rs", "ignored.rs", "src/b.rs", "src/skip.rs", "src/x,y.rs", "target/no.rs", "plain.txt"] {
+            fs::write(root.path().join(name), "needle").unwrap();
+        }
+        let search = ProjectSearch::new(root.path()).unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut filters = SearchPathFilters { include: "*.rs".into(), exclude: "src/skip.rs".into(), include_ignored: false };
+        let query = |filters: &SearchPathFilters| search.search_with_filters("needle", SearchLimits::default(), ContentSearchOptions::classic(), filters, &cancel);
+        let paths = |result: SearchResults| result.matches.into_iter().map(|hit| hit.path.to_string_lossy().replace('\\', "/")).collect::<Vec<_>>();
+        assert_eq!(paths(query(&filters).unwrap()), ["a.rs", "src/b.rs", "src/x,y.rs"]);
+        filters.include_ignored = true;
+        assert_eq!(paths(query(&filters).unwrap()), ["a.rs", "ignored.rs", "src/b.rs", "src/x,y.rs"]);
+        filters.include = r"src/x\,y.rs".into();
+        assert_eq!(paths(query(&filters).unwrap()), ["src/x,y.rs"]);
+        filters.include = "[".into();
+        assert_eq!(query(&filters).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        filters.include.clear();
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(query(&filters).unwrap_err().kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn classic_search_modes_preserve_scalar_columns_and_literal_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("a.txt"), "甲 Needle needle needlework NEEDLE\n").unwrap();
+        let search = ProjectSearch::new(root.path()).unwrap();
+        let limits = SearchLimits::default();
+        let mut options = ContentSearchOptions::classic();
+        assert_eq!(search.search_with_options("needle", limits, options).unwrap().matches.len(), 4);
+        options.whole_word = true;
+        let hits = search.search_with_options("needle", limits, options).unwrap().matches;
+        assert_eq!(hits.iter().map(|hit| hit.column).collect::<Vec<_>>(), [3, 10, 28]);
+        options.regex = true;
+        assert_eq!(search.search_with_options("n[eE]+dle", limits, options).unwrap().matches.len(), 3);
+        assert!(search.search_with_options("[", limits, options).is_err());
+        options.whole_word = false;
+        assert!(search.search_with_options("^", limits, options).unwrap().matches.is_empty());
+        let (literal, _) = search.replacement_sources("needle", limits).unwrap();
+        assert_eq!(literal.matches.len(), 2);
+    }
 
     #[test]
     fn finds_content_with_unicode_columns_and_bounded_snippets() {

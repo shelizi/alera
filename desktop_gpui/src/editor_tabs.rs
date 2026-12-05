@@ -1487,6 +1487,35 @@ mod tests {
     }
 
     #[test]
+    fn kit_committed_snapshots_move_between_panes_with_undo_and_safe_save() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let file = root.join("kit.txt");
+        fs::write(&file, "disk\n").unwrap();
+        let mut source = EditorTabs::new(None);
+        let mut target = EditorTabs::new(None);
+        source.open_file(root, &file).unwrap();
+        let instance = source.tab_instance_at(0).unwrap();
+        let doc = source.document_mut().unwrap();
+        let text = "disk\n中文";
+        assert!(doc.apply_editor_snapshot(text, text.len()..text.len(), false).unwrap());
+        let text = "disk\n中文🙂";
+        assert!(doc.apply_editor_snapshot(text, text.len()..text.len(), false).unwrap());
+        let detached = source.take_for_pane(instance).unwrap();
+        target.insert_from_pane(detached).unwrap();
+        let doc = target.document_mut().unwrap();
+        assert_eq!(doc.content(), text);
+        assert_eq!(doc.history_depth(), (2, 0));
+        assert!(doc.undo());
+        assert_eq!(doc.content(), "disk\n中文");
+        assert!(doc.redo());
+        assert_eq!(doc.content(), text);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "disk\n");
+        doc.save().unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
     fn pane_transfer_preserves_dirty_buffer_undo_and_disk_bytes() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();

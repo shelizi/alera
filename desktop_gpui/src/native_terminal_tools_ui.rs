@@ -2,7 +2,7 @@
 //! The auxiliary input is separate from the raw terminal IME capture. No
 //! text reaches a PTY until an explicit, exact-owner Composer submission.
 use super::*;
-use alera_gpui_desktop::vt_screen::TerminalSearchResults;
+use alera_gpui_desktop::vt_screen::{TerminalSearchResults, TERMINAL_SEARCH_CHUNK_ROWS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TerminalToolKind {
@@ -20,6 +20,7 @@ pub(super) struct NativeTerminalTool {
     search: TerminalSearchResults,
     selected: usize,
     query_ticket: u64,
+    scan_ticket: u64,
     observation: Option<gpui::Subscription>,
 }
 
@@ -188,6 +189,7 @@ impl Workbench {
             search: TerminalSearchResults::default(),
             selected: 0,
             query_ticket: 0,
+            scan_ticket: 0,
             observation: None,
         });
         self.terminal_line_selection = None;
@@ -263,25 +265,25 @@ impl Workbench {
         let Some(tool) = self
             .current_terminal_tool(ticket)
             .filter(|tool| tool.kind == TerminalToolKind::Search)
-        else {
-            return;
-        };
+        else { return; };
         let input = tool.input.read(cx);
-        if input.composing() {
-            return;
-        }
+        if input.composing() { return; }
         let query = input.query().to_owned();
-        let Some(index) = self.terminals.index_for_context(&tool.target) else {
-            return;
-        };
+        let Some(index) = self.terminals.index_for_context(&tool.target) else { return; };
         let screen = &mut self.terminals.tabs[index].screen;
         let tool = self.terminal_tool.as_mut().unwrap();
         let changed = tool.query != query || tool.search.revision != screen.search_revision();
+        let mut continuation = None;
         if changed {
-            tool.search = screen.search_literal(&query);
+            tool.search = screen.begin_literal_search();
             tool.query = query;
-            // Search starts nearest the live end; stale row coordinates are
-            // never reused after output, resize, replay or circular trim.
+            tool.scan_ticket = tool.scan_ticket.wrapping_add(1);
+            if screen.scan_literal_search_chunk(&tool.query, &mut tool.search, TERMINAL_SEARCH_CHUNK_ROWS)
+                && tool.search.scanned_rows < tool.search.total_rows
+            {
+                continuation = Some(tool.scan_ticket);
+            }
+            // Select the newest match. Older chunks preserve this selection.
             tool.selected = tool.search.hits.len().saturating_sub(1);
         } else if !tool.search.hits.is_empty() && delta != 0 {
             tool.selected = (tool.selected as i64 + i64::from(delta))
@@ -291,8 +293,53 @@ impl Workbench {
             screen.reveal_search_hit(tool.search.revision, hit);
             self.terminal_line_selection = None;
         }
+        if let Some(scan_ticket) = continuation {
+            cx.spawn(async move |view, cx| {
+                loop {
+                    // Yield between chunks so large retained histories never
+                    // monopolize a GPUI event dispatch. No background task
+                    // holds a mutable terminal or a copy of its entire grid.
+                    cx.background_executor().timer(Duration::from_millis(8)).await;
+                    let more = view.update(cx, |view, cx| {
+                        view.advance_terminal_search(ticket, scan_ticket, cx)
+                    }).unwrap_or(false);
+                    if !more { break; }
+                }
+            }).detach();
+        }
         cx.notify();
     }
+
+    fn advance_terminal_search(&mut self, ticket: u64, scan_ticket: u64, cx: &mut Context<Self>) -> bool {
+        let Some(tool) = self.current_terminal_tool(ticket).filter(|tool|
+            tool.kind == TerminalToolKind::Search && tool.scan_ticket == scan_ticket
+        ) else { return false; };
+        let Some(index) = self.terminals.index_for_context(&tool.target) else { return false; };
+        let reveal = !tool.input.read(cx).composing() && tool.input.read(cx).query() == tool.query;
+        let screen = &mut self.terminals.tabs[index].screen;
+        let tool = self.terminal_tool.as_mut().unwrap();
+        let previous_count = tool.search.hits.len();
+        if !screen.scan_literal_search_chunk(&tool.query, &mut tool.search, TERMINAL_SEARCH_CHUNK_ROWS) {
+            return false;
+        }
+        // Newly discovered older hits are prepended. Keep the same logical
+        // match selected rather than jumping while the scan is progressing.
+        if previous_count != 0 {
+            tool.selected += tool.search.hits.len() - previous_count;
+        } else if !tool.search.hits.is_empty() {
+            tool.selected = tool.search.hits.len() - 1;
+            if reveal {
+                if let Some(hit) = tool.search.hits.get(tool.selected) {
+                    screen.reveal_search_hit(tool.search.revision, hit);
+                    self.terminal_line_selection = None;
+                }
+            }
+        }
+        let more = tool.search.scanned_rows < tool.search.total_rows;
+        cx.notify();
+        more
+    }
+
 
     pub(super) fn terminal_search_highlight_row(&self, pane: PaneSlot) -> Option<usize> {
         let tool = self
@@ -586,6 +633,10 @@ impl Workbench {
                     String::new()
                 } else if !fresh {
                     tr(locale, "Terminal output changed; refresh search")
+                } else if tool.query.len() > 512 {
+                    "Search query is too long".into()
+                } else if tool.search.hits.is_empty() && tool.search.scanned_rows < tool.search.total_rows {
+                    format!("{}: {}/{}", tr(locale, "Rows searched"), tool.search.scanned_rows, tool.search.total_rows)
                 } else if tool.search.hits.is_empty() {
                     tr(locale, "No results")
                 } else {

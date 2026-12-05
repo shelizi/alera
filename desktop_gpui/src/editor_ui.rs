@@ -11,7 +11,7 @@ use gpui_kit::component::{
     Disableable as _,
 };
 use alera_gpui_desktop::editor::{
-    byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorLineIndex,
+    byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorLineIndex, KitLineEnding,
 };
 use alera_gpui_desktop::editor_session::{OpenEffect, RECOVERY_PLAINTEXT_NOTICE};
 use alera_gpui_desktop::editor_syntax_theme::palette_for_name;
@@ -127,6 +127,19 @@ pub fn bind_editor_keys(cx: &mut App) {
         KeyBinding::new("tab", InsertIndent, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-a", SelectAll, Some("AleraGpuiEditor")),
         KeyBinding::new("cmd-a", SelectAll, Some("AleraGpuiEditor")),
+        // Preserve the document's transferable history; the rest of the
+        // editing keys are handled directly by the Kit input.
+        KeyBinding::new("ctrl-z", UndoEdit, Some("AleraKitEditor > Input")),
+        KeyBinding::new("cmd-z", UndoEdit, Some("AleraKitEditor > Input")),
+        KeyBinding::new("ctrl-y", RedoEdit, Some("AleraKitEditor > Input")),
+        KeyBinding::new("ctrl-shift-z", RedoEdit, Some("AleraKitEditor > Input")),
+        KeyBinding::new("cmd-shift-z", RedoEdit, Some("AleraKitEditor > Input")),
+        KeyBinding::new("ctrl-s", SaveFile, Some("AleraKitEditor")),
+        KeyBinding::new("cmd-s", SaveFile, Some("AleraKitEditor")),
+        KeyBinding::new("ctrl-shift-s", SaveAsFile, Some("AleraKitEditor")),
+        KeyBinding::new("cmd-shift-s", SaveAsFile, Some("AleraKitEditor")),
+        KeyBinding::new("ctrl-n", NewUntitledTab, Some("AleraKitEditor")),
+        KeyBinding::new("cmd-n", NewUntitledTab, Some("AleraKitEditor")),
         KeyBinding::new("ctrl-s", SaveFile, Some("AleraGpuiEditor")),
         KeyBinding::new("cmd-s", SaveFile, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-shift-s", SaveAsFile, Some("AleraGpuiEditor")),
@@ -162,7 +175,123 @@ impl gpui::Render for EditorTabDragPreview {
     }
 }
 
+type KitEditorState = gpui_kit::component::input::EditorState;
+
+/// A native widget is a projection of one exact live EditorDocument.
+struct KitFileEditor {
+    state: Entity<KitEditorState>,
+    instance: u64,
+    epoch: u64,
+    // Raw document snapshot and its reversible LF widget projection.
+    committed: String,
+    widget_committed: String,
+    eol: KitLineEnding,
+    line_count: usize,
+    widget_selection: Range<usize>,
+    selection: Range<usize>,
+    reversed: bool,
+    composing: bool,
+    _subscriptions: Vec<gpui::Subscription>,
+}
+
+/// Compare the Kit rope to its last committed projection without allocating a
+/// second whole-document String for cursor, focus or blink notifications.
+fn kit_buffer_matches(input: &KitEditorState, expected: &str) -> bool {
+    let rope = input.text();
+    if rope.len() != expected.len() { return false; }
+    let mut offset = 0;
+    rope.chunks().all(|chunk| {
+        let end = offset + chunk.len();
+        let equal = expected.as_bytes().get(offset..end) == Some(chunk.as_bytes());
+        offset = end;
+        equal
+    })
+}
+
+/// Kit 0.9.0 ships a C# parser with an empty highlight query and does not
+/// include Dart. Register the upstream queries once, before any input state
+/// asks the Kit factory for a highlighter. Do not patch the Cargo cache.
+pub(super) fn ensure_kit_grammars() {
+    use gpui_kit::component::highlighter::{GrammarConfig, LanguageRegistry};
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(|| {
+        let registry = LanguageRegistry::singleton();
+        // C++'s upstream query only defines the language-specific additions;
+        // ordinary C-compatible keywords, numbers and comments use C's base.
+        if let (Some(c), Some(mut cpp)) = (registry.language("c"), registry.language("cpp")) {
+            cpp.highlights = format!("{}\n{}", c.highlights, cpp.highlights).into();
+            registry.register("cpp", &cpp);
+        }
+        registry.register("csharp", &GrammarConfig::new(
+            "csharp", tree_sitter_c_sharp::LANGUAGE.into(), vec![],
+            tree_sitter_c_sharp::HIGHLIGHTS_QUERY, "", "",
+        ));
+        registry.register("dart", &GrammarConfig::new(
+            "dart", tree_sitter_dart::LANGUAGE.into(), vec![],
+            tree_sitter_dart::HIGHLIGHTS_QUERY, "", tree_sitter_dart::LOCALS_QUERY,
+        ));
+    });
+}
+
+#[cfg(feature = "kit-interaction-smoke")]
+pub(super) fn verify_kit_grammar_styles() -> Result<(), String> {
+    use gpui_kit::component::{highlighter::SyntaxHighlighter, input::Rope};
+    ensure_kit_grammars();
+    let theme = crate::native_ui_theme::classic_editor_highlight_theme("GitHub Dark")
+        .map_err(|error| error.to_string())?;
+    let samples = [
+        ("bash", "# comment\necho \"hello\""),
+        ("c", "int main(void) { return 42; }"),
+        ("cpp", "int main() { return 42; }"),
+        ("csharp", "class Example { string Name = \"hello\"; } // comment"),
+        ("css", "body { color: red; } /* comment */"),
+        ("dart", "void main() { print('hello'); } // comment"),
+        ("go", "package main\nfunc main() { println(\"hello\") }"),
+        ("html", "<div class=\"test\">Hello</div>"),
+        ("java", "class Example { int value = 42; }"),
+        ("javascript", "const text = \"hello\"; // comment"),
+        ("json", "{\"name\": \"hello\", \"number\": 42}"),
+        ("markdown", "# Heading\n\n**bold** and `code`"),
+        ("php", "<?php function example() { return \"hello\"; }"),
+        ("python", "def example():\n    return 'hello'"),
+        ("rust", "fn example() { let text = \"hello\"; }"),
+        ("sql", "SELECT name FROM example WHERE value = 42;"),
+        ("toml", "[section]\nname = \"hello\"\nvalue = 42"),
+        ("tsx", "const App = () => <div>Hello</div>;"),
+        ("typescript", "const text: string = \"hello\";"),
+        ("yaml", "name: \"hello\"\nvalue: 42"),
+    ];
+    let mut failures = Vec::new();
+    for (name, sample) in samples {
+        let text = Rope::from(sample);
+        let mut highlighter = SyntaxHighlighter::new(name);
+        let passed = highlighter.language().as_ref() == name
+            && highlighter.update(None, &text, None) && highlighter.tree().is_some()
+            && highlighter.styles(&(0..sample.len()), &theme).iter().any(|(range, style)|
+                !range.is_empty() && style.color.is_some() && style.color != theme.style.editor_foreground);
+        if passed { println!("EDITOR_GRAMMAR_PASS {name}"); }
+        else { failures.push(name); println!("EDITOR_GRAMMAR_FAIL {name}"); }
+    }
+    if failures.is_empty() { Ok(()) } else { Err(format!("Grammar/style failures: {failures:?}")) }
+}
+
+fn kit_language(path: Option<&Path>) -> Option<&'static str> {
+    let extension = path?.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "rs" => "rust", "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "ts" | "mts" | "cts" => "typescript", "tsx" => "tsx",
+        "php" => "php", "dart" => "dart",
+        "py" => "python", "json" => "json", "toml" => "toml", "yml" | "yaml" => "yaml",
+        "md" | "markdown" => "markdown", "html" | "htm" => "html", "css" => "css",
+        "c" | "h" => "c", "cpp" | "hpp" | "cc" => "cpp", "cs" => "csharp",
+        "go" => "go", "java" => "java", "sh" | "bash" => "bash", "sql" => "sql",
+        _ => return None,
+    })
+}
+
 pub struct NativeEditor {
+    kit_editor_enabled: bool,
+    kit_editor: Option<KitFileEditor>,
     find: EditorFindUi,
     tabs: EditorTabs,
     syntax: SyntaxHighlightCache,
@@ -238,6 +367,9 @@ impl NativeEditor {
         // A long-file editor must reveal that actual position on first paint.
         list_scroll.scroll_to_item(initial_line, ScrollStrategy::Center);
         Self {
+            // Native Kit is the default for supported text; explicit 0 is the emergency rollback.
+            kit_editor_enabled: std::env::var("ALERA_GPUI_KIT_EDITOR").as_deref() != Ok("0"),
+            kit_editor: None,
             find: EditorFindUi::new(cx),
             tabs,
             syntax: SyntaxHighlightCache::default(),
@@ -267,9 +399,280 @@ impl NativeEditor {
         }
     }
 
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_scroll_to_row(&mut self, row: usize, cx: &mut Context<Self>) {
+        if let Some(kit) = self.kit_editor.as_ref() {
+            kit.state.update(cx, |state, cx| {
+                let height = state.line_height().unwrap_or(px(EDITOR_LINE_HEIGHT));
+                state.set_scroll_offset(point(px(0.), height * -(row as f32)), cx);
+            });
+        } else {
+            self.list_scroll.scroll_to_item(row, ScrollStrategy::Top);
+        }
+        cx.notify();
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_visible_rows(&self, cx: &App) -> Option<Range<usize>> {
+        if let Some(kit) = self.kit_editor.as_ref() {
+            return kit.state.read(cx).visible_row_range();
+        }
+        Some(*self.line_geometry.keys().next()?..self.line_geometry.keys().next_back()?.saturating_add(1))
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_legacy_syntax_rows(&self) -> usize {
+        self.syntax.snapshot().line_count()
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_kit_state(&self) -> Option<Entity<KitEditorState>> {
+        self.kit_editor.as_ref().filter(|kit| self.active_tab_instance() == Some(kit.instance)
+            && kit.epoch == self.input_mount_epoch).map(|kit| kit.state.clone())
+    }
+
+    fn kit_composing(&self) -> bool {
+        self.kit_editor.as_ref().is_some_and(|kit| kit.composing
+            && self.active_tab_instance() == Some(kit.instance) && kit.epoch == self.input_mount_epoch)
+    }
+
+    /// Observe may not have delivered the provisional input notification yet.
+    /// Never save or detach a document while the live widget differs from
+    /// the committed mirror; this also covers queued committed events.
+    fn kit_has_pending_input(&self, cx: &App) -> bool {
+        self.kit_composing() || self.kit_editor.as_ref().is_some_and(|kit| {
+            self.active_tab_instance() == Some(kit.instance) && kit.epoch == self.input_mount_epoch
+                && !kit_buffer_matches(kit.state.read(cx), &kit.widget_committed)
+        })
+    }
+
+    fn kit_current(&self, state: &Entity<KitEditorState>) -> bool {
+        self.kit_editor.as_ref().is_some_and(|kit| kit.state.entity_id() == state.entity_id()
+            && self.active_tab_instance() == Some(kit.instance) && kit.epoch == self.input_mount_epoch)
+    }
+
+    fn publish_kit_editor(&mut self, state: Entity<KitEditorState>, blurred: bool,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        if !self.kit_current(&state) { return; }
+        let marked = state.update(cx, |input, cx| {
+            EntityInputHandler::marked_text_range(input, window, cx).is_some()
+        });
+        // Stale notifications cannot overwrite an external reload, find or Undo.
+        if !self.kit_editor.as_ref().is_some_and(|kit| kit.committed == self.doc().content()
+            && kit.selection == self.doc().selection() && kit.reversed == self.doc().selection_reversed())
+        { cx.notify(); return; }
+        if marked {
+            if blurred {
+                let _ = crate::win_ime::cancel_focused_composition();
+                self.reset_kit_to_document(&state, window, cx);
+            } else if let Some(kit) = self.kit_editor.as_mut() {
+                if !kit.composing { kit.composing = true; cx.notify(); }
+            }
+            return;
+        }
+        let Some(kit) = self.kit_editor.as_ref() else { return; };
+        let eol = kit.eol;
+        let (same_text, widget_selection, reversed) = {
+            let input = state.read(cx);
+            (kit_buffer_matches(input, &kit.widget_committed), input.selected_range(), input.is_selection_reversed())
+        };
+        if same_text {
+            if !kit.composing && kit.widget_selection == widget_selection && kit.reversed == reversed {
+                return;
+            }
+            let Some(selection) = eol.from_widget_range(&kit.widget_committed, widget_selection.clone()) else {
+                self.reset_kit_to_document(&state, window, cx);
+                return;
+            };
+            if self.doc_mut().apply_editor_selection(selection.clone(), reversed).is_err() {
+                self.reset_kit_to_document(&state, window, cx);
+                return;
+            }
+            if let Some(kit) = self.kit_editor.as_mut() {
+                kit.selection = selection;
+                kit.widget_selection = widget_selection;
+                kit.reversed = reversed;
+                kit.composing = false;
+            }
+            cx.notify();
+            return;
+        }
+        let widget = state.read(cx).text().to_string();
+        let (Some(raw), Some(selection)) = (eol.from_widget(&widget),
+            eol.from_widget_range(&widget, widget_selection.clone())) else {
+            self.status = "Edit rejected: invalid Kit text or selection".into();
+            self.reset_kit_to_document(&state, window, cx);
+            return;
+        };
+        let text = raw.into_owned();
+        match self.doc_mut().apply_editor_snapshot(&text, selection.clone(), reversed) {
+            Ok(changed) => {
+                if let Some(kit) = self.kit_editor.as_mut() {
+                    kit.line_count = widget.bytes().filter(|byte| *byte == b'\n').count() + 1;
+                    kit.committed = text; kit.widget_committed = widget;
+                    kit.widget_selection = widget_selection;
+                    kit.selection = selection; kit.reversed = reversed;
+                    kit.composing = false;
+                }
+                if changed {
+                    self.last_edit = Instant::now();
+                    if let Err(error) = self.tabs.persist_draft() {
+                        self.status = format!("Local recovery save failed: {error}");
+                    }
+                }
+            }
+            Err(error) => {
+                self.status = format!("Edit rejected: {error}");
+                self.reset_kit_to_document(&state, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Undo/Redo and find actions must synchronize before the next native
+    /// input, not wait for the next frame (which can be delayed or hidden).
+    fn sync_kit_after_document_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.kit_editor.as_ref().filter(|kit| self.active_tab_instance() == Some(kit.instance)
+            && kit.epoch == self.input_mount_epoch).map(|kit| kit.state.clone());
+        if let Some(state) = state { self.reset_kit_to_document(&state, window, cx); }
+    }
+
+    fn reset_kit_to_document(&mut self, state: &Entity<KitEditorState>,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        let text = self.doc().content().to_owned();
+        let selection = self.doc().selection();
+        let reversed = self.doc().selection_reversed();
+        let Some(eol) = self.doc().kit_line_ending() else {
+            self.kit_editor = None;
+            cx.notify();
+            return;
+        };
+        // Keep CRLF preference if this tab temporarily has no line endings.
+        let eol = if !text.contains(['\r', '\n']) {
+            self.kit_editor.as_ref().map(|kit| kit.eol).unwrap_or(eol)
+        } else { eol };
+        let widget = eol.to_widget(&text).into_owned();
+        let Some(widget_selection) = eol.to_widget_range(&text, selection.clone()) else { return; };
+        state.update(cx, |input, cx| {
+            if !kit_buffer_matches(input, &widget) || EntityInputHandler::marked_text_range(input, window, cx).is_some() {
+                input.set_value(widget.clone(), window, cx);
+            }
+            // Search/navigation and Undo may target text hidden by a
+            // native fold. Open only the covering folds before setting the
+            // exact UTF-8 selection, otherwise Kit clips it to a fold edge.
+            use gpui_kit::component::input::RopeExt;
+            let start = input.text().offset_to_position(widget_selection.start);
+            let end = input.text().offset_to_position(widget_selection.end);
+            input.unfold_at(start, cx);
+            input.unfold_at(end, cx);
+            input.set_selected_range_with_direction(widget_selection.clone(), reversed, cx);
+        });
+        if let Some(kit) = self.kit_editor.as_mut() {
+            kit.line_count = widget.bytes().filter(|byte| *byte == b'\n').count() + 1;
+            kit.widget_selection = widget_selection;
+            kit.committed = text; kit.widget_committed = widget; kit.eol = eol;
+            kit.selection = selection; kit.reversed = reversed;
+            kit.composing = false;
+        }
+        cx.notify();
+    }
+
+    fn prepare_kit_editor(&mut self, window: &mut Window, cx: &mut Context<Self>)
+        -> Option<Entity<KitEditorState>>
+    {
+        use gpui_kit::component::input::InputEvent;
+        let instance = self.active_tab_instance()?;
+        if !self.kit_editor_enabled {
+            self.kit_editor = None;
+            return None;
+        }
+        // On normal repaint nothing about the document changed. Do not
+        // clone its bytes, scan for line endings, or rebuild the projection.
+        if let Some(kit) = self.kit_editor.as_ref().filter(|kit| {
+            kit.instance == instance && kit.epoch == self.input_mount_epoch
+                && kit.committed == self.doc().content()
+                && kit.selection == self.doc().selection()
+                && kit.reversed == self.doc().selection_reversed()
+        }) {
+            return Some(kit.state.clone());
+        }
+        let Some(eol) = self.doc().kit_line_ending() else {
+            // Preserve mixed EOL and lone CR files on the byte-exact legacy surface.
+            self.kit_editor = None;
+            return None;
+        };
+        let text = self.doc().content().to_owned();
+        let selection = self.doc().selection();
+        let reversed = self.doc().selection_reversed();
+        let eol = if !text.contains(['\r', '\n']) {
+            self.kit_editor.as_ref().filter(|kit| kit.instance == instance)
+                .map(|kit| kit.eol).unwrap_or(eol)
+        } else { eol };
+        if self.kit_editor.as_ref().is_none_or(|kit| kit.instance != instance || kit.epoch != self.input_mount_epoch) {
+            // Carry focus when a tab remounts, but do not steal it from
+            // another pane or the Find bar. The retired handle is retained
+            // until the deferred focus transfer has been validated.
+            let retired_focus = self.kit_editor.as_ref().map(|kit| kit.state.read(cx).focus_handle(cx));
+            self.kit_editor = None;
+            ensure_kit_grammars();
+            let language = kit_language(self.doc().path());
+            let widget = eol.to_widget(&text).into_owned();
+            let widget_selection = eol.to_widget_range(&text, selection.clone())?;
+            let initial = widget.clone();
+            let state = cx.new(|cx| {
+                let input = KitEditorState::new(window, cx).line_number(true).soft_wrap(false)
+                    .tab_size(gpui_kit::component::input::TabSize { tab_size: self.tab_size, hard_tabs: false })
+                    .default_value(initial);
+                if let Some(language) = language { input.language(language) } else { input }
+            });
+            if !kit_buffer_matches(state.read(cx), &widget) {
+                return None;
+            }
+            state.update(cx, |input, cx| input.set_selected_range_with_direction(widget_selection.clone(), reversed, cx));
+            let subscriptions = vec![
+                cx.observe_in(&state, window, |this, state, window, cx| {
+                    this.publish_kit_editor(state, false, window, cx);
+                }),
+                cx.subscribe_in(&state, window, |this, state, event: &InputEvent, window, cx| {
+                    match event {
+                        InputEvent::Change => this.publish_kit_editor(state.clone(), false, window, cx),
+                        InputEvent::Blur => this.publish_kit_editor(state.clone(), true, window, cx),
+                        _ => {}
+                    }
+                }),
+            ];
+            self.kit_editor = Some(KitFileEditor {
+                state: state.clone(), instance, epoch: self.input_mount_epoch, committed: text,
+                line_count: widget.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                widget_committed: widget, eol, widget_selection, selection, reversed, composing: false, _subscriptions: subscriptions,
+            });
+            let target = state.clone();
+            cx.defer_in(window, move |this, window, cx| {
+                if this.kit_current(&target) && (this.focus.is_focused(window)
+                    || retired_focus.as_ref().is_some_and(|focus| focus.is_focused(window))) {
+                    window.focus(&target.read(cx).focus_handle(cx), cx);
+                }
+            });
+            return Some(state);
+        }
+        let kit = self.kit_editor.as_ref()?;
+        let state = kit.state.clone();
+        if kit.committed != text || kit.selection != selection || kit.reversed != reversed || kit.eol != eol {
+            if kit.composing { let _ = crate::win_ime::cancel_focused_composition(); }
+            self.reset_kit_to_document(&state, window, cx);
+        }
+        Some(state)
+    }
+
     pub fn set_tab_size(&mut self, tab_size: u64, cx: &mut Context<Self>) {
-        if (1..=16).contains(&tab_size) {
+        if (1..=16).contains(&tab_size) && self.tab_size != tab_size as usize {
             self.tab_size = tab_size as usize;
+            if let Some(kit) = self.kit_editor.as_ref() {
+                kit.state.update(cx, |input, cx| input.set_tab_size(
+                    gpui_kit::component::input::TabSize { tab_size: tab_size as usize, hard_tabs: false }, cx));
+            }
             cx.notify();
         }
     }
@@ -277,9 +680,11 @@ impl NativeEditor {
     /// Classic's Host-owned syntax theme applies to live and transferred
     /// editors without modifying the document, dirty state, or Undo history.
     pub fn set_syntax_theme(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.syntax.set_theme_name(name) {
-            cx.notify();
+        let changed = self.syntax.set_theme_name(name);
+        if self.kit_editor_enabled && !crate::native_ui_theme::apply_classic_editor_theme(name, cx) {
+            self.status = "Kit syntax palette could not be loaded".into();
         }
+        if changed { cx.notify(); }
     }
 
     /// Leave untitled drafts in recovery. Autosave only an idle file-backed
@@ -312,17 +717,18 @@ impl NativeEditor {
         self.workspace_save_as_guard = Some(guard);
     }
 
-    pub fn can_receive_tab(&self) -> bool {
-        !self.picking_save_as && self.tabs.document().is_none_or(|document| document.marked().is_none())
+    pub fn can_receive_tab(&self, cx: &App) -> bool {
+        !self.picking_save_as && !self.kit_has_pending_input(cx) && self.tabs.document().is_none_or(|document| document.marked().is_none())
     }
 
-    pub fn can_transfer_tab(&self, instance: u64) -> bool {
-        self.can_receive_tab() && self.tabs.can_take_for_pane(instance)
+    pub fn can_transfer_tab(&self, instance: u64, cx: &App) -> bool {
+        self.can_receive_tab(cx) && self.tabs.can_take_for_pane(instance)
     }
 
     /// The platform destroyed the original IME owner. Cancel only its
     /// uncommitted preedit, never Undo a committed document change.
     pub fn cancel_preedit_after_window_loss(&mut self, cx: &mut Context<Self>) {
+        self.kit_editor = None;
         self.input_mount_epoch = self.input_mount_epoch.wrapping_add(1);
         if self.tabs.document().is_some_and(|document| document.marked().is_some()) {
             self.doc_mut().undo();
@@ -373,6 +779,9 @@ impl NativeEditor {
         confirmed_content: Option<&str>,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
+        if self.kit_has_pending_input(cx) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before reload"));
+        }
         self.tabs
             .reload_file_instance(instance, expected_path, confirmed_content)?;
         self.line_geometry.clear();
@@ -409,6 +818,9 @@ impl NativeEditor {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> io::Result<OpenEffect> {
+        if self.kit_has_pending_input(cx) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before opening another file"));
+        }
         let effect = self.tabs.open_file(root, path)?;
         self.workspace_root = root.to_path_buf();
         if !matches!(effect, OpenEffect::AlreadyOpen) {
@@ -436,6 +848,9 @@ impl NativeEditor {
         column: usize,
         cx: &mut Context<Self>,
     ) -> io::Result<()> {
+        if self.kit_has_pending_input(cx) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before navigating"));
+        }
         if self.doc().path() != Some(path) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -451,7 +866,19 @@ impl NativeEditor {
         Ok(())
     }
 
+    pub fn navigate_to_content_hit_in_window(
+        &mut self, path: &Path, line: usize, column: usize,
+        window: &mut Window, cx: &mut Context<Self>,
+    ) -> io::Result<()> {
+        self.navigate_to_content_hit(path, line, column, cx)?;
+        self.sync_kit_after_document_action(window, cx);
+        Ok(())
+    }
+
     pub fn open_scratch(&mut self, root: &Path, cx: &mut Context<Self>) -> io::Result<OpenEffect> {
+        if self.kit_has_pending_input(cx) {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish editor composition before opening another tab"));
+        }
         let effect = self.tabs.open_scratch(root)?;
         self.workspace_root = root.to_path_buf();
         self.line_geometry.clear();
@@ -482,6 +909,11 @@ impl NativeEditor {
     }
 
     pub fn activate_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.kit_has_pending_input(cx) {
+            self.status = "Finish editor composition before switching tabs".into();
+            cx.notify();
+            return;
+        }
         if self.tabs.activate(index) {
             self.line_geometry.clear();
             self.mouse_selecting = false;
@@ -518,7 +950,7 @@ impl NativeEditor {
             return false;
         };
         self.activate_tab(index, cx);
-        true
+        self.active_tab_instance() == Some(instance)
     }
 
     /// Align native keyboard traversal with the restored workbench strip.
@@ -547,6 +979,7 @@ impl NativeEditor {
         instance: u64,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.kit_has_pending_input(cx) { return false; }
         let effect = self.tabs.close_tab_confirmed_discard(instance);
         let closed = effect.closed();
         self.apply_tab_close_effect(effect, cx);
@@ -592,7 +1025,7 @@ impl NativeEditor {
     }
 
     fn next_editor_tab(&mut self, _: &NextEditorTab, _: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.activate_next() {
+        if !self.kit_has_pending_input(cx) && self.tabs.activate_next() {
             self.on_tab_navigation(cx);
         }
     }
@@ -603,7 +1036,7 @@ impl NativeEditor {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs.activate_previous() {
+        if !self.kit_has_pending_input(cx) && self.tabs.activate_previous() {
             self.on_tab_navigation(cx);
         }
     }
@@ -617,6 +1050,7 @@ impl NativeEditor {
     }
 
     fn close_other_clean_tabs(&mut self, cx: &mut Context<Self>) {
+        if self.kit_has_pending_input(cx) { return; }
         if let Some(keep) = self.tabs.active_index() {
             let outcome = self.tabs.close_clean_others(keep);
             self.status = format!(
@@ -630,6 +1064,7 @@ impl NativeEditor {
     }
 
     fn close_clean_tabs_to_right(&mut self, cx: &mut Context<Self>) {
+        if self.kit_has_pending_input(cx) { return; }
         if let Some(keep) = self.tabs.active_index() {
             let outcome = self.tabs.close_clean_to_right(keep);
             self.status = format!(
@@ -670,6 +1105,7 @@ impl NativeEditor {
                             match action {
                                 0 => editor.close_editor_tab(index, false, cx),
                                 1 | 2 => {
+                                    if editor.kit_has_pending_input(cx) { return; }
                                     if editor.single_window_tab {
                                         editor.status = "Use Move to Main Window before closing this editor".into();
                                         cx.notify();
@@ -709,7 +1145,7 @@ impl NativeEditor {
         instance: u64,
         cx: &mut Context<Self>,
     ) -> Option<DetachedEditorTab> {
-        if !self.can_transfer_tab(instance) {
+        if !self.can_transfer_tab(instance, cx) {
             return None;
         }
         let detached = self.tabs.take_for_pane(instance)?;
@@ -731,7 +1167,7 @@ impl NativeEditor {
         detached: DetachedEditorTab,
         cx: &mut Context<Self>,
     ) -> Result<(), DetachedEditorTab> {
-        if !self.can_receive_tab() {
+        if !self.can_receive_tab(cx) {
             return Err(detached);
         }
         self.tabs.insert_from_pane(detached)?;
@@ -745,6 +1181,7 @@ impl NativeEditor {
     }
 
     pub fn close_editor_tab(&mut self, index: usize, discard: bool, cx: &mut Context<Self>) {
+        if self.kit_has_pending_input(cx) { self.status = "Finish IME composition before closing the editor".into(); cx.notify(); return; }
         if self.single_window_tab {
             self.status = "Use Move to Main Window before closing this editor".into();
             cx.notify();
@@ -773,7 +1210,9 @@ impl NativeEditor {
     pub fn close_editor(
         &mut self,
         discard: bool,
+        cx: &App,
     ) -> alera_gpui_desktop::editor_session::CloseEffect {
+        if self.kit_has_pending_input(cx) { return alera_gpui_desktop::editor_session::CloseEffect::RefusedUnsaved; }
         let effect = self.tabs.close_active(discard);
         if effect.closed() {
             self.line_geometry.clear();
@@ -782,7 +1221,8 @@ impl NativeEditor {
         effect
     }
 
-    pub fn switch_allowed(&self) -> Result<(), &'static str> {
+    pub fn switch_allowed(&self, cx: &App) -> Result<(), &'static str> {
+        if self.kit_has_pending_input(cx) { return Err("Finish IME composition before switching workspace"); }
         self.tabs.can_switch_workspace()
     }
 
@@ -796,10 +1236,10 @@ impl NativeEditor {
             .expect("native editor is installed")
     }
 
-    pub fn has_unsaved_changes(&self) -> bool {
+    pub fn has_unsaved_changes(&self, cx: &App) -> bool {
         // Inactive tabs may contain unsaved edits even if the current tab
         // is clean. Explorer mutations must not overlook their buffers.
-        self.tabs.can_switch_workspace().is_err()
+        self.kit_has_pending_input(cx) || self.tabs.can_switch_workspace().is_err()
     }
 
     /// GPUI's native uniform list uses absolute source line indices and only
@@ -932,6 +1372,7 @@ impl NativeEditor {
     }
 
     pub fn save(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.kit_has_pending_input(cx) { self.status = "Finish IME composition before saving".into(); cx.notify(); return false; }
         let commit = self.tabs.save();
         let wrote = commit.wrote_file();
         self.status = commit.status();
@@ -940,6 +1381,7 @@ impl NativeEditor {
     }
 
     pub fn save_all(&mut self, cx: &mut Context<Self>) -> SaveAllReport {
+        if self.kit_has_pending_input(cx) { let report = SaveAllReport { composing: 1, ..Default::default() }; self.status = report.status(); cx.notify(); return report; }
         let report = self.tabs.save_all();
         self.status = report.status();
         cx.notify();
@@ -949,6 +1391,7 @@ impl NativeEditor {
     /// A bulk save can only finish an untitled file after the user chooses
     /// its destination. Activate one such tab and use the guarded picker.
     pub fn prompt_first_dirty_untitled_save_as(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.kit_has_pending_input(cx) { return false; }
         let Some(index) = self.tabs.first_dirty_untitled_index() else {
             return false;
         };
@@ -961,6 +1404,7 @@ impl NativeEditor {
     /// The response is scoped to the original editor tab; switching tabs,
     /// closing/reopening or reordering while the dialog is open cancels it.
     pub fn prompt_save_as(&mut self, cx: &mut Context<Self>) {
+        if self.kit_has_pending_input(cx) { self.status = "Finish IME composition before Save As".into(); cx.notify(); return; }
         if self.picking_save_as {
             self.status = "A Save As dialog is already open".into();
             cx.notify();
@@ -1101,13 +1545,15 @@ impl NativeEditor {
         self.doc_mut().move_document_end(true);
         self.navigated(cx);
     }
-    fn undo_edit(&mut self, _: &UndoEdit, _: &mut Window, cx: &mut Context<Self>) {
-        if self.doc_mut().undo() {
+    fn undo_edit(&mut self, _: &UndoEdit, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.kit_has_pending_input(cx) && self.doc_mut().undo() {
+            self.sync_kit_after_document_action(window, cx);
             self.edit_result(Ok(()), cx);
         }
     }
-    fn redo_edit(&mut self, _: &RedoEdit, _: &mut Window, cx: &mut Context<Self>) {
-        if self.doc_mut().redo() {
+    fn redo_edit(&mut self, _: &RedoEdit, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.kit_has_pending_input(cx) && self.doc_mut().redo() {
+            self.sync_kit_after_document_action(window, cx);
             self.edit_result(Ok(()), cx);
         }
     }
@@ -1194,8 +1640,9 @@ impl NativeEditor {
 }
 
 impl Focusable for NativeEditor {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.kit_editor.as_ref().filter(|kit| self.active_tab_instance() == Some(kit.instance) && kit.epoch == self.input_mount_epoch)
+            .map(|kit| kit.state.read(cx).focus_handle(cx)).unwrap_or_else(|| self.focus.clone())
     }
 }
 
@@ -1710,6 +2157,7 @@ impl Render for NativeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let syntax_palette = palette_for_name(self.syntax.theme_name());
         if self.tabs.is_empty() {
+            self.kit_editor = None;
             return div()
                 .size_full()
                 .bg(rgb(syntax_palette.background))
@@ -1729,18 +2177,25 @@ impl Render for NativeEditor {
                 )
                 .into_any_element();
         }
+        let kit_editor = self.prepare_kit_editor(window, cx);
         let show_local_tab_strip = self.show_local_tab_strip;
         self.line_geometry.clear();
-        if let (Some(tab), Some(document)) = (self.active_tab_instance(), self.tabs.document()) {
-            self.syntax
-                .refresh(tab, document.content(), document.path(), None);
-        }
-        let line_offsets = Arc::new(EditorLineIndex::new(self.doc().content()));
-        let line_count = line_offsets.line_count();
+        // The Kit owns parsing and its display map. Build the old Syntect
+        // snapshot and per-line index only for the actual legacy surface.
+        let (legacy_offsets, line_count, language) = if let Some(kit) = self.kit_editor.as_ref().filter(|_| kit_editor.is_some()) {
+            (None, kit.line_count, kit_language(self.doc().path()).unwrap_or("Plain Text").to_owned())
+        } else {
+            if let (Some(tab), Some(document)) = (self.active_tab_instance(), self.tabs.document()) {
+                self.syntax.refresh(tab, document.content(), document.path(), None);
+            }
+            let offsets = Arc::new(EditorLineIndex::new(self.doc().content()));
+            let count = offsets.line_count();
+            (Some(offsets), count, self.syntax.snapshot().language().unwrap_or("Plain Text").to_owned())
+        };
         let (line_index, column_index) = self.doc().line_column();
         let (undo_count, redo_count) = self.doc().history_depth();
         let dirty = self.doc().is_dirty();
-        let composing = self.doc().marked().is_some();
+        let composing = self.doc().marked().is_some() || self.kit_composing();
         let recovery =
             if self.tabs.has_draft_store() && !self.status.contains(RECOVERY_PLAINTEXT_NOTICE) {
                 format!(" · {RECOVERY_PLAINTEXT_NOTICE}")
@@ -1760,7 +2215,7 @@ impl Render for NativeEditor {
             line_index + 1,
             line_count,
             column_index + 1,
-            self.syntax.snapshot().language().unwrap_or("Plain Text"),
+            language,
             undo_count,
             redo_count,
             if dirty { "Modified" } else { "Saved" },
@@ -1961,7 +2416,7 @@ impl Render for NativeEditor {
                     .child(
                         native_components::compact_action("editor-tab-previous", "◀ Tab", tab_count > 1).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.tabs.activate_previous() {
+                                if !this.kit_has_pending_input(cx) && this.tabs.activate_previous() {
                                     this.on_tab_navigation(cx);
                                 }
                             })),
@@ -1969,7 +2424,7 @@ impl Render for NativeEditor {
                     .child(
                         native_components::compact_action("editor-tab-next", "Tab ▶", tab_count > 1).tab_stop(false)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.tabs.activate_next() {
+                                if !this.kit_has_pending_input(cx) && this.tabs.activate_next() {
                                     this.on_tab_navigation(cx);
                                 }
                             })),
@@ -2084,25 +2539,31 @@ impl Render for NativeEditor {
                                 native_components::compact_action("editor-undo-click", "↶ Undo", undo_count > 0 && !composing)
                                     .tab_stop(false)
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        if this.doc().marked().is_none() && this.doc_mut().undo() {
-                                            this.edit_result(Ok(()), cx);
+                                        if this.doc().marked().is_none() {
+                                            this.undo_edit(&UndoEdit, window, cx);
                                         }
-                                        window.focus(&this.focus, cx);
+                                        window.focus(&this.focus_handle(cx), cx);
                                     })),
                             )
                             .child(
                                 native_components::compact_action("editor-redo-click", "↷ Redo", redo_count > 0 && !composing)
                                     .tab_stop(false)
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        if this.doc().marked().is_none() && this.doc_mut().redo() {
-                                            this.edit_result(Ok(()), cx);
+                                        if this.doc().marked().is_none() {
+                                            this.redo_edit(&RedoEdit, window, cx);
                                         }
-                                        window.focus(&this.focus, cx);
+                                        window.focus(&this.focus_handle(cx), cx);
                                     })),
                             ),
                     ),
             )
-            .child(
+            .child(if let Some(state) = kit_editor {
+                div().id("kit-file-editor").key_context("AleraKitEditor").track_focus(&self.focus)
+                    .flex_1().min_h_0().min_w_0().overflow_hidden().font_family("JetBrains Mono").text_sm()
+                    .child(gpui_kit::component::input::Editor::new(&state)
+                        .h(relative(1.)).appearance(false).bordered(false)).into_any_element()
+            } else {
+                let line_offsets = legacy_offsets.expect("legacy surface requires its line index");
                 div()
                     .key_context("AleraGpuiEditor")
                     .track_focus(&self.focus)
@@ -2145,8 +2606,8 @@ impl Render for NativeEditor {
                         .px_3()
                         .py_2()
                         .track_scroll(&self.list_scroll),
-                    ),
-            )
+                    ).into_any_element()
+            })
             .into_any_element()
     }
 }

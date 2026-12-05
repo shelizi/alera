@@ -202,8 +202,9 @@ use alera_gpui_desktop::workspace_sidebar_order::{
 };
 use alera_gpui_desktop::workspace_tree::WorkspaceTree;
 use alera_gpui_desktop::worktree_content_search::{
-    search_worktree_contents, worktree_hit_requires_switch, WorktreeContentMatch,
-    WorktreeContentScope,
+use alera_gpui_desktop::project_search::{ContentSearchOptions, SearchPathFilters};
+    search_worktree_contents, search_worktree_contents_with_filters, worktree_hit_requires_switch, WorktreeContentMatch,
+    WorktreeContentScope, content_file_key, content_display_rows, content_directory_keys, ContentFileKey, ContentDirectoryKey, ContentDisplayRow, GROUPED_CONTENT_ROW_HEIGHT,
 };
 use alera_gpui_desktop::worktree_manager::{
     matching_branch_worktree, WorktreeEntry, WorktreeManager, WorktreeReadSnapshot,
@@ -1077,9 +1078,20 @@ struct Workbench {
     file_index_request: u64,
     content_query: Option<Entity<QuickOpenInput>>,
     workspace_replace: Option<native_workspace_replace_ui::NativeWorkspaceReplace>,
+    content_include_input: Entity<QuickOpenInput>,
+    content_exclude_input: Entity<QuickOpenInput>,
+    content_search_subscriptions: Vec<gpui::Subscription>,
+    content_input_snapshot: (String, String, String),
+    content_search_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    content_details_visible: bool,
+    content_include_ignored: bool,
     workspace_replace_ticket: u64,
     content_search_scope: WorktreeContentScope,
     content_worktrees_searched: usize,
+    content_search_options: ContentSearchOptions,
+    content_collapsed_files: std::collections::HashSet<ContentFileKey>,
+    content_collapsed_dirs: std::collections::HashSet<ContentDirectoryKey>,
+    content_view_as_tree: bool,
     content_worktrees_skipped: usize,
     content_loading: bool,
     content_matches: Arc<Vec<WorktreeContentMatch>>,
@@ -1599,48 +1611,103 @@ impl Workbench {
     fn click_explorer_file(
         &mut self,
         path: &Path,
-        permanent: bool,
+        _permanent: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.active_git_compare_tab = None;
-        self.active_branch_range_tab = None;
         self.explorer_context_menu = None;
-        self.git_original_active = false;
         self.explorer_selection = Some(path.to_path_buf());
         self.explorer_delete_confirmed = false;
         self.explorer_delete_pending = None;
         if self.focus_detached_editor_path(path, None, cx).is_some() {
+        // Classic's ordinary file activation is editable. Keep existing dirty
+        // buffers and pane ownership; never create a read-only duplicate.
             self.explorer_preview_active = false;
             return;
         }
-        if permanent {
-            if self.model.open_path(path) {
-                self.explorer_preview_active = false;
-                self.open_editor(cx);
-                if let Some(editor) = self.focused_editor() {
-                    window.focus(&editor.read(cx).focus_handle(cx), cx);
-                }
-                self.persist_session();
-            }
-        } else if let Some((pane, instance)) = self.editor_instance_for_path(path, cx) {
-            // A file already owned by a live editor buffer is reused, never
-            // shadowed by a second read-only preview chip for the same path.
-            self.focus_editor_instance(pane, instance, cx);
+        if let Some((pane, instance)) = self.editor_instance_for_path(path, cx) {
+            if !self.focus_editor_instance(pane, instance, cx) { return; }
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
-            self.model
-                .set_status("Focused existing editor buffer; no duplicate opened");
-        } else if self.model.preview_path(path) {
-            self.release_primary_center_overlays(PaneSlot::Primary);
-            self.explorer_preview_active = true;
-            self.center_view = CenterView::Editor;
-            window.focus(&self.explorer_keyboard_focus, cx);
+            if let Some(editor) = self.focused_editor() {
+                window.focus(&editor.read(cx).focus_handle(cx), cx);
+            }
+            cx.notify();
+            return;
+        }
+        if self.model.open_path(path) {
+            self.explorer_preview_active = false;
+            self.open_editor(cx);
+            if let Some(editor) = self.focused_editor() {
+                window.focus(&editor.read(cx).focus_handle(cx), cx);
+            }
+            self.persist_session();
+        } else if let Some(reason) = self.model.external_open_reason(path) {
+            self.offer_default_application(path.to_path_buf(), reason, window, cx);
         }
         cx.notify();
     }
 
     fn refresh_project_tree(&mut self, cx: &mut Context<Self>) {
+    /// The unsupported-file action captures an exact workspace file; no
+    /// automatic external process launch and no unsupported editor tab.
+    fn offer_default_application(
+        &mut self,
+        path: PathBuf,
+        reason: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.entity().downgrade();
+        let generation = self.workspace_generation;
+        let locale = self.settings_menu_locale;
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let path = path.clone();
+            dialog
+                .title(tr(locale, "Open with Default Application"))
+                .width(px(440.))
+                .confirm()
+                .ok_text(tr(locale, "Open with Default Application"))
+                .description(div().min_w_0().flex().flex_col().gap_2()
+                    .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(name.clone()))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(reason.clone())))
+                .on_ok(move |_, _, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        if view.workspace_generation == generation {
+                            view.open_default_workspace_file(&path, cx);
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
+    fn open_default_workspace_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let root = self.model.root().to_path_buf();
+        let Some(relative) = path.strip_prefix(&root).ok().map(Path::to_path_buf) else {
+            self.model.set_status("Select an existing file to open externally");
+            cx.notify();
+            return;
+        };
+        let generation = self.workspace_generation;
+        cx.spawn(async move |view, cx| {
+            let result = cx.background_spawn(async move {
+                alera_gpui_desktop::git_external_open::launch_default_application_file(&root, &relative)
+            }).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation == generation {
+                    view.model.set_status(match result {
+                        Ok(()) => "Opened file with system default application".into(),
+                        Err(error) => format!("Default application refused: {error}"),
+                    });
+                    cx.notify();
+                }
+            }).ok();
+        }).detach();
+    }
+
         let saved = self.saved_projects.clone();
         let recent = self.recent_workspaces.clone();
         let active = self.model.root().to_path_buf();
@@ -2052,41 +2119,9 @@ impl Workbench {
                 }
             }
             ExplorerMenuAction::OpenDefaultApplication => {
-                let Some(path) = self
-                    .explorer_selection
-                    .as_ref()
-                    .filter(|path| path.is_file())
-                    .and_then(|path| path.strip_prefix(self.model.root()).ok())
-                    .map(Path::to_path_buf)
-                else {
-                    self.model
-                        .set_status("Select an existing file to open externally");
-                    cx.notify();
-                    return;
-                };
-                let root = self.model.root().to_path_buf();
-                let generation = self.workspace_generation;
-                cx.spawn(async move |view, cx| {
-                    let result = cx
-                        .background_spawn(async move {
-                            alera_gpui_desktop::git_external_open::launch_default_application_file(
-                                &root, &path,
-                            )
-                        })
-                        .await;
-                    view.update(cx, |view, cx| {
-                        if view.workspace_generation != generation {
-                            return;
-                        }
-                        view.model.set_status(match result {
-                            Ok(()) => "Opened file with system default application".into(),
-                            Err(error) => format!("Default application refused: {error}"),
-                        });
-                        cx.notify();
-                    })
-                    .ok();
-                })
-                .detach();
+                if let Some(path) = self.explorer_selection.clone() {
+                    self.open_default_workspace_file(&path, cx);
+                }
             }
             ExplorerMenuAction::RevealInFileManager => {
                 let result = self
@@ -2577,20 +2612,22 @@ impl Workbench {
 
     /// Focus the exact live editor tab `instance` in `pane` and make it the
     /// workbench's active mixed tab.
-    fn focus_editor_instance(&mut self, pane: PaneSlot, instance: u64, cx: &mut Context<Self>) {
+    fn focus_editor_instance(&mut self, pane: PaneSlot, instance: u64, cx: &mut Context<Self>) -> bool {
+        let Some(owner) = self.editor_for_pane(pane) else { return false; };
+        if !owner.update(cx, |editor, cx| editor.activate_tab_instance(instance, cx)) {
+            self.model.set_status("Finish editor composition before switching files");
+            cx.notify();
+            return false;
+        }
         self.active_git_compare_tab = None;
         self.active_branch_range_tab = None;
-        if let Some(owner) = self.editor_for_pane(pane) {
-            owner.update(cx, |editor, cx| {
-                editor.activate_tab_instance(instance, cx);
-            });
-        }
         self.mixed_panes.activate(&WorkbenchTabIdentity::Editor {
             editor_epoch: self.editor_epoch,
             instance,
         });
         self.center_view = CenterView::Editor;
     }
+        true
 
     fn all_editor_files_and_active(
         &self,
@@ -6079,6 +6116,9 @@ impl Workbench {
                 Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx)));
         }
         if let Some(input) = &self.content_query {
+        if self.content_search_subscriptions.is_empty() {
+            self.install_content_search_observers(cx);
+        }
             window.focus(&input.read(cx).focus_handle(cx), cx);
         }
         self.save_sidebar_layout(cx);
@@ -6306,6 +6346,8 @@ impl Workbench {
 
     fn clear_content_search_matches(&mut self) {
         self.content_matches = Arc::default();
+        self.content_collapsed_files.clear();
+        self.content_collapsed_dirs.clear();
         self.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
     }
 
@@ -6325,11 +6367,199 @@ impl Workbench {
     }
 
     fn search_project_contents(&mut self, cx: &mut Context<Self>) {
+    fn refresh_content_search_options(&mut self, cx: &mut Context<Self>) {
+        if self.content_query.as_ref().is_some_and(|input| !input.read(cx).query().is_empty()) {
+            self.search_project_contents(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn render_grouped_content_results(
+        &self,
+        matches: Arc<Vec<WorktreeContentMatch>>,
+        generation: u64,
+        all_worktrees: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let collapsed = self.content_collapsed_files.clone();
+        let collapsed_dirs = self.content_collapsed_dirs.clone();
+        let tree = self.content_view_as_tree;
+        let rows = content_display_rows(&matches, &collapsed, &collapsed_dirs, tree, all_worktrees);
+        gpui::uniform_list(
+            "content-search-virtual",
+            rows.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|i| {
+                    let row = rows.get(i)?.clone();
+                    let snapshot = Arc::clone(&matches);
+                    let height = px(GROUPED_CONTENT_ROW_HEIGHT);
+                    Some(match row {
+                        ContentDisplayRow::Directory { key, first, count, depth } => {
+                            let hit = matches.get(first)?;
+                            let is_collapsed = collapsed_dirs.contains(&key);
+                            let name = key.1.file_name().map(|part| part.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| hit.branch.clone().unwrap_or_else(|| hit.root.display().to_string()));
+                            let detail = format!("{} · {}", key.1.display(), hit.label());
+                            gpui_kit::component::list::ListItem::new(("content-search-directory", i))
+                                .w_full().min_w_0().h(height).pl(px(4. + 14. * depth.min(12) as f32)).pr_1().py_0()
+                                .accessibility_label(detail.clone())
+                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
+                                .child(div().w_full().min_w_0().flex().items_center().gap_1()
+                                    .child(icon(if is_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown }, 12., MUTED))
+                                    .child(icon(if is_collapsed { UiIcon::Folder } else { UiIcon::FolderOpen }, 14., MUTED))
+                                    .child(div().flex_1().min_w_0().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
+                                    .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(count.to_string())))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this.workspace_generation != generation || !Arc::ptr_eq(&this.content_matches, &snapshot) || !this.content_view_as_tree { return; }
+                                    if !this.content_collapsed_dirs.remove(&key) {
+                                        this.content_collapsed_dirs.insert(key.clone());
+                                    }
+                                    cx.notify();
+                                })).into_any_element()
+                        }
+                        ContentDisplayRow::File { first, count, depth } => {
+                            let hit = matches.get(first)?;
+                            let key = content_file_key(hit);
+                            let is_collapsed = collapsed.contains(&key);
+                            let name = hit.hit.path.file_name()
+                                .map(|part| part.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| hit.hit.path.display().to_string());
+                            let parent = hit.hit.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                            let detail = format!("{} · {}", hit.hit.path.display(), hit.label());
+                            let subtitle = if tree { String::new() } else if all_worktrees {
+                                format!("{} · {}", hit.branch.as_deref().unwrap_or("worktree"), parent)
+                            } else { parent };
+                            gpui_kit::component::list::ListItem::new(("content-search-file", first))
+                                .w_full().min_w_0().h(height).pl(px(4. + 14. * depth.min(12) as f32)).pr_1().py_0()
+                                .accessibility_label(detail.clone())
+                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
+                                .child(div().w_full().min_w_0().flex().items_center().gap_1()
+                                    .child(icon(if is_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown }, 12., MUTED))
+                                    .child(explorer_file_icon_element(&name, false, false, 14., MUTED))
+                                    .child(div().min_w_0().flex_1().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
+                                    .when(!tree, |row| row.child(div().min_w_0().flex_1().truncate().text_xs().text_color(rgb(MUTED)).child(subtitle)))
+                                    .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(count.to_string())))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this.workspace_generation != generation || !Arc::ptr_eq(&this.content_matches, &snapshot) { return; }
+                                    if !this.content_collapsed_files.remove(&key) {
+                                        this.content_collapsed_files.insert(key.clone());
+                                    }
+                                    cx.notify();
+                                })).into_any_element()
+                        }
+                        ContentDisplayRow::Match { index, depth } => {
+                            let hit = matches.get(index)?.clone();
+                            let position = format!("{}:{}", hit.hit.line, hit.hit.column);
+                            let detail = format!("{}:{} · {}\n{}", hit.hit.path.display(), position, hit.label(), hit.hit.snippet);
+                            let (snippet, match_range) = hit.hit.display_snippet();
+                            let highlighted = gpui::StyledText::new(snippet).with_highlights([(
+                                match_range, gpui::HighlightStyle {
+                                    background_color: Some(rgb(alera_gpui_desktop::visual_tokens::ACCENT).into()),
+                                    color: Some(rgb(BG).into()),
+                                    font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                                    ..Default::default()
+                                }
+                            )]);
+                            gpui_kit::component::list::ListItem::new(("content-search-result", index))
+                                .w_full().min_w_0().h(height).pl(px(11. + 14. * depth.min(12) as f32)).pr_1().py_0()
+                                .accessibility_label(detail.clone())
+                                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
+                                .child(div().w_full().min_w_0().flex().items_center().gap_2()
+                                    .child(div().flex_shrink_0().text_xs().text_color(rgb(MUTED)).child(position))
+                                    .child(div().min_w_0().flex_1().truncate().text_xs().child(highlighted)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if this.workspace_generation == generation && Arc::ptr_eq(&this.content_matches, &snapshot) {
+                                        this.open_content_search_hit(&hit, window, cx);
+                                    }
+                                })).into_any_element()
+                        }
+                    })
+                }).collect::<Vec<_>>()
+            }),
+        ).track_scroll(&self.content_results_scroll).flex_1().min_h_0().w_full().into_any_element()
+    }
+
+    fn content_search_input_snapshot(&self, cx: &App) -> (String, String, String) {
+        (
+            self.content_query.as_ref().map(|input| input.read(cx).query().to_owned()).unwrap_or_default(),
+            self.content_include_input.read(cx).query().to_owned(),
+            self.content_exclude_input.read(cx).query().to_owned(),
+        )
+    }
+
+    fn install_content_search_observers(&mut self, cx: &mut Context<Self>) {
+        self.content_search_subscriptions.clear();
+        self.content_input_snapshot = self.content_search_input_snapshot(cx);
+        let Some(query) = self.content_query.clone() else { return; };
+        let inputs = [query, self.content_include_input.clone(), self.content_exclude_input.clone()];
+        for input in inputs {
+            self.content_search_subscriptions.push(cx.observe(&input, |view, _, cx| {
+                view.schedule_content_search(cx);
+            }));
+        }
+    }
+
+    fn cancel_content_search_worker(&mut self) {
+        if let Some(token) = self.content_search_cancel.take() {
+            token.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn content_search_inputs_composing(&self, cx: &App) -> bool {
+        self.content_query.as_ref().is_some_and(|input| input.read(cx).composing())
+            || self.content_include_input.read(cx).composing()
+            || self.content_exclude_input.read(cx).composing()
+    }
+
+    fn content_search_has_path_filters(&self, cx: &App) -> bool {
+        !self.content_include_input.read(cx).query().trim().is_empty()
+            || !self.content_exclude_input.read(cx).query().trim().is_empty()
+            || self.content_include_ignored
+    }
+
+    fn schedule_content_search(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_replace.is_some() || self.content_search_inputs_composing(cx) {
+            return;
+        }
+        let snapshot = self.content_search_input_snapshot(cx);
+        if snapshot == self.content_input_snapshot { return; }
+        self.content_input_snapshot = snapshot;
+        self.cancel_content_search_worker();
+        self.content_request = self.content_request.wrapping_add(1);
+        self.clear_content_search_matches();
+        self.content_error = None;
+        self.content_truncated = false;
+        self.content_searched_query.clear();
+        self.content_worktrees_searched = 0;
+        self.content_worktrees_skipped = 0;
+        let query_empty = self.content_input_snapshot.0.trim().is_empty();
+        self.content_loading = !query_empty;
+        cx.notify();
+        if query_empty { return; }
+        let ticket = self.content_request;
+        let generation = self.workspace_generation;
+        let delay = if self.content_search_options.regex { 250 } else { 120 };
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(Duration::from_millis(delay)).await;
+            view.update(cx, |view, cx| {
+                if view.workspace_generation == generation && view.content_request == ticket
+                    && view.workspace_replace.is_none() && !view.content_search_inputs_composing(cx)
+                {
+                    view.search_project_contents(cx);
+                }
+            }).ok();
+        }).detach();
+    }
+
         if self.workspace_replace.is_some() {
             self.request_workspace_replace_preview(cx);
             return;
         }
         let Some(query) = self
+        if self.content_search_inputs_composing(cx) { return; }
+        self.content_input_snapshot = self.content_search_input_snapshot(cx);
+        self.cancel_content_search_worker();
             .content_query
             .as_ref()
             .map(|input| input.read(cx).query().trim().to_owned())
@@ -6354,12 +6584,20 @@ impl Workbench {
         let root = self.model.root().to_path_buf();
         let scope = self.content_search_scope;
         self.content_loading = true;
+        let options = self.content_search_options;
+        let filters = SearchPathFilters {
+            include: self.content_input_snapshot.1.clone(),
+            exclude: self.content_input_snapshot.2.clone(),
+            include_ignored: self.content_include_ignored,
+        };
+        let cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.content_search_cancel = Some(cancellation.clone());
         cx.spawn(async move |view, cx| {
             // Git worktree discovery, directory walking, decoding and content
             // matching all run off the GPUI UI thread. Results retain the
             // owning checkout so same-relative-path hits never get swapped.
             let result = cx
-                .background_spawn(async move { search_worktree_contents(&root, &query, scope) })
+                .background_spawn(async move { search_worktree_contents_with_filters(&root, &query, scope, options, &filters, &cancellation) })
                 .await;
             view.update(cx, |view, cx| {
                 if view.workspace_generation != generation || view.content_request != ticket {
@@ -6367,6 +6605,7 @@ impl Workbench {
                 }
                 view.content_loading = false;
                 match result {
+                view.content_search_cancel = None;
                     Ok(results) => {
                         view.content_matches = Arc::new(results.matches);
                         view.content_truncated = results.truncated;
@@ -6452,22 +6691,30 @@ impl Workbench {
         if self.focus_detached_editor_path(&path, Some((line, column)), cx).is_some() {
             return;
         }
-        if !self.model.open_path(&path) {
-            self.model.set_status(
-                "Search result belongs to this worktree but could not be opened; rerun search",
-            );
-            cx.notify();
-            return;
+        if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
+            if !self.focus_editor_instance(pane, instance, cx) { return; }
+            self.release_primary_center_overlays(pane);
+            self.explorer_preview_active = false;
+        } else {
+            if !self.model.open_path(&path) {
+                self.model.set_status(
+                    "Search result belongs to this worktree but could not be opened; rerun search",
+                );
+                cx.notify();
+                return;
+            }
+            self.open_editor(cx);
         }
-        self.open_editor(cx);
-        let Some(editor) = self.focused_editor() else {
-            self.model
-                .set_status("Search result could not activate a Native Editor");
+        let Some(editor) = self.focused_editor().filter(|owner| {
+            let editor = owner.read(cx);
+            !editor.tabs_empty() && editor.document().path() == Some(path.as_path())
+        }) else {
+            self.model.set_status("Search result could not activate its exact Native Editor");
             cx.notify();
             return;
         };
         match editor.update(cx, |editor, cx| {
-            editor.navigate_to_content_hit(&path, line, column, cx)
+            editor.navigate_to_content_hit_in_window(&path, line, column, window, cx)
         }) {
             Ok(()) => window.focus(&editor.read(cx).focus_handle(cx), cx),
             Err(error) => self.model.set_status(format!(
@@ -6479,7 +6726,7 @@ impl Workbench {
     }
 
     fn editor_dirty(&self, cx: &mut Context<Self>) -> bool {
-        self.all_editor_owners().any(|editor| editor.read(cx).has_unsaved_changes())
+        self.all_editor_owners().any(|editor| editor.read(cx).has_unsaved_changes(cx))
     }
 
     fn draft_store(&self) -> Option<EditorDraftStore> {
@@ -6528,7 +6775,7 @@ impl Workbench {
         // Never open the same disk file as two independent mutable buffers.
         // If a pane already owns it, focus that exact existing document.
         if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
-            self.focus_editor_instance(pane, instance, cx);
+            if !self.focus_editor_instance(pane, instance, cx) { return; }
             self.release_primary_center_overlays(pane);
             // The editable buffer is the single canonical tab for this
             // path; release any read-only preview chip that would duplicate it.
@@ -6720,7 +6967,7 @@ impl Workbench {
             return;
         }
         let path = editor.read(cx).document().path().map(PathBuf::from);
-        let effect = editor.update(cx, |editor, _| editor.close_editor(discard));
+        let effect = editor.update(cx, |editor, cx| editor.close_editor(discard, cx));
         if effect.closed() {
             if self.model.selected_path() == path.as_deref() {
                 self.model.reload_active();
@@ -7141,7 +7388,7 @@ impl Workbench {
         }
         for pane in [PaneSlot::Primary, PaneSlot::Secondary] {
             if let Some(editor) = self.editor_for_pane(pane) {
-                if let Err(status) = editor.read(cx).switch_allowed() {
+                if let Err(status) = editor.read(cx).switch_allowed(cx) {
                     self.model.set_status(status);
                     cx.notify();
                     return;
@@ -7276,11 +7523,19 @@ impl Workbench {
         self.file_index_loading = false;
         self.file_index_request = self.file_index_request.wrapping_add(1);
         self.content_query =
+        self.cancel_content_search_worker();
+        self.content_search_subscriptions.clear();
             Some(cx.new(|cx| QuickOpenInput::with_placeholder("Search in files…", cx)));
         self.workspace_replace = None;
+        self.content_include_input = cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx));
+        self.content_exclude_input = cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx));
+        self.content_details_visible = false;
+        self.content_include_ignored = false;
+        self.install_content_search_observers(cx);
         self.workspace_replace_ticket = self.workspace_replace_ticket.wrapping_add(1);
         self.content_search_scope = WorktreeContentScope::Current;
         self.content_worktrees_searched = 0;
+        self.content_search_options = ContentSearchOptions::classic();
         self.content_worktrees_skipped = 0;
         self.content_loading = false;
         self.clear_content_search_matches();
@@ -9800,6 +10055,49 @@ impl Workbench {
     }
 
     fn copy_terminal_text_for_pane(
+    /// Render one bounded page, scoped to the exact retained Host tab.
+    /// Paging is local-only and never authorizes Terminal input.
+    fn render_terminal_transcript(
+        &self, target: Option<TerminalTabContextTarget>, surface: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use alera_gpui_desktop::terminal::TranscriptPageMove;
+        let Some((target, page)) = target.and_then(|target| {
+            let index = self.terminals.index_for_context(&target)?;
+            Some((target, self.terminals.tabs.get(index)?.transcript_page()))
+        }) else {
+            return div().into_any_element();
+        };
+        let locale = self.settings_menu_locale;
+        let nav = |id: &'static str, label: String, movement: TranscriptPageMove, enabled: bool| {
+            let target = target.clone();
+            Button::new(id).ghost().compact().label(label).disabled(!enabled)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view.terminals.view_mode != TerminalViewMode::Transcript { return; }
+                    let Some(index) = view.terminals.index_for_context(&target) else { return; };
+                    if view.terminals.tabs[index].navigate_transcript(movement) { cx.notify(); }
+                }))
+        };
+        let details = format!("{:.0}–{:.0} / {:.0} KiB",
+            page.start as f64 / 1024., page.end as f64 / 1024., page.retained_bytes as f64 / 1024.);
+        let dropped = page.discarded_bytes;
+        div().id(surface).flex_1().min_h_0().min_w_0().flex().flex_col()
+            .child(native_git_compare_viewport::compare_toolbar_row(surface, &["older", "newer", "latest"])
+                .flex().flex_wrap().flex_shrink_0().items_center().gap_1()
+                .text_xs().text_color(rgb(MUTED))
+                .child(nav("transcript-older", tr(locale, "Previous page"), TranscriptPageMove::Older, page.start > 0))
+                .child(nav("transcript-newer", tr(locale, "Next page"), TranscriptPageMove::Newer, page.end < page.retained_bytes))
+                .child(nav("transcript-latest", tr(locale, "Latest output"), TranscriptPageMove::Latest, !page.following_latest))
+                .child(div().min_w_0().child(details))
+                .when(dropped > 0, |row| row.child(div().min_w_0().child(format!("{}: {:.0} KiB", tr(locale, "Earlier output discarded"), dropped as f64 / 1024.)))))
+            .child(div().id(("transcript-page-scroll", if page.following_latest { u64::MAX } else { page.discarded_bytes + page.start as u64 }))
+                .flex_1().min_h_0().min_w_0().overflow_x_scroll().overflow_y_scroll()
+                .child(if page.text.is_empty() {
+                    tr(locale, "No terminal content yet. Auto updates are enabled by default.")
+                } else { page.text }))
+            .into_any_element()
+    }
+
         &mut self,
         pane: PaneSlot,
         selected_only: bool,
@@ -9828,7 +10126,7 @@ impl Workbench {
         } else if self.terminals.view_mode == TerminalViewMode::Screen {
             tab.screen.contents()
         } else {
-            tab.output.clone()
+            tab.transcript_page().text
         };
         if text.is_empty() {
             self.terminals.status = "No visible terminal text to copy".into();
@@ -10224,7 +10522,7 @@ impl Workbench {
             return;
         }
         if let Some(tab) = self.terminals.active() {
-            if self.terminal_stream.as_ref().is_some_and(|bridge| {
+            if tab.defer_stream_fallback() || self.terminal_stream.as_ref().is_some_and(|bridge| {
                 bridge.is_observing(&tab.handle, &tab.workspace_id, &tab.tab_id)
             }) {
                 return;
@@ -11423,6 +11721,16 @@ impl Workbench {
             return;
         }
         // A real Editor/Terminal/Git tab leaves the center Dashboard without
+        // Validate native activation before changing the mixed-tab selection
+        // or dismissing overlays. A blocked IME must keep the old owner active.
+        if let WorkbenchTabIdentity::Editor { instance, .. } = id {
+            let Some((_, owner)) = self.editor_for_instance(*instance, cx) else { return; };
+            if !owner.update(cx, |editor, cx| editor.activate_tab_instance(*instance, cx)) {
+                self.model.set_status("Finish editor composition before switching tabs");
+                cx.notify();
+                return;
+            }
+        }
         // touching the Agent Host session or unsaved editor contents.
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
@@ -11491,10 +11799,8 @@ impl Workbench {
                 // cancel any leftover Terminal phonetic composition first.
                 self.clear_terminal_text_inputs(cx);
                 if let Some((_, editor)) = self.editor_for_instance(*instance, cx) {
-                    if editor.update(cx, |editor, cx| editor.activate_tab_instance(*instance, cx)) {
-                        self.center_view = CenterView::Editor;
-                        window.focus(&editor.read(cx).focus_handle(cx), cx);
-                    }
+                    self.center_view = CenterView::Editor;
+                    window.focus(&editor.read(cx).focus_handle(cx), cx);
                 }
             }
         }
@@ -11967,7 +12273,7 @@ impl Workbench {
             return;
         };
         if let Some(tab) = self.terminals.tabs.get(index) {
-            if self.terminal_stream.as_ref().is_some_and(|bridge| {
+            if tab.defer_stream_fallback() || self.terminal_stream.as_ref().is_some_and(|bridge| {
                 bridge.is_observing(&tab.handle, &tab.workspace_id, &tab.tab_id)
             }) {
                 return;
@@ -12439,7 +12745,7 @@ impl Workbench {
                 self.detached_resize_stream_lost();
                 self.composer_stream_lost(cx);
                 self.terminal_stream = None;
-                self.terminals.invalidate_stream_observers();
+                self.terminals.prepare_stream_reconnect();
                 self.terminal_stream_retry.recovered(Instant::now());
             }
             self.terminal_stream_view_snapshot = live_views;
@@ -12509,7 +12815,10 @@ impl Workbench {
             }
         }
         for (session_id, workspace_id, tab_id) in &visible {
-            stream.ensure_observing(session_id, workspace_id, tab_id);
+            let cursor = self.terminals.tabs.iter().find(|tab|
+                &tab.handle == session_id && &tab.workspace_id == workspace_id && &tab.tab_id == tab_id
+            ).and_then(|tab| tab.retained_stream_resume_cursor());
+            stream.ensure_observing_with_cursor(session_id, workspace_id, tab_id, cursor);
         }
         let updates = stream.poll_updates();
         #[cfg(debug_assertions)]
@@ -12519,6 +12828,7 @@ impl Workbench {
         let mut repaint = false;
         let mut disconnected = false;
         for update in updates {
+        let mut unsafe_delta = false;
             match update {
                 StreamViewUpdate::RecoveryReady {
                     session_id,
@@ -12569,6 +12879,18 @@ impl Workbench {
                     }
                 }
                 StreamViewUpdate::Output { identity, bytes } => {
+                StreamViewUpdate::Resumed { identity, from_cursor, rows, cols } => {
+                    if !self.terminals.resume_stream_delta(&identity.session_id, &identity.workspace_id,
+                        &identity.tab_id, from_cursor, rows, cols)
+                    {
+                        // No queued delta bytes may touch a changed emulator.
+                        unsafe_delta = true;
+                        disconnected = true;
+                        break;
+                    }
+                    self.terminal_stream_retry.recovered(Instant::now());
+                    repaint = true;
+                }
                     if self.terminals.apply_stream_output(
                         &identity.session_id,
                         &identity.workspace_id,
@@ -12630,6 +12952,7 @@ impl Workbench {
                     // scrollback instead of keeping the broken stream alive.
                     disconnected = true;
                     self.terminals.status =
+                    unsafe_delta = true;
                         format!("Terminal stream: {reason}; switching to CLI read fallback");
                     repaint = true;
                 }
@@ -12649,7 +12972,13 @@ impl Workbench {
             self.detached_resize_stream_lost();
             self.composer_stream_lost(cx);
             self.terminal_stream = None;
-            self.terminals.invalidate_stream_observers();
+            if unsafe_delta {
+                self.terminals.invalidate_stream_observers();
+                self.terminals.status = "Terminal stream could not safely resume; using existing CLI polling".into();
+                repaint = true;
+            } else {
+                self.terminals.prepare_stream_reconnect();
+            }
             self.terminal_stream_retry.failed(Instant::now());
         }
         #[cfg(debug_assertions)]
@@ -12948,7 +13277,6 @@ impl Render for Workbench {
             Some(WorkbenchTabIdentity::GitConflictCompare(instance)) => Some(*instance),
             _ => None,
         };
-
         let mixed_has_secondary = self.mixed_panes.has_secondary();
         // Classic shows one independent mixed Tab strip per visible pane.
         // The old single shared strip remains the unsplit fallback only.
@@ -13009,6 +13337,7 @@ impl Render for Workbench {
         });
         let mixed_secondary_key_target = mixed_secondary_host.clone();
         let mixed_secondary_vt_rows: Option<Vec<StyledRow>> =
+        let mixed_secondary_transcript_target = mixed_secondary_host.clone().filter(|_| self.terminals.view_mode == TerminalViewMode::Transcript);
             if self.terminals.view_mode == TerminalViewMode::Screen {
                 mixed_secondary_host
                     .as_ref()
@@ -13031,7 +13360,7 @@ impl Render for Workbench {
                     let session = self.terminals.tabs.get(index)?;
                     match self.terminals.view_mode {
                         TerminalViewMode::Screen => session.screen.contents(),
-                        TerminalViewMode::Transcript => session.output.clone(),
+                        TerminalViewMode::Transcript => String::new(),
                     }
                 }
                 WorkbenchTabIdentity::GitHistory
@@ -13408,24 +13737,16 @@ impl Render for Workbench {
         let primary_terminal_index = primary_terminal_index.filter(|index| self.detached_index() != Some(*index));
         let primary_terminal =
             primary_terminal_index.and_then(|index| self.terminals.tabs.get(index));
-        let terminal_output = primary_terminal
-            .map(|tab| match self.terminals.view_mode {
-                TerminalViewMode::Screen => tab.screen.contents(),
-                TerminalViewMode::Transcript => tab.output.clone(),
-            })
-            .unwrap_or_default();
+        let primary_transcript_target = primary_terminal_index.and_then(|i| self.terminals.context_target_at(i));
         let terminal_secondary_output = self
             .terminal_panes
             .secondary_index(&self.terminals)
             .filter(|index| self.detached_index() != Some(*index))
-            .and_then(|index| self.terminals.tabs.get(index))
-            .map(|tab| {
+            .and_then(|index| self.terminals.tabs.get(index).zip(self.terminals.context_target_at(index)))
+            .map(|(tab, target)| {
                 (
                     tab.title.clone(),
-                    match self.terminals.view_mode {
-                        TerminalViewMode::Screen => tab.screen.contents(),
-                        TerminalViewMode::Transcript => tab.output.clone(),
-                    },
+                    target,
                     match self.terminals.view_mode {
                         TerminalViewMode::Screen => {
                             Some(tab.screen.styled_rows_themed(terminal_theme))
@@ -13609,7 +13930,7 @@ impl Render for Workbench {
         } else if let Some(error) = &self.content_error {
             error.clone()
         } else if self.content_searched_query.is_empty() {
-            "Enter text and click Search".to_string()
+            tr(self.settings_menu_locale, "Search in files…")
         } else {
             format!(
                 "{} match(es) · {} worktree(s){}{}",
@@ -13817,8 +14138,12 @@ impl Render for Workbench {
         } else {
             self.git_history_error.clone().unwrap_or_else(|| "No commits yet".into())
         };
-        let (sidebar_history_view, _) = self.render_sidebar_git_history(
-            &git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx);
+        let (sidebar_history_view, _) =
+            if self.right_sidebar_visible && self.right_sidebar_view == RightSidebarView::Git && git_graph_open {
+                self.render_sidebar_git_history(&git_graph_current_query, git_graph_full_search_active, (context_width - 16.).max(0.), cx)
+            } else {
+                (None, None)
+            };
         let git_conflict_armed = self.git_conflict_confirm_armed;
         let git_conflict_count = self
             .git_conflict_preview
@@ -14001,6 +14326,7 @@ impl Render for Workbench {
                             .id("native-right-sidebar-scroll")
                             .w(px(context_width))
                             .flex_shrink_0()
+                            .min_h_0().min_w_0().overflow_hidden()
                             .flex()
                             .flex_col()
                             .when(!self.right_sidebar_visible, |panel| panel.hidden())
@@ -14071,12 +14397,11 @@ impl Render for Workbench {
                                         cx.notify();
                                     }))),
                             )
-                            .child(
+                            .when(self.right_sidebar_view == RightSidebarView::AgentContext, |sidebar| sidebar.child(
                                 div()
                                     .id("right-agent-context-panel")
                                     .flex_1()
-                                    .min_h_0()
-                                    .when(self.right_sidebar_view != RightSidebarView::AgentContext, |v| v.hidden())
+                                    .min_h_0().min_w_0().overflow_hidden()
                                     .child(
                                         div()
                                             .flex_1()
@@ -14088,8 +14413,8 @@ impl Render for Workbench {
                                             // is always rendered in the central workspace.
                                             .child(native_agent_context_ui::panel(agent_context_overview.as_ref(), &self.agent_context_expanded, self.agent_context_selection.as_ref(), &self.agent_context_pending, self.agent_context_feedback.as_deref(), cx)),
                                     ),
-                            )
-                            .child(
+                            ))
+                            .when(self.right_sidebar_view == RightSidebarView::Explorer, |sidebar| sidebar.child(
                                 div()
                                     .id("right-explorer-panel")
                                     .flex_1()
@@ -14097,23 +14422,21 @@ impl Render for Workbench {
                                     .track_focus(&self.explorer_keyboard_focus)
                                     // Search input must never inherit Explorer's
                                     // Enter, Delete, or Ctrl+A file actions.
-                                    .when(self.right_sidebar_view == RightSidebarView::Explorer, |v| {
-                                        v.key_context("AleraGpuiExplorer")
-                                    })
+                                    .key_context("AleraGpuiExplorer")
+                                    .min_w_0().overflow_hidden()
                                     .relative()
                                     .flex()
                                     .flex_col()
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                         if this.explorer_context_menu.take().is_some() { cx.notify(); }
                                     }))
-                                    .when(matches!(self.right_sidebar_view, RightSidebarView::Git | RightSidebarView::References | RightSidebarView::PullRequests | RightSidebarView::AgentContext), |v| v.hidden())
                             .child(
                                 div()
                                     .id("right-explorer-header")
                                     .h(px(SECTION_HEADER_HEIGHT))
                                     .px_3()
+                                    .flex_shrink_0()
                                     .flex()
-                                    .when(self.right_sidebar_view != RightSidebarView::Explorer, |v| v.hidden())
                                     .justify_between()
                                     .items_center()
                                     .child(div()
@@ -14265,7 +14588,7 @@ impl Render for Workbench {
                             .child(
                                 div()
                                     .id("explorer-classic-filter")
-                                    .when(self.right_sidebar_view != RightSidebarView::Explorer, |v| v.hidden())
+                                    .flex_shrink_0()
                                     .px_2()
                                     .py_2()
                                     .border_b_1()
@@ -14274,151 +14597,9 @@ impl Render for Workbench {
                             )
                             .child(
                                 div()
-                                    .id("right-search-header")
-                                    .h(px(SECTION_HEADER_HEIGHT))
-                                    .px_3()
-                                    .flex()
-                                    .when(self.right_sidebar_view != RightSidebarView::Search, |v| v.hidden())
-                                    .items_center()
-                                    .border_b_1()
-                                    .border_color(rgb(BORDER))
-                                    .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child("SEARCH")),
-                            )
-                            .child(
-                                div()
-                                    .id("content-search-panel")
-                                    .key_context("AleraGpuiSearch")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .flex()
-                                    .flex_col()
-                                    .px_3()
-                                    .py_1()
-                                    .when(self.right_sidebar_view != RightSidebarView::Search, |panel| panel.hidden())
-                                    .child(if let Some(input) = content_query {
-                                        div()
-                                            .flex_1()
-                                            .min_h_0()
-                                            .mt_2()
-                                            .flex()
-                                            .flex_col()
-                                            .gap_1()
-                                            .child(div()
-                                                .flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .child(div().flex_1().min_w_0().child(input))
-                                                .child(icon_button("content-search-run", UiIcon::Search, "Search selected content scope (Ctrl/Cmd+Enter)", content_loading)
-                                                    .when(self.workspace_replace.is_some(), |button| button.hidden())
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.search_project_contents(cx);
-                                                    }))))
-                                            .child(self.render_workspace_replace_toggle(cx))
-                                            .child(if self.workspace_replace.is_some() {
-                                                self.render_workspace_replace_panel(cx)
-                                            } else {
-                                                div().flex_1().min_h_0().flex().flex_col().gap_1()
-                                            .child(
-                                                ButtonGroup::new("content-search-scope")
-                                                    .small()
-                                                    .outline()
-                                                    .child(Button::new("content-scope-current").label("Current worktree").selected(!content_search_all))
-                                                    .child(Button::new("content-scope-all-worktrees").label("All Git worktrees").selected(content_search_all))
-                                                    .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                                                        let next = match selected.as_slice() {
-                                                            [0] => WorktreeContentScope::Current,
-                                                            [1] => WorktreeContentScope::AllWorktrees,
-                                                            _ => return,
-                                                        };
-                                                        if this.workspace_replace.is_none() && this.content_search_scope != next {
-                                                            this.content_search_scope = next;
-                                                            this.search_project_contents(cx);
-                                                        }
-                                                    })),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(MUTED))
-                                                    .child(content_status),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id("content-search-results")
-                                                    .flex_1().min_h_0().flex().flex_col()
-                                                    .when(content_results_total > 0, |results| results.child(gpui::uniform_list(
-                                                        "content-search-virtual",
-                                                        content_results.len(),
-                                                        cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
-                                                            range.map(|i| {
-                                                                let hit = content_results[i].clone();
-                                                                let snapshot = Arc::clone(&content_results);
-                                                        let file_name = hit.hit.path.file_name()
-                                                            .map(|part| part.to_string_lossy().into_owned())
-                                                            .unwrap_or_else(|| hit.hit.path.display().to_string());
-                                                        let position = format!("{}:{}", hit.hit.line, hit.hit.column);
-                                                        let snippet = hit.hit.snippet.clone();
-                                                        let owner_label = hit.label();
-                                                        let full_path = format!(
-                                                            "{}:{}:{} · {}",
-                                                            hit.hit.path.display(), hit.hit.line, hit.hit.column, owner_label
-                                                        );
-                                                        gpui_kit::component::list::ListItem::new(("content-search-result", i))
-                                                            .w_full().min_w_0().h(px(alera_gpui_desktop::worktree_content_search::CONTENT_RESULT_ROW_HEIGHT)).px_1().py_1()
-                                                            .accessibility_label(full_path.clone())
-                                                            .border_b_1().border_color(rgb(BORDER))
-                                                            .tooltip(move |window, cx| {
-                                                                gpui_kit::component::tooltip::Tooltip::new(full_path.clone())
-                                                                    .build(window, cx)
-                                                            })
-                                                            .child(
-                                                                div()
-                                                                    .min_w_0()
-                                                                    .flex()
-                                                                    .flex_col()
-                                                                    .gap_1()
-                                                                    .child(div()
-                                                                        .min_w_0()
-                                                                        .flex()
-                                                                        .items_center()
-                                                                        .gap_2()
-                                                                        .child(explorer_file_icon_element(&file_name, false, false, 15.0, MUTED))
-                                                                        .child(div().min_w_0().flex_1().truncate().text_sm().child(file_name))
-                                                                        .child(div().text_xs().text_color(rgb(MUTED)).child(position)))
-                                                                    .child(div().min_w_0().truncate().text_xs().child(snippet))
-                                                                    .child(div().min_w_0().truncate().text_xs()
-                                                                        .text_color(rgb(MUTED)).child(owner_label)),
-                                                            )
-                                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                                if this.workspace_generation == search_generation
-                                                                    && Arc::ptr_eq(&this.content_matches, &snapshot)
-                                                                {
-                                                                    this.open_content_search_hit(&hit, window, cx);
-                                                                }
-                                                            }))
-                                                            }).collect::<Vec<_>>()
-                                                        }),
-                                                    ).track_scroll(&self.content_results_scroll).flex_1().min_h_0().w_full()))
-                                                    .when(content_no_results, |results| results.child(
-                                                        div()
-                                                            .px_2()
-                                                            .py_3()
-                                                            .text_xs()
-                                                            .text_color(rgb(MUTED))
-                                                            .child("No matching lines in the selected worktree scope"),
-                                                    )),
-                                            ).into_any_element()
-                                            })
-                                    } else {
-                                        div().h(px(0.0))
-                                    }),
-                            )
-                            .child(
-                                div()
                                     .flex_1()
                                     .min_h_0()
                                     .id("explorer-scroll")
-                                    .when(self.right_sidebar_view != RightSidebarView::Explorer, |v| v.hidden())
                                     .flex()
                                     .flex_col()
                                     .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
@@ -14735,7 +14916,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(self.right_sidebar_view != RightSidebarView::References, |panel| panel.hidden())
+                                    .min_w_0().overflow_hidden()
                                     .child(
                                         div()
                                             .h(px(SECTION_HEADER_HEIGHT))
@@ -14747,8 +14928,192 @@ impl Render for Workbench {
                                             .border_color(rgb(BORDER))
                                             .child(div()
                                                 .min_w_0()
+                            ))
+                            .when(self.right_sidebar_view == RightSidebarView::Search, |sidebar| sidebar.child(
+                                div().id("right-search-panel").flex_1().min_h_0().min_w_0()
+                                    .flex().flex_col().overflow_hidden()
+                            .child(
+                                div()
+                                    .id("right-search-header")
+                                    .h(px(SECTION_HEADER_HEIGHT))
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .border_b_1()
+                                    .border_color(rgb(BORDER))
+                                    .gap_1().flex_shrink_0().min_w_0()
+                                    .child(div().flex_1().min_w_0().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(self.settings_menu_locale, "Search")))
+                                    .child(icon_button("content-search-clear", UiIcon::Close, tr(self.settings_menu_locale, "Clear search results"), false)
+                                        .disabled(self.workspace_replace.is_some())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cancel_content_search_worker();
+                                            this.content_request = this.content_request.wrapping_add(1);
+                                            if let Some(input) = this.content_query.clone() {
+                                                input.update(cx, |input, cx| input.clear(cx));
+                                            }
+                                            this.content_include_input.update(cx, |input, cx| input.clear(cx));
+                                            this.content_exclude_input.update(cx, |input, cx| input.clear(cx));
+                                            this.content_input_snapshot = this.content_search_input_snapshot(cx);
+                                            this.clear_content_search_matches();
+                                            this.content_loading = false;
+                                            this.content_error = None;
+                                            this.content_truncated = false;
+                                            this.content_searched_query.clear();
+                                            this.content_worktrees_searched = 0;
+                                            this.content_worktrees_skipped = 0;
+                                            cx.notify();
+                                        })))
+                                    .child(icon_button("content-search-tree", if self.content_view_as_tree { UiIcon::List } else { UiIcon::Graph },
+                                        tr(self.settings_menu_locale, if self.content_view_as_tree { "View as list" } else { "View as tree" }), self.content_view_as_tree)
+                                        .disabled(self.workspace_replace.is_some())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.content_view_as_tree = !this.content_view_as_tree;
+                                            this.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                                            cx.notify();
+                                        })))
+                                    .child(icon_button("content-search-refresh", UiIcon::Refresh, tr(self.settings_menu_locale, "Refresh"), content_loading)
+                                        .disabled(content_loading || self.workspace_replace.is_some())
+                                        .on_click(cx.listener(|this, _, _, cx| this.search_project_contents(cx)))),
                                                 .flex_1()
                                                 .truncate()
+                                div()
+                                    .id("content-search-panel")
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .key_context("AleraGpuiSearch")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .flex_col()
+                                    .px_3()
+                                    .py_1()
+                                    .child(if let Some(input) = content_query {
+                                        div()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .mt_2()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(self.render_workspace_replace_toggle(cx))
+                                                .child(div().flex_1().min_w_0().child(input))
+                                                .child(icon_button("content-search-run", UiIcon::Search, "Search selected content scope (Ctrl/Cmd+Enter)", content_loading)
+                                                    .when(self.workspace_replace.is_some(), |button| button.hidden())
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.search_project_contents(cx);
+                                                    }))))
+                                            .child(if self.workspace_replace.is_some() {
+                                                self.render_workspace_replace_panel(cx)
+                                            } else {
+                                                div().flex_1().min_h_0().flex().flex_col().gap_1()
+                                            .child(div().flex().items_center().gap_1().min_w_0()
+                                                .child(Button::new("content-search-match-case").ghost().compact().label("Aa")
+                                                    .selected(self.content_search_options.case_sensitive).tooltip(tr(self.settings_menu_locale, "Match case"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.content_search_options.case_sensitive = !this.content_search_options.case_sensitive;
+                                                        this.refresh_content_search_options(cx);
+                                                    })))
+                                                .child(Button::new("content-search-whole-word").ghost().compact().label("ab")
+                                                    .selected(self.content_search_options.whole_word).tooltip(tr(self.settings_menu_locale, "Match whole word"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.content_search_options.whole_word = !this.content_search_options.whole_word;
+                                                        this.refresh_content_search_options(cx);
+                                                    })))
+                                                .child(Button::new("content-search-regex").ghost().compact().label(".*")
+                                                    .selected(self.content_search_options.regex).tooltip(tr(self.settings_menu_locale, "Use regular expression"))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.content_search_options.regex = !this.content_search_options.regex;
+                                                        this.refresh_content_search_options(cx);
+                                                    })))
+                                                .child(div().flex_1())
+                                                .child(Button::new("content-search-ignored").ghost().compact().label("Ignore")
+                                                    .selected(self.content_include_ignored)
+                                                    .tooltip(tr(self.settings_menu_locale, if self.content_include_ignored { "Ignore ignored files" } else { "Search ignored files" }))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.content_include_ignored = !this.content_include_ignored;
+                                                        this.refresh_content_search_options(cx);
+                                                    })))
+                                                .child(Button::new("content-search-details").ghost().compact().label("…")
+                                                    .selected(self.content_details_visible || self.content_search_has_path_filters(cx))
+                                                    .tooltip(tr(self.settings_menu_locale, if self.content_details_visible { "Hide details" } else { "Show details" }))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.content_details_visible = !this.content_details_visible;
+                                                        cx.notify();
+                                                    })))
+                                                .child(icon_button("content-search-collapse-all", if self.content_collapsed_files.is_empty() && (!self.content_view_as_tree || self.content_collapsed_dirs.is_empty()) { UiIcon::CollapseAll } else { UiIcon::ExpandAll },
+                                                    tr(self.settings_menu_locale, if self.content_collapsed_files.is_empty() && (!self.content_view_as_tree || self.content_collapsed_dirs.is_empty()) { "Collapse All" } else { "Expand All" }), false)
+                                                    .disabled(content_results_total == 0)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if this.content_collapsed_files.is_empty() && (!this.content_view_as_tree || this.content_collapsed_dirs.is_empty()) {
+                                                            this.content_collapsed_files = this.content_matches.iter().map(content_file_key).collect();
+                                                            if this.content_view_as_tree {
+                                                                this.content_collapsed_dirs = content_directory_keys(&this.content_matches, this.content_search_scope == WorktreeContentScope::AllWorktrees);
+                                                            }
+                                                        } else {
+                                                            this.content_collapsed_files.clear();
+                                                            this.content_collapsed_dirs.clear();
+                                                        }
+                                                        this.content_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+                                                        cx.notify();
+                                                    }))))
+                                            .when(self.content_details_visible, |panel| panel.child(
+                                                div().flex().flex_col().min_w_0().gap_1()
+                                                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Files to include")))
+                                                    .child(self.content_include_input.clone())
+                                                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale, "Files to exclude")))
+                                                    .child(self.content_exclude_input.clone())
+                                            ))
+                                            .child(
+                                                ButtonGroup::new("content-search-scope")
+                                                    .small()
+                                                    .outline()
+                                                    .child(Button::new("content-scope-current").label(tr(self.settings_menu_locale, "Current worktree")).selected(!content_search_all))
+                                                    .child(Button::new("content-scope-all-worktrees").label(tr(self.settings_menu_locale, "All Git worktrees")).selected(content_search_all))
+                                                    .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
+                                                        let next = match selected.as_slice() {
+                                                            [0] => WorktreeContentScope::Current,
+                                                            [1] => WorktreeContentScope::AllWorktrees,
+                                                            _ => return,
+                                                        };
+                                                        if this.workspace_replace.is_none() && this.content_search_scope != next {
+                                                            this.content_search_scope = next;
+                                                            this.search_project_contents(cx);
+                                                        }
+                                                    })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(MUTED))
+                                                    .child(content_status),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("content-search-results")
+                                                    .flex_1().min_h_0().flex().flex_col()
+                                                    .when(content_results_total > 0, |results| {
+                                                        results.child(self.render_grouped_content_results(content_results, search_generation, content_search_all, cx))
+                                                    })
+                                                    .when(content_no_results, |results| results.child(
+                                                        div()
+                                                            .px_2()
+                                                            .py_3()
+                                                            .text_xs()
+                                                            .text_color(rgb(MUTED))
+                                                            .child("No matching lines in the selected worktree scope"),
+                                                    )),
+                                            ).into_any_element()
+                                            })
+                                    } else {
+                                        div().h(px(0.0))
+                                    }),
+                            )
+                            ))
+                            .when(self.right_sidebar_view == RightSidebarView::References, |sidebar| sidebar.child(
                                                 .text_xs()
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .child(match &reference_symbol {
@@ -14835,15 +15200,15 @@ impl Render for Workbench {
                                             ).track_scroll(&self.references_results_scroll).flex_1().min_h_0().w_full()
                                         },
                                     ),
-                            )
-                            .child(
+                            ))
+                            .when(self.right_sidebar_view == RightSidebarView::PullRequests, |sidebar| sidebar.child(
                                 div()
                                     .id("right-pr-browser-panel")
                                     .flex_1()
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(self.right_sidebar_view != RightSidebarView::PullRequests, |panel| panel.hidden())
+                                    .min_w_0().overflow_hidden()
                                     .child(
                                         div()
                                             .h(px(SECTION_HEADER_HEIGHT))
@@ -14890,8 +15255,8 @@ impl Render for Workbench {
                                     })
                                     .child(div().px_3().py_3().text_xs().text_color(rgb(MUTED))
                                         .child("In-app PR listing, review, comments and creation require the Native forge provider controller and are not connected yet.")),
-                            )
-                            .child(
+                            ))
+                            .when(self.right_sidebar_view == RightSidebarView::Git, |sidebar| sidebar.child(
                                 div()
                                     .id("right-git-panel")
                                     .flex_1()
@@ -14899,7 +15264,7 @@ impl Render for Workbench {
                                     .flex()
                                     .flex_col()
                                     .overflow_hidden()
-                                    .when(self.right_sidebar_view != RightSidebarView::Git, |v| v.hidden())
+                                    .min_w_0()
                                     // Classic keeps its Commits strip visible at the bottom;
                                     // only the file/commit-control body scrolls.
                                     .child(
@@ -15146,23 +15511,25 @@ impl Render for Workbench {
                                                 })
                                         }))
                             )
-                            // Match Classic: repository status follows the primary commit action.
-                            .child(
-                                div()
-                                    .px_2()
-                                    .py_1()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(git_summary),
-                            )
-                            .when(git_ai_generate_loading, |panel| panel.child(
-                                div().text_xs().text_color(rgb(MUTED))
-                                    .child("Generating with the Host-configured read-only Agent... Click Cancel to stop.")
-                            ))
-                            .when(git_ai_prompt_loading, |panel| panel.child(
-                                div().text_xs().text_color(rgb(MUTED))
-                                    .child("Preparing or checking staged AI prompt (no Agent started)...")
-                            ))
+                            // One compact repository/operation status line, as in Classic.
+                            .child({
+                                let message = if git_ai_generate_loading {
+                                    "Generating commit message…".to_owned()
+                                } else if git_ai_prompt_loading {
+                                    "Preparing staged prompt…".to_owned()
+                                } else if git_action_busy {
+                                    "Git operation running…".to_owned()
+                                } else if !git_action_status.is_empty() {
+                                    git_action_status.clone()
+                                } else {
+                                    git_summary.clone()
+                                };
+                                let detail = format!("{git_summary}\n{message}");
+                                div().id("git-repository-status").flex_shrink_0().min_w_0().px_2().py_1()
+                                    .text_xs().text_color(rgb(MUTED)).truncate()
+                                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx))
+                                    .child(message.replace(['\r', '\n'], " "))
+                            })
                             // Classic's Source Control has no separate Native advanced-actions expander.
                             .child(
                                 div()
@@ -15379,12 +15746,6 @@ impl Render for Workbench {
                             } else {
                                 div().h(px(0.0)).into_any_element()
                             })
-                            .when(git_action_busy || !git_action_status.is_empty(), |panel| panel.child(
-                                div().text_xs().text_color(rgb(MUTED))
-                                    .child(if git_action_busy { "Git operation running…".to_owned() } else { git_action_status })
-                            ))
-                            .child(div().px_2().py_1().text_xs().text_color(rgb(MUTED))
-                                .child(format!("{git_sidebar_matches} / {git_sidebar_total} changes")))
                             .child(git_filter_input)
                             .when(git_selected_count > 0, |panel| panel.child(
                                 div()
@@ -15406,6 +15767,10 @@ impl Render for Workbench {
                                             }))
                                     ))
                                     .when(!git_discard_paths.is_empty(), |bar| bar.child(
+                            .when(git_sidebar_matches != git_sidebar_total, |panel| panel.child(
+                                div().px_2().text_xs().text_color(rgb(MUTED)).truncate()
+                                    .child(format!("{git_sidebar_matches} / {git_sidebar_total} changes"))
+                            ))
                                         icon_button("git-discard-selected", if git_discard_confirm { UiIcon::Check } else { UiIcon::GitDiscard },
                                             if git_discard_confirm { "Confirm Discard selected unstaged tracked files" } else { "Discard selected unstaged tracked changes (confirm)" },
                                             git_discard_confirm)
@@ -15426,12 +15791,9 @@ impl Render for Workbench {
                                     .id("git-change-list")
                                     .key_context("AleraGpuiGit")
                                     .track_focus(&self.git_keyboard_focus)
-                                    // A 135px file list hid nearly all changes behind a nested
-                                    // scrollbar. Let Source Control use the available sidebar
-                                    // height and keep the patch preview below the files.
+                                    // Fit the available body above the docked commit list.
                                     .flex_1()
-                                    .min_h(px(240.0))
-                                    .max_h(px(640.0))
+                                    .min_h_0().min_w_0().overflow_hidden()
                                     .flex()
                                     .flex_col()
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
@@ -15756,16 +16118,15 @@ impl Render for Workbench {
                             .child(
                                 gpui_kit::component::list::ListItem::new("git-history-footer-toggle")
                                     .w_full().min_w_0().h(px(SECTION_HEADER_HEIGHT))
-                                    .mt_2().px_2().py_0()
+                                    .flex_shrink_0().px_2().py_0()
                                     .accessibility_label(tr(self.settings_menu_locale, "Commits"))
                                     .border_t_1().border_color(rgb(BORDER))
                                     .child(div().w_full().min_w_0().flex().items_center().gap_2()
                                     .child(icon(if git_graph_open { UiIcon::ChevronDown } else { UiIcon::ChevronRight }, 14.0, MUTED))
-                                    .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child(tr(self.settings_menu_locale, "Commits")))
-                                    .when_some(self.git_history.as_ref().map(|history| {
-                                        format!("{}{}", history.commits.len(), if history.truncated { "+" } else { "" })
-                                    }), |row, count| row.child(div().text_xs().text_color(rgb(MUTED)).child(count)))
+                                    .child(div().min_w_0().flex_1().truncate().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .child(if let Some(history) = &self.git_history {
+                                            format!("{} · {}{}", tr(self.settings_menu_locale, "Commits"), history.commits.len(), if history.truncated { "+" } else { "" })
+                                        } else { tr(self.settings_menu_locale, "Commits") }))
                                     .child(div().flex_1())
                                     .child(icon_button("git-graph-expand-center", UiIcon::Maximize,
                                         tr(self.settings_menu_locale, "Open Commit Graph"), self.git_graph_center_open)
@@ -15803,7 +16164,7 @@ impl Render for Workbench {
                             } else {
                                 div().h(px(0.0)).into_any_element()
                             })
-                            )
+                            ))
                     )
                     .child(
                         div()
@@ -16610,19 +16971,17 @@ impl Render for Workbench {
                                             }))
                                             .flex_1()
                                             .min_h_0()
-                                            .overflow_y_scroll()
+                                            .flex()
+                                            .flex_col()
+                                            .overflow_hidden()
                                             .px_3()
                                             .py_3()
                                             .font_family(terminal_font_family.clone())
                                             .text_size(px(terminal_font_size))
                                             .child(terminal_input)
-                                            .child(if terminal_output.is_empty() {
-                                                "No terminal content yet. Auto updates are enabled by default.".into()
-                                            } else {
-                                                terminal_output
+                                            .child(self.render_terminal_transcript(primary_transcript_target, "primary-transcript", cx))
                                             })
-                                            })
-                                            .child(if let Some((title, output, styled_rows)) = terminal_secondary_output {
+                                            .child(if let Some((title, transcript_target, styled_rows)) = terminal_secondary_output {
                                                 div()
                                                     .id("terminal-secondary-preview")
                                                     .flex_1()
@@ -16683,13 +17042,12 @@ impl Render for Workbench {
                                                         .min_w_0()
                                                         .bg(rgb(terminal_theme_bg))
                                                         .text_color(rgb(terminal_theme_fg))
-                                                        .overflow_x_scroll()
-                                                        .overflow_y_scroll()
+                                                        .when(styled_rows.is_some(), |pane| pane.overflow_x_scroll().overflow_y_scroll().whitespace_nowrap())
+                                                        .when(styled_rows.is_none(), |pane| pane.flex().flex_col().overflow_hidden())
                                                         .px_3()
                                                         .py_3()
                                                         .font_family(terminal_font_family.clone())
                                                         .text_size(px(terminal_font_size))
-                                                        .whitespace_nowrap()
                                                         .child(if let Some(rows) = styled_rows {
                                                             div()
                                                                 .id("terminal-secondary-colored-grid")
@@ -16713,7 +17071,7 @@ impl Render for Workbench {
                                                                 }))
                                                                 .into_any_element()
                                                         } else {
-                                                            div().child(output).into_any_element()
+                                                            self.render_terminal_transcript(Some(transcript_target), "inner-split-transcript", cx)
                                                         }))
                                                     .into_any_element()
                                             } else {
@@ -16978,8 +17336,8 @@ impl Render for Workbench {
                                                             cx.stop_propagation();
                                                         }
                                                     }))
-                                                    .overflow_x_scroll()
-                                                    .overflow_y_scroll()
+                                                    .when(mixed_secondary_transcript_target.is_none(), |pane| pane.overflow_x_scroll().overflow_y_scroll())
+                                                    .when(mixed_secondary_transcript_target.is_some(), |pane| pane.flex().flex_col().overflow_hidden())
                                                     .p_3()
                                                     .font_family(terminal_font_family.clone())
                                                     .text_size(px(terminal_font_size))
@@ -17054,6 +17412,8 @@ impl Render for Workbench {
                     .child(
                         div()
                             .id("projects-sidebar-resize-handle")
+                                                    } else if mixed_secondary_transcript_target.is_some() {
+                                                        self.render_terminal_transcript(mixed_secondary_transcript_target, "mixed-secondary-transcript", cx)
                             .relative()
                             .when(self.projects_sidebar_collapsed, |handle| handle.hidden())
                             .w(px(SIDEBAR_RESIZE_HANDLE_WIDTH))
@@ -18020,16 +18380,25 @@ impl Render for Workbench {
                             .max_w(px(320.0))
                             .min_w_0()
                             .overflow_hidden()
-                            .child(status),
+                            .tooltip({
+                                let detail = status.clone();
+                                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx)
+                            })
+                            .child(div().w_full().min_w_0().truncate()
+                                .child(status.replace(['\r', '\n'], " "))),
                     )
                     .when(agent_state_summary.total() > 0, |footer| {
                         footer.child(
                             native_agent_quota_ui::agent_state_summary_chips(
                                 agent_state_summary, agent_ui_locale, true,
                             )
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .overflow_hidden()
                         )
                     })
                     .child(self.render_native_quota_status(cx))
+                    .gap_2()
                     .child(self.render_status_branch_popover(
                         format!("{} · {}", branch, NATIVE_APP_NAME),
                         window,
@@ -18037,8 +18406,12 @@ impl Render for Workbench {
                     )),
             )
             .when(self.global_agent_inspector.is_some(), |root| {
+                            .flex_1()
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
+                            .h(px(STATUS_BAR_HEIGHT))
+                            .flex()
+                            .items_center()
     }
 }
 
@@ -18621,9 +18994,20 @@ fn main() {
                             references_truncated: false,
                             references_request: 0,
                             review_browser_url: initial_review_url,
+                            content_include_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to include", cx)),
+                            content_exclude_input: cx.new(|cx| QuickOpenInput::with_placeholder("Files to exclude", cx)),
+                            content_search_subscriptions: Vec::new(),
+                            content_input_snapshot: Default::default(),
+                            content_search_cancel: None,
+                            content_details_visible: false,
+                            content_include_ignored: false,
                             review_browser_error: None,
                             git_snapshot: None,
                             git_local_branches: Vec::new(),
+                            content_search_options: ContentSearchOptions::classic(),
+                            content_collapsed_files: std::collections::HashSet::new(),
+                            content_collapsed_dirs: std::collections::HashSet::new(),
+                            content_view_as_tree: false,
                             git_graph_selected_commit: None,
                             git_graph_range_anchor: None,
                             git_original_tabs: GitOriginalTabs::default(),
@@ -19087,6 +19471,7 @@ fn main() {
                     cx.intercept_keystrokes(move |event, window, cx| {
                         if window.window_handle() != recorder_window {
                             return;
+                        workbench.install_content_search_observers(cx);
                         }
                         let Some(owner) = recorder.upgrade() else { return; };
                         let recording = owner.read(cx).keyboard_recording.is_some();

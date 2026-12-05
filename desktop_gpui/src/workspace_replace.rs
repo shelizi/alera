@@ -1,7 +1,7 @@
-//! Bounded literal replacement for the Native workspace search engine.
+//! Bounded literal and regex replacement for the Native workspace search engine.
 //! Preview and write share exact original bytes, not timestamps or snippets.
 //! Each file is replaced atomically; multiple files are not one transaction.
-use crate::project_search::{protected_replace_path, ContentMatch, ProjectSearch, SearchLimits};
+use crate::project_search::{protected_replace_path, ContentMatch, ContentSearchOptions, ProjectSearch, SearchLimits, SearchPathFilters};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::ops::Range;
@@ -9,6 +9,13 @@ use std::path::{Path, PathBuf};
 
 const MAX_FILE_BYTES: usize = 256 * 1024;
 const MAX_REPLACEMENT_BYTES: usize = 512;
+const MAX_PREVIEW_EXPANSION_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReplaceMatchOptions {
+    pub search: ContentSearchOptions,
+    pub preserve_case: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplaceSelection {
@@ -30,6 +37,8 @@ pub struct ReplacementMatch {
     pub before: String,
     pub after: String,
     range: Range<usize>,
+    // Captured and expanded against the original full line at preview time.
+    replacement: String,
 }
 
 #[derive(Debug)]
@@ -46,6 +55,9 @@ pub struct WorkspaceReplacePreview {
     root: PathBuf,
     query: String,
     replacement: String,
+    // Exact scope captured when the immutable preview was produced.
+    filters: Option<SearchPathFilters>,
+    options: ReplaceMatchOptions,
     pub files: Vec<ReplacementFile>,
     pub truncated: bool,
     pub total_matches: usize,
@@ -69,6 +81,82 @@ fn plain_single_line(value: &str) -> bool {
     !value.chars().any(|ch| ch.is_control() && ch != '\t')
 }
 
+/// Match Classic's uppercase/titlecase policy. Lowercase or mixed input
+/// leaves the replacement as authored, including Unicode expansion.
+fn preserve_replacement_case(source: &str, replacement: &str) -> String {
+    if source.chars().any(char::is_alphabetic)
+        && source.chars().all(|c| !c.is_alphabetic() || c.is_uppercase())
+    {
+        return replacement.to_uppercase();
+    }
+    if source.chars().next().is_some_and(char::is_uppercase)
+        && source.chars().skip(1).all(|c| !c.is_alphabetic() || c.is_lowercase())
+    {
+        let mut chars = replacement.chars();
+        if let Some(first) = chars.next() {
+            return first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase();
+        }
+    }
+    replacement.to_owned()
+}
+
+fn bounded_capture_expansion(
+    matcher: &regex::Regex, captures: &regex::Captures<'_>, template: &str,
+) -> io::Result<String> {
+    let mut expanded = String::new();
+    let mut overflow = false;
+    // Use the same interpolation engine as regex::Captures::expand, but
+    // refuse huge repeated captures before allocating their contents.
+    regex_automata::util::interpolate::string(
+        template,
+        |index, dst| {
+            if let Some(group) = captures.get(index) {
+                if overflow || dst.len().saturating_add(group.len()) > MAX_FILE_BYTES {
+                    overflow = true;
+                } else {
+                    dst.push_str(group.as_str());
+                }
+            }
+        },
+        |name| matcher.capture_names().position(|n| n == Some(name)),
+        &mut expanded,
+    );
+    if overflow || expanded.len() > MAX_FILE_BYTES {
+        return Err(invalid("Expanded replacement exceeds the 256 KiB file limit"));
+    }
+    Ok(expanded)
+}
+
+fn replacement_for_range(
+    original: &str, range: &Range<usize>, line: &str, line_start: usize,
+    query: &str, replacement: &str, options: ReplaceMatchOptions,
+    matcher: Option<&regex::Regex>,
+) -> io::Result<String> {
+    let matched = original.get(range.clone()).ok_or_else(|| invalid("Preview match offsets disagree"))?;
+    let mut expanded = if let Some(matcher) = matcher {
+        let start = range.start - line_start;
+        let end = range.end - line_start;
+        let captures = matcher.captures_at(line, start)
+            .filter(|caps| caps.get(0).is_some_and(|m| m.start() == start && m.end() == end))
+            .ok_or_else(|| invalid("Preview match offsets disagree"))?;
+        if options.search.regex {
+            bounded_capture_expansion(matcher, &captures, replacement)?
+        } else {
+            replacement.to_owned()
+        }
+    } else {
+        if matched != query { return Err(invalid("Preview match offsets disagree")); }
+        replacement.to_owned()
+    };
+    if options.preserve_case {
+        expanded = preserve_replacement_case(matched, &expanded);
+    }
+    if expanded.len() > MAX_FILE_BYTES || !plain_single_line(&expanded) {
+        return Err(invalid("Expanded replacement exceeds limits or contains control characters"));
+    }
+    Ok(expanded)
+}
+
 pub fn preview_workspace_replace(
     root: &Path,
     query: &str,
@@ -83,10 +171,37 @@ fn preview_with_limits(
     replacement: &str,
     limits: SearchLimits,
 ) -> io::Result<WorkspaceReplacePreview> {
+    preview_with_scope(root, query, replacement, limits, ReplaceMatchOptions::default(), None)
+}
+
+/// Use exactly the same path/ignore walker as the right-side read-only search.
+/// The apply phase still uses immutable byte snapshots and never reruns a query.
+pub fn preview_workspace_replace_filtered(
+    root: &Path,
+    query: &str,
+    replacement: &str,
+    filters: &SearchPathFilters,
+    cancellation: &std::sync::atomic::AtomicBool,
+) -> io::Result<WorkspaceReplacePreview> {
+    preview_workspace_replace_with_options(root, query, replacement, ReplaceMatchOptions::default(), filters, cancellation)
+}
+
+pub fn preview_workspace_replace_with_options(
+    root: &Path, query: &str, replacement: &str, options: ReplaceMatchOptions,
+    filters: &SearchPathFilters, cancellation: &std::sync::atomic::AtomicBool,
+) -> io::Result<WorkspaceReplacePreview> {
+    preview_with_scope(root, query, replacement, SearchLimits::default(), options, Some((filters, cancellation)))
+}
+
+fn preview_with_scope(
+    root: &Path, query: &str, replacement: &str, limits: SearchLimits,
+    options: ReplaceMatchOptions,
+    scope: Option<(&SearchPathFilters, &std::sync::atomic::AtomicBool)>,
+) -> io::Result<WorkspaceReplacePreview> {
     if query.is_empty()
         || !plain_single_line(query)
         || !plain_single_line(replacement)
-        || query == replacement
+        || (query == replacement && options == ReplaceMatchOptions::default())
         || replacement.len() > MAX_REPLACEMENT_BYTES
     {
         return Err(invalid(
@@ -94,12 +209,17 @@ fn preview_with_limits(
         ));
     }
     let search = ProjectSearch::new(root)?;
-    let (results, sources) = search.replacement_sources(query, limits)?;
+    let (results, sources) = match scope {
+        Some((filters, cancellation)) => search.filtered_replacement_sources(query, limits, options.search, filters, cancellation)?,
+        None => search.replacement_sources(query, limits)?,
+    };
     let mut by_file = std::collections::BTreeMap::<PathBuf, Vec<ContentMatch>>::new();
     let total_matches = results.matches.len();
     for hit in results.matches {
         by_file.entry(hit.path.clone()).or_default().push(hit);
     }
+    let matcher = options.search.matcher(query)?;
+    let mut expanded_bytes = 0usize;
     let mut files = Vec::with_capacity(sources.len());
     for (relative, source) in sources {
         let hits = by_file
@@ -108,11 +228,17 @@ fn preview_with_limits(
         if hits.len() != source.ranges.len() {
             return Err(invalid("Preview match counts disagree"));
         }
-        let complete = source.original.match_indices(query).count() == hits.len();
+        // Match exactly the same line-based, nonempty occurrence semantics
+        // as SearchRun, including truncated-file detection.
+        let count: usize = source.original.lines().map(|line| match matcher.as_ref() {
+            Some(regex) => regex.find_iter(line).filter(|m| !m.is_empty()).count(),
+            None => line.match_indices(query).count(),
+        }).sum();
+        let complete = count == hits.len();
         let mut matches = Vec::with_capacity(hits.len());
         for (hit, range) in hits.into_iter().zip(source.ranges) {
-            if source.original.get(range.clone()) != Some(query) {
-                return Err(invalid("Preview match offsets disagree"));
+            if scope.is_some_and(|(_, cancel)| cancel.load(std::sync::atomic::Ordering::Relaxed)) {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "Search cancelled"));
             }
             let line_start = source.original[..range.start]
                 .rfind('\n')
@@ -120,6 +246,15 @@ fn preview_with_limits(
             let line_end = source.original[range.end..]
                 .find('\n')
                 .map_or(source.original.len(), |index| range.end + index);
+            let line = &source.original[line_start..line_end];
+            let line = if line_end < source.original.len() { line.strip_suffix('\r').unwrap_or(line) } else { line };
+            let expanded = replacement_for_range(&source.original, &range, line, line_start,
+                query, replacement, options, matcher.as_ref())?;
+            expanded_bytes = expanded_bytes.saturating_add(expanded.len());
+            if expanded_bytes > MAX_PREVIEW_EXPANSION_BYTES {
+                return Err(invalid("Expanded replacement preview exceeds 32 MiB"));
+            }
+            let matched = &source.original[range.clone()];
             let prefix: String = source.original[line_start..range.start]
                 .chars()
                 .rev()
@@ -133,13 +268,14 @@ fn preview_with_limits(
                 .chars()
                 .take(80)
                 .collect();
-            let before = format!("{prefix}{query}{suffix}");
-            let after = format!("{prefix}{replacement}{suffix}");
+            let before = format!("{prefix}{matched}{suffix}");
+            let after = format!("{prefix}{expanded}{suffix}");
             matches.push(ReplacementMatch {
                 hit,
                 before,
                 after,
                 range,
+                replacement: expanded,
             });
         }
         files.push(ReplacementFile {
@@ -156,6 +292,8 @@ fn preview_with_limits(
         root: search.root().to_path_buf(),
         query: query.to_owned(),
         replacement: replacement.to_owned(),
+        filters: scope.map(|(filters, _)| filters.clone()),
+        options,
         files,
         truncated: results.truncated,
         total_matches,
@@ -171,6 +309,14 @@ impl WorkspaceReplacePreview {
     }
     pub fn replacement(&self) -> &str {
         &self.replacement
+    }
+
+    pub fn path_filters(&self) -> Option<&SearchPathFilters> {
+        self.filters.as_ref()
+    }
+
+    pub fn match_options(&self) -> ReplaceMatchOptions {
+        self.options
     }
 
     pub fn selection(&self, selection: ReplaceSelection) -> io::Result<Vec<ReplaceWorkItem>> {
@@ -243,12 +389,13 @@ impl WorkspaceReplacePreview {
         let mut cursor = 0;
         for matched in matches {
             if matched.range.start < cursor
-                || file.original.get(matched.range.clone()) != Some(self.query.as_str())
+                || file.original.get(matched.range.clone()).is_none()
+                || matched.range.is_empty()
             {
                 return Err(invalid("Preview match range changed"));
             }
             next.push_str(&file.original[cursor..matched.range.start]);
-            next.push_str(&self.replacement);
+            next.push_str(&matched.replacement);
             cursor = matched.range.end;
             if next.len() > MAX_FILE_BYTES {
                 return Err(invalid("Replacement exceeds the 256 KiB file limit"));
@@ -348,6 +495,156 @@ fn checked_original(root: &Path, path: &Path, original: &str) -> io::Result<fs::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn advanced_regex_preview_uses_full_line_captures_and_exact_ranges() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("capture.rs");
+        let original = "\u{feff}甲\r\ncat_12 CAT_34\r\ncat_7 cat_8x\r\nend\r\n";
+        fs::write(&path, original).unwrap();
+        let options = ReplaceMatchOptions {
+            search: ContentSearchOptions { case_sensitive: false, whole_word: true, regex: true },
+            preserve_case: false,
+        };
+        let filters = SearchPathFilters { include: "*.rs".into(), ..Default::default() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let pattern = r"(?P<kind>cat)_(\d+)";
+        let plan = preview_workspace_replace_with_options(root.path(), pattern, "${kind}[$2] $$", options, &filters, &cancel).unwrap();
+        let hits = ProjectSearch::new(root.path()).unwrap().search_with_filters(
+            pattern, SearchLimits::default(), options.search, &filters, &cancel).unwrap();
+        assert_eq!(plan.match_options(), options);
+        assert_eq!(plan.total_matches, 3);
+        assert_eq!(plan.files[0].matches.iter().map(|m| &m.hit).collect::<Vec<_>>(), hits.matches.iter().collect::<Vec<_>>());
+        assert!(plan.files[0].matches[1].after.contains("CAT[34] $"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        let selected = plan.selection(ReplaceSelection::Match { file: 0, index: 1 }).unwrap()[0];
+        assert_eq!(plan.apply_file(selected).unwrap().matches_replaced, 1);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}甲\r\ncat_12 CAT[34] $\r\ncat_7 cat_8x\r\nend\r\n");
+        let stale = plan.selection(ReplaceSelection::All).unwrap()[0];
+        assert!(plan.apply_file(stale).is_err());
+        let plan = preview_workspace_replace_with_options(root.path(), pattern, "${kind}[$2] $$", options, &filters, &cancel).unwrap();
+        assert_eq!(plan.total_matches, 2);
+        plan.apply_file(plan.selection(ReplaceSelection::All).unwrap()[0]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}甲\r\ncat[12] $ CAT[34] $\r\ncat[7] $ cat_8x\r\nend\r\n");
+    }
+
+    #[test]
+    fn advanced_literal_case_and_word_rules_match_classic() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("case.txt");
+        fs::write(&path, "old OLD Old oLd older _old\r\n").unwrap();
+        let mut options = ReplaceMatchOptions {
+            search: ContentSearchOptions { case_sensitive: false, whole_word: true, regex: false },
+            preserve_case: true,
+        };
+        let filters = SearchPathFilters::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let plan = preview_workspace_replace_with_options(root.path(), "old", "new$1", options, &filters, &cancel).unwrap();
+        assert_eq!(plan.total_matches, 4);
+        plan.apply_file(plan.selection(ReplaceSelection::All).unwrap()[0]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new$1 NEW$1 New$1 new$1 older _old\r\n");
+        fs::write(&path, "old OLD Old oLd\r\n").unwrap();
+        options.preserve_case = false;
+        let plan = preview_workspace_replace_with_options(root.path(), "old", "old", options, &filters, &cancel).unwrap();
+        plan.apply_file(plan.selection(ReplaceSelection::All).unwrap()[0]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old old old old\r\n");
+    }
+
+    #[test]
+    fn regex_anchors_optional_groups_and_zero_width_are_consistent() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("anchors.txt");
+        fs::write(&path, "aaa\r\nb\r\nccc\r\n").unwrap();
+        let options = ReplaceMatchOptions {
+            search: ContentSearchOptions { regex: true, ..Default::default() },
+            preserve_case: false,
+        };
+        let filters = SearchPathFilters::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let plan = preview_workspace_replace_with_options(root.path(), r"^(a+)(z)?$", "<$1${2}$$>", options, &filters, &cancel).unwrap();
+        assert_eq!(plan.total_matches, 1);
+        plan.apply_file(plan.selection(ReplaceSelection::All).unwrap()[0]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "<aaa$>\r\nb\r\nccc\r\n");
+        let plan = preview_workspace_replace_with_options(root.path(), "^", "prefix", options, &filters, &cancel).unwrap();
+        assert_eq!(plan.total_matches, 0);
+        assert!(plan.selection(ReplaceSelection::All).is_err());
+        assert!(preview_workspace_replace_with_options(root.path(), "(", "bad", options, &filters, &cancel).is_err());
+    }
+
+    #[test]
+    fn regex_expansion_limit_rejects_huge_output_before_writing() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("large.txt");
+        let original = "x".repeat(96 * 1024);
+        fs::write(&path, &original).unwrap();
+        let options = ReplaceMatchOptions {
+            search: ContentSearchOptions { regex: true, ..Default::default() },
+            preserve_case: false,
+        };
+        let filters = SearchPathFilters::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let error = preview_workspace_replace_with_options(root.path(), "(x+)", "$1$1$1$1", options, &filters, &cancel).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn filtered_preview_and_apply_share_exact_literal_search_scope() {
+        use std::sync::atomic::AtomicBool;
+        let root = tempfile::tempdir().unwrap();
+        git2::Repository::init(root.path()).unwrap();
+        fs::create_dir_all(root.path().join("src")).unwrap();
+        fs::create_dir_all(root.path().join("nested")).unwrap();
+        fs::write(root.path().join(".gitignore"), "ignored.rs\n").unwrap();
+        // A nested checkout must remain protected even with include_ignored.
+        fs::write(root.path().join("nested/.git"), "gitdir: missing").unwrap();
+        for path in ["src/a.rs", "src/omit.rs", "ignored.rs", "plain.txt", "nested/b.rs"] {
+            fs::write(root.path().join(path), "甲 old old\r\nOLD\r\n").unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let mut filters = SearchPathFilters {
+            include: "*.rs".into(), exclude: "**/omit.rs".into(), include_ignored: false,
+        };
+        let plan = preview_workspace_replace_filtered(root.path(), "old", "新", &filters, &cancel).unwrap();
+        assert_eq!(plan.path_filters(), Some(&filters));
+        assert_eq!(plan.files.len(), 1);
+        assert_eq!(plan.files[0].relative, Path::new("src/a.rs"));
+        assert_eq!(plan.total_matches, 2);
+        assert_eq!(fs::read_to_string(root.path().join("src/a.rs")).unwrap(), "甲 old old\r\nOLD\r\n");
+        let item = plan.selection(ReplaceSelection::All).unwrap()[0];
+        // Newly discovered matches after preview cannot enter the write set.
+        fs::write(root.path().join("src/new.rs"), "old").unwrap();
+        assert_eq!(plan.apply_file(item).unwrap().matches_replaced, 2);
+        assert_eq!(fs::read_to_string(root.path().join("src/a.rs")).unwrap(), "甲 新 新\r\nOLD\r\n");
+        for path in ["src/omit.rs", "ignored.rs", "plain.txt", "nested/b.rs"] {
+            assert_eq!(fs::read_to_string(root.path().join(path)).unwrap(), "甲 old old\r\nOLD\r\n");
+        }
+        assert_eq!(fs::read_to_string(root.path().join("src/new.rs")).unwrap(), "old");
+        filters.include_ignored = true;
+        let plan = preview_workspace_replace_filtered(root.path(), "old", "new", &filters, &cancel).unwrap();
+        assert_eq!(plan.files.iter().map(|f| f.relative.to_string_lossy().replace('\\', "/")).collect::<Vec<_>>(), ["ignored.rs", "src/new.rs"]);
+        for item in plan.selection(ReplaceSelection::All).unwrap() {
+            plan.validate_file(item).unwrap();
+            plan.apply_file(item).unwrap();
+        }
+        assert_eq!(fs::read_to_string(root.path().join("ignored.rs")).unwrap(), "甲 new new\r\nOLD\r\n");
+        assert_eq!(fs::read_to_string(root.path().join("nested/b.rs")).unwrap(), "甲 old old\r\nOLD\r\n");
+        assert_eq!(fs::read_to_string(root.path().join("src/omit.rs")).unwrap(), "甲 old old\r\nOLD\r\n");
+    }
+
+    #[test]
+    fn filtered_preview_rejects_invalid_globs_and_cancelled_scans() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("a.txt"), "old").unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut filters = SearchPathFilters { include: "[".into(), ..Default::default() };
+        assert_eq!(preview_workspace_replace_filtered(root.path(), "old", "new", &filters, &cancel).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        filters.include = "*.txt".into();
+        cancel.store(true, Ordering::Relaxed);
+        assert_eq!(preview_workspace_replace_filtered(root.path(), "old", "new", &filters, &cancel).unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(fs::read_to_string(root.path().join("a.txt")).unwrap(), "old");
+    }
 
     #[test]
     fn selected_occurrence_preserves_unicode_bom_crlf_and_other_matches() {

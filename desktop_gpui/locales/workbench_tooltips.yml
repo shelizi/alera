@@ -118,6 +118,21 @@ _version: 2
   zh-TW: "向下捲動副窗格終端機歷史（Shift+PageDown）"
   zh-CN: "向下滚动副窗格终端历史记录（Shift+PageDown）"
   ja: "第2ペインの端末履歴を下にスクロール（Shift+PageDown）"
+"Latest output":
+  en: "Latest output"
+  zh-TW: "最新輸出"
+  zh-CN: "最新输出"
+  ja: "最新の出力"
+"Earlier output discarded":
+  en: "Earlier output discarded"
+  zh-TW: "已淘汰較早輸出"
+  zh-CN: "已淘汰较早输出"
+  ja: "古い出力は破棄済み"
+"No terminal content yet. Auto updates are enabled by default.":
+  en: "No terminal content yet. Auto updates are enabled by default."
+  zh-TW: "目前沒有終端機內容。預設啟用自動更新。"
+  zh-CN: "目前没有终端内容。默认启用自动更新。"
+  ja: "端末出力はまだありません。自動更新は既定で有効です。"
 "Indexing workspace files…":
   en: "Indexing workspace files…"
   zh-TW: "正在建立工作區檔案索引…"

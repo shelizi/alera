@@ -155,6 +155,12 @@ pub enum StreamViewUpdate {
     SnapshotComplete {
         identity: StreamSessionIdentity,
     },
+    Resumed {
+        identity: StreamSessionIdentity,
+        from_cursor: u64,
+        rows: u16,
+        cols: u16,
+    },
     Output {
         identity: StreamSessionIdentity,
         bytes: Vec<u8>,
@@ -229,6 +235,7 @@ pub enum StreamEvent {
 #[derive(Default)]
 struct StreamSubscriptions {
     pending: HashMap<u64, StreamSessionIdentity>,
+    resume_cursors: HashMap<u64, u64>,
     pending_resizes: HashMap<u64, PendingObservedResize>,
     pending_composers: HashMap<u64, StreamSessionIdentity>,
     active: HashMap<String, StreamSessionIdentity>,
@@ -294,7 +301,36 @@ impl StreamSubscriptions {
                     };
                 };
                 let session_id = identity.session_id.clone();
+                let requested_cursor = self.resume_cursors.remove(&request_id);
                 let cursor = payload.get("outputCursor").and_then(Value::as_u64);
+                if payload.get("delta") == Some(&Value::Bool(true)) {
+                    let dimensions = payload.get("snapshotRows").and_then(Value::as_u64)
+                        .filter(|n| (5..=200).contains(n))
+                        .zip(payload.get("snapshotCols").and_then(Value::as_u64)
+                            .filter(|n| (20..=512).contains(n)));
+                    if let Some(((from_cursor, end_cursor), (rows, cols))) =
+                        requested_cursor.zip(cursor).zip(dimensions).filter(|((from, end), _)| from <= end)
+                        .filter(|_| ok && payload.get("created") == Some(&Value::Bool(false))
+                            && payload.get("running") == Some(&Value::Bool(true))
+                            && payload.get("resumed") == Some(&Value::Bool(true))
+                            && payload.get("sessionId").and_then(Value::as_str) == Some(session_id.as_str()))
+                    {
+                        let _ = end_cursor;
+                        self.active.insert(session_id.clone(), identity.clone());
+                        self.rejected.remove(&session_id);
+                        let mut updates = vec![StreamViewUpdate::Resumed {
+                            identity: identity.clone(), from_cursor, rows: rows as u16, cols: cols as u16,
+                        }];
+                        for bytes in self.buffered.remove(&session_id).unwrap_or_default() {
+                            updates.push(StreamViewUpdate::Output { identity: identity.clone(), bytes });
+                        }
+                        return updates;
+                    }
+                    self.active.remove(&session_id);
+                    self.buffered.remove(&session_id);
+                    self.rejected.insert(session_id);
+                    return vec![StreamViewUpdate::Failed("Host returned an unverified Terminal delta".into())];
+                }
                 let bytes = payload
                     .get("snapshotText")
                     .and_then(Value::as_str)
@@ -365,6 +401,7 @@ impl StreamSubscriptions {
                         Vec::new()
                     } else {
                         self.pending.retain(|_, it| it.session_id != session_id);
+                        self.resume_cursors.retain(|id, _| self.pending.contains_key(id));
                         self.buffered.remove(&session_id);
                         self.rejected.insert(session_id);
                         vec![StreamViewUpdate::Failed(
@@ -617,7 +654,14 @@ pub fn observe_request(
     tab_id: &str,
     lease_id: &str,
 ) -> Value {
-    json!({
+    observe_request_with_cursor(request_id, session_id, workspace_id, tab_id, lease_id, None)
+}
+
+fn observe_request_with_cursor(
+    request_id: u64, session_id: &str, workspace_id: &str, tab_id: &str,
+    lease_id: &str, resume_cursor: Option<u64>,
+) -> Value {
+    let mut request = json!({
         "id": request_id,
         "type": "observe",
         "payload": {
@@ -626,7 +670,9 @@ pub fn observe_request(
             "tabId": tab_id,
             "viewLeaseId": lease_id,
         }
-    })
+    });
+    if let Some(cursor) = resume_cursor { request["payload"]["resumeCursor"] = json!(cursor); }
+    request
 }
 
 /// One CLI child per Native app, rather than one CLI process per key press.
@@ -737,6 +783,12 @@ impl NativeTerminalStreamBridge {
         workspace_id: &str,
         tab_id: &str,
     ) -> Option<(u64, String)> {
+        self.observe_with_cursor(session_id, workspace_id, tab_id, None)
+    }
+
+    fn observe_with_cursor(
+        &mut self, session_id: &str, workspace_id: &str, tab_id: &str, resume_cursor: Option<u64>,
+    ) -> Option<(u64, String)> {
         if !valid_session_id(session_id)
             || !valid_session_id(workspace_id)
             || !valid_session_id(tab_id)
@@ -746,18 +798,18 @@ impl NativeTerminalStreamBridge {
         let id = self.next_request_id();
         let lease = format!("{}-{id}", self.lease_prefix);
         self.requests
-            .try_send(observe_request(
-                id,
-                session_id,
-                workspace_id,
-                tab_id,
-                &lease,
-            ))
+            .try_send(observe_request_with_cursor(id, session_id, workspace_id, tab_id, &lease, resume_cursor))
             .ok()?;
         Some((id, lease))
     }
 
     pub fn ensure_observing(&mut self, session_id: &str, workspace_id: &str, tab_id: &str) {
+        self.ensure_observing_with_cursor(session_id, workspace_id, tab_id, None);
+    }
+
+    pub fn ensure_observing_with_cursor(
+        &mut self, session_id: &str, workspace_id: &str, tab_id: &str, resume_cursor: Option<u64>,
+    ) {
         if self
             .subscriptions
             .already_observing(session_id, workspace_id, tab_id)
@@ -765,9 +817,10 @@ impl NativeTerminalStreamBridge {
         {
             return;
         }
-        let Some((id, lease_id)) = self.observe(session_id, workspace_id, tab_id) else {
+        let Some((id, lease_id)) = self.observe_with_cursor(session_id, workspace_id, tab_id, resume_cursor) else {
             return;
         };
+        if let Some(cursor) = resume_cursor { self.subscriptions.resume_cursors.insert(id, cursor); }
         self.subscriptions.pending.insert(
             id,
             StreamSessionIdentity {
@@ -1100,6 +1153,60 @@ mod subscription_tests {
         assert!(matches!(&updates[2], StreamViewUpdate::Output { bytes, .. } if bytes==b"new"));
         assert!(sessions.active("pty-1", "ws-1", "tab-1"));
         assert!(!sessions.active("pty-1", "wrong-worktree", "tab-1"));
+    }
+
+    #[test]
+    fn resume_response_preserves_grid_and_delivers_buffered_delta_in_order() {
+        let mut sessions = StreamSubscriptions::default();
+        let identity = StreamSessionIdentity {
+            session_id: "pty-1".into(), workspace_id: "ws-1".into(),
+            tab_id: "tab-1".into(), lease_id: "lease-1".into(),
+        };
+        sessions.pending.insert(17, identity.clone());
+        sessions.resume_cursors.insert(17, 100);
+        assert!(sessions.process(StreamEvent::Output { session_id: "pty-1".into(), data: b"abc".to_vec() }).is_empty());
+        let updates = sessions.process(StreamEvent::Response {
+            request_id: 17, ok: true, error: None,
+            payload: json!({"sessionId":"pty-1","created":false,"running":true,"delta":true,
+                "resumed":true,"outputCursor":103,"snapshotRows":24,"snapshotCols":80}),
+        });
+        assert!(matches!(updates.as_slice(), [
+            StreamViewUpdate::Resumed { identity: got, from_cursor:100, rows:24, cols:80 },
+            StreamViewUpdate::Output { identity: next, bytes }
+        ] if got == &identity && next == &identity && bytes == b"abc"));
+        assert!(sessions.active("pty-1", "ws-1", "tab-1"));
+        let cmd = observe_request_with_cursor(18, "pty-1", "ws-1", "tab-1", "lease-2", Some(103));
+        assert_eq!(cmd["payload"]["resumeCursor"], 103);
+    }
+
+    #[test]
+    fn unsolicited_or_regressed_delta_is_rejected_and_expired_cursor_can_snapshot() {
+        let identity = StreamSessionIdentity {
+            session_id: "pty-1".into(), workspace_id: "ws-1".into(),
+            tab_id: "tab-1".into(), lease_id: "lease-1".into(),
+        };
+        for (requested, cursor, resumed) in [(None, 100, true), (Some(101), 100, true), (Some(99), 100, false)] {
+            let mut sessions = StreamSubscriptions::default();
+            sessions.pending.insert(7, identity.clone());
+            if let Some(n) = requested { sessions.resume_cursors.insert(7, n); }
+            let updates = sessions.process(StreamEvent::Response {
+                request_id:7, ok:true, error:None,
+                payload:json!({"sessionId":"pty-1","running":true,"created":false,"delta":true,
+                    "resumed":resumed,"outputCursor":cursor,"snapshotRows":24,"snapshotCols":80}),
+            });
+            assert!(matches!(updates.as_slice(), [StreamViewUpdate::Failed(_)]));
+            assert!(!sessions.active("pty-1","ws-1","tab-1"));
+        }
+        let mut sessions = StreamSubscriptions::default();
+        sessions.pending.insert(7, identity);
+        sessions.resume_cursors.insert(7, 1);
+        let updates = sessions.process(StreamEvent::Response {
+            request_id:7, ok:true, error:None,
+            payload:json!({"sessionId":"pty-1","running":true,"created":false,"delta":false,
+                "snapshotBase64":"bmV3","outputCursor":100}),
+        });
+        assert!(matches!(updates.as_slice(), [StreamViewUpdate::Snapshot { bytes, cursor:100, .. },
+            StreamViewUpdate::SnapshotComplete { .. }] if bytes == b"new"));
     }
 
     #[test]

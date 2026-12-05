@@ -248,6 +248,72 @@ impl EditorDraftStore {
     }
 }
 
+/// Reversible projection between original document bytes and the Kit's LF
+/// buffer. Mixed endings and lone CR are deliberately not normalized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitLineEnding {
+    Lf,
+    CrLf,
+}
+
+impl KitLineEnding {
+    pub fn detect(text: &str) -> Option<Self> {
+        let mut lf = false;
+        let mut crlf = false;
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\r' if bytes.get(i + 1) == Some(&b'\n') => { crlf = true; i += 2; }
+                b'\r' => return None,
+                b'\n' => { lf = true; i += 1; }
+                _ => i += 1,
+            }
+            if lf && crlf { return None; }
+        }
+        Some(if crlf { Self::CrLf } else { Self::Lf })
+    }
+
+    pub fn to_widget(self, text: &str) -> std::borrow::Cow<'_, str> {
+        match self {
+            Self::Lf => std::borrow::Cow::Borrowed(text),
+            Self::CrLf => std::borrow::Cow::Owned(text.replace("\r\n", "\n")),
+        }
+    }
+
+    pub fn from_widget(self, text: &str) -> Option<std::borrow::Cow<'_, str>> {
+        if text.contains('\r') || text.contains('\0') { return None; }
+        Some(match self {
+            Self::Lf => std::borrow::Cow::Borrowed(text),
+            Self::CrLf => std::borrow::Cow::Owned(text.replace('\n', "\r\n")),
+        })
+    }
+
+    /// All offsets are UTF-8 bytes. The otherwise invisible offset between
+    /// CR and LF maps to the caret immediately before the widget newline.
+    pub fn to_widget_range(self, text: &str, range: Range<usize>) -> Option<Range<usize>> {
+        if range.start > range.end || range.end > text.len()
+            || !text.is_char_boundary(range.start) || !text.is_char_boundary(range.end)
+        { return None; }
+        let offset = |n: usize| match self {
+            Self::Lf => n,
+            Self::CrLf => n - text.as_bytes()[..n].iter().filter(|&&b| b == b'\r').count(),
+        };
+        Some(offset(range.start)..offset(range.end))
+    }
+
+    pub fn from_widget_range(self, text: &str, range: Range<usize>) -> Option<Range<usize>> {
+        if range.start > range.end || range.end > text.len()
+            || !text.is_char_boundary(range.start) || !text.is_char_boundary(range.end)
+        { return None; }
+        let offset = |n: usize| match self {
+            Self::Lf => n,
+            Self::CrLf => n + text.as_bytes()[..n].iter().filter(|&&b| b == b'\n').count(),
+        };
+        Some(offset(range.start)..offset(range.end))
+    }
+}
+
 #[derive(Debug)]
 pub struct EditorDocument {
     root: PathBuf,
@@ -328,6 +394,16 @@ impl EditorDocument {
     }
     pub fn content(&self) -> &str {
         &self.content
+    }
+
+    /// If a CRLF file is edited down to a single line, remember its original
+    /// style for subsequent Enter and paste operations in a new pane.
+    pub fn kit_line_ending(&self) -> Option<KitLineEnding> {
+        if self.content.contains(['\r', '\n']) {
+            KitLineEnding::detect(&self.content)
+        } else {
+            Some(self.original.as_deref().and_then(KitLineEnding::detect).unwrap_or(KitLineEnding::Lf))
+        }
     }
     pub fn selection(&self) -> Range<usize> {
         self.selection.clone()
@@ -466,6 +542,61 @@ impl EditorDocument {
         self.anchor = None;
         self.desired_column = None;
         Ok(())
+    }
+
+    /// Native selection-only updates do not allocate or revalidate the
+    /// entire document, and never create an Undo entry.
+    pub fn apply_editor_selection(&mut self, selection: Range<usize>, reversed: bool) -> io::Result<()> {
+        if self.marked.is_some() {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish IME composition first"));
+        }
+        if selection.start > selection.end || selection.end > self.content.len()
+            || !self.content.is_char_boundary(selection.start) || !self.content.is_char_boundary(selection.end)
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid native editor selection"));
+        }
+        if self.selection != selection || self.selection_reversed() != reversed {
+            self.selection = selection.clone();
+            self.anchor = (reversed && !selection.is_empty()).then_some(selection.end);
+            self.desired_column = None;
+        }
+        Ok(())
+    }
+
+    /// Accept a committed snapshot from a native editor widget. Selection
+    /// and content are checked together before touching the document, and
+    /// a widget edit becomes one entry in the transferable document history.
+    /// IME preedit must stay inside the widget until it is committed.
+    pub fn apply_editor_snapshot(
+        &mut self,
+        text: &str,
+        selection: Range<usize>,
+        reversed: bool,
+    ) -> io::Result<bool> {
+        if self.marked.is_some() {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish IME composition first"));
+        }
+        if text.len() > MAX_EDITOR_BYTES || text.contains('\0')
+            || selection.start > selection.end || selection.end > text.len()
+            || !text.is_char_boundary(selection.start) || !text.is_char_boundary(selection.end)
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid native editor snapshot"));
+        }
+        let changed = self.content != text;
+        if changed {
+            let before = self.snapshot();
+            self.content.clear();
+            self.content.push_str(text);
+            self.selection = selection.clone();
+            self.anchor = (reversed && !selection.is_empty()).then_some(selection.end);
+            self.desired_column = None;
+            self.record_edit(before);
+        } else if self.selection != selection || self.selection_reversed() != reversed {
+            self.selection = selection.clone();
+            self.anchor = (reversed && !selection.is_empty()).then_some(selection.end);
+            self.desired_column = None;
+        }
+        Ok(changed)
     }
 
     pub fn select_offset(&mut self, offset: usize) -> io::Result<()> {
@@ -1092,6 +1223,10 @@ fn checked_file(root: &Path, candidate: &Path) -> io::Result<PathBuf> {
 }
 
 fn load_text(path: &Path) -> io::Result<String> {
+    if crate::model::external_document_format(path) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData,
+            "This file format requires a system application"));
+    }
     if fs::metadata(path)?.len() > MAX_EDITOR_BYTES as u64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -1486,6 +1621,70 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert_eq!(doc.content(), "safe");
+    }
+
+    #[test]
+    fn kit_crlf_projection_preserves_bytes_and_unicode_selection() {
+        let raw = "甲\r\n🙂\r\n乙";
+        let eol = KitLineEnding::detect(raw).unwrap();
+        assert_eq!(eol, KitLineEnding::CrLf);
+        let widget = eol.to_widget(raw);
+        assert_eq!(widget, "甲\n🙂\n乙");
+        assert_eq!(eol.from_widget(&widget).unwrap(), raw);
+        assert_eq!(eol.to_widget_range(raw, 5..9), Some(4..8));
+        assert_eq!(eol.from_widget_range(&widget, 4..8), Some(5..9));
+        assert_eq!(eol.to_widget_range(raw, 4..4), Some(3..3));
+        assert_eq!(eol.from_widget_range(&widget, 5..5), None);
+        assert_eq!(KitLineEnding::detect("a\r\nb\nc"), None);
+        assert_eq!(KitLineEnding::detect("a\rb"), None);
+        assert!(eol.from_widget("a\rb").is_none());
+        assert_eq!(KitLineEnding::detect("a\nb"), Some(KitLineEnding::Lf));
+    }
+
+    #[test]
+    fn kit_crlf_snapshot_save_undo_and_single_line_preference() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("windows.txt");
+        fs::write(&path, "甲\r\n乙\r\n").unwrap();
+        let mut doc = EditorDocument::open(root.path(), &path).unwrap();
+        let eol = doc.kit_line_ending().unwrap();
+        let widget = "甲\n乙\n🙂\n";
+        let raw = eol.from_widget(widget).unwrap();
+        let range = eol.from_widget_range(widget, widget.len()..widget.len()).unwrap();
+        assert!(doc.apply_editor_snapshot(&raw, range, false).unwrap());
+        assert_eq!(doc.content(), "甲\r\n乙\r\n🙂\r\n");
+        assert!(doc.undo());
+        assert_eq!(doc.content(), "甲\r\n乙\r\n");
+        assert!(doc.redo());
+        doc.save().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), raw.as_bytes());
+        doc.apply_editor_snapshot("一行", 6..6, false).unwrap();
+        assert_eq!(doc.kit_line_ending(), Some(KitLineEnding::CrLf));
+    }
+
+    #[test]
+    fn kit_snapshot_validates_atomically_and_preserves_unicode_history() {
+        let root = tempfile::tempdir().unwrap();
+        let mut doc = EditorDocument::scratch(root.path()).unwrap();
+        let content = "甲🧑‍💻\n乙";
+        assert!(doc.apply_editor_snapshot(content, 0..3, true).unwrap());
+        assert_eq!(doc.content(), content);
+        assert_eq!(doc.selection(), 0..3);
+        assert!(doc.selection_reversed());
+        let depth = doc.history_depth();
+        assert!(!doc.apply_editor_snapshot(content, 3..3, false).unwrap());
+        assert_eq!(doc.history_depth(), depth);
+        assert!(doc.apply_editor_snapshot("甲", 1..2, false).is_err());
+        assert!(doc.apply_editor_snapshot("a\0", 0..0, false).is_err());
+        assert!(doc.apply_editor_snapshot(&"x".repeat(MAX_EDITOR_BYTES + 1), 0..0, false).is_err());
+        assert_eq!(doc.content(), content);
+        assert_eq!(doc.selection(), 3..3);
+        assert_eq!(doc.history_depth(), depth);
+        assert!(doc.undo());
+        assert_eq!(doc.content(), "");
+        assert!(doc.redo());
+        assert_eq!(doc.content(), content);
+        assert_eq!(doc.selection(), 3..3);
     }
 
     #[test]

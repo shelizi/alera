@@ -279,9 +279,8 @@ pub struct TerminalSearchResults {
     pub total_matches: usize,
 }
 
-// Bound work per query even for custom 200k-line scrollback settings. The UI
-// reports the searched range; it never labels a partial search as exhaustive.
-pub const TERMINAL_SEARCH_MAX_ROWS: usize = DEFAULT_SCROLLBACK_LINES + 200;
+// Bound work per UI update, not the total retained history.
+pub const TERMINAL_SEARCH_CHUNK_ROWS: usize = 512;
 pub const TERMINAL_SEARCH_MAX_HITS: usize = 4_096;
 
 fn next_search_revision() -> u64 {
@@ -487,38 +486,57 @@ impl VtScreen {
         Some(text)
     }
 
-    /// Literal, case-insensitive, non-overlapping matches on rendered grid
-    /// rows, including the active screen (alternate screen has no history).
-    pub fn search_literal(&self, query: &str) -> TerminalSearchResults {
-        let history = self.scrollback_available();
-        let total_rows = history + usize::from(self.rows);
-        let mut result = TerminalSearchResults {
+    /// Start a search against the exact retained grid, not a fixed recent
+    /// suffix. Callers on the UI thread advance it in bounded chunks.
+    pub fn begin_literal_search(&self) -> TerminalSearchResults {
+        TerminalSearchResults {
             revision: self.search_revision,
-            total_rows,
+            total_rows: self.scrollback_available() + usize::from(self.rows),
             ..Default::default()
-        };
-        if query.is_empty() || query.len() > 512 {
-            return result;
+        }
+    }
+
+    /// Visit at most max_rows additional rows, newest to oldest. Keep the
+    /// newest bounded set of matches in chronological order. Refuse to mix
+    /// coordinates from different revisions (output, resize, reset or trim).
+    pub fn scan_literal_search_chunk(
+        &self, query: &str, result: &mut TerminalSearchResults, max_rows: usize,
+    ) -> bool {
+        if result.revision != self.search_revision
+            || result.total_rows != self.scrollback_available() + usize::from(self.rows)
+            || result.scanned_rows >= result.total_rows
+            || query.is_empty() || query.len() > 512 || max_rows == 0
+        {
+            return false;
         }
         let folded = query.to_lowercase();
-        let start = i32::from(self.rows) - total_rows.min(TERMINAL_SEARCH_MAX_ROWS) as i32;
-        // Newest rows first ensures capped results include the live end.
-        for line in (start..i32::from(self.rows)).rev() {
+        let end = i32::from(self.rows) - result.scanned_rows as i32;
+        let count = (result.total_rows - result.scanned_rows).min(max_rows);
+        let start = end - count as i32;
+        let mut older_hits = Vec::new();
+        for line in (start..end).rev() {
             result.scanned_rows += 1;
-            let Some(text) = self.search_row_text(line) else {
-                continue;
-            };
-            for range in literal_match_ranges(&text, query, &folded)
-                .into_iter()
-                .rev()
-            {
+            let Some(text) = self.search_row_text(line) else { continue; };
+            for range in literal_match_ranges(&text, query, &folded).into_iter().rev() {
                 result.total_matches += 1;
-                if result.hits.len() < TERMINAL_SEARCH_MAX_HITS {
-                    result.hits.push(TerminalSearchHit { line, range });
+                if result.hits.len() + older_hits.len() < TERMINAL_SEARCH_MAX_HITS {
+                    older_hits.push(TerminalSearchHit { line, range });
                 }
             }
         }
-        result.hits.reverse();
+        if !older_hits.is_empty() {
+            older_hits.reverse();
+            older_hits.append(&mut result.hits);
+            result.hits = older_hits;
+        }
+        true
+    }
+
+    /// Synchronous convenience for non-UI callers and regression tests.
+    /// The native Workbench uses the incremental entry points above.
+    pub fn search_literal(&self, query: &str) -> TerminalSearchResults {
+        let mut result = self.begin_literal_search();
+        let _ = self.scan_literal_search_chunk(query, &mut result, usize::MAX);
         result
     }
 
@@ -739,13 +757,36 @@ mod search_tests {
     }
 
     #[test]
+    fn incremental_search_reaches_older_retained_rows_and_preserves_order() {
+        let mut screen = VtScreen::with_scrollback(5, 40, 20_000);
+        screen.feed("OLD_NEEDLE\r\n");
+        screen.feed(&"ordinary row\r\n".repeat(11_000));
+        screen.feed("NEW_NEEDLE");
+        let mut result = screen.begin_literal_search();
+        assert!(screen.scan_literal_search_chunk("needle", &mut result, 512));
+        assert_eq!(result.hits.len(), 1);
+        let newest = result.hits[0].clone();
+        while screen.scan_literal_search_chunk("needle", &mut result, 512) {}
+        assert_eq!(result.scanned_rows, result.total_rows);
+        assert_eq!(result.total_matches, 2);
+        assert!(result.hits[0].line < -(DEFAULT_SCROLLBACK_LINES as i32));
+        assert_eq!(result.hits[1], newest);
+        assert!(screen.reveal_search_hit(result.revision, &result.hits[0]));
+        let full = screen.search_literal("needle");
+        assert_eq!(full.hits, result.hits);
+        screen.feed("\r\nnew output");
+        assert!(!screen.scan_literal_search_chunk("needle", &mut result, 512));
+        assert!(!screen.reveal_search_hit(result.revision, &result.hits[0]));
+    }
+
+    #[test]
     fn search_caps_hits_reports_total_and_excludes_hidden_text() {
         let mut screen = VtScreen::with_scrollback(5, 20, 20_000);
         let line = "aaaaaaaaaaaaaaaaaaaa\r\n";
-        screen.feed(&line.repeat(TERMINAL_SEARCH_MAX_ROWS + 20));
+        screen.feed(&line.repeat(DEFAULT_SCROLLBACK_LINES + 220));
         let result = screen.search_literal("a");
-        assert_eq!(result.scanned_rows, TERMINAL_SEARCH_MAX_ROWS);
-        assert!(result.total_rows > result.scanned_rows);
+        assert_eq!(result.scanned_rows, result.total_rows);
+        assert!(result.total_rows > DEFAULT_SCROLLBACK_LINES + 200);
         assert_eq!(result.hits.len(), TERMINAL_SEARCH_MAX_HITS);
         assert!(result.total_matches > result.hits.len());
         screen.feed("\x1b[8mSECRET\x1b[0m");

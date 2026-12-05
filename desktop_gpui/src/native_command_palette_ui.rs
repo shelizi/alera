@@ -118,7 +118,7 @@ impl Workbench {
         *editor_epoch == self.editor_epoch
             && self.editor_for_pane(origin.pane).is_some_and(|editor| {
                 editor.read(cx).active_tab_instance() == Some(*instance)
-                    && editor.read(cx).can_receive_tab()
+                    && editor.read(cx).can_receive_tab(cx)
             })
     }
 
@@ -219,7 +219,7 @@ impl Workbench {
             || self.secondary_terminal_input.read(cx).composing()
             || self
                 .all_editor_owners()
-                .any(|editor| !editor.read(cx).can_receive_tab())
+                .any(|editor| !editor.read(cx).can_receive_tab(cx))
         {
             return;
         }

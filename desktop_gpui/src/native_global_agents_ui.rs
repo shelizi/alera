@@ -2409,17 +2409,24 @@ impl Workbench {
                             };
                         }
                         Err(_) => {
-                            view.reset_original_conversation_messages();
-                            view.global_agent_transcript_before = None;
-                            view.global_agent_transcript_status =
-                                "Native history response was invalid; nothing was sent to Agent".into();
+                            // A rejected page must not erase previously validated
+                            // messages or consume their cursor. Match Classic's
+                            // retry behavior, while continuing to reject invalid data.
+                            view.global_agent_transcript_status = if older {
+                                "Older native history page was invalid; existing messages retained. Retry Load older native messages.".into()
+                            } else {
+                                "Native history response was invalid; nothing was sent to Agent".into()
+                            };
                         }
                     },
                     Err(_) => {
-                        view.reset_original_conversation_messages();
-                        view.global_agent_transcript_before = None;
-                        view.global_agent_transcript_status =
-                            "Original history unavailable: the saved Claude/Codex Tab lacks a unique Host-verified native Session source".into();
+                        // A Host timeout is not proof that the original session
+                        // is missing. Preserve the verified page and retry cursor.
+                        view.global_agent_transcript_status = if older {
+                            "Could not load older native messages; existing messages retained. Retry Load older native messages.".into()
+                        } else {
+                            "Original history unavailable: Host request failed or no unique verified native Session source. Retry Latest page.".into()
+                        };
                     }
                 }
                 cx.notify();

@@ -17,6 +17,10 @@ name = "kit_component_smoke"
 required-features = ["kit-interaction-smoke"]
 
 [[example]]
+name = "kit_file_editor_smoke"
+required-features = ["kit-interaction-smoke"]
+
+[[example]]
 name = "git_compare_viewport_smoke"
 required-features = ["kit-interaction-smoke"]
 
@@ -35,7 +39,7 @@ resolver = "2"
 
 [features]
 default = ["native-ui"]
-native-ui = ["dep:gpui-kit"]
+native-ui = ["dep:gpui-kit", "dep:tree-sitter-c-sharp", "dep:tree-sitter-dart"]
 # Explicit fixture-only access to native input states; no runtime dependencies.
 kit-interaction-smoke = ["native-ui"]
 # Test-only DirectX texture readback; never enabled in shipping builds.
@@ -47,12 +51,25 @@ workbench-graph-smoke = ["kit-interaction-smoke"]
 quota-visual-fixture = []
 
 [dependencies]
-gpui-kit = { version = "=0.9.0", optional = true }
+# Explicit language features: the default Kit component has no parser.
+gpui-kit = { version = "=0.9.0", optional = true, features = [
+    "tree-sitter", "tree-sitter-bash", "tree-sitter-c", "tree-sitter-cpp",
+    "tree-sitter-csharp", "tree-sitter-css", "tree-sitter-go", "tree-sitter-html",
+    "tree-sitter-java", "tree-sitter-javascript", "tree-sitter-markdown",
+    "tree-sitter-php", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-sql",
+    "tree-sitter-toml", "tree-sitter-tsx", "tree-sitter-typescript", "tree-sitter-yaml",
+] }
+tree-sitter-c-sharp = { version = "=0.23.5", optional = true }
+tree-sitter-dart = { version = "=0.2.0", optional = true }
 gpui-visual-platform = { package = "gpui-pre-platform", version = "=0.3.11", optional = true, features = ["test-support"] }
 alera-core = { path = "../rust/alera-core", default-features = false }
 git2 = { version = "0.21.0", default-features = false }
 similar = "=2.7.0"
 notify = "=8.2.0"
+regex = "=1.13.1"
+regex-automata = "=0.4.18"
+globset = "=0.4.21"
+ignore = "=0.4.34"
 dunce = "=1.0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

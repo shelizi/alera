@@ -173,7 +173,7 @@ impl Workbench {
             && self.mixed_tabs.contains(id)
             && self
                 .editor_for_instance(*instance, cx)
-                .is_some_and(|(_, editor)| editor.read(cx).can_transfer_tab(*instance))
+                .is_some_and(|(_, editor)| editor.read(cx).can_transfer_tab(*instance, cx))
     }
 
     pub(super) fn request_detach_editor_tab(
@@ -359,7 +359,7 @@ impl Workbench {
         let count = |pane| {
             self.editor_for_pane(pane).map_or(0, |editor| {
                 let editor = editor.read(cx);
-                if editor.can_receive_tab() {
+                if editor.can_receive_tab(cx) {
                     editor.tab_count()
                 } else {
                     MAX_EDITOR_TABS
@@ -394,7 +394,7 @@ impl Workbench {
             self.workspace_generation,
             self.editor_epoch,
             placement.instance,
-        ) || !editor.read(cx).can_transfer_tab(placement.instance)
+        ) || !editor.read(cx).can_transfer_tab(placement.instance, cx)
         {
             self.model.set_status(tr(
                 self.settings_menu_locale,
@@ -643,7 +643,7 @@ impl Render for DetachedEditorView {
             .editor
             .read(cx)
             .active_tab_instance()
-            .is_some_and(|id| self.editor.read(cx).can_transfer_tab(id));
+            .is_some_and(|id| self.editor.read(cx).can_transfer_tab(id, cx));
         div()
             .size_full()
             .key_context("AleraGpuiDetachedEditor")

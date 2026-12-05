@@ -129,11 +129,16 @@ _version: 2
   zh-TW: "全部取代"
   zh-CN: "全部替换"
   ja: "すべて置換"
-"Current worktree · case-sensitive literal text · UTF-8 files up to 256 KiB":
-  en: "Current worktree · case-sensitive literal text · UTF-8 files up to 256 KiB"
-  zh-TW: "目前工作樹 · 區分大小寫的純文字 · UTF-8 檔案上限 256 KiB"
-  zh-CN: "当前工作树 · 区分大小写的纯文本 · UTF-8 文件上限 256 KiB"
-  ja: "現在のワークツリー · 大文字小文字を区別するリテラル検索 · UTF-8 ファイルは最大 256 KiB"
+"Current worktree · UTF-8 files up to 256 KiB":
+  en: "Current worktree · UTF-8 files up to 256 KiB"
+  zh-TW: "目前工作樹 · UTF-8 檔案上限 256 KiB"
+  zh-CN: "当前工作树 · UTF-8 文件上限 256 KiB"
+  ja: "現在のワークツリー · UTF-8 ファイルは最大 256 KiB"
+"Preserve case":
+  en: "Preserve case"
+  zh-TW: "保留大小寫"
+  zh-CN: "保留大小写"
+  ja: "大文字小文字を保持"
 "Preparing replacement preview":
   en: "Preparing replacement preview"
   zh-TW: "正在準備取代預覽"

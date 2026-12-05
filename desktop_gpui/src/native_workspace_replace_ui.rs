@@ -4,15 +4,18 @@
 use super::*;
 use alera_gpui_desktop::editor::same_editor_path;
 use alera_gpui_desktop::workspace_replace::{
-    preview_workspace_replace, ReplaceSelection, ReplaceWorkItem, WorkspaceReplacePreview,
+    preview_workspace_replace_with_options, ReplaceMatchOptions, ReplaceSelection, ReplaceWorkItem, WorkspaceReplacePreview,
 };
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 pub(super) struct NativeWorkspaceReplace {
     input: Entity<QuickOpenInput>,
     ticket: u64,
     query: String,
     replacement: String,
+    filters: SearchPathFilters,
+    options: ReplaceMatchOptions,
+    preview_cancel: Option<Arc<AtomicBool>>,
     preview: Option<Arc<WorkspaceReplacePreview>>,
     loading: bool,
     applying: bool,
@@ -67,7 +70,33 @@ mod tests {
     }
 }
 
+impl Drop for NativeWorkspaceReplace {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.preview_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Workbench {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_replace_input(&self) -> Option<Entity<QuickOpenInput>> {
+        self.workspace_replace.as_ref().map(|state| state.input.clone())
+    }
+
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_replace_preview(&self) -> Option<&WorkspaceReplacePreview> {
+        self.workspace_replace.as_ref()?.preview.as_deref()
+    }
+
+    fn workspace_replace_filters(&self, cx: &App) -> SearchPathFilters {
+        SearchPathFilters {
+            include: self.content_include_input.read(cx).query().to_owned(),
+            exclude: self.content_exclude_input.read(cx).query().to_owned(),
+            include_ignored: self.content_include_ignored,
+        }
+    }
+
     pub(super) fn workspace_replace_applying(&self) -> bool {
         self.workspace_replace
             .as_ref()
@@ -94,21 +123,20 @@ impl Workbench {
             || self.secondary_terminal_input.read(cx).composing()
             || self
                 .all_editor_owners()
-                .any(|editor| !editor.read(cx).can_receive_tab())
-            || self
-                .content_query
-                .as_ref()
-                .is_some_and(|input| input.read(cx).composing())
+                .any(|editor| !editor.read(cx).can_receive_tab(cx))
+            || self.content_search_inputs_composing(cx)
         {
             return;
         }
         self.open_content_search_panel(window, cx);
         self.content_search_scope = WorktreeContentScope::Current;
         if self.workspace_replace.is_none() {
+            self.content_details_visible |= self.content_search_has_path_filters(cx);
             let Some(query_input) = self.content_query.clone() else {
                 return;
             };
             // Retire any outstanding cross-worktree read-only search.
+            self.cancel_content_search_worker();
             self.content_request = self.content_request.wrapping_add(1);
             self.content_loading = false;
             self.clear_content_search_matches();
@@ -127,10 +155,19 @@ impl Workbench {
                 cx.observe(&input, |view: &mut Workbench, _, cx| {
                     view.workspace_replace_input_changed(cx)
                 }),
+                cx.observe(&self.content_include_input, |view: &mut Workbench, _, cx| {
+                    view.workspace_replace_input_changed(cx)
+                }),
+                cx.observe(&self.content_exclude_input, |view: &mut Workbench, _, cx| {
+                    view.workspace_replace_input_changed(cx)
+                }),
             ];
             self.workspace_replace = Some(NativeWorkspaceReplace {
                 query: query_input.read(cx).query().to_owned(),
                 replacement: String::new(),
+                filters: self.workspace_replace_filters(cx),
+                options: ReplaceMatchOptions { search: self.content_search_options, preserve_case: false },
+                preview_cancel: None,
                 input,
                 ticket,
                 preview: None,
@@ -157,7 +194,7 @@ impl Workbench {
         if self.workspace_replace_applying() {
             self.cancel_workspace_replace(cx);
         } else if self.workspace_replace.is_some() {
-            if self
+            if self.content_search_inputs_composing(cx) || self
                 .workspace_replace
                 .as_ref()
                 .is_some_and(|state| state.input.read(cx).composing())
@@ -167,6 +204,7 @@ impl Workbench {
             self.workspace_replace = None;
             self.next_workspace_replace_ticket();
             self.open_content_search_panel(window, cx);
+            self.search_project_contents(cx);
         } else {
             self.open_workspace_replace(window, cx);
         }
@@ -193,7 +231,9 @@ impl Workbench {
         };
         let query = query_input.read(cx).query().to_owned();
         let replacement = state.input.read(cx).query().to_owned();
-        if query == state.query && replacement == state.replacement {
+        let filters = self.workspace_replace_filters(cx);
+        let options = ReplaceMatchOptions { search: self.content_search_options, preserve_case: state.options.preserve_case };
+        if query == state.query && replacement == state.replacement && filters == state.filters && options == state.options {
             cx.notify();
             return;
         }
@@ -201,6 +241,11 @@ impl Workbench {
         let state = self.workspace_replace.as_mut().unwrap();
         state.query = query;
         state.replacement = replacement;
+        state.filters = filters;
+        state.options = options;
+        if let Some(cancel) = state.preview_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
         if state.applying {
             state.cancelled = true;
             state.message = Some(tr(
@@ -223,6 +268,10 @@ impl Workbench {
         cx: &App,
     ) -> bool {
         !state.cancelled
+            && !self.content_search_inputs_composing(cx)
+            && plan.path_filters() == Some(&self.workspace_replace_filters(cx))
+            && plan.match_options() == state.options
+            && plan.match_options().search == self.content_search_options
             && self.content_search_scope == WorktreeContentScope::Current
             && self.model.root() == plan.root()
             && self.content_query.as_ref().is_some_and(|input| {
@@ -240,20 +289,27 @@ impl Workbench {
         let Some(query_input) = self.content_query.as_ref() else {
             return;
         };
-        if state.applying || state.input.read(cx).composing() || query_input.read(cx).composing() {
+        if state.applying || state.input.read(cx).composing() || self.content_search_inputs_composing(cx) {
             return;
         }
         let query = query_input.read(cx).query().to_owned();
         let replacement = state.input.read(cx).query().to_owned();
+        let filters = self.workspace_replace_filters(cx);
+        let options = ReplaceMatchOptions { search: self.content_search_options, preserve_case: state.options.preserve_case };
         let ticket = self.next_workspace_replace_ticket();
         let state = self.workspace_replace.as_mut().unwrap();
+        if let Some(cancel) = state.preview_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        state.filters = filters.clone();
+        state.options = options;
         state.ticket = ticket;
         state.query = query.clone();
         state.replacement = replacement.clone();
         state.preview = None;
         state.message = None;
         state.cancelled = false;
-        if query.is_empty() || query == replacement {
+        if query.is_empty() || (query == replacement && options == ReplaceMatchOptions::default()) {
             state.loading = false;
             state.message = Some(tr(
                 self.settings_menu_locale,
@@ -263,12 +319,14 @@ impl Workbench {
             return;
         }
         state.loading = true;
+        let cancellation = Arc::new(AtomicBool::new(false));
+        state.preview_cancel = Some(cancellation.clone());
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
-                    preview_workspace_replace(&root, &query, &replacement).map(Arc::new)
+                    preview_workspace_replace_with_options(&root, &query, &replacement, options, &filters, &cancellation).map(Arc::new)
                 })
                 .await;
             let _ = view.update(cx, |view, cx| {
@@ -287,6 +345,7 @@ impl Workbench {
                 });
                 let state = view.workspace_replace.as_mut().unwrap();
                 state.loading = false;
+                state.preview_cancel = None;
                 match result {
                     Ok(plan) if still_current => {
                         state.preview = Some(plan);
@@ -329,7 +388,7 @@ impl Workbench {
         }
         for entity in self.all_editor_owners() {
             let editor = entity.read(cx);
-            if !editor.can_receive_tab() {
+            if !editor.can_receive_tab(cx) {
                 return Err(tr(
                     self.settings_menu_locale,
                     "Finish editor composition or Save As first",
@@ -404,6 +463,11 @@ impl Workbench {
         let owner = cx.entity().downgrade();
         let generation = self.workspace_generation;
         let root_label = plan.root().display().to_string();
+        let filters = plan.path_filters().cloned().unwrap_or_default();
+        let filter_summary = format!("{}: {}\n{}: {}\n{}: {}",
+            tr(locale, "Files to include"), if filters.include.is_empty() { "*" } else { &filters.include },
+            tr(locale, "Files to exclude"), if filters.exclude.is_empty() { "—" } else { &filters.exclude },
+            tr(locale, "Search ignored files"), if filters.include_ignored { "Yes" } else { "No" });
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
             let plan = plan.clone();
@@ -412,6 +476,7 @@ impl Workbench {
                 .width(px(480.0)).confirm().ok_text(tr(locale, "Apply replacements"))
                 .description(div().flex().flex_col().gap_2()
                     .child(format!("{}: {root_label}", tr(locale, "Current worktree")))
+                    .child(div().text_xs().child(filter_summary.clone()))
                     .child(format!("{}: {file_count} · {}: {matches}", tr(locale, "Files"), tr(locale, "Matches")))
                     .child(tr(locale, "Only previewed matches will be replaced. Changed or dirty files are refused. Writes are atomic per file, not across the workspace.")))
                 .on_ok(move |_, _, cx| {
@@ -663,21 +728,12 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let active = self.workspace_replace.is_some();
         let applying = self.workspace_replace_applying();
-        native_components::action_button(
+        icon_button(
             "workspace-replace-toggle",
-            tr(
-                self.settings_menu_locale,
-                if applying {
-                    "Stop replacements"
-                } else if active {
-                    "Hide Replace"
-                } else {
-                    "Replace in Files"
-                },
-            ),
-            false,
-            false,
-        )
+            if active { UiIcon::ChevronDown } else { UiIcon::ChevronRight },
+            tr(self.settings_menu_locale, if applying { "Stop replacements" } else if active { "Hide Replace" } else { "Replace in Files" }),
+            active,
+        ).compact().flex_shrink_0()
         .on_click(cx.listener(|view, _, window, cx| view.toggle_workspace_replace(window, cx)))
         .into_any_element()
     }
@@ -710,8 +766,82 @@ impl Workbench {
                 .flex_col()
                 .gap_2()
                 .child(state.input.clone())
+                .child(native_git_compare_viewport::compare_toolbar_row("workspace-replace-modes", &["case", "word", "regex", "preserve"])
+                    .flex().items_center().gap_1().min_w_0().flex_wrap()
+                    .child(Button::new("replace-match-case").ghost().compact().label("Aa")
+                        .selected(self.content_search_options.case_sensitive).disabled(state.applying)
+                        .tooltip(tr(locale, "Match case"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if !view.workspace_replace_applying() {
+                                view.content_search_options.case_sensitive = !view.content_search_options.case_sensitive;
+                                view.workspace_replace_input_changed(cx);
+                            }
+                        })))
+                    .child(Button::new("replace-whole-word").ghost().compact().label("ab")
+                        .selected(self.content_search_options.whole_word).disabled(state.applying)
+                        .tooltip(tr(locale, "Match whole word"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if !view.workspace_replace_applying() {
+                                view.content_search_options.whole_word = !view.content_search_options.whole_word;
+                                view.workspace_replace_input_changed(cx);
+                            }
+                        })))
+                    .child(Button::new("replace-regex").ghost().compact().label(".*")
+                        .selected(self.content_search_options.regex).disabled(state.applying)
+                        .tooltip(tr(locale, "Use regular expression"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if !view.workspace_replace_applying() {
+                                view.content_search_options.regex = !view.content_search_options.regex;
+                                view.workspace_replace_input_changed(cx);
+                            }
+                        })))
+                    .child(Button::new("replace-preserve-case").ghost().compact().label("AB")
+                        .selected(state.options.preserve_case).disabled(state.applying)
+                        .tooltip(tr(locale, "Preserve case"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if let Some(state) = view.workspace_replace.as_mut().filter(|state| !state.applying) {
+                                state.options.preserve_case = !state.options.preserve_case;
+                                // The preserve-case flag is in the state itself,
+                                // so explicitly retire the immutable preview.
+                                if let Some(cancel) = state.preview_cancel.take() { cancel.store(true, Ordering::Relaxed); }
+                                state.preview = None;
+                                state.loading = false;
+                                state.message = None;
+                            }
+                            let ticket = view.next_workspace_replace_ticket();
+                            if let Some(state) = view.workspace_replace.as_mut().filter(|state| !state.applying) { state.ticket = ticket; }
+                            cx.notify();
+                        }))))
+                .child(div().flex().items_center().gap_1().min_w_0()
+                    .child(Button::new("replace-search-ignored").ghost().compact().label("Ignore")
+                        .selected(self.content_include_ignored)
+                        .disabled(state.applying)
+                        .tooltip(tr(locale, if self.content_include_ignored { "Ignore ignored files" } else { "Search ignored files" }))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if !view.workspace_replace_applying() {
+                                view.content_include_ignored = !view.content_include_ignored;
+                                view.workspace_replace_input_changed(cx);
+                            }
+                        })))
+                    .child(Button::new("replace-search-details").ghost().compact().label("…")
+                        .selected(self.content_details_visible || self.content_search_has_path_filters(cx))
+                        .disabled(state.applying)
+                        .tooltip(tr(locale, if self.content_details_visible { "Hide details" } else { "Show details" }))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            if !view.content_search_inputs_composing(cx) && !view.workspace_replace_applying() {
+                                view.content_details_visible = !view.content_details_visible;
+                                cx.notify();
+                            }
+                        }))))
+                .when(self.content_details_visible, |panel| panel.child(
+                    div().flex().flex_col().min_w_0().gap_1()
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Files to include")))
+                        .child(self.content_include_input.clone())
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Files to exclude")))
+                        .child(self.content_exclude_input.clone())
+                ))
                 .child(
-                    div()
+                    native_git_compare_viewport::compare_toolbar_row("workspace-replace-actions", &["preview", "all"])
                         .flex()
                         .items_center()
                         .flex_wrap()
@@ -750,7 +880,7 @@ impl Workbench {
                 )
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr(
                     locale,
-                    "Current worktree · case-sensitive literal text · UTF-8 files up to 256 KiB",
+                    "Current worktree · UTF-8 files up to 256 KiB",
                 )))
                 .when(state.loading, |panel| {
                     panel.child(

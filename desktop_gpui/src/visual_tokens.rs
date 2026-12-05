@@ -708,10 +708,6 @@ mod tests {
         let source = include_str!("main.rs");
         for id in [
             "native-right-sidebar-scroll",
-            "right-explorer-header",
-            "right-search-header",
-            "right-references-panel",
-            "right-pr-browser-panel",
             "right-sidebar-rail",
             "projects-sidebar-expanded",
             "projects-sidebar-rail",
@@ -734,6 +730,21 @@ mod tests {
                 "{id}: .flex() overrides .hidden() when called after it"
             );
         }
+    }
+
+    #[test]
+    fn right_sidebar_constructs_only_the_selected_content_panel() {
+        let source = include_str!("main.rs");
+        for view in ["Explorer", "Search", "References", "PullRequests", "AgentContext", "Git"] {
+            let guard = format!("when(self.right_sidebar_view == RightSidebarView::{view}, |sidebar| sidebar.child(");
+            assert!(source.contains(&guard), "missing exclusive view construction: {view}");
+        }
+        let explorer = source.split(".id(\"right-explorer-panel\")").nth(1).unwrap()
+            .split("RightSidebarView::Search, |sidebar| sidebar.child(").next().unwrap();
+        assert!(!explorer.contains(".id(\"right-search-header\")"));
+        assert!(source.contains(".id(\"right-search-panel\")"));
+        assert!(source.contains(".id(\"git-sidebar-history-status\")"));
+        assert!(!source.contains(".id(\"git-graph-controls\")"));
     }
 
     #[test]

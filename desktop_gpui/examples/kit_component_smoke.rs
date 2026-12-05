@@ -175,6 +175,7 @@ impl SearchVirtualFixture {
                     line: i % 10 + 1,
                     column: 4,
                     snippet: "needle · text result".into(),
+                    snippet_match: 0..6,
                 },
             }).collect()),
             references: false,

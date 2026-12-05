@@ -131,6 +131,11 @@ impl Workbench {
         let Some((_, editor)) = self.editor_for_instance(*instance, cx) else {
             return;
         };
+        if !editor.read(cx).can_receive_tab(cx) {
+            self.model.set_status("Finish editor composition before reloading");
+            cx.notify();
+            return;
+        }
         let dirty = editor
             .read(cx)
             .dirty_content_for_instance(*instance)
