@@ -16,6 +16,8 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_vie
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_navigation.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -55,10 +57,21 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     _requiredInitialConversationId = widget.initialAgentConversationId;
   }
 
-  Future<void> _createTabOfKind(_NewTabAction action) async {
-    switch (action) {
-      case _NewTabAction.terminal:
-        await _createTab();
+  Future<void> _openWorkspaceFiles(MobileCodexWorkspaceClient client) async {
+    try {
+      await openMobileWorkspaceFiles(
+        context,
+        client: client,
+        hostId: widget.hostId,
+        workspace: widget.workspace,
+      );
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not browse workspace files.', error, stackTrace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not browse files: $error')),
+        );
+      }
     }
   }
 
@@ -340,24 +353,40 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
         toolbarHeight: AleraTokens.minTapTarget,
         title: Text(widget.workspace.name, overflow: .ellipsis),
         actions: <Widget>[
-          PopupMenuButton<_TabsMenuAction>(
-            tooltip: 'More Actions',
-            onSelected: (action) {
-              switch (action) {
-                case _TabsMenuAction.quickKeys:
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const TerminalKeysSettingsScreen(),
-                    ),
-                  );
-              }
-            },
-            itemBuilder: (context) => <PopupMenuEntry<_TabsMenuAction>>[
-              const PopupMenuItem<_TabsMenuAction>(
-                value: .quickKeys,
-                child: Text('Terminal Quick Keys'),
+          if (titleClient is MobileCodexWorkspaceClient &&
+              (titleClient as MobileCodexWorkspaceClient)
+                  .supportsCodexWorkspaceFiles)
+            IconButton(
+              tooltip: 'Browse Files',
+              icon: const Icon(Icons.folder_outlined),
+              onPressed: () => _openWorkspaceFiles(
+                titleClient as MobileCodexWorkspaceClient,
               ),
-            ],
+            ),
+          if (titleClient is MobileCodexWorkspaceClient &&
+              (titleClient as MobileCodexWorkspaceClient)
+                  .supportsWorkspaceGitStatus)
+            IconButton(
+              tooltip: 'Source Control',
+              icon: const Icon(Icons.account_tree_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WorkspaceGitStatusScreen(
+                    hostId: widget.hostId,
+                    workspaceId: widget.workspace.id,
+                    workspaceName: widget.workspace.name,
+                  ),
+                ),
+              ),
+            ),
+          IconButton(
+            tooltip: 'Terminal Quick Keys',
+            icon: const Icon(Icons.keyboard_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const TerminalKeysSettingsScreen(),
+              ),
+            ),
           ),
         ],
         bottom: tabs.value?.isNotEmpty == true
@@ -382,7 +411,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
                     canGenerateTitle: canGenerateTitle,
                     canPin: canPin,
                   ),
-                  onNewTab: (action) => unawaited(_createTabOfKind(action)),
+                  onNewTab: () => unawaited(_createTab()),
                 ),
               )
             : null,
@@ -402,7 +431,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
             ),
             null => _EmptyTabs(
               creating: _creating,
-              onNewTab: () => unawaited(_createTabOfKind(.terminal)),
+              onNewTab: () => unawaited(_createTab()),
               targetUnavailable:
                   tabList.isNotEmpty && !widget.selectFallbackTab,
             ),
@@ -419,7 +448,3 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen> {
     );
   }
 }
-
-enum _NewTabAction { terminal }
-
-enum _TabsMenuAction { quickKeys }

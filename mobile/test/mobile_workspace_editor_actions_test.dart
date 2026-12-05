@@ -113,10 +113,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   }
 
-  Future<void> menu(WidgetTester tester, String label) async {
-    await tester.tap(find.byTooltip('Editor actions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(label));
+  Future<void> command(WidgetTester tester, String label) async {
+    final button = find.byTooltip(label);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
     await tester.pumpAndSettle();
   }
 
@@ -125,7 +125,7 @@ void main() {
     (tester) async {
       final text = List.generate(200, (i) => 'Line ${i + 1}').join('\r\n');
       await openEditor(tester, text);
-      await menu(tester, 'Go to line');
+      await command(tester, 'Go to line');
       await tester.enterText(find.byType(TextFormField), '201');
       await tester.tap(find.widgetWithText(FilledButton, 'Go'));
       await tester.pumpAndSettle();
@@ -143,7 +143,7 @@ void main() {
   );
 
   testWidgets(
-    'menu undo and redo share editor history for an indentation edit',
+    'toolbar undo and redo share editor history for an indentation edit',
     (tester) async {
       await openEditor(tester, 'abc\nxyz');
       await tester.showKeyboard(fieldFinder);
@@ -152,26 +152,26 @@ void main() {
         extentOffset: 7,
       );
       await tester.pump(const Duration(milliseconds: 600));
-      await menu(tester, 'Indent');
+      await command(tester, 'Indent');
       expect(draft(tester).text, '    abc\n    xyz');
       await tester.pump(const Duration(milliseconds: 600));
-      await menu(tester, 'Undo');
+      await command(tester, 'Undo');
       expect(draft(tester).text, 'abc\nxyz');
-      await menu(tester, 'Redo');
+      await command(tester, 'Redo');
       expect(draft(tester).text, '    abc\n    xyz');
       expect(tester.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'native typing and Replace All are undoable through the same menu',
+    'native typing and Replace All are undoable through the same toolbar',
     (tester) async {
       await openEditor(tester, 'foo foo');
       await tester.enterText(fieldFinder, 'foo foo foo');
       await tester.pump(const Duration(milliseconds: 600));
-      await menu(tester, 'Undo');
+      await command(tester, 'Undo');
       expect(draft(tester).text, 'foo foo');
-      await menu(tester, 'Redo');
+      await command(tester, 'Redo');
       expect(draft(tester).text, 'foo foo foo');
       await tester.tap(find.byTooltip('Find and replace'));
       await tester.pumpAndSettle();
@@ -193,9 +193,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 600));
       expect(draft(tester).text, 'bar bar bar');
-      await menu(tester, 'Undo');
+      await command(tester, 'Undo');
       expect(draft(tester).text, 'foo foo foo');
-      await menu(tester, 'Redo');
+      await command(tester, 'Redo');
       expect(draft(tester).text, 'bar bar bar');
       expect(tester.takeException(), isNull);
     },

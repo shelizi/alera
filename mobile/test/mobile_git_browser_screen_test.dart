@@ -501,9 +501,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Git branch scope'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remote branches'));
+      await tester.ensureVisible(find.byTooltip('Remote branches'));
+      await tester.tap(find.byTooltip('Remote branches'));
       await tester.pumpAndSettle();
       expect(find.text('origin/topic'), findsOneWidget);
       expect(find.text('Remote branches · 1 refs · 2 commits'), findsOneWidget);
@@ -526,9 +525,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Git branch scope'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Favorite branches'));
+      await tester.ensureVisible(find.byTooltip('Favorite branches'));
+      await tester.tap(find.byTooltip('Favorite branches'));
       await tester.pumpAndSettle();
       expect(find.text('★ feature/topic'), findsOneWidget);
       expect(client.branchScopes, [
@@ -555,12 +553,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     Future<void> select(String scope) async {
-      await tester.tap(find.byTooltip('Git branch scope'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(
-        find.widgetWithText(CheckedPopupMenuItem<MobileGitBranchScope>, scope),
-      );
+      await tester.ensureVisible(find.byTooltip(scope));
+      await tester.tap(find.byTooltip(scope));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
@@ -597,7 +591,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Improve runtime'), findsOneWidget);
       expect(find.text('Update graph'), findsOneWidget);
-      expect(find.byTooltip('Git branch scope'), findsNothing);
+      expect(find.byKey(const ValueKey('git-scope-toolbar')), findsNothing);
       await tester.enterText(find.byType(TextField), 'alice 修復');
       await tester.pumpAndSettle();
       expect(find.text('Improve runtime'), findsOneWidget);

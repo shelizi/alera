@@ -197,10 +197,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   }
 
-  Future<void> menu(WidgetTester tester, String label) async {
-    await tester.tap(find.byTooltip('Editor actions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(label));
+  Future<void> command(WidgetTester tester, String label) async {
+    final button = find.byTooltip(label);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
     await tester.pumpAndSettle();
   }
 
@@ -219,7 +219,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(draft(tester).text, '  abc\n  \n  ');
       await tester.pump(const Duration(milliseconds: 600));
-      await menu(tester, 'Undo');
+      await command(tester, 'Undo');
       expect(draft(tester).text, '  abc\n  ');
       expect(tester.takeException(), isNull);
     },
@@ -238,7 +238,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(draft(tester).text, '  # print(1)');
       await tester.pump(const Duration(milliseconds: 600));
-      await menu(tester, 'Undo');
+      await command(tester, 'Undo');
       expect(draft(tester).text, '  print(1)');
       expect(tester.takeException(), isNull);
     },
@@ -254,9 +254,9 @@ void main() {
       addTearDown(tester.view.resetViewInsets);
       final text = '# First\n${'plain text\n' * 80}## Target\n';
       await openEditor(tester, 'readme.md', text);
-      await tester.tap(find.byTooltip('Editor actions'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Local outline'));
+      final outline = find.byTooltip('Local outline');
+      await tester.ensureVisible(outline);
+      await tester.tap(outline);
       await tester.pump(const Duration(milliseconds: 400));
       for (
         var attempt = 0;

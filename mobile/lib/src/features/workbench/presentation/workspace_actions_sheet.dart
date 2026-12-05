@@ -13,9 +13,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/sleep_workspace
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_tags_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_picker.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_browser_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_navigation.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -344,35 +342,12 @@ Future<void> showWorkspaceActionsSheet(
         final client = await ref.read(
           hostConnectionControllerProvider(hostId).future,
         );
-        if (!client.supportsCodexWorkspaceFiles || !context.mounted) return;
-        if (client.supportsWorkspaceDirectoryBrowse) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => WorkspaceDirectoryBrowserScreen(
-                hostId: hostId,
-                workspaceId: workspace.id,
-                workspaceName: workspace.name,
-              ),
-            ),
-          );
-          return;
-        }
-        final relativePath = await showWorkspaceFilePickerSheet(
+        if (!context.mounted) return;
+        await openMobileWorkspaceFiles(
           context,
-          start: () => client.startWorkspaceQuickOpen(workspace.id),
-          search: (session, query) =>
-              client.searchWorkspaceQuickOpen(session, query, limit: 150),
-          stop: client.stopWorkspaceQuickOpen,
-        );
-        if (relativePath == null || !context.mounted) return;
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => WorkspaceFileViewerScreen(
-              hostId: hostId,
-              workspaceId: workspace.id,
-              relativePath: relativePath,
-            ),
-          ),
+          client: client,
+          hostId: hostId,
+          workspace: workspace,
         );
       case _WorkspaceAction.sourceControl:
         Navigator.of(context).push(

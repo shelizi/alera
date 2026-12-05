@@ -394,53 +394,6 @@ class _WorkspaceTextEditorScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
-          ListenableBuilder(
-            listenable: Listenable.merge([_editor, _undo]),
-            builder: (context, _) => PopupMenuButton<_EditorCommand>(
-              tooltip: 'Editor actions',
-              enabled: _canEdit,
-              onSelected: _editorCommand,
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: _EditorCommand.undo,
-                  enabled: _undo.value.canUndo,
-                  child: const Text('Undo'),
-                ),
-                PopupMenuItem(
-                  value: _EditorCommand.redo,
-                  enabled: _undo.value.canRedo,
-                  child: const Text('Redo'),
-                ),
-                const PopupMenuDivider(),
-                const PopupMenuItem(
-                  value: _EditorCommand.indent,
-                  child: Text('Indent'),
-                ),
-                const PopupMenuItem(
-                  value: _EditorCommand.outdent,
-                  child: Text('Outdent'),
-                ),
-                const PopupMenuItem(
-                  value: _EditorCommand.goToLine,
-                  child: Text('Go to line'),
-                ),
-                const PopupMenuItem(
-                  value: _EditorCommand.newLine,
-                  child: Text('New line with indent'),
-                ),
-                if (mobileWorkspaceCommentSyntax(widget.relativePath) != null)
-                  const PopupMenuItem(
-                    value: _EditorCommand.comment,
-                    child: Text('Toggle comment'),
-                  ),
-                if (mobileWorkspaceOutlineLanguage(widget.relativePath) != null)
-                  const PopupMenuItem(
-                    value: _EditorCommand.outline,
-                    child: Text('Local outline'),
-                  ),
-              ],
-            ),
-          ),
           if (_editor.syntaxSupported)
             IconButton(
               tooltip: 'Syntax highlighting',
@@ -471,6 +424,93 @@ class _WorkspaceTextEditorScreenState
               onPressed: _dirty ? _save : null,
             ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(AleraTokens.minTapTarget),
+          child: SizedBox(
+            height: AleraTokens.minTapTarget,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_editor, _undo]),
+              builder: (context, _) {
+                final actions = [
+                  (
+                    _EditorCommand.undo,
+                    'Undo',
+                    Icons.undo,
+                    _undo.value.canUndo,
+                  ),
+                  (
+                    _EditorCommand.redo,
+                    'Redo',
+                    Icons.redo,
+                    _undo.value.canRedo,
+                  ),
+                  (
+                    _EditorCommand.goToLine,
+                    'Go to line',
+                    Icons.format_list_numbered,
+                    true,
+                  ),
+                  (
+                    _EditorCommand.indent,
+                    'Indent',
+                    Icons.format_indent_increase,
+                    true,
+                  ),
+                  (
+                    _EditorCommand.outdent,
+                    'Outdent',
+                    Icons.format_indent_decrease,
+                    true,
+                  ),
+                  (
+                    _EditorCommand.newLine,
+                    'Insert indented newline',
+                    Icons.keyboard_return,
+                    true,
+                  ),
+                  if (mobileWorkspaceCommentSyntax(widget.relativePath) != null)
+                    (
+                      _EditorCommand.comment,
+                      'Toggle comment',
+                      Icons.comment_outlined,
+                      true,
+                    ),
+                  if (mobileWorkspaceOutlineLanguage(widget.relativePath) !=
+                      null)
+                    (
+                      _EditorCommand.outline,
+                      'Local outline',
+                      Icons.account_tree_outlined,
+                      true,
+                    ),
+                ];
+                return SingleChildScrollView(
+                  key: const ValueKey('editor-command-toolbar'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AleraTokens.space4,
+                  ),
+                  child: Row(
+                    children: [
+                      for (final (command, label, icon, enabled) in actions)
+                        IconButton(
+                          tooltip: label,
+                          constraints: const BoxConstraints.tightFor(
+                            width: AleraTokens.minTapTarget,
+                            height: AleraTokens.minTapTarget,
+                          ),
+                          icon: Icon(icon, size: AleraTokens.space20),
+                          onPressed: _canEdit && enabled
+                              ? () => _editorCommand(command)
+                              : null,
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
       ),
       body: SafeArea(
         child: Padding(
@@ -581,12 +621,6 @@ class _WorkspaceTextEditorScreenState
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                          ),
-                          IconButton(
-                            tooltip: 'Insert indented newline',
-                            onPressed: _canEdit ? _newLine : null,
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.keyboard_return, size: 18),
                           ),
                         ],
                       );

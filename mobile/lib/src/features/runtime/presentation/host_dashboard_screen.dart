@@ -35,18 +35,10 @@ class const HostDashboardScreen({
         centerTitle: true,
         title: Text(currentHost.effectiveName),
         actions: <Widget>[
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'rename') {
-                showRenameHostDialog(context, ref, currentHost);
-              }
-            },
-            itemBuilder: (context) => <PopupMenuEntry<String>>[
-              const PopupMenuItem<String>(
-                value: 'rename',
-                child: Text('Rename Host'),
-              ),
-            ],
+          IconButton(
+            tooltip: 'Rename Host',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => showRenameHostDialog(context, ref, currentHost),
           ),
         ],
       ),

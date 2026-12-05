@@ -372,20 +372,6 @@ class _WorkspaceGitHistoryScreenState
               icon: const Icon(Icons.manage_search),
               onPressed: _choosingBranch ? null : _chooseBranch,
             ),
-          if (supportsBranches)
-            PopupMenuButton<MobileGitBranchScope>(
-              tooltip: 'Git branch scope',
-              icon: const Icon(Icons.account_tree),
-              onSelected: _selectScope,
-              itemBuilder: (_) => [
-                for (final scope in MobileGitBranchScope.values)
-                  CheckedPopupMenuItem(
-                    value: scope,
-                    checked: scope == _scope && _selectedBranch == null,
-                    child: Text(scope.label),
-                  ),
-              ],
-            ),
           IconButton(
             tooltip: _showGraph ? 'Show commit list' : 'Show Git Graph',
             icon: Icon(
@@ -399,6 +385,47 @@ class _WorkspaceGitHistoryScreenState
             onPressed: _refresh,
           ),
         ],
+        bottom: supportsBranches
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(AleraTokens.minTapTarget),
+                child: SizedBox(
+                  height: AleraTokens.minTapTarget,
+                  child: SingleChildScrollView(
+                    key: const ValueKey('git-scope-toolbar'),
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AleraTokens.spaceSm,
+                    ),
+                    child: Row(
+                      children: [
+                        for (final scope in MobileGitBranchScope.values)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              right: AleraTokens.space4,
+                            ),
+                            child: Tooltip(
+                              message: scope.label,
+                              child: ChoiceChip(
+                                label: Text(switch (scope) {
+                                  MobileGitBranchScope.head => 'HEAD',
+                                  MobileGitBranchScope.all => 'All',
+                                  MobileGitBranchScope.local => 'Local',
+                                  MobileGitBranchScope.remote => 'Remote',
+                                  MobileGitBranchScope.favorites => 'Favorites',
+                                }),
+                                selected:
+                                    scope == _scope && _selectedBranch == null,
+                                showCheckmark: false,
+                                onSelected: (_) => _selectScope(scope),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : null,
       ),
       body: SafeArea(
         child: FutureBuilder<MobileWorkspaceGitHistory>(

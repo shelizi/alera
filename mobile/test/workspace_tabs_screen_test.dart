@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_se
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,66 @@ class _PinClient extends FakeTerminalClient
 }
 
 void main() {
+  testWidgets('New terminal and legacy file search need only one tap', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeTerminalClient()
+      ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..workspaceFiles = ['src/main.dart'];
+    addTearDown(client.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceTabsScreen(
+            hostId: 'host-1',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project-1',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Source Control'), findsNothing);
+    await tester.tap(find.byTooltip('New Terminal'));
+    await tester.pumpAndSettle();
+    expect(
+      client.calls.where((call) => call.startsWith('create workspace-1 ')),
+      hasLength(1),
+    );
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'created-1',
+    );
+
+    await tester.tap(find.byTooltip('Browse Files'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkspaceFilePickerSheet), findsOneWidget);
+    expect(find.text('src/main.dart'), findsOneWidget);
+    expect(client.calls, contains('startWorkspaceQuickOpen workspace-1'));
+    Navigator.of(
+      tester.element(find.byType(WorkspaceFilePickerSheet)),
+    ).pop();
+    await tester.pumpAndSettle();
+    expect(client.stoppedQuickOpenSessions, hasLength(1));
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'created-1',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shared pin updates order without changing the active terminal', (
     tester,
   ) async {
@@ -143,14 +204,13 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.byTooltip('More Actions'),
+        matching: find.byTooltip('Terminal Quick Keys'),
       ),
       findsOneWidget,
     );
 
-    await tester.tap(find.byTooltip('More Actions'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Terminal Quick Keys'));
+    expect(find.byTooltip('More Actions'), findsNothing);
+    await tester.tap(find.byTooltip('Terminal Quick Keys'));
     await tester.pumpAndSettle();
     expect(find.byType(TerminalKeysSettingsScreen), findsOneWidget);
     await tester.pageBack();

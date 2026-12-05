@@ -8,7 +8,7 @@ class const _TabStrip({
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
   required final ValueChanged<WorkspaceTabSummary> onActions,
-  required final ValueChanged<_NewTabAction> onNewTab,
+  required final VoidCallback onNewTab,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -45,10 +45,10 @@ class const _TabStrip({
           // Outside the scroll view: creating a tab must not depend on how far
           // the strip happens to be scrolled.
           // No right inset: the button's tap target reaches the edge, like the
-          // overflow menu directly above it.
+          // toolbar directly above it.
           Padding(
             padding: const EdgeInsets.only(left: AleraTokens.spaceSm),
-            child: _NewTabButton(creating: creating, onSelected: onNewTab),
+            child: _NewTabButton(creating: creating, onPressed: onNewTab),
           ),
         ],
       ),
@@ -56,59 +56,24 @@ class const _TabStrip({
   }
 }
 
-/// The single "+" for every kind of new tab. The menu is anchored under the
-/// button rather than shown as a bottom sheet: the button lives at the top of
-/// the screen, and a sheet would move the action half a screen away from it.
+/// Only Terminal creation is supported on mobile; do not add a redundant menu.
 class const _NewTabButton({
   required final bool creating,
-  required final ValueChanged<_NewTabAction> onSelected,
+  required final VoidCallback onPressed,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<_NewTabAction>(
-      tooltip: 'New Tab',
-      enabled: !creating,
-      position: .under,
-      onSelected: onSelected,
-      itemBuilder: (context) => <PopupMenuEntry<_NewTabAction>>[
-        const PopupMenuItem<_NewTabAction>(
-          value: .terminal,
-          height: AleraTokens.minTapTarget,
-          child: _NewTabMenuRow(
-            leading: Icon(Icons.terminal, size: AleraTokens.space20),
-            label: 'New Terminal',
-          ),
-        ),
-      ],
-      child: SizedBox.square(
-        dimension: AleraTokens.minTapTarget,
-        child: creating
-            ? const Center(
-                child: SizedBox.square(
-                  dimension: AleraTokens.spaceLg,
-                  child: CircularProgressIndicator(
-                    strokeWidth: AleraTokens.strokeSm,
-                  ),
-                ),
-              )
-            : const Icon(Icons.add),
-      ),
-    );
-  }
-}
-
-class const _NewTabMenuRow({
-  required final Widget leading,
-  required final String label,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        leading,
-        const SizedBox(width: AleraTokens.spaceMd),
-        Text(label),
-      ],
+    return IconButton(
+      tooltip: 'New Terminal',
+      onPressed: creating ? null : onPressed,
+      icon: creating
+          ? const SizedBox.square(
+              dimension: AleraTokens.spaceLg,
+              child: CircularProgressIndicator(
+                strokeWidth: AleraTokens.strokeSm,
+              ),
+            )
+          : const Icon(Icons.add),
     );
   }
 }

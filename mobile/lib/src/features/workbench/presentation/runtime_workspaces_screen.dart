@@ -87,33 +87,24 @@ class const RuntimeWorkspacesScreen({
           ],
         ),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Host Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => _handleMenu(
+              context,
+              ref,
+              _ScreenMenuAction.settings,
+              currentHost,
+            ),
+          ),
           PopupMenuButton<_ScreenMenuAction>(
+            tooltip: 'Host management',
             onSelected: (action) =>
                 _handleMenu(context, ref, action, currentHost),
             itemBuilder: (context) => const <PopupMenuEntry<_ScreenMenuAction>>[
               PopupMenuItem<_ScreenMenuAction>(
-                value: .agents,
-                child: Text('Agent Dashboard'),
-              ),
-              PopupMenuItem<_ScreenMenuAction>(
-                value: .existingTabs,
-                child: Text('Find Existing Tab'),
-              ),
-              PopupMenuItem<_ScreenMenuAction>(
                 value: .archivedWorkspaces,
                 child: Text('Archived Workspaces'),
-              ),
-              PopupMenuItem<_ScreenMenuAction>(
-                value: .projects,
-                child: Text('Projects'),
-              ),
-              PopupMenuItem<_ScreenMenuAction>(
-                value: .quotas,
-                child: Text('Quotas'),
-              ),
-              PopupMenuItem<_ScreenMenuAction>(
-                value: .settings,
-                child: Text('Settings'),
               ),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .hostDetails,
@@ -172,6 +163,13 @@ class const RuntimeWorkspacesScreen({
             ],
           ),
         },
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: _HostQuickActions(
+          onSelected: (action) =>
+              _handleMenu(context, ref, action, currentHost),
+        ),
       ),
       floatingActionButton: data.value?.supportsMutations == true
           ? FloatingActionButton(
@@ -283,6 +281,85 @@ class const RuntimeWorkspacesScreen({
           await showRenameHostDialog(context, ref, currentHost);
         }
     }
+  }
+}
+
+/// The four destinations are visible without opening the management menu.
+class const _HostQuickActions({
+  required final ValueChanged<_ScreenMenuAction> onSelected,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    const destinations = [
+      (
+        _ScreenMenuAction.agents,
+        'Agents',
+        'Agent Dashboard',
+        Icons.smart_toy_outlined,
+      ),
+      (_ScreenMenuAction.existingTabs, 'Tabs', 'Find Existing Tab', Icons.tab),
+      (
+        _ScreenMenuAction.projects,
+        'Projects',
+        'Projects',
+        Icons.folder_outlined,
+      ),
+      (_ScreenMenuAction.quotas, 'Quotas', 'Quotas', Icons.speed),
+    ];
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AleraTokens.border)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Four labeled destinations on normal phones, horizontal scrolling
+          // on unusually narrow windows or when text is enlarged.
+          final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+          final width = (constraints.maxWidth / destinations.length).clamp(
+            AleraTokens.space48 + AleraTokens.space24 * scale,
+            double.infinity,
+          );
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (action, label, tooltip, icon) in destinations)
+                  SizedBox(
+                    width: width,
+                    child: Tooltip(
+                      message: tooltip,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, AleraTokens.minTapTarget),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: AleraTokens.space6,
+                            horizontal: AleraTokens.space4,
+                          ),
+                          shape: const RoundedRectangleBorder(),
+                        ),
+                        onPressed: () => onSelected(action),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: AleraTokens.space20),
+                            const SizedBox(height: AleraTokens.space2),
+                            Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -460,50 +537,153 @@ class const _WorkspaceToolbar({
   required final String hostId,
   required final WorkspaceListData? data,
 }) extends ConsumerWidget {
-  /// Dense search row plus vertical padding; drives [SliverAppBar.toolbarHeight].
-  static const double extent =
+  static const double searchExtent =
       AleraTextField.denseHeight + AleraTokens.spaceSm * 2;
+  static const double extent = searchExtent + AleraTokens.minTapTarget;
+
+  Future<void> _changeView(
+    BuildContext context,
+    Future<void> Function() change,
+  ) async {
+    try {
+      await change();
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update view: $error')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(
       workspaceSearchControllerProvider(hostId).notifier,
     );
-    return SizedBox(
-      height: extent,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AleraTokens.spaceMd,
-          AleraTokens.spaceSm,
-          AleraTokens.spaceSm,
-          AleraTokens.spaceSm,
+    final prefs = ref.watch(mobileViewPrefsControllerProvider(hostId)).value;
+    final prefsController = ref.read(
+      mobileViewPrefsControllerProvider(hostId).notifier,
+    );
+    final canSwitchView = data != null && prefs != null;
+    final groups = [
+      (MobileWorkspaceGroupBy.none, 'List', 'Group workspaces as a list'),
+      (
+        MobileWorkspaceGroupBy.project,
+        'Project',
+        'Group workspaces by project',
+      ),
+      if (data?.supportsSections == true)
+        (
+          MobileWorkspaceGroupBy.section,
+          'Section',
+          'Group workspaces by section',
         ),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: AleraSearchField(
-                dense: true,
-                hintText: 'Search workspaces',
-                onChanged: controller.setQuery,
+    ];
+    final effectiveGroup =
+        data?.supportsSections != true &&
+            prefs?.groupBy == MobileWorkspaceGroupBy.section
+        ? MobileWorkspaceGroupBy.project
+        : prefs?.groupBy;
+    return SizedBox(
+      height: canSwitchView ? extent : searchExtent,
+      child: Column(
+        children: [
+          SizedBox(
+            height: searchExtent,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AleraTokens.spaceMd,
+                AleraTokens.spaceSm,
+                AleraTokens.spaceSm,
+                AleraTokens.spaceSm,
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: AleraSearchField(
+                      dense: true,
+                      hintText: 'Search workspaces',
+                      onChanged: controller.setQuery,
+                    ),
+                  ),
+                  const SizedBox(width: AleraTokens.spaceSm),
+                  AleraIconButton(
+                    tooltip: 'View Options',
+                    onPressed: data == null
+                        ? null
+                        : () => showWorkspaceViewOptionsSheet(
+                            context,
+                            ref,
+                            hostId: hostId,
+                            data: data!,
+                          ),
+                    icon: AleraIcons.tune,
+                    backgroundColor: AleraTokens.surfaceVariant,
+                    borderColor: AleraTokens.border,
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: AleraTokens.spaceSm),
-            AleraIconButton(
-              tooltip: 'View Options',
-              onPressed: data == null
-                  ? null
-                  : () => showWorkspaceViewOptionsSheet(
-                      context,
-                      ref,
-                      hostId: hostId,
-                      data: data!,
+          ),
+          if (canSwitchView)
+            SizedBox(
+              height: AleraTokens.minTapTarget,
+              child: SingleChildScrollView(
+                key: const ValueKey('workspace-view-switches'),
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.spaceMd,
+                ),
+                child: Row(
+                  children: [
+                    for (final (group, label, tooltip) in groups)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          right: AleraTokens.space4,
+                        ),
+                        child: Tooltip(
+                          message: tooltip,
+                          child: ChoiceChip(
+                            label: Text(label),
+                            selected: effectiveGroup == group,
+                            showCheckmark: false,
+                            labelStyle: Theme.of(context).textTheme.labelSmall,
+                            onSelected: (selected) {
+                              if (selected) {
+                                unawaited(
+                                  _changeView(
+                                    context,
+                                    () => prefsController.setGroupBy(group),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: AleraTokens.spaceSm),
+                    Tooltip(
+                      message: 'Active Workspaces Only',
+                      child: FilterChip(
+                        label: const Text('Active'),
+                        selected: prefs.showActiveWorkspacesOnly,
+                        labelStyle: Theme.of(context).textTheme.labelSmall,
+                        onSelected: (selected) => unawaited(
+                          _changeView(
+                            context,
+                            () => prefsController.setShowActiveWorkspacesOnly(
+                              selected,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-              icon: AleraIcons.tune,
-              backgroundColor: AleraTokens.surfaceVariant,
-              borderColor: AleraTokens.border,
+                  ],
+                ),
+              ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

@@ -12,14 +12,101 @@ import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart'
 import 'package:alera_mobile/src/features/hosts/domain/pairing_offer.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/runtime_workspaces_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'support/memory_host_repository.dart';
+import 'support/fake_terminal_client.dart';
 import 'support/memory_cloud_account_repository.dart';
 
 void main() {
+  testWidgets(
+    'Host shortcuts and view switches are visible on a narrow phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = MemoryHostRepository();
+      final host = PairedHostProfile(
+        id: 'runtime',
+        displayName: 'Test Host',
+        endpoint: 'ws://127.0.0.1:6768',
+        runtimeId: 'runtime',
+        deviceId: 'phone',
+        pairedAt: DateTime.utc(2026),
+      );
+      await repository.savePairedHost(host, 'test-token');
+      final client = FakeTerminalClient();
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostRepositoryProvider.overrideWithValue(repository),
+            cloudAccountRepositoryProvider.overrideWithValue(
+              MemoryCloudAccountRepository(),
+            ),
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _OfflineHostConnection(),
+            ),
+            workspaceClientProvider(host.id)
+                .overrideWith((ref) async => client),
+            terminalClientProvider(host.id).overrideWith((ref) async => client),
+          ],
+          child: MaterialApp(home: RuntimeWorkspacesScreen(host: host)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final tooltip in [
+        'Agent Dashboard',
+        'Find Existing Tab',
+        'Projects',
+        'Quotas',
+        'Host Settings',
+      ]) {
+        expect(find.byTooltip(tooltip).hitTestable(), findsOneWidget);
+      }
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(RuntimeWorkspacesScreen)),
+      );
+      final group = find.byTooltip('Group workspaces as a list');
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(mobileViewPrefsControllerProvider(host.id))
+            .value
+            ?.groupBy,
+        MobileWorkspaceGroupBy.none,
+      );
+      final active = find.byTooltip('Active Workspaces Only');
+      await tester.ensureVisible(active);
+      await tester.tap(active);
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(mobileViewPrefsControllerProvider(host.id))
+            .value
+            ?.showActiveWorkspacesOnly,
+        isTrue,
+      );
+      expect(find.byTooltip('Group workspaces by section'), findsNothing);
+
+      await tester.tap(find.byTooltip('Find Existing Tab'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Refreshing hosts keeps cards and their connections mounted', (
     tester,
   ) async {
