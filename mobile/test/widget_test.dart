@@ -68,12 +68,18 @@ void main() {
       for (final tooltip in [
         'Agent Dashboard',
         'Find Existing Tab',
-        'Projects',
         'Quotas',
+        'Host management',
         'Host Settings',
       ]) {
         expect(find.byTooltip(tooltip).hitTestable(), findsOneWidget);
       }
+      expect(find.byKey(const ValueKey('host-section-projects')), findsNothing);
+      await tester.tap(find.byTooltip('Host management'));
+      await tester.pumpAndSettle();
+      expect(find.text('Manage Projects').hitTestable(), findsOneWidget);
+      await tester.tapAt(const Offset(12, 350));
+      await tester.pumpAndSettle();
       final container = ProviderScope.containerOf(
         tester.element(find.byType(RuntimeWorkspacesScreen)),
       );

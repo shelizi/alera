@@ -38,13 +38,18 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_view_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-enum _ScreenMenuAction { archivedWorkspaces, settings, hostDetails, renameHost }
+enum _ScreenMenuAction {
+  projects,
+  archivedWorkspaces,
+  settings,
+  hostDetails,
+  renameHost,
+}
 
 enum _HostSection {
   workspaces('Workspace', 'Workspaces', AleraIcons.workspaces),
   agents('Agents', 'Agent Dashboard', Icons.smart_toy_outlined),
   tabs('Tabs', 'Find Existing Tab', Icons.tab),
-  projects('Projects', 'Projects', Icons.folder_outlined),
   quotas('Quotas', 'Quotas', Icons.speed);
 
   _HostSection(this.label, this.tooltip, this.icon);
@@ -53,7 +58,7 @@ enum _HostSection {
   final IconData icon;
 }
 
-/// One route per paired host, with five independently retained sections.
+/// One route per paired host, with four independently retained sections.
 /// A visited section stays mounted; unvisited sections do not request data.
 class const RuntimeWorkspacesScreen({
   super.key,
@@ -108,7 +113,6 @@ class _RuntimeWorkspacesScreenState
           onFindExistingTab: () => _select(_HostSection.tabs),
         ),
         _HostSection.tabs => MobileExistingTabsScreen(hostId: host.id),
-        _HostSection.projects => ProjectsScreen(host: host),
         _HostSection.quotas => AgentQuotasScreen(host: host),
       };
 
@@ -141,7 +145,7 @@ class _RuntimeWorkspacesScreenState
 }
 
 /// Each section owns its primary scroll controller. A single host route
-/// must not share one PrimaryScrollController among five mounted lists.
+/// must not share one PrimaryScrollController among four mounted lists.
 class const _HostSectionPages({
   super.key,
   required final _HostSection selected,
@@ -206,7 +210,7 @@ class _RetainedHostSectionState extends State<_RetainedHostSection> {
   );
 }
 
-/// The original workspace list, now one of the five Host sections.
+/// The original workspace list, now one of the four Host sections.
 class const _WorkspaceOverview({required final PairedHostProfile host})
     extends ConsumerStatefulWidget {
   @override
@@ -278,6 +282,16 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
             onSelected: (action) =>
                 _handleMenu(context, ref, action, currentHost),
             itemBuilder: (context) => const <PopupMenuEntry<_ScreenMenuAction>>[
+              PopupMenuItem<_ScreenMenuAction>(
+                value: .projects,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.folder_outlined),
+                  title: Text('Manage Projects'),
+                ),
+              ),
+              PopupMenuDivider(),
               PopupMenuItem<_ScreenMenuAction>(
                 value: .archivedWorkspaces,
                 child: Text('Archived Workspaces'),
@@ -402,6 +416,14 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
     PairedHostProfile currentHost,
   ) async {
     switch (action) {
+      case _ScreenMenuAction.projects:
+        if (HostSectionActivity.canNavigate(context)) {
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => ProjectsScreen(host: currentHost),
+            ),
+          );
+        }
       case _ScreenMenuAction.archivedWorkspaces:
         if (context.mounted) {
           Navigator.of(context).push(
@@ -434,8 +456,8 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
   }
 }
 
-/// Five compact destinations, with an accessible selected state. Normal
-/// phone widths show all five; large text or narrow windows scroll instead.
+/// Four compact destinations, with an accessible selected state. Normal
+/// phone widths show all four; large text or narrow windows scroll instead.
 class const _HostSectionBar({
   required final _HostSection selected,
   required final ValueChanged<_HostSection> onSelected,

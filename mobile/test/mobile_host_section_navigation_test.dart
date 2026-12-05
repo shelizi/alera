@@ -117,7 +117,7 @@ class _Quotas extends AgentQuotaController {
 
 void main() {
   testWidgets(
-    'five lazy retained Host sections support swipe, tap and edge back',
+    'four lazy Host sections and project management support swipe and back',
     (tester) async {
       tester.view.physicalSize = const Size(320, 720);
       tester.view.devicePixelRatio = 1;
@@ -203,13 +203,7 @@ void main() {
       String text(Finder finder) =>
           tester.widget<TextField>(finder).controller!.text;
       final route = observer.topRoute;
-      for (final name in [
-        'workspaces',
-        'agents',
-        'tabs',
-        'projects',
-        'quotas',
-      ]) {
+      for (final name in ['workspaces', 'agents', 'tabs', 'quotas']) {
         expect(section(name).hitTestable(), findsOneWidget);
       }
       expect(
@@ -221,6 +215,7 @@ void main() {
         isEmpty,
       );
       expect(projects.loads, 0);
+      expect(section('projects'), findsNothing);
       expect(quotas.loads, 0);
       await swipe(110);
       expect(query('Search workspaces'), findsOneWidget, reason: 'no wrapping');
@@ -265,40 +260,19 @@ void main() {
       expect(pixels, greaterThan(200));
 
       await swipe(-110);
-      expect(find.byType(ProjectsScreen), findsOneWidget);
-      expect(projects.loads, 1);
-      expect(find.text('Example project'), findsOneWidget);
-      final projectList = find.descendant(
-        of: find.byType(ProjectsScreen),
-        matching: find.byType(CustomScrollView),
-      );
-      await tester.drag(projectList, const Offset(0, -420));
-      await tester.pumpAndSettle();
-      final projectScrollable = find.descendant(
-        of: projectList,
-        matching: find.byType(Scrollable),
-      );
-      final projectPosition = tester
-          .state<ScrollableState>(projectScrollable)
-          .position;
-      final projectPixels = projectPosition.pixels;
-      expect(projectPixels, greaterThan(200));
-      await swipe(-110);
       expect(find.byType(AgentQuotasScreen), findsOneWidget);
       expect(quotas.loads, 1);
+      expect(
+        projects.loads,
+        0,
+        reason: 'management is not a swipe destination',
+      );
       await swipe(-110);
       expect(
         find.byType(AgentQuotasScreen),
         findsOneWidget,
         reason: 'no wrapping at end',
       );
-      await swipe(110);
-      expect(find.byType(ProjectsScreen), findsOneWidget);
-      expect(
-        tester.state<ScrollableState>(projectScrollable).position,
-        same(projectPosition),
-      );
-      expect(projectPosition.pixels, closeTo(projectPixels, 1));
       await swipe(110);
       expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
       expect(text(query('Search title, agent, project, workspace')), 'Needle');
@@ -321,10 +295,10 @@ void main() {
         client.calls.where((call) => call.startsWith('listTabs')).length,
         2,
       );
-      await select('projects');
+      await select('quotas');
       client.delayed!.complete(client.entries);
       await tester.pumpAndSettle();
-      expect(find.byType(ProjectsScreen), findsOneWidget);
+      expect(find.byType(AgentQuotasScreen), findsOneWidget);
       expect(find.byType(WorkspaceTabsScreen), findsNothing);
       expect(client.attachments, isEmpty);
 
@@ -345,9 +319,45 @@ void main() {
 
       await select('workspaces');
       expect(text(query('Search workspaces')), 'Needle');
-      expect(projects.loads, 1);
+      expect(projects.loads, 0);
       expect(quotas.loads, 1);
-      await select('projects');
+      // Project management remains available, but is a separate route.
+      await tester.tap(find.byTooltip('Host management'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Manage Projects'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProjectsScreen), findsOneWidget);
+      expect(find.text('Example project'), findsOneWidget);
+      expect(projects.loads, 1);
+      expect(section('workspaces'), findsNothing);
+      expect(observer.topRoute, isNot(same(route)));
+      final projectList = find.descendant(
+        of: find.byType(ProjectsScreen),
+        matching: find.byType(CustomScrollView),
+      );
+      await tester.drag(projectList, const Offset(0, -420));
+      await tester.pumpAndSettle();
+      final projectScrollable = find.descendant(
+        of: projectList,
+        matching: find.byType(Scrollable),
+      );
+      expect(
+        tester.state<ScrollableState>(projectScrollable).position.pixels,
+        greaterThan(200),
+      );
+      // Edge back from management returns to Workspace, not Host list.
+      await tester.timedDragFrom(
+        const Offset(4, 380),
+        const Offset(150, 0),
+        const Duration(milliseconds: 500),
+      );
+      await tester.pumpAndSettle();
+      expect(observer.topRoute, same(route));
+      expect(text(query('Search workspaces')), 'Needle');
+      expect(find.byType(ProjectsScreen), findsNothing);
+      expect(section('workspaces').hitTestable(), findsOneWidget);
+      await select('quotas');
+      expect(quotas.loads, 1);
       await tester.timedDragFrom(
         const Offset(4, 380),
         const Offset(150, 0),
