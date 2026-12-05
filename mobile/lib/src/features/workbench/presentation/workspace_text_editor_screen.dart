@@ -5,9 +5,12 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_editor_actions.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_smart_edit.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_outline.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_editor_find_bar.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_go_to_line_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_outline_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,7 +40,16 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
       _WorkspaceTextEditorScreenState();
 }
 
-enum _EditorCommand { undo, redo, indent, outdent, goToLine }
+enum _EditorCommand {
+  undo,
+  redo,
+  indent,
+  outdent,
+  goToLine,
+  newLine,
+  comment,
+  outline,
+}
 
 class _WorkspaceTextEditorScreenState
     extends ConsumerState<WorkspaceTextEditorScreen> {
@@ -92,6 +104,85 @@ class _WorkspaceTextEditorScreenState
 
   bool get _canEdit =>
       !_saving && !mobileWorkspaceEditorComposing(_editor.value);
+
+  void _smartEdit(TextEditingValue? Function(TextEditingValue) plan) {
+    if (!_canEdit) return;
+    try {
+      final changed = plan(_editor.value);
+      if (changed == null) return;
+      _editor.value = changed;
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } on FormatException catch (error) {
+      _showError(error.message);
+    }
+  }
+
+  void _newLine() => _smartEdit(newIndentedMobileWorkspaceLine);
+
+  void _toggleComment() => _smartEdit(
+    (value) => toggleMobileWorkspaceComment(value, path: widget.relativePath),
+  );
+
+  KeyEventResult _smartKey(FocusNode node, KeyEvent event) {
+    if (!_canEdit || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (event.logicalKey == LogicalKeyboardKey.enter &&
+        !keyboard.isControlPressed &&
+        !keyboard.isMetaPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed) {
+      _newLine();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.slash &&
+        (keyboard.isControlPressed || keyboard.isMetaPressed) &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        mobileWorkspaceCommentSyntax(widget.relativePath) != null) {
+      _toggleComment();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _openOutline() async {
+    final language = mobileWorkspaceOutlineLanguage(widget.relativePath);
+    if (language == null || !_canEdit || _navigating) return;
+    _navigating = true;
+    final snapshot = _editor.text;
+    try {
+      final symbol = await showModalBottomSheet<MobileOutlineSymbol>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => MobileWorkspaceOutlineSheet(
+          request: (text: snapshot, language: language),
+        ),
+      );
+      if (!mounted || symbol == null || !_canEdit) return;
+      if (_editor.text != snapshot ||
+          symbol.offset < 0 ||
+          symbol.offset + symbol.name.length > snapshot.length ||
+          snapshot.substring(
+                symbol.offset,
+                symbol.offset + symbol.name.length,
+              ) !=
+              symbol.name) {
+        _showError('The draft changed. Reopen the outline.');
+        return;
+      }
+      _editor.selection = TextSelection(
+        baseOffset: symbol.offset,
+        extentOffset: symbol.offset + symbol.name.length,
+      );
+      _editorFocus.requestFocus();
+      _revealSelection();
+    } finally {
+      _navigating = false;
+    }
+  }
 
   void _indent({required bool outdent}) {
     if (!_canEdit) return;
@@ -162,6 +253,12 @@ class _WorkspaceTextEditorScreenState
         _indent(outdent: true);
       case _EditorCommand.goToLine:
         _goToLine();
+      case _EditorCommand.newLine:
+        _newLine();
+      case _EditorCommand.comment:
+        _toggleComment();
+      case _EditorCommand.outline:
+        _openOutline();
     }
   }
 
@@ -303,6 +400,20 @@ class _WorkspaceTextEditorScreenState
                   value: _EditorCommand.goToLine,
                   child: Text('Go to line'),
                 ),
+                const PopupMenuItem(
+                  value: _EditorCommand.newLine,
+                  child: Text('New line with indent'),
+                ),
+                if (mobileWorkspaceCommentSyntax(widget.relativePath) != null)
+                  const PopupMenuItem(
+                    value: _EditorCommand.comment,
+                    child: Text('Toggle comment'),
+                  ),
+                if (mobileWorkspaceOutlineLanguage(widget.relativePath) != null)
+                  const PopupMenuItem(
+                    value: _EditorCommand.outline,
+                    child: Text('Local outline'),
+                  ),
               ],
             ),
           ),
@@ -407,16 +518,21 @@ class _WorkspaceTextEditorScreenState
                         ): _save,
                       },
                     },
-                    child: MobileWorkspaceCodeField(
-                      key: _codeField,
-                      controller: _editor,
-                      focusNode: _editorFocus,
-                      undoController: _undo,
-                      readOnly: _saving,
+                    child: Focus(
+                      canRequestFocus: false,
+                      onKeyEvent: _smartKey,
+                      child: MobileWorkspaceCodeField(
+                        key: _codeField,
+                        controller: _editor,
+                        focusNode: _editorFocus,
+                        undoController: _undo,
+                        readOnly: _saving,
+                      ),
                     ),
                   ),
                 ),
-                if (constraints.maxHeight > 180)
+                if (constraints.maxHeight > 180 &&
+                    (!_findOpen || constraints.maxHeight > 320))
                   ListenableBuilder(
                     listenable: _editor,
                     builder: (context, _) {
@@ -431,12 +547,24 @@ class _WorkspaceTextEditorScreenState
                               !_editor.syntaxFits
                           ? ' · Large text: plain'
                           : '';
-                      return Text(
-                        'Ln ${line + 1}, Col ${offset - index.starts[line] + 1} · ${index.starts.length} lines$syntax',
-                        key: const ValueKey('workspace-editor-position'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Ln ${line + 1}, Col ${offset - index.starts[line] + 1} · ${index.starts.length} lines$syntax',
+                              key: const ValueKey('workspace-editor-position'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Insert indented newline',
+                            onPressed: _canEdit ? _newLine : null,
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.keyboard_return, size: 18),
+                          ),
+                        ],
                       );
                     },
                   ),
