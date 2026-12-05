@@ -124,6 +124,16 @@ pub(super) fn resume_bare_agent_command(
     native_id: &str,
     shell: &str,
 ) -> Option<String> {
+    resume_bare_agent_command_with_settings(command, agent, native_id, shell, None)
+}
+
+pub(super) fn resume_bare_agent_command_with_settings(
+    command: &str,
+    agent: &str,
+    native_id: &str,
+    shell: &str,
+    settings: Option<&super::agent_resume_settings::CodexResumeSettings>,
+) -> Option<String> {
     let executable = command.trim();
     if !matches!(
         executable.to_ascii_lowercase().as_str(),
@@ -140,6 +150,9 @@ pub(super) fn resume_bare_agent_command(
         },
     };
     configure_provider_resume(&mut launch, agent, native_id).then(|| {
+        if let Some(settings) = settings {
+            super::agent_resume_settings::apply_resume_settings(&mut launch, agent, settings);
+        }
         crate::terminal_host::orchestration::managed_launch_shell_rendering::render_managed_launch(
             &launch, shell,
         )

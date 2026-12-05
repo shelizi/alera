@@ -16,6 +16,7 @@ use crate::terminal_host::protocol::TerminalHostLaunch;
 use crate::terminal_host::session::Session;
 
 use super::agent_hook_settings::AgentHookSettingsQuery;
+use super::agent_resume_settings::{apply_resume_settings, CodexResumeSettings};
 use super::pty_event_forwarder::forward_pty_event;
 use super::terminal_launch_defaults::default_terminal_launch;
 use super::terminal_startup_commands::{
@@ -23,7 +24,7 @@ use super::terminal_startup_commands::{
     configure_claude_new_session, configure_provider_resume, delivers_initial_command_once,
     delivers_initial_prompt_once, initial_command, initial_delivery_mechanism as mechanism,
     initial_managed_agent_launch, initial_prompt, pending_agent_type, provider_resume_id,
-    resume_bare_agent_command, seed_claude_native_session, tab_agent_type, terminal_session_id,
+    resume_bare_agent_command_with_settings, seed_claude_native_session, tab_agent_type, terminal_session_id,
     user_agent_recovery_allowed, validate_codex_resume_checkpoint,
 };
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
@@ -373,6 +374,25 @@ impl ServerActor {
         };
         let tab = seeded_tab.as_ref().unwrap_or(tab);
 
+        // Read only the checkpoint for the exact local conversation. Never
+        // recover permissions from history or block the actor on file IO.
+        let restore_settings = user_agent_recovery_allowed(tab);
+        let resume_settings = if restore_settings {
+            match (provider_resume_id(tab), super::agent_title_state::AgentTitleState::read(tab)) {
+                (Some(("codex", id)), Some(state)) => match state.codex_transcript_path {
+                    Some(path) => {
+                        let cwd = launch_directory.clone();
+                        tokio::task::spawn_blocking(move || CodexResumeSettings::read(&id, &path, &cwd))
+                            .await.unwrap_or_default()
+                    }
+                    None => CodexResumeSettings::default(),
+                },
+                _ => CodexResumeSettings::default(),
+            }
+        } else {
+            CodexResumeSettings::default()
+        };
+
         let max_bytes = self.config.scrollback_bytes as usize;
         let (initial_scrollback, initial_output_stream_bytes) = self
             .take_terminal_restart_state(&session_id, &workspace.id, &tab.id, max_bytes)
@@ -451,6 +471,11 @@ impl ServerActor {
                 .as_ref()
                 .is_some_and(|(agent, id)| configure_provider_resume(&mut launch, agent, id))
             {
+                if restore_settings {
+                    if let Some((agent, _)) = provider_resume_id(tab) {
+                        apply_resume_settings(&mut launch, agent, &resume_settings);
+                    }
+                }
                 prompt_arguments = None;
             }
             if let Some((mechanism, prompt)) = prompt_arguments {
@@ -476,11 +501,12 @@ impl ServerActor {
                 // Command-mode profiles using a bare provider CLI can also
                 // resume; never parse or rewrite a custom shell command.
                 let resumed = provider_resume_id(tab).and_then(|(agent, id)| {
-                    resume_bare_agent_command(
+                    resume_bare_agent_command_with_settings(
                         &command,
                         agent,
                         &id,
                         &default_launch.interactive_shell,
+                        restore_settings.then_some(&resume_settings),
                     )
                 });
                 if resumed.is_some() {
