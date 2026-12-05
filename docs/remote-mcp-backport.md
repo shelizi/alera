@@ -93,24 +93,47 @@ consent, revocation and audit checks.
 ## Staged Rust WebSocket transport
 
 The cloud crate includes an opt-in Axum router for `/v1/relay/{runtime_id}`.
-It authenticates the signed runtime-role Bearer grant and binds the path to
+It authenticates signed runtime and mobile Bearer grants and binds the path to
 the verified runtime ID. An injected trusted `RuntimeAuthorizer` must verify
-live account, ownership, registered key and MCP consent. The adapter
+live account, ownership, registered device and key, and relay/MCP consent. The adapter
 rechecks authorization after upgrade, during renewal and periodically
 (five-second interval, two-second policy timeout). Denial, policy change or
 unavailability closes the connection. Registration occurs after upgrade;
 replacement, expiry and cancellation settle calls through the same router.
 
 The adapter supports `alera-relay-control-v1` renewal acknowledgments and
-the reserved `~mcp` binary frame channel only. Frame and message size are
+isolates the reserved `~mcp` binary frame channel from mobile data. Frame and message size are
 limited to 1 MiB, writes are time-bounded, and a 20-second heartbeat checks
 for 40 seconds of inactivity. The socket is retired before a bounded close
 handshake. Loopback integration tests exercise real HTTP upgrades, calls,
 timeouts, renewal, replacement and policy revocation.
 
+## Staged opaque mobile relay
+
+Runtime and mobile sockets share the same listener, but mobile clients
+cannot send MCP frames or control another mobile. The mobile registry is
+keyed by account and runtime ID, requires a live runtime with the signed
+runtime public key, and permits eight mobiles per runtime. The runtime may
+use mobile relay while MCP access is Off. Mobile authorization defaults to
+denied. The server forwards only the original opaque binary frames; it
+does not hold E2E private keys, decrypt payloads, reassemble fragments or
+persist message contents. Endpoint handshake and cryptography are unchanged.
+
+The negotiated ready gate, original connection ID across renewals, and
+ordered empty-payload disconnect notifications protect replacement mobile
+connections. Replacing a runtime disconnects its mobiles. Queues hold at
+most 16 packets per peer and share a 64 MiB charged forwarding budget;
+overflow closes the affected connection rather than silently losing encrypted
+fragments. The budget covers queued and actively written packets, not all
+socket buffers or process memory. Signed credentials have in-memory replay
+protection; persistent revocation and replay storage remain future work.
+
+Loopback WebSocket tests verify byte-exact opaque forwarding, mobile/MCP
+channel isolation, mobile renewal and replacement. Actual mobile app to
+Runtime E2E handshake through this server remains to be tested.
+
 The adapter is intentionally not mounted in the production cloud router.
-It is not yet a replacement for the existing mobile encrypted relay. TLS
-termination, production authorization storage, OAuth call admission and
+TLS termination, production authorization storage, OAuth call admission and
 explicit runtime consent wiring remain required before deployment.
 
 ## Required before enabling remote execution

@@ -23,6 +23,7 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 struct Policy {
     account: Uuid,
     mode: AtomicU8,
+    mobile: AtomicU8,
 }
 #[async_trait]
 impl RuntimeAuthorizer for Policy {
@@ -37,8 +38,18 @@ impl RuntimeAuthorizer for Policy {
         match self.mode.load(Ordering::Acquire) {
             0 => Ok(None),
             1 => Ok(Some(McpAccess::Read)),
+            3 => Ok(Some(McpAccess::Off)),
             _ => Err(()),
         }
+    }
+    async fn authorize_mobile(&self, identity: &PeerIdentity) -> Result<bool, ()> {
+        Ok(self.mobile.load(Ordering::Acquire) == 1
+            && identity.account == self.account
+            && identity.runtime == "runtime"
+            && identity.client.starts_with("mobile-")
+            && identity.key_version == 1
+            && identity.client_key == URL_SAFE_NO_PAD.encode([3_u8; 32])
+            && identity.runtime_key == URL_SAFE_NO_PAD.encode([2_u8; 32]))
     }
 }
 struct Fixture {
@@ -70,6 +81,7 @@ impl Fixture {
         let policy = Arc::new(Policy {
             account: Uuid::new_v4(),
             mode: AtomicU8::new(1),
+            mobile: AtomicU8::new(0),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("ws://{}", listener.local_addr().unwrap());
@@ -104,20 +116,7 @@ impl Fixture {
         let previous = self
             .relay
             .test_connection_id(self.policy.account, "runtime");
-        let mut request = format!("{}/v1/relay/{path}", self.origin).into_client_request()?;
-        request.headers_mut().insert(
-            header::AUTHORIZATION,
-            format!("Bearer {token}").parse().unwrap(),
-        );
-        request.headers_mut().insert(
-            header::SEC_WEBSOCKET_PROTOCOL,
-            CONTROL_PROTOCOL.parse().unwrap(),
-        );
-        let (socket, response) = connect_async(request).await?;
-        assert_eq!(
-            response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
-            CONTROL_PROTOCOL
-        );
+        let socket = self.raw_connect(token, path).await?;
         tokio::time::timeout(Duration::from_secs(2), async {
             loop {
                 let current = self
@@ -132,6 +131,37 @@ impl Fixture {
         .await
         .unwrap();
         Ok(socket)
+    }
+    async fn raw_connect(&self, token: &str, path: &str) -> Result<Socket, Error> {
+        let mut request = format!("{}/v1/relay/{path}", self.origin).into_client_request()?;
+        request.headers_mut().insert(
+            header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        request.headers_mut().insert(
+            header::SEC_WEBSOCKET_PROTOCOL,
+            CONTROL_PROTOCOL.parse().unwrap(),
+        );
+        let (socket, response) = connect_async(request).await?;
+        assert_eq!(
+            response.headers()[header::SEC_WEBSOCKET_PROTOCOL],
+            CONTROL_PROTOCOL
+        );
+        Ok(socket)
+    }
+    async fn mobile_lease(&self, client: &str) -> String {
+        self.tokens
+            .issue_relay_grant(RelayGrantInput {
+                account_id: self.policy.account,
+                runtime_id: "runtime",
+                client_id: client,
+                role: "mobile",
+                key_version: 1,
+                client_public_key: &URL_SAFE_NO_PAD.encode([3_u8; 32]),
+                runtime_public_key: &URL_SAFE_NO_PAD.encode([2_u8; 32]),
+            })
+            .await
+            .unwrap()
     }
     async fn call(&self) -> (Uuid, String) {
         let id = Uuid::new_v4();
@@ -214,7 +244,7 @@ async fn websocket_handshake_rejects_wrong_role_account_path_key_and_disabled_ac
     let mobile = fixture.lease("mobile", fixture.policy.account, 1).await;
     assert_eq!(
         http_status(fixture.connect(&mobile, "runtime").await.unwrap_err()),
-        401
+        403
     );
     let correct = fixture.lease("runtime", fixture.policy.account, 1).await;
     assert_eq!(
@@ -331,4 +361,126 @@ async fn websocket_live_policy_revocation_retires_connection_and_pending_call() 
         .unwrap()
         .unwrap();
     assert_eq!(outcome, Err(RelayError::Offline));
+}
+
+fn mobile_frame(id: &str, payload: &[u8]) -> Vec<u8> {
+    let mut frame = (id.len() as u16).to_be_bytes().to_vec();
+    frame.extend(id.as_bytes());
+    frame.extend(payload);
+    frame
+}
+async fn send_control(socket: &mut Socket, value: serde_json::Value) {
+    let mut frame = vec![0, 0];
+    frame.extend(serde_json::to_vec(&value).unwrap());
+    socket
+        .send(WireMessage::Binary(frame.into()))
+        .await
+        .unwrap();
+}
+async fn send_bytes(socket: &mut Socket, frame: &[u8]) {
+    socket
+        .send(WireMessage::Binary(frame.to_vec().into()))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn websocket_mobile_and_mcp_share_runtime_without_crossing_channels() {
+    let fixture = Fixture::start().await;
+    fixture.policy.mobile.store(1, Ordering::Release);
+    let token = fixture.mobile_lease("mobile-one").await;
+    assert_eq!(
+        http_status(fixture.raw_connect(&token, "runtime").await.unwrap_err()),
+        503
+    );
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut runtime = fixture.connect(&lease, "runtime").await.unwrap();
+    let mut mobile = fixture.raw_connect(&token, "runtime").await.unwrap();
+    let identity = fixture.relay.authenticate_peer(&token, "runtime").unwrap();
+    let hello = mobile_frame("mobile-one", b"handshake fixture");
+    send_bytes(&mut mobile, &hello).await;
+    assert_eq!(receive(&mut runtime).await, hello);
+    // Old runtime output must not cross the new handshake gate.
+    send_bytes(&mut runtime, &mobile_frame("mobile-one", b"stale")).await;
+    send_control(
+        &mut runtime,
+        json!({"type":"peer.ready","clientId":"mobile-one","connectionId":identity.jti}),
+    )
+    .await;
+    let opaque = mobile_frame("mobile-one", &[0, 255, 33, 0, 128, 5, 99]);
+    send_bytes(&mut runtime, &opaque).await;
+    assert_eq!(receive(&mut mobile).await, opaque);
+    send_bytes(&mut mobile, &opaque).await;
+    assert_eq!(receive(&mut runtime).await, opaque);
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    assert_eq!(data(receive(&mut runtime).await)["id"], id.to_string());
+    runtime.send(wire_result(id)).await.unwrap();
+    assert!(task.await.unwrap().is_ok());
+    // A mobile cannot claim the reserved MCP channel.
+    mobile.send(wire_result(id)).await.unwrap();
+    expect_close(&mut mobile, 3).await;
+    assert_eq!(receive(&mut runtime).await, mobile_frame("mobile-one", &[]));
+    let (id, token) = fixture.call().await;
+    let task = fixture.dispatch(token, 15000);
+    assert_eq!(data(receive(&mut runtime).await)["id"], id.to_string());
+    runtime.send(wire_result(id)).await.unwrap();
+    assert!(task.await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn websocket_mobile_only_runtime_denies_mcp_and_supports_mobile_renewal_and_replacement() {
+    let fixture = Fixture::start().await;
+    fixture.policy.mode.store(3, Ordering::Release);
+    fixture.policy.mobile.store(1, Ordering::Release);
+    let lease = fixture.lease("runtime", fixture.policy.account, 1).await;
+    let mut runtime = fixture.connect(&lease, "runtime").await.unwrap();
+    let (_, call) = fixture.call().await;
+    assert_eq!(
+        fixture.dispatch(call, 15000).await.unwrap(),
+        Err(RelayError::AccessDenied)
+    );
+    let token = fixture.mobile_lease("mobile-one").await;
+    let mut mobile = fixture.raw_connect(&token, "runtime").await.unwrap();
+    let identity = fixture.relay.authenticate_peer(&token, "runtime").unwrap();
+    let hello = mobile_frame("mobile-one", b"hello");
+    send_bytes(&mut mobile, &hello).await;
+    assert_eq!(receive(&mut runtime).await, hello);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let renewed = fixture.mobile_lease("mobile-one").await;
+    send_control(
+        &mut mobile,
+        json!({"type":"auth.renew","id":1,"grant":renewed}),
+    )
+    .await;
+    let ack = receive(&mut mobile).await;
+    assert_eq!(&ack[..2], &[0, 0]);
+    let ack: serde_json::Value = serde_json::from_slice(&ack[2..]).unwrap();
+    assert_eq!(ack["type"], "auth.renewed");
+    send_control(
+        &mut runtime,
+        json!({"type":"peer.ready","clientId":"mobile-one","connectionId":identity.jti}),
+    )
+    .await;
+    let frame = mobile_frame("mobile-one", b"after renewal");
+    send_bytes(&mut runtime, &frame).await;
+    assert_eq!(receive(&mut mobile).await, frame);
+    let token = fixture.mobile_lease("mobile-one").await;
+    let mut replacement = fixture.raw_connect(&token, "runtime").await.unwrap();
+    expect_close(&mut mobile, 3).await;
+    assert_eq!(receive(&mut runtime).await, mobile_frame("mobile-one", &[]));
+    send_bytes(&mut replacement, &hello).await;
+    assert_eq!(receive(&mut runtime).await, hello);
+    // Stale peer.close cannot disconnect the replacement.
+    send_control(&mut runtime,json!({"type":"peer.close","clientId":"mobile-one","connectionId":identity.jti,"code":4004})).await;
+    let next = fixture.relay.authenticate_peer(&token, "runtime").unwrap();
+    send_control(
+        &mut runtime,
+        json!({"type":"peer.ready","clientId":"mobile-one","connectionId":next.jti}),
+    )
+    .await;
+    send_bytes(&mut runtime, &frame).await;
+    assert_eq!(receive(&mut replacement).await, frame);
+    runtime.close(None).await.unwrap();
+    expect_close(&mut replacement, 3).await;
 }

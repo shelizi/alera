@@ -219,13 +219,10 @@ impl TokenService {
         decode_json(claims_segment)
     }
 
-    /// Validate a signed runtime relay credential before constructing a
+    /// Validate a signed runtime or mobile relay credential before constructing a
     /// gateway connection. The caller must still perform live account and
     /// device revocation checks; this does not authorize MCP by itself.
-    pub(crate) fn verify_runtime_relay(
-        &self,
-        token: &str,
-    ) -> Result<VerifiedRuntimeRelay, ApiError> {
+    pub(crate) fn verify_relay_peer(&self, token: &str) -> Result<VerifiedRuntimeRelay, ApiError> {
         if token.len() > 16 * 1024 {
             return Err(invalid_token());
         }
@@ -240,21 +237,38 @@ impl TokenService {
             || claims.aud != "alera-relay"
             || claims.sub != claims.account_id.to_string()
             || claims.account_id.is_nil()
-            || claims.role != "runtime"
-            || claims.client_id != claims.runtime_id
+            || !matches!(claims.role.as_str(), "runtime" | "mobile")
+            || claims.client_id.is_empty()
+            || claims.client_id.len() > 128
+            || claims.client_id.chars().any(char::is_control)
+            || claims.client_id == "~mcp"
+            || (claims.role == "runtime"
+                && (claims.client_id != claims.runtime_id
+                    || claims.client_public_key != claims.runtime_public_key))
             || claims.runtime_id.is_empty()
             || claims.runtime_id.len() > 128
             || claims.runtime_id.chars().any(char::is_control)
             || Uuid::parse_str(&claims.jti).map_or(true, |id| id.is_nil())
             || claims.key_version <= 0
             || claims.key_version > 1_000_000
-            || claims.client_public_key != claims.runtime_public_key
             || !key_valid(&claims.client_public_key)
+            || !key_valid(&claims.runtime_public_key)
             || !valid_short_grant_time(claims.iat, claims.nbf, claims.exp, now)
         {
             return Err(invalid_token());
         }
         Ok(VerifiedRuntimeRelay(claims))
+    }
+
+    pub(crate) fn verify_runtime_relay(
+        &self,
+        token: &str,
+    ) -> Result<VerifiedRuntimeRelay, ApiError> {
+        let verified = self.verify_relay_peer(token)?;
+        if verified.claims().role != "runtime" {
+            return Err(invalid_token());
+        }
+        Ok(verified)
     }
 
     pub fn expires_in_seconds(&self) -> i64 {

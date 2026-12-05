@@ -1,15 +1,13 @@
-//! Opt-in WebSocket adapter for the staged MCP-only Rust gateway.
-//! Not mounted by the production router. A real deployment must supply a
-//! live account/device/consent authorizer and TLS (e.g. Caddy), plus the
-//! authenticated OAuth call admission path. Mobile relay is separate.
-
-use std::{sync::Arc, time::Duration};
-
-use crate::mcp_relay::{LinkGuard, McpAccess, McpRelay, RuntimeIdentity};
+//! Staged Rust relay WebSocket transport. Mobile data is routed opaquely;
+//! MCP calls use their separate reserved channel. Not mounted in production.
+use crate::{
+    mcp_relay::{McpAccess, McpRelay, RelayError, RuntimeIdentity, RuntimeLink},
+    mobile_relay::{frame_parts, MobileRelay, PeerGuard, PeerIdentity, Role, FRAME_LIMIT, MCP_ID},
+};
 use async_trait::async_trait;
 use axum::{
     extract::{
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
         Path, State,
     },
     http::{header, HeaderMap, StatusCode},
@@ -19,44 +17,87 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::time::{Instant, MissedTickBehavior};
 
 const CONTROL_PROTOCOL: &str = "alera-relay-control-v1";
-const MAX_FRAME_BYTES: usize = 1024 * 1024;
-const MAX_CONTROL_BYTES: usize = 16 * 1024 + 512;
+const MAX_CONTROL_BYTES: usize = 16 * 1024;
 const POLICY_TIMEOUT: Duration = Duration::from_secs(2);
 const POLICY_INTERVAL: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const HEARTBEAT: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(40);
 
-/// The adapter never trusts a client-supplied access flag. Implementations
-/// must check live account status, current registered key, runtime ownership,
-/// and configured MCP access. None means denied; errors mean unavailable.
+/// Implementations must check live account, registered device and key,
+/// runtime ownership, and consent. None means denied. Some(Off) allows
+/// the runtime mobile relay, but not MCP. Mobile defaults to denied.
 #[async_trait]
 pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn authorize(&self, identity: &RuntimeIdentity) -> Result<Option<McpAccess>, ()>;
+    async fn authorize_mobile(&self, _identity: &PeerIdentity) -> Result<bool, ()> {
+        Ok(false)
+    }
 }
 
 #[derive(Clone)]
 struct RelayState {
     relay: McpRelay,
+    mobile: MobileRelay,
     authorizer: Arc<dyn RuntimeAuthorizer>,
+    // Register/renew runtime generations in the two registries without an
+    // interleaving competing upgrade. Never held across network I/O.
+    admission: Arc<Mutex<()>>,
 }
 
-/// Separate router, deliberately not merged into the current Cloud router.
-/// This listener carries only Remote MCP frames, not mobile encrypted data.
 pub(crate) fn router(relay: McpRelay, authorizer: Arc<dyn RuntimeAuthorizer>) -> Router {
     Router::new()
         .route("/v1/relay/{runtime_id}", get(upgrade))
-        .with_state(RelayState { relay, authorizer })
+        .with_state(RelayState {
+            relay,
+            mobile: MobileRelay::new(),
+            authorizer,
+            admission: Arc::new(Mutex::new(())),
+        })
 }
 
-async fn access(state: &RelayState, identity: &RuntimeIdentity) -> Result<McpAccess, StatusCode> {
-    match tokio::time::timeout(POLICY_TIMEOUT, state.authorizer.authorize(identity)).await {
-        Ok(Ok(Some(policy))) if policy != McpAccess::Off => Ok(policy),
-        Ok(Ok(_)) => Err(StatusCode::FORBIDDEN),
+async fn access(state: &RelayState, identity: &PeerIdentity) -> Result<McpAccess, StatusCode> {
+    let decision = async {
+        match identity.role {
+            Role::Runtime => {
+                state
+                    .authorizer
+                    .authorize(&RuntimeIdentity {
+                        account: identity.account,
+                        runtime: identity.runtime.clone(),
+                        key_version: identity.key_version,
+                        public_key: identity.client_key.clone(),
+                        expires: identity.expires,
+                    })
+                    .await
+            }
+            Role::Mobile => state
+                .authorizer
+                .authorize_mobile(identity)
+                .await
+                .map(|allowed| allowed.then_some(McpAccess::Off)),
+        }
+    };
+    match tokio::time::timeout(POLICY_TIMEOUT, decision).await {
+        Ok(Ok(Some(policy))) => Ok(policy),
+        Ok(Ok(None)) => Err(StatusCode::FORBIDDEN),
         _ => Err(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+fn status(error: RelayError) -> StatusCode {
+    match error {
+        RelayError::InvalidCredential => StatusCode::UNAUTHORIZED,
+        RelayError::Replay => StatusCode::CONFLICT,
+        RelayError::Busy => StatusCode::TOO_MANY_REQUESTS,
+        RelayError::Offline => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::FORBIDDEN,
     }
 }
 
@@ -66,8 +107,6 @@ async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // No token in URL, query string or WebSocket payload before authentication.
-    // Reject ambiguous duplicate credentials.
     let mut credentials = headers.get_all(header::AUTHORIZATION).iter();
     let Some(token) = credentials
         .next()
@@ -79,13 +118,17 @@ async fn upgrade(
     if credentials.next().is_some() || token.len() > 16 * 1024 {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(identity) = state.relay.authenticate(token, &runtime) else {
-        return StatusCode::UNAUTHORIZED.into_response();
+    let identity = match state.relay.authenticate_peer(token, &runtime) {
+        Ok(identity) => identity,
+        Err(error) => return status(error).into_response(),
     };
     let policy = match access(&state, &identity).await {
         Ok(policy) => policy,
-        Err(status) => return status.into_response(),
+        Err(error) => return error.into_response(),
     };
+    if let Err(error) = state.mobile.preflight(&identity) {
+        return status(error).into_response();
+    }
     let negotiated = headers
         .get_all(header::SEC_WEBSOCKET_PROTOCOL)
         .iter()
@@ -94,17 +137,15 @@ async fn upgrade(
                 .is_ok_and(|v| v.split(',').any(|p| p.trim() == CONTROL_PROTOCOL))
         });
     let token = token.to_owned();
-    // Register only AFTER the WebSocket handshake succeeded. A failed
-    // upgrade cannot replace an existing live connection.
     ws.protocols([CONTROL_PROTOCOL])
-        .max_frame_size(MAX_FRAME_BYTES)
-        .max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(FRAME_LIMIT)
+        .max_message_size(FRAME_LIMIT)
         .write_buffer_size(0)
-        .max_write_buffer_size(MAX_FRAME_BYTES + 4096)
+        .max_write_buffer_size(FRAME_LIMIT + 4096)
         .on_upgrade(move |socket| serve(socket, state, identity, token, policy, negotiated))
 }
 
-async fn send(socket: &mut WebSocket, guard: &mut LinkGuard, message: Message) -> bool {
+async fn send(socket: &mut WebSocket, guard: &mut PeerGuard, message: Message) -> bool {
     tokio::select! {
         biased;
         _ = guard.closed() => false,
@@ -113,12 +154,25 @@ async fn send(socket: &mut WebSocket, guard: &mut LinkGuard, message: Message) -
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Renewal {
-    #[serde(rename = "type")]
-    kind: String,
-    id: u64,
-    grant: String,
+#[serde(tag = "type", deny_unknown_fields)]
+enum Control {
+    #[serde(rename = "auth.renew")]
+    Renew { id: u64, grant: String },
+    #[serde(rename = "peer.ready")]
+    Ready {
+        #[serde(rename = "clientId")]
+        client: String,
+        #[serde(rename = "connectionId")]
+        connection: String,
+    },
+    #[serde(rename = "peer.close")]
+    Close {
+        #[serde(rename = "clientId")]
+        client: String,
+        #[serde(rename = "connectionId")]
+        connection: String,
+        code: Option<u16>,
+    },
 }
 
 fn control(value: serde_json::Value) -> Option<Message> {
@@ -126,25 +180,49 @@ fn control(value: serde_json::Value) -> Option<Message> {
     bytes.extend(serde_json::to_vec(&value).ok()?);
     Some(Message::Binary(bytes.into()))
 }
+async fn next_mcp(link: &mut Option<RuntimeLink>) -> Option<Vec<u8>> {
+    match link {
+        Some(link) => link.next_frame().await,
+        None => std::future::pending().await,
+    }
+}
+async fn close(socket: &mut WebSocket, code: u16) {
+    let _ = tokio::time::timeout(
+        Duration::from_millis(250),
+        socket.send(Message::Close(Some(CloseFrame {
+            code,
+            reason: "relay closed".into(),
+        }))),
+    )
+    .await;
+}
 
 async fn serve(
     mut socket: WebSocket,
     state: RelayState,
-    mut identity: RuntimeIdentity,
+    mut identity: PeerIdentity,
     token: String,
     policy: McpAccess,
     negotiated: bool,
 ) {
-    // Recheck after the HTTP upgrade, then consume the signed lease. Never
-    // retain the initial token after registration.
     if access(&state, &identity).await != Ok(policy) {
         return;
     }
-    let Ok(mut link) = state.relay.register(&token, policy) else {
+    let registered = (|| {
+        let _lock = state.admission.lock().map_err(|_| RelayError::Busy)?;
+        let peer = state.mobile.register(identity.clone(), negotiated)?;
+        let mcp = match identity.role {
+            Role::Runtime => Some(state.relay.register(&token, policy)?),
+            Role::Mobile => None,
+        };
+        Ok::<_, RelayError>((peer, mcp))
+    })();
+    let Ok((mut peer, mut mcp)) = registered else {
+        close(&mut socket, 1013).await;
         return;
     };
     drop(token);
-    let mut guard = link.guard();
+    let mut guard = peer.guard();
     let mut policy_tick =
         tokio::time::interval_at(Instant::now() + POLICY_INTERVAL, POLICY_INTERVAL);
     policy_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -152,68 +230,86 @@ async fn serve(
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last_received = Instant::now();
 
-    loop {
+    let code = loop {
         tokio::select! {
-            biased;
-            _ = guard.closed() => break,
+            closed = guard.closed() => break closed,
             _ = policy_tick.tick() => {
-                // A change of access, revoked key/account or an unavailable
-                // authorizer retires the entire link; no stale queued calls.
                 let current = tokio::select! {
                     biased;
-                    _ = guard.closed() => break,
-                    current = access(&state, &identity) => current,
+                    closed = guard.closed() => break closed,
+                    current = access(&state,&identity) => current,
                 };
-                if current != Ok(policy) { break; }
+                if current != Ok(policy) { break 4003; }
             }
             _ = heartbeat.tick() => {
-                if last_received.elapsed() >= IDLE_LIMIT { break; }
-                if !send(&mut socket, &mut guard, Message::Ping(Vec::new().into())).await { break; }
+                if last_received.elapsed() >= IDLE_LIMIT { break 1013; }
+                if !send(&mut socket,&mut guard,Message::Ping(Vec::new().into())).await { break 1013; }
             }
-            frame = link.next_frame() => {
-                let Some(frame) = frame else { break; };
-                if !send(&mut socket, &mut guard, Message::Binary(frame.into())).await { break; }
+            packet = peer.next_frame() => {
+                let Some(packet) = packet else { break 4002; };
+                // Keep the charged packet alive for the full bounded write.
+                if !send(&mut socket,&mut guard,Message::Binary(packet.bytes.clone())).await { break 1013; }
+            }
+            frame = next_mcp(&mut mcp) => {
+                let Some(frame) = frame else { break 4002; };
+                if !send(&mut socket,&mut guard,Message::Binary(frame.into())).await { break 1013; }
             }
             received = socket.recv() => {
                 last_received = Instant::now();
                 match received {
                     Some(Ok(Message::Binary(bytes))) if bytes.starts_with(&[0,0]) => {
-                        if !negotiated || bytes.len() > MAX_CONTROL_BYTES { break; }
-                        let Ok(renewal) = serde_json::from_slice::<Renewal>(&bytes[2..]) else { break; };
-                        if renewal.kind != "auth.renew" || renewal.id == 0 { break; }
-                        let Ok(next) = state.relay.authenticate(&renewal.grant, &identity.runtime) else { break; };
-                        if next.account != identity.account || next.key_version != identity.key_version
-                            || next.public_key != identity.public_key || next.expires <= identity.expires
-                        { break; }
-                        let current = tokio::select! {
-                            biased;
-                            _ = guard.closed() => break,
-                            current = access(&state, &next) => current,
-                        };
-                        if current != Ok(policy) || link.renew(&renewal.grant).is_err() { break; }
-                        identity = next;
-                        let Some(ack) = control(json!({"type":"auth.renewed","id":renewal.id,"expiresAt":identity.expires})) else { break; };
-                        if !send(&mut socket, &mut guard, ack).await { break; }
+                        if !negotiated || bytes.len() > MAX_CONTROL_BYTES { break 1007; }
+                        let Ok(command) = serde_json::from_slice::<Control>(&bytes[2..]) else { break 1007; };
+                        match command {
+                            Control::Renew {id,grant} => {
+                                if id == 0 || id > 9_007_199_254_740_991 { break 1007; }
+                                let Ok(next) = state.relay.authenticate_peer(&grant,&identity.runtime) else { break 4003; };
+                                if !identity.same_identity(&next) || next.expires <= identity.expires { break 4003; }
+                                let current = tokio::select! {
+                                    biased;
+                                    closed = guard.closed() => break closed,
+                                    current = access(&state,&next) => current,
+                                };
+                                if current != Ok(policy) { break 4003; }
+                                let renewed = (|| {
+                                    let _lock = state.admission.lock().map_err(|_| RelayError::Busy)?;
+                                    peer.renew(next.clone())?;
+                                    if let Some(link) = mcp.as_mut() { link.renew(&grant)?; }
+                                    Ok::<_,RelayError>(())
+                                })();
+                                if renewed.is_err() { break 4003; }
+                                identity = next;
+                                let Some(ack) = control(json!({"type":"auth.renewed","id":id,"expiresAt":identity.expires})) else { break 1013; };
+                                if !send(&mut socket,&mut guard,ack).await { break 1013; }
+                            }
+                            Control::Ready {client,connection} => {
+                                if peer.peer_control("peer.ready",&client,&connection,None).is_err() { break 1008; }
+                            }
+                            Control::Close {client,connection,code} => {
+                                if peer.peer_control("peer.close",&client,&connection,code).is_err() { break 1008; }
+                            }
+                        }
                     }
                     Some(Ok(Message::Binary(bytes))) => {
-                        // Only the reserved MCP result channel is accepted.
-                        // Other IDs and malformed results retire the link.
-                        if link.accept_result(&bytes).is_err() { break; }
+                        let Ok((id,_)) = frame_parts(&bytes) else { break 1007; };
+                        if id == MCP_ID {
+                            let Some(link) = mcp.as_ref() else { break 1008; };
+                            if link.accept_result(&bytes).is_err() { break 1007; }
+                        } else if peer.forward(bytes).is_err() { break 1008; }
                     }
-                    // Axum handles incoming ping/pong frames automatically.
                     Some(Ok(Message::Ping(_) | Message::Pong(_))) => {},
-                    _ => break,
+                    Some(Ok(Message::Close(_))) | None => break 1000,
+                    _ => break 1007,
                 }
             }
         }
-    }
-    // Settle pending callers before attempting a bounded close handshake.
-    drop(link);
-    let _ = tokio::time::timeout(
-        Duration::from_millis(250),
-        socket.send(Message::Close(None)),
-    )
-    .await;
+    };
+    // Preserve the explicit replacement code (4001), even if the queue or
+    // MCP link closed first. The runtime must not retry a replaced socket.
+    let code = guard.retirement_code().unwrap_or(code);
+    drop(mcp);
+    drop(peer);
+    close(&mut socket, code).await;
 }
 
 #[cfg(test)]

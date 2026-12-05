@@ -140,6 +140,38 @@ impl McpRelay {
         }))
     }
 
+    pub(crate) fn authenticate_peer(
+        &self,
+        token: &str,
+        path_runtime: &str,
+    ) -> Result<crate::mobile_relay::PeerIdentity, RelayError> {
+        use crate::mobile_relay::{PeerIdentity, Role};
+        let verified = self
+            .0
+            .tokens
+            .verify_relay_peer(token)
+            .map_err(|_| RelayError::InvalidCredential)?;
+        let c = verified.claims();
+        if c.runtime_id != path_runtime {
+            return Err(RelayError::InvalidCredential);
+        }
+        Ok(PeerIdentity {
+            account: c.account_id,
+            runtime: c.runtime_id.clone(),
+            client: c.client_id.clone(),
+            role: if c.role == "runtime" {
+                Role::Runtime
+            } else {
+                Role::Mobile
+            },
+            key_version: c.key_version,
+            client_key: c.client_public_key.clone(),
+            runtime_key: c.runtime_public_key.clone(),
+            jti: c.jti.clone(),
+            expires: c.exp,
+        })
+    }
+
     pub(crate) fn authenticate(
         &self,
         token: &str,

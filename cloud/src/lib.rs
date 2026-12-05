@@ -14,6 +14,8 @@ pub mod maintenance;
 mod mcp_relay;
 #[allow(dead_code)]
 mod mcp_websocket;
+#[allow(dead_code)]
+mod mobile_relay;
 pub mod mobile;
 pub mod oauth;
 pub mod push;
