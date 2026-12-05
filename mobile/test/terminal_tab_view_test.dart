@@ -19,6 +19,11 @@ import 'support/memory_accessory_layout_repository.dart';
 part 'terminal_tab_view_clipboard_cases.dart';
 
 void main() {
+  test('large snapshot decodes in the real worker', () async {
+    final text = 'terminal \u4e2d\u6587 \u{1f600}\n' * 10000;
+    expect(await decodeTerminalSnapshotInWorker(utf8.encode(text)), text);
+  });
+
   _registerTerminalClipboardSecurityTests();
   testWidgets(
     'Refresh control remounts the view and preserves terminal state',
@@ -440,6 +445,9 @@ Future<void> _pumpTab(
       overrides: [
         terminalClientProvider('host-1').overrideWith((ref) async => client),
         workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        terminalSnapshotDecoderProvider.overrideWithValue(
+          (bytes) async => utf8.decode(bytes, allowMalformed: true),
+        ),
         accessoryLayoutRepositoryProvider.overrideWithValue(
           MemoryAccessoryLayoutRepository(),
         ),

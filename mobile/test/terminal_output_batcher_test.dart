@@ -23,6 +23,69 @@ void main() {
 
   setUp(() => writes = <String>[]);
 
+  test(
+    'background snapshot gate replays history before bounded live output',
+    () {
+      final progress = <TerminalRestoreProgress?>[];
+      final frames = Queue<void Function()>();
+      final subject = TerminalOutputBatcher(
+        write: writes.add,
+        maxCharsPerFrame: 1000,
+        maxPendingChars: 8,
+        minFlushInterval: Duration.zero,
+        onRestoreProgress: progress.add,
+        scheduleFrame: frames.add,
+      );
+      addTearDown(subject.dispose);
+      subject.beginSnapshotDecode(65537);
+      subject.add('old-data');
+      subject.add('new-data');
+      subject.flushFrame();
+      expect(writes, isEmpty);
+      expect(frames, isEmpty);
+      expect(subject.debugRestoring, isTrue);
+      expect(subject.pendingChars, 8);
+      subject.finishSnapshotDecode('snapshot:');
+      expect(frames, hasLength(1));
+      frames.removeFirst()();
+      expect(writes.join(), 'snapshot:new-data');
+      expect(progress.last, isNull);
+      expect(subject.debugRestoring, isFalse);
+    },
+  );
+
+  test('empty decode releases live output and clears the restore cover', () {
+    final progress = <TerminalRestoreProgress?>[];
+    final subject = TerminalOutputBatcher(
+      write: writes.add,
+      onRestoreProgress: progress.add,
+    );
+    addTearDown(subject.dispose);
+    subject.beginSnapshotDecode(100000);
+    subject.add('live');
+    subject.finishSnapshotDecode('');
+    subject.flushFrame();
+    expect(writes, ['live']);
+    expect(progress.last, isNull);
+    expect(subject.debugRestoring, isFalse);
+  });
+
+  test('disposed snapshot gate ignores a late decoded result', () {
+    final progress = <TerminalRestoreProgress?>[];
+    final subject = TerminalOutputBatcher(
+      write: writes.add,
+      onRestoreProgress: progress.add,
+    );
+    subject.beginSnapshotDecode(100000);
+    subject.add('old live');
+    subject.dispose();
+    subject.finishSnapshotDecode('old snapshot');
+    subject.flushFrame();
+    expect(writes, isEmpty);
+    expect(subject.pendingChars, 0);
+    expect(progress.last, isNull);
+  });
+
   test('a burst of chunks becomes one write per frame', () {
     // The behaviour that matters: without this each chunk parsed and repainted
     // on its own inside the same frame.

@@ -23,6 +23,7 @@ import 'package:alera_mobile/src/features/workbench/infra/prompt_image_picker.da
 import 'package:alera_mobile/src/features/workbench/presentation/prompt_attachment_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_output_batcher.dart';
@@ -31,6 +32,18 @@ import 'package:xterm2/xterm.dart';
 
 part 'terminal_attachment_actions.dart';
 part 'terminal_tab_state_widgets.dart';
+
+String _decodeSnapshotText(List<int> bytes) =>
+    utf8.decode(bytes, allowMalformed: true);
+
+/// Isolate-backed in production, injectable for deterministic widget tests.
+final terminalSnapshotDecoderProvider =
+    Provider<Future<String> Function(List<int>)>(
+      (ref) => decodeTerminalSnapshotInWorker,
+    );
+
+Future<String> decodeTerminalSnapshotInWorker(List<int> bytes) =>
+    compute(_decodeSnapshotText, bytes, debugLabel: 'terminal-snapshot');
 
 /// One terminal tab filling the available space, with the quick-key bar and
 /// the compose/direct input modes stacked above the keyboard.
@@ -96,6 +109,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         onViewportResize: notifier.resize,
         onReconnect: notifier.reconnect,
         onSwipeTab: widget.onSwipeTab,
+        decodeSnapshot: ref.watch(terminalSnapshotDecoderProvider),
       ),
       AsyncError(:final error) => _SessionError(
         error: error,
@@ -260,6 +274,7 @@ class const _TerminalSurface({
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
+  required final Future<String> Function(List<int>) decodeSnapshot,
   final ValueChanged<int>? onSwipeTab,
 }) extends StatefulWidget {
   @override
@@ -317,8 +332,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _replaceEmulator(notify: notify);
     final snapshot = session.takeSnapshot();
     if (snapshot.isNotEmpty) {
-      _restoreSnapshot(
-        utf8.decode(snapshot, allowMalformed: true),
+      _restoreSnapshotBytes(
+        snapshot,
         cols: session.snapshotCols,
         rows: session.snapshotRows,
       );
@@ -379,8 +394,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   void _handleOutput(MobileTerminalOutputEvent event) {
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
-      _restoreSnapshot(
-        utf8.decode(event.data, allowMalformed: true),
+      _restoreSnapshotBytes(
+        event.data,
         cols: event.snapshotCols,
         rows: event.snapshotRows,
       );
@@ -402,14 +417,61 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   ///
   /// The view stays unmounted until the last byte is in, so the resize that
   /// reflows happens once, against the whole history rather than a prefix.
+  void _restoreSnapshotBytes(
+    List<int> bytes, {
+    required int? cols,
+    required int? rows,
+  }) {
+    if (bytes.length <= 64 * 1024) {
+      _restoreSnapshot(_decodeSnapshotText(bytes), cols: cols, rows: rows);
+      return;
+    }
+    final batcher = _batcher!;
+    batcher.beginSnapshotDecode(bytes.length);
+    unawaited(_decodeLargeSnapshot(batcher, bytes, cols: cols, rows: rows));
+  }
+
+  Future<void> _decodeLargeSnapshot(
+    TerminalOutputBatcher batcher,
+    List<int> bytes, {
+    required int? cols,
+    required int? rows,
+  }) async {
+    String text;
+    try {
+      text = await widget.decodeSnapshot(bytes);
+    } catch (error, stackTrace) {
+      if (!mounted || !identical(_batcher, batcher)) return;
+      Logger(
+        'TerminalSurface',
+      ).warning('snapshot worker failed; decoding locally', error, stackTrace);
+      try {
+        text = _decodeSnapshotText(bytes);
+      } catch (fallbackError, fallbackStack) {
+        Logger('TerminalSurface')
+            .warning('snapshot decode failed', fallbackError, fallbackStack);
+        text = '';
+      }
+    }
+    // A reconnect, resync or disposal can replace this emulator while the
+    // worker runs. Never replay its result into the newer terminal.
+    if (!mounted || !identical(_batcher, batcher)) return;
+    _resizeForSnapshot(cols, rows);
+    batcher.finishSnapshotDecode(text);
+  }
+
   void _restoreSnapshot(String text, {required int? cols, required int? rows}) {
+    _resizeForSnapshot(cols, rows);
+    _batcher!.addSnapshot(text);
+  }
+
+  void _resizeForSnapshot(int? cols, int? rows) {
     if (cols != null && rows != null) {
       // The PTY is already this size; echoing it back would be a pointless
       // round trip, and a wrong one once the view states the real viewport.
       _suppressedViewportSize = (cols, rows);
       _terminal.resize(cols, rows);
     }
-    _batcher!.addSnapshot(text);
   }
 
   void _handleRestoreProgress(TerminalRestoreProgress? progress) {
