@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scrollback.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_utf8_stream.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
@@ -267,6 +268,7 @@ class const _TerminalSurface({
 
 class _TerminalSurfaceState extends State<_TerminalSurface> {
   late Terminal _terminal;
+  final TerminalUtf8Stream _liveUtf8 = TerminalUtf8Stream();
   final TerminalController _controller = TerminalController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode(debugLabel: 'MobileTerminal');
@@ -333,6 +335,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   /// Builds a fresh emulator rather than writing clear sequences into the old
   /// one, so alt-buffer, mouse reporting, and cursor modes reset too.
   void _replaceEmulator({required bool notify}) {
+    _liveUtf8.reset();
     final previous = _batcher == null ? null : _terminal;
     _batcher?.dispose();
     _controller.clearSelection();
@@ -374,17 +377,17 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _handleOutput(MobileTerminalOutputEvent event) {
-    final text = utf8.decode(event.data, allowMalformed: true);
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
       _restoreSnapshot(
-        text,
+        utf8.decode(event.data, allowMalformed: true),
         cols: event.snapshotCols,
         rows: event.snapshotRows,
       );
       return;
     }
-    _batcher!.add(text);
+    final text = _liveUtf8.decode(event.data);
+    if (text.isNotEmpty) _batcher!.add(text);
   }
 
   /// Replays restored history at the size it was written at.
