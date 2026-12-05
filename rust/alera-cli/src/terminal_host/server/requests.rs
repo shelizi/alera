@@ -1436,6 +1436,11 @@ impl ServerActor {
                 required_non_blank(payload, "clientMutationId")?;
                 self.launch_agent_profile(Some(client_id), payload).await
             }
+            "desktopAgentExecutables.publish" => {
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                super::mobile_agent_terminal_requests::publish_desktop_overrides(&self.runtime_store, payload).await
+            }
             "mobile.agentTerminal.open" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;

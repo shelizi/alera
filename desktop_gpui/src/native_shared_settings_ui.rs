@@ -261,6 +261,10 @@ impl Workbench {
             return;
         };
         let migration_needed = !self.settings_native_profile_migrated;
+        // First successful Host connection or recovery from a connection
+        // error: republish only the persisted Native executable overrides.
+        let publish_local_paths = migration_needed || self.settings_shared_error.is_some();
+        let local_paths_store = self.native_settings_store.clone();
         let old_two_row_exists = self
             .native_settings_store
             .as_ref()
@@ -310,7 +314,15 @@ impl Workbench {
                             bridge.desktop_settings_migrate_two_row(enabled)?;
                         }
                     }
-                    bridge.desktop_settings_snapshot()
+                    let snapshot = bridge.desktop_settings_snapshot()?;
+                    if publish_local_paths {
+                        if let Some(Ok(saved)) = local_paths_store.as_ref().map(|store| store.read()) {
+                            // Older Hosts and temporary publication failures do
+                            // not prevent Native's local Settings from working.
+                            let _ = bridge.publish_agent_executables(&saved.agent_executable_paths);
+                        }
+                    }
+                    Ok::<_, std::io::Error>(snapshot)
                 })
                 .await;
             view.update(cx, |view, cx| {

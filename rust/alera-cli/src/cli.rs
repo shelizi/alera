@@ -676,6 +676,12 @@ pub enum DesktopSettingsAction {
         #[arg(long)]
         value:String,
     },
+    /// Publish Native's local Agent executable overrides to the existing Host.
+    /// The bounded JSON map is supplied on stdin, never the command line.
+    PublishAgentExecutables {
+        #[arg(long)]
+        stdin: bool,
+    },
     /// One-time upgrade of Native's former local Agent Profile preference.
     MigrateProfile {
         #[arg(long)]

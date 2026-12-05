@@ -157,6 +157,23 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             };
             ("gitFavorites.casForDirectory",json!({"rootPath":root_path,"directory":directory,"expectedScopeKey":expected_scope,"expected":expected,"value":value}))
         }
+        DesktopSettingsAction::PublishAgentExecutables { stdin } => {
+            use std::io::Read;
+            if !stdin {
+                return print_error("Agent executable publication requires --stdin");
+            }
+            let mut input = String::new();
+            if std::io::stdin().lock().take(65537).read_to_string(&mut input).is_err()
+                || input.len() > 65536
+            {
+                return print_error("Invalid Agent executable override map");
+            }
+            let paths: Value = match serde_json::from_str(&input) {
+                Ok(value) if Value::is_object(&value) => value,
+                _ => return print_error("Invalid Agent executable override map"),
+            };
+            ("desktopAgentExecutables.publish", json!({"edition":"gpui","paths":paths}))
+        }
         DesktopSettingsAction::MigrateProfile { profile_id } => (
             "desktopSettings.seedNativeProfile",
             json!({"profileId":profile_id}),
@@ -288,6 +305,11 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                     Ok(projection) => projection,
                     Err(error) => return print_error(error),
                 }
+            } else if request == "desktopAgentExecutables.publish" {
+                if data["published"] != true || data["count"].as_u64().is_none() {
+                    return print_error("Agent executable publication not confirmed");
+                }
+                json!({"published":true,"count":data["count"]})
             } else if request == "tab.pin.cas" {
                 match native_pin_projection(&data) {
                     Some(projection) => projection,

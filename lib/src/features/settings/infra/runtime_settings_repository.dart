@@ -21,6 +21,7 @@ class RuntimeSettingsRepository({
   bool _sharedQuotaPinsAvailable = false;
   bool _sharedExternalEditorAvailable = false;
   bool _sharedBuiltinMcpAvailable = false;
+  String? _publishedAgentExecutablePaths;
 
   @override
   Future<AleraSettings> load() async {
@@ -35,6 +36,7 @@ class RuntimeSettingsRepository({
     );
     try {
       await beforeAccess?.call();
+      await _publishAgentExecutablePaths(legacy, force: true);
       if (await _supportsConfiguration()) {
         await client.runtimeRequest('configuration.settings.seed', {
           'settings': legacy.toPortableConfigurationMap(),
@@ -339,8 +341,40 @@ class RuntimeSettingsRepository({
       await client.runtimeRequest('runtimeSettings.update', changedRuntime);
     }
     await legacyRepository.save(settings);
+    await _publishAgentExecutablePaths(settings);
     _lastLoadedPortable = settings.toPortableConfigurationMap();
     _lastLoadedRuntime = runtimeNow;
+  }
+
+  /// Keep Classic's existing local ownership. The Host gets only the
+  /// validated path map for its Agent chooser, never a portable settings field.
+  Future<void> _publishAgentExecutablePaths(
+    AleraSettings settings, {
+    bool force = false,
+  }) async {
+    final paths = settings.agents.agentExecutablePaths;
+    final encoded = jsonEncode(paths);
+    if (!force && encoded == _publishedAgentExecutablePaths) return;
+    final capabilityClient = client;
+    if (capabilityClient is! RuntimeHostCapabilityClient) return;
+    try {
+      if (!await (capabilityClient as RuntimeHostCapabilityClient)
+          .supportsRuntimeCapability('desktopAgentExecutablesV1')) {
+        return;
+      }
+      final reply = _asMap(
+        await client.runtimeRequest('desktopAgentExecutables.publish', {
+          'edition': 'classic',
+          'paths': paths,
+        }),
+      );
+      if (reply['published'] == true && reply['count'] == paths.length) {
+        _publishedAgentExecutablePaths = encoded;
+      }
+    } catch (_) {
+      // Older/offline Hosts do not prevent local Settings from working.
+      // The next load or save attempts publication again.
+    }
   }
 
   Future<bool> _supportsConfiguration() async {
