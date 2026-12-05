@@ -35,6 +35,7 @@ class _WorkspaceTextCreateScreenState
   final _text = TextEditingController();
   bool _saving = false;
   bool _discarding = false;
+  bool _confirmingDiscard = false;
 
   bool get _dirty => _name.text.isNotEmpty || _text.text.isNotEmpty;
 
@@ -112,32 +113,40 @@ class _WorkspaceTextCreateScreenState
   }
 
   Future<void> _confirmDiscard() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard new file draft?'),
-        content: const Text('The filename and unsaved text will be lost.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep editing'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
-    );
-    if (discard == true && mounted) {
-      setState(() => _discarding = true);
-      Navigator.of(context).pop();
+    if (_saving || _confirmingDiscard || !mounted) return;
+    _confirmingDiscard = true;
+    try {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Discard new file draft?'),
+          content: const Text('The filename and unsaved text will be lost.'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Discard'),
+            ),
+          ],
+        ),
+      );
+      if (discard == true &&
+          mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _discarding = true);
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _confirmingDiscard = false;
     }
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_dirty || _discarding,
+    canPop: _discarding || (!_saving && !_dirty),
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && mounted && !_saving) _confirmDiscard();
     },

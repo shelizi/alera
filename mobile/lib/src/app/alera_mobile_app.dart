@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/app/app_navigation.dart';
+import 'package:alera_mobile/src/app/edge_back_navigation.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/hosts/presentation/host_list_screen.dart';
 import 'package:alera_mobile/src/features/push_notifications/application/pending_push_intent_controller.dart';
@@ -23,6 +24,12 @@ class const AleraMobileApp({super.key}) extends ConsumerWidget {
     });
     return MaterialApp(
       navigatorKey: aleraNavigatorKey,
+      navigatorObservers: [aleraRouteObserver],
+      builder: (context, child) => AleraEdgeBackNavigation(
+        navigatorKey: aleraNavigatorKey,
+        routeObserver: aleraRouteObserver,
+        child: child!,
+      ),
       title: 'Alera',
       debugShowCheckedModeBanner: false,
       theme: buildAleraMobileDarkTheme(),

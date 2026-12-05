@@ -119,6 +119,12 @@ ThemeData buildAleraMobileDarkTheme() {
   final buttonSize = WidgetStateProperty.all<Size>(const Size(0, 34));
   return base.copyWith(
     colorScheme: colorScheme,
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        ...base.pageTransitionsTheme.builders,
+        TargetPlatform.android: const PredictiveBackPageTransitionsBuilder(),
+      },
+    ),
     textTheme: textTheme,
     scaffoldBackgroundColor: AleraTokens.bg,
     canvasColor: AleraTokens.bg,
