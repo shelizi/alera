@@ -150,12 +150,28 @@ async function handleEvent(event) {
   if (!event?.type) return;
   const sessionId = event.sessionID ?? event.sessionId ?? event.data?.sessionID ?? event.data?.sessionId;
 
-  if (event.type === "permission.asked") {
-    await post("PermissionRequest", event.data || {});
+  if (event.type === "permission.asked" || event.type === "question.asked" || event.type === "form.created") {
+    lastStatus = "waiting";
+    lastSessionId = sessionId ?? lastSessionId;
+    await post(event.type === "permission.asked" ? "PermissionRequest" : "AskUserQuestion", { ...event.data, sessionId });
     return;
   }
-  if (event.type === "question.asked") {
-    await post("AskUserQuestion", event.data || {});
+  if (["permission.replied", "permission.rejected", "question.replied", "question.rejected", "form.replied", "form.cancelled"].includes(event.type)) {
+    await setStatus("busy", sessionId ?? lastSessionId);
+    return;
+  }
+  if (event.type === "session.execution.started") {
+    await setStatus("busy", sessionId);
+    return;
+  }
+  if (event.type === "session.execution.succeeded") {
+    await setStatus("idle", sessionId);
+    return;
+  }
+  if (event.type === "session.execution.failed" || event.type === "session.execution.interrupted") {
+    lastStatus = "idle";
+    lastSessionId = sessionId;
+    await post("SessionIdle", { sessionId, status: event.type === "session.execution.failed" ? "error" : "cancelled" });
     return;
   }
   if (event.type === "session.input.admitted") {
@@ -185,19 +201,29 @@ async function handleEvent(event) {
   }
 }
 
-async function setup(ctx) {
+// Do not await an unbounded stream inside the loader's setup call.
+// Ignore the shared server: it inherits only the first terminal's identity.
+function setup(ctx) {
+  if (process.argv.includes("--service")) return;
   readTitleSession = ctx?.session?.get
     ? (sessionID) => ctx.session.get({ sessionID }) : null;
   titleSessionContextById.clear();
-  const stream = ctx?.event?.subscribe?.();
+  lastStatus = "idle";
+  lastSessionId = null;
+  const controller = new AbortController();
+  const stream = ctx?.event?.subscribe?.({ signal: controller.signal });
   if (!stream || typeof stream[Symbol.asyncIterator] !== "function") return;
-  for await (const event of stream) {
-    try {
-      await handleEvent(event);
-    } catch {}
-  }
+  const consume = async () => {
+    for await (const event of stream) {
+      if (controller.signal.aborted) break;
+      try {
+        await handleEvent(event);
+      } catch {}
+    }
+  };
+  void consume().catch(() => {});
+  return () => controller.abort();
 }
-
 export default {
   id: "alera-agent-status",
   setup,
