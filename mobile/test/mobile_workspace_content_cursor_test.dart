@@ -102,7 +102,144 @@ Future<void> _open(WidgetTester tester, _FakeCursor client) async {
   await tester.pump();
 }
 
+class _AdvancedFakeCursor extends _FakeCursor
+    implements MobileWorkspaceContentOptionsClient {
+  final advancedStarts =
+      <(String, String, bool, MobileWorkspaceContentSearchOptions)>[];
+
+  @override
+  bool get supportsWorkspaceContentOptions => true;
+
+  @override
+  Future<MobileWorkspaceContentCursorSession> startWorkspaceContentWithOptions({
+    required String workspaceId,
+    required String query,
+    required MobileWorkspaceContentSearchOptions options,
+    bool caseSensitive = false,
+  }) async {
+    advancedStarts.add((workspaceId, query, caseSensitive, options));
+    return _session;
+  }
+}
+
 void main() {
+  testWidgets('advanced search sends regex, whole-word and glob options', (
+    tester,
+  ) async {
+    final client = _AdvancedFakeCursor();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceContentSearchScreen(
+          workspaceId: 'ws',
+          cursorClient: client,
+          search: (_, _) async => throw StateError('legacy path'),
+          openHit: (_) async {},
+          quickOpen: () async {},
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), r'token\d+');
+    await tester.tap(find.text('Regex (.*)'));
+    await tester.pump();
+    await tester.tap(find.text('Whole word'));
+    await tester.pump();
+    await tester.tap(find.text('Path filters'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('workspace-search-include')),
+      '*.rs',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('workspace-search-exclude')),
+      'generated/**',
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search workspace'));
+    await tester.pump();
+    expect(client.starts, isEmpty);
+    final (workspace, query, matchCase, options) = client.advancedStarts.single;
+    expect(workspace, 'ws');
+    expect(query, r'token\d+');
+    expect(matchCase, false);
+    expect(options.toJson(), {
+      'regex': true,
+      'wholeWord': true,
+      'include': '*.rs',
+      'exclude': 'generated/**',
+    });
+    expect(client.requests, [0]);
+    client.responses[0].complete(
+      MobileWorkspaceContentCursorPage(
+        result: MobileWorkspaceContentSearchResult(
+          items: [_hit(10)],
+          scannedFiles: 2,
+          skippedFiles: 0,
+          limited: true,
+          omittedMatches: 1,
+          pathFilteredFiles: 3,
+        ),
+        totalMatches: 1,
+        done: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final stats = find.byKey(const ValueKey('workspace-content-filter-stats'));
+    await tester.ensureVisible(stats);
+    expect(find.textContaining('3 files filtered by path'), findsOneWidget);
+    expect(find.textContaining('1 matches omitted'), findsOneWidget);
+    expect(client.cancelled, [_id]);
+    await tester.enterText(
+      find.byKey(const ValueKey('workspace-search-include')),
+      '*.dart',
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('workspace-content-filter-stats')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  test('advanced counters and echoed options reject invalid data', () {
+    const options = MobileWorkspaceContentSearchOptions(
+      regex: true,
+      include: '*.rs',
+    );
+    expect(options.matchesEcho(options.toJson()), isTrue);
+    expect(options.matchesEcho({...options.toJson(), 'regex': false}), isFalse);
+    expect(
+      options.matchesEcho({...options.toJson(), 'unknown': false}),
+      isFalse,
+    );
+    expect(
+      const MobileWorkspaceContentSearchOptions(include: 'a\nb').validPaths,
+      isFalse,
+    );
+    final json = <String, Object?>{
+      'items': [],
+      'scannedFiles': 0,
+      'skippedFiles': 0,
+      'limited': true,
+      'omittedMatches': 1,
+      'pathFilteredFiles': 3,
+    };
+    expect(MobileWorkspaceContentSearchResult.fromJson(json).omittedMatches, 1);
+    expect(
+      () => MobileWorkspaceContentSearchResult.fromJson({
+        ...json,
+        'omittedMatches': 4001,
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => MobileWorkspaceContentSearchResult.fromJson({
+        ...json,
+        'pathFilteredFiles': -1,
+      }),
+      throwsFormatException,
+    );
+  });
+
   test('index counters are optional but strictly bounded', () {
     final json = <String, Object?>{
       'items': [],
@@ -185,6 +322,7 @@ void main() {
     (tester) async {
       final client = _FakeCursor();
       await _open(tester, client);
+      expect(find.text('Regex (.*)'), findsNothing);
       expect(client.starts, [('ws', 'needle', false)]);
       expect(client.requests, [0]);
       client.responses[0].complete(_page([], 0, scanned: 2));
@@ -251,6 +389,7 @@ void main() {
       final sockets = <WebSocket>[];
       final requests = <Map<String, Object?>>[];
       var mismatch = false;
+      var mismatchOptions = false;
       addTearDown(() async {
         for (final socket in sockets) {
           await socket.close();
@@ -269,6 +408,7 @@ void main() {
                 mobileCodexWorkspaceFilesCapability,
                 mobileWorkspaceContentSearchCapability,
                 mobileWorkspaceContentCursorCapability,
+                mobileWorkspaceContentOptionsCapability,
               ],
             },
             'mobile.workspaceContent.start' => <String, Object?>{
@@ -276,6 +416,10 @@ void main() {
               'workspaceId': 'ws',
               'query': 'needle',
               'caseSensitive': true,
+              if ((req['payload'] as Map).containsKey('options'))
+                'options': mismatchOptions
+                    ? const MobileWorkspaceContentSearchOptions().toJson()
+                    : (req['payload'] as Map)['options'],
             },
             'mobile.workspaceContent.next' => <String, Object?>{
               'sessionId': _id,
@@ -314,6 +458,7 @@ void main() {
       );
       await client.authenticate(deviceId: 'phone', deviceToken: 'token');
       expect(client.supportsWorkspaceContentCursor, true);
+      expect(client.supportsWorkspaceContentOptions, true);
       final session = await client.startWorkspaceContentCursor(
         workspaceId: 'ws',
         query: 'needle',
@@ -345,6 +490,36 @@ void main() {
       });
       await client.cancelWorkspaceContentCursor(session);
       expect(requests.last['payload'], {'sessionId': _id});
+      const options = MobileWorkspaceContentSearchOptions(
+        regex: true,
+        wholeWord: true,
+        include: '*.rs',
+        exclude: 'tests/**',
+      );
+      final advanced = await client.startWorkspaceContentWithOptions(
+        workspaceId: 'ws',
+        query: 'needle',
+        caseSensitive: true,
+        options: options,
+      );
+      expect(advanced.id, _id);
+      expect(requests.last['payload'], {
+        'workspaceId': 'ws',
+        'query': 'needle',
+        'caseSensitive': true,
+        'options': options.toJson(),
+      });
+      mismatchOptions = true;
+      await expectLater(
+        client.startWorkspaceContentWithOptions(
+          workspaceId: 'ws',
+          query: 'needle',
+          caseSensitive: true,
+          options: options,
+        ),
+        throwsFormatException,
+      );
+      expect(requests.last['type'], 'mobile.workspaceContent.cancel');
     },
   );
 }

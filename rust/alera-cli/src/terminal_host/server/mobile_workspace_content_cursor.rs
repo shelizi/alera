@@ -21,11 +21,15 @@ use uuid::Uuid;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::agent_session_history_scan::HistoryFileStamp;
 use super::mobile_workspace_content_index::{ContentIndex, QueryFilter};
+use super::mobile_workspace_content_options::{PathFilters, SearchOptions};
 
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_SCAN_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_ENTRIES: usize = 30_000;
 const MAX_MATCHES: usize = 4_000;
+const MAX_OMITTED_MATCHES: usize = 4_000;
+const MAX_DISPLAY_MATCH_UNITS: usize = 512;
+const MAX_CAPTURE_GROUPS: usize = 65;
 const MAX_RESULT_BYTES: usize = 8 * 1024 * 1024;
 const PAGE_MATCHES: usize = 64;
 const PAGE_RESULT_BYTES: usize = 128 * 1024;
@@ -35,6 +39,8 @@ const PAGE_TIME: Duration = Duration::from_millis(300);
 const IDLE_TTL: Duration = Duration::from_secs(180);
 const MAX_SESSIONS: usize = 8;
 
+enum FileStep { Hit(Value), Advanced, Omitted, Finished }
+
 struct FileCursor {
     path: String,
     text: String,
@@ -42,30 +48,40 @@ struct FileCursor {
     line: usize,
     column: usize,
     hash: Option<String>,
+    line_start: usize,
+    line_bounds: Option<(usize, usize)>,
 }
 
 impl FileCursor {
     fn new(path: String, text: String) -> Self {
-        Self { path, text, offset: 0, line: 1, column: 1, hash: None }
+        Self { path, text, offset: 0, line: 1, column: 1, hash: None,
+            line_start: 0, line_bounds: None }
     }
 
     fn next_match(&mut self, regex: &Regex) -> Option<Value> {
         let text = self.text.as_str();
         let hit = regex.find_at(text, self.offset)?;
-        let gap = &text[self.offset..hit.start()];
+        let start = hit.start();
+        let end = hit.end();
+        Some(self.emit_match(start, end))
+    }
+
+    fn emit_match(&mut self, start: usize, end: usize) -> Value {
+        let text = self.text.as_str();
+        let gap = &text[self.offset..start];
         let newlines = gap.bytes().filter(|byte| *byte == b'\n').count();
         if newlines > 0 {
             self.line += newlines;
-            self.column = 1 + gap.rsplit('\n').next()?.encode_utf16().count();
+            self.column = 1 + gap.rsplit('\n').next().unwrap_or_default().encode_utf16().count();
         } else {
             self.column += gap.encode_utf16().count();
         }
-        let matched = hit.as_str();
-        let before = text[..hit.start()].chars().rev()
+        let matched = &text[start..end];
+        let before = text[..start].chars().rev()
             .take_while(|ch| *ch != '\n').take(48).collect::<Vec<_>>()
             .into_iter().rev().collect::<String>();
         let mut after = String::new();
-        let mut tail = text[hit.end()..].chars().peekable();
+        let mut tail = text[end..].chars().peekable();
         for _ in 0..48 {
             let Some(ch) = tail.next() else { break };
             if ch == '\n' || (ch == '\r' && tail.peek() == Some(&'\n')) {
@@ -78,10 +94,89 @@ impl FileCursor {
             "relativePath": self.path, "line": self.line, "column": self.column,
             "matched": matched, "before": before, "after": after, "textSha256": sha,
         });
-        self.offset = hit.end();
+        self.offset = end;
         self.column += matched.encode_utf16().count();
-        Some(item)
+        item
     }
+
+    fn advance_line(&mut self, next: usize) {
+        self.line_start = next;
+        self.offset = next;
+        self.line += 1;
+        self.column = 1;
+        self.line_bounds = None;
+    }
+
+    /// Regex and whole-word matching are scoped to logical lines, as in the
+    /// desktop search. Each step makes progress (including empty matches),
+    /// allowing cancellation/time slicing even in files with many lines.
+    fn regex_step(&mut self, regex: &Regex, capture_mode: bool) -> FileStep {
+        if self.line_start > self.text.len() {
+            return FileStep::Finished;
+        }
+        let (end, next) = *self.line_bounds.get_or_insert_with(|| {
+            let raw_end = self.text[self.line_start..].find('\n')
+                .map_or(self.text.len(), |n| self.line_start + n);
+            let end = if raw_end > self.line_start && self.text.as_bytes()[raw_end - 1] == b'\r' {
+                raw_end - 1
+            } else { raw_end };
+            (end, raw_end + 1)
+        });
+        let source = &self.text[self.line_start..end];
+        let offset = self.offset - self.line_start;
+        let captures = if capture_mode && regex.captures_len() <= MAX_CAPTURE_GROUPS {
+            let Some(captures) = regex.captures_at(source, offset) else {
+                self.advance_line(next);
+                return FileStep::Advanced;
+            };
+            Some(captures)
+        } else {
+            None
+        };
+        let Some(hit) = captures.as_ref().and_then(|c| c.get(0))
+            .or_else(|| regex.find_at(source, offset)) else {
+            self.advance_line(next);
+            return FileStep::Advanced;
+        };
+        let start = self.line_start + hit.start();
+        let finish = self.line_start + hit.end();
+        if hit.is_empty() {
+            // A zero-width result cannot be selected by the existing editor.
+            // Move to the next scalar, or next line if at its end.
+            if start == end {
+                self.advance_line(next);
+            } else {
+                let advance = self.text[start..end].chars().next().unwrap().len_utf8();
+                let target = start + advance;
+                self.column += self.text[self.offset..target].encode_utf16().count();
+                self.offset = target;
+            }
+            return FileStep::Omitted;
+        }
+        if hit.as_str().encode_utf16().count() > MAX_DISPLAY_MATCH_UNITS {
+            self.column += self.text[self.offset..finish].encode_utf16().count();
+            self.offset = finish;
+            return FileStep::Omitted;
+        }
+        // Match-relative UTF-16 ranges, not duplicated capture strings.
+        let metadata = captures.map(|captures| {
+            let ranges: Vec<Option<[usize; 2]>> = (0..captures.len()).map(|index| {
+                captures.get(index).map(|group| {
+                    let start = source[hit.start()..group.start()].encode_utf16().count();
+                    [start, start + group.as_str().encode_utf16().count()]
+                })
+            }).collect();
+            let names: HashMap<&str, usize> = regex.capture_names().enumerate()
+                .filter_map(|(index, name)| name.map(|name| (name, index))).collect();
+            json!({"ranges": ranges, "names": names})
+        });
+        let mut item = self.emit_match(start, finish);
+        if let Some(metadata) = metadata {
+            item["captures"] = metadata;
+        }
+        FileStep::Hit(item)
+    }
+
 }
 
 struct Scan {
@@ -89,6 +184,9 @@ struct Scan {
     walker: ignore::Walk,
     regex: Regex,
     filter: QueryFilter,
+    path_filters: PathFilters,
+    line_matching: bool,
+    regex_mode: bool,
     index: Option<ContentIndex>,
     file: Option<FileCursor>,
     pending: Option<Value>,
@@ -98,6 +196,8 @@ struct Scan {
     bytes: u64,
     read_bytes: u64,
     index_skipped: usize,
+    path_filtered: usize,
+    omitted: usize,
     matches: usize,
     result_bytes: usize,
     done: bool,
@@ -105,15 +205,24 @@ struct Scan {
 }
 
 impl Scan {
-    fn new(root: WorkspaceFileRoot, query: &str, case_sensitive: bool) -> HostResult<Self> {
+    fn new(root: WorkspaceFileRoot, query: &str, case_sensitive: bool, options: &SearchOptions) -> HostResult<Self> {
         if query.is_empty() || query.encode_utf16().count() > 256
             || query.contains(['\r', '\n', '\0'])
         {
             return Err(HostError::format("Search requires 1–256 UTF-16 units on one line"));
         }
-        let regex = RegexBuilder::new(&regex::escape(query))
+        let pattern = if options.regex { query.to_owned() } else { regex::escape(query) };
+        let pattern = if options.whole_word { format!(r"\b(?:{pattern})\b") } else { pattern };
+        let regex = RegexBuilder::new(&pattern)
             .case_insensitive(!case_sensitive)
-            .build().map_err(|_| HostError::format("Invalid search text"))?;
+            .size_limit(2 * 1024 * 1024)
+            .dfa_size_limit(2 * 1024 * 1024)
+            .build().map_err(|_| HostError::conflict(
+                "workspace_content_pattern_invalid",
+                "Invalid or unsupported regular expression (Rust regex syntax; no look-around or backreferences)",
+                json!({}),
+            ))?;
+        let path_filters = options.compile_paths()?;
         let base = root.canonical_path();
         let worktrees = nested_git_worktree_paths(base);
         let mut builder = ignore::WalkBuilder::new(base);
@@ -135,14 +244,20 @@ impl Scan {
             });
         let walker = builder.build();
         Ok(Self { root, walker, regex, filter: QueryFilter::new(query, case_sensitive),
+            path_filters, line_matching: options.regex || options.whole_word,
+            regex_mode: options.regex,
             index: None, file: None, pending: None, visited: 0,
-            scanned: 0, skipped: 0, bytes: 0, read_bytes: 0, index_skipped: 0,
+            scanned: 0, skipped: 0, bytes: 0, read_bytes: 0, index_skipped: 0, path_filtered: 0, omitted: 0,
             matches: 0, result_bytes: 0,
             done: false, limited: false })
     }
 
     fn enable_index(&mut self, runtime_dir: &Path, workspace_id: &str) {
-        self.index = ContentIndex::open(runtime_dir, workspace_id, self.root.canonical_path());
+        // The byte-gram negative filter is valid only for literal patterns.
+        // Regex may match text containing none of its pattern's source bytes.
+        if !self.regex_mode {
+            self.index = ContentIndex::open(runtime_dir, workspace_id, self.root.canonical_path());
+        }
     }
 
     fn limit(&mut self) {
@@ -171,9 +286,27 @@ impl Scan {
                 break;
             }
             progressed = true;
-            let hit = self.pending.take().or_else(|| {
-                self.file.as_mut().and_then(|file| file.next_match(&self.regex))
-            });
+            let step = if let Some(hit) = self.pending.take() {
+                FileStep::Hit(hit)
+            } else if let Some(file) = self.file.as_mut() {
+                if self.line_matching {
+                    file.regex_step(&self.regex, self.regex_mode)
+                } else {
+                    file.next_match(&self.regex).map_or(FileStep::Finished, FileStep::Hit)
+                }
+            } else { FileStep::Finished };
+            let hit = match step {
+                FileStep::Hit(hit) => Some(hit),
+                FileStep::Advanced => continue,
+                FileStep::Omitted => {
+                    self.omitted += 1;
+                    if self.omitted >= MAX_OMITTED_MATCHES {
+                        self.limit();
+                    }
+                    continue;
+                }
+                FileStep::Finished => None,
+            };
             if let Some(hit) = hit {
                 let size = hit.to_string().len() + 1;
                 if self.matches >= MAX_MATCHES || self.result_bytes + size > MAX_RESULT_BYTES {
@@ -210,6 +343,10 @@ impl Scan {
             let relative = relative.to_owned();
             if relative.len() > 4096 || relative.contains(['\\', ':']) {
                 self.skipped += 1;
+                continue;
+            }
+            if !self.path_filters.allows(&relative) {
+                self.path_filtered += 1;
                 continue;
             }
             let Ok(metadata) = entry.metadata() else { self.skipped += 1; continue; };
@@ -264,7 +401,8 @@ impl Scan {
         }
         Ok(json!({
             "items": items, "scannedFiles": self.scanned,
-            "skippedFiles": self.skipped, "limited": self.limited,
+            "skippedFiles": self.skipped, "limited": self.limited || (self.done && self.omitted > 0),
+            "omittedMatches": self.omitted, "pathFilteredFiles": self.path_filtered,
             "done": self.done, "totalMatches": self.matches,
             "readBytes": self.read_bytes, "indexSkippedFiles": self.index_skipped,
         }))
@@ -303,9 +441,9 @@ fn prune(sessions: &mut Registry) {
 pub(super) fn start(
     owner: u64, workspace_id: String, workspace_path: String,
     root: WorkspaceFileRoot, query: &str, case_sensitive: bool,
-    runtime_dir: Option<&Path>,
+    runtime_dir: Option<&Path>, options: &SearchOptions,
 ) -> HostResult<Value> {
-    let mut scan = Scan::new(root, query, case_sensitive)?;
+    let mut scan = Scan::new(root, query, case_sensitive, options)?;
     if let Some(runtime_dir) = runtime_dir {
         scan.enable_index(runtime_dir, &workspace_id);
     }
@@ -321,7 +459,7 @@ pub(super) fn start(
         next_page: 0, last: None, last_accessed: Instant::now(),
     });
     Ok(json!({"sessionId": id, "workspaceId": workspace_id,
-        "query": query, "caseSensitive": case_sensitive}))
+        "query": query, "caseSensitive": case_sensitive, "options": options.echo()}))
 }
 
 pub(super) fn next(
@@ -398,6 +536,105 @@ mod tests {
     use alera_core::workspace_files::open_workspace_file_root;
     use std::fs;
 
+    fn advanced_options(regex: bool, whole_word: bool, include: &str, exclude: &str) -> SearchOptions {
+        SearchOptions::from_payload(&json!({"options":{
+            "regex": regex, "wholeWord": whole_word, "include": include, "exclude": exclude
+        }})).unwrap()
+    }
+
+    fn collect(scan: &mut Scan) -> (Vec<Value>, Value) {
+        let mut rows = Vec::new();
+        let cancelled = AtomicBool::new(false);
+        for _ in 0..1000 {
+            let page = scan.page(&cancelled).unwrap();
+            rows.extend(page["items"].as_array().unwrap().iter().cloned());
+            if page["done"] == true { return (rows, page); }
+        }
+        panic!("advanced search did not complete");
+    }
+
+    #[test]
+    fn content_cursor_regex_whole_word_and_paths_preserve_exact_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let root = || open_workspace_file_root(&path.to_string_lossy()).unwrap();
+        fs::create_dir(path.join("src")).unwrap();
+        fs::create_dir(path.join("generated")).unwrap();
+        fs::create_dir(path.join("node_modules")).unwrap();
+        fs::write(path.join(".gitignore"), "ignored.rs\n").unwrap();
+        let sample = "😀 token12 TOKEN34\r\ntoken56x token78\nToken90\n";
+        fs::write(path.join("src/a.rs"), sample.repeat(90)).unwrap();
+        fs::write(path.join("src/b.txt"), sample).unwrap();
+        fs::write(path.join("generated/hidden.rs"), sample).unwrap();
+        fs::write(path.join("node_modules/dependency.rs"), sample).unwrap();
+        fs::write(path.join("ignored.rs"), sample).unwrap();
+        let options = advanced_options(true, true, "*.rs", "generated/**");
+        let mut scan = Scan::new(root(), r"token\d+", false, &options).unwrap();
+        scan.enable_index(path, "unused-regex-cache");
+        assert!(scan.index.is_none());
+        let (rows, stats) = collect(&mut scan);
+        assert_eq!(rows.len(), 360);
+        assert_eq!(rows[0]["column"], 4);
+        assert_eq!(rows[1]["column"], 12);
+        assert_eq!(rows[2]["line"], 2);
+        assert_eq!(rows[2]["matched"], "token78");
+        assert_eq!(rows[3]["line"], 3);
+        assert!(rows.iter().all(|hit| hit["relativePath"] == "src/a.rs"));
+        assert_eq!(stats["pathFilteredFiles"], 3);
+        assert_eq!(stats["indexSkippedFiles"], 0);
+        assert_eq!(stats["limited"], false);
+
+        let whole_word = advanced_options(false, true, "src/a.rs", "");
+        let (literal, _) = collect(&mut Scan::new(root(), "token12", true, &whole_word).unwrap());
+        assert_eq!(literal.len(), 90);
+        let anchors = advanced_options(true, false, "src/a.rs", "");
+        let (anchored, _) = collect(&mut Scan::new(root(), r"^Token90$", true, &anchors).unwrap());
+        assert_eq!(anchored.len(), 90);
+        assert_eq!(anchored[0]["line"], 3);
+        assert_eq!(anchored[0]["column"], 1);
+        let (cross_line, _) = collect(&mut Scan::new(root(), r"TOKEN34\s+token56", false, &anchors).unwrap());
+        assert!(cross_line.is_empty());
+        assert!(Scan::new(root(), "(?=a)", true, &anchors).is_err());
+        assert!(Scan::new(root(), "[", true, &anchors).is_err());
+    }
+
+    #[test]
+    fn content_cursor_regex_captures_use_match_relative_utf16_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = || open_workspace_file_root(&dir.path().to_string_lossy()).unwrap();
+        fs::write(dir.path().join("a.txt"), "prefix 😀猫12 😀猫\r\n").unwrap();
+        let options = advanced_options(true, false, "", "");
+        let (rows, _) = collect(&mut Scan::new(root(), r"(😀)(?P<word>猫)(\d+)?", true, &options).unwrap());
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["captures"], json!({"ranges":[[0,5],[0,2],[2,3],[3,5]], "names":{"word":2}}));
+        assert_eq!(rows[1]["captures"], json!({"ranges":[[0,3],[0,2],[2,3],null], "names":{"word":2}}));
+        let (literal, _) = collect(&mut Scan::new(root(), "猫", true, &SearchOptions::default()).unwrap());
+        assert!(literal.iter().all(|hit| hit.get("captures").is_none()));
+        let over_limit = format!("{}猫", "()".repeat(MAX_CAPTURE_GROUPS));
+        let (rows, _) = collect(&mut Scan::new(root(), &over_limit, true, &options).unwrap());
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|hit| hit.get("captures").is_none()));
+    }
+
+    #[test]
+    fn content_cursor_regex_omitted_ranges_do_not_hide_later_hits_or_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = || open_workspace_file_root(&dir.path().to_string_lossy()).unwrap();
+        fs::write(dir.path().join("file.txt"), format!("{}\r\nneedle", "😀".repeat(300))).unwrap();
+        let options = advanced_options(true, false, "", "");
+        let (rows, stats) = collect(&mut Scan::new(root(), r"^.+$", true, &options).unwrap());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["matched"], "needle");
+        assert_eq!(rows[0]["line"], 2);
+        assert_eq!(stats["omittedMatches"], 1);
+        assert_eq!(stats["limited"], true);
+        let (rows, stats) = collect(&mut Scan::new(root(), r"^", true, &options).unwrap());
+        assert!(rows.is_empty());
+        assert_eq!(stats["omittedMatches"], 2);
+        assert_eq!(stats["limited"], true);
+    }
+
+
     /// Compare every emitted hit against the original full scan, not just
     /// counts. Reopen SQLite between queries to exercise actual persistence.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -417,7 +654,7 @@ mod tests {
             fn scan(root: &Path, runtime: Option<&Path>, query: &str, case: bool) -> (Vec<Value>, Value, Duration) {
                 let started = Instant::now();
                 let root = open_workspace_file_root(root.to_str().unwrap()).unwrap();
-                let mut scan = Scan::new(root, query, case).unwrap();
+                let mut scan = Scan::new(root, query, case, &SearchOptions::default()).unwrap();
                 if let Some(runtime) = runtime {
                     scan.enable_index(runtime, "test-workspace");
                     assert!(scan.index.is_some(), "index must be enabled");
@@ -482,7 +719,7 @@ mod tests {
         let root_path = dir.path().to_string_lossy().to_string();
         fs::write(dir.path().join("dense.txt"), "😀needle needle\r\n".repeat(100)).unwrap();
         let root = open_workspace_file_root(&root_path).unwrap();
-        let id = start(101, "workspace".into(), root_path.clone(), root, "needle", true, None)
+        let id = start(101, "workspace".into(), root_path.clone(), root, "needle", true, None, &SearchOptions::default())
             .unwrap()["sessionId"].as_str().unwrap().to_owned();
         assert!(next(102, "workspace", &root_path, &id, 0).is_err());
         assert!(next(101, "other", &root_path, &id, 0).is_err());
@@ -512,17 +749,17 @@ mod tests {
         let path = dir.path().to_string_lossy().to_string();
         fs::write(dir.path().join("sample.txt"), "match").unwrap();
         let root = open_workspace_file_root(&path).unwrap();
-        let mut scan = Scan::new(root, "match", true).unwrap();
+        let mut scan = Scan::new(root, "match", true, &SearchOptions::default()).unwrap();
         let cancelled = AtomicBool::new(true);
         assert!(scan.page(&cancelled).is_err());
         assert_eq!(scan.visited, 0);
         let root = open_workspace_file_root(&path).unwrap();
-        let id = start(201, "workspace".into(), path.clone(), root, "match", true, None)
+        let id = start(201, "workspace".into(), path.clone(), root, "match", true, None, &SearchOptions::default())
             .unwrap()["sessionId"].as_str().unwrap().to_owned();
         disconnect(201);
         assert!(next(201, "workspace", &path, &id, 0).is_err());
         let root = open_workspace_file_root(&path).unwrap();
-        assert!(start(201, "workspace".into(), path, root, "match", true, None).is_ok());
+        assert!(start(201, "workspace".into(), path, root, "match", true, None, &SearchOptions::default()).is_ok());
         disconnect(201);
     }
 }

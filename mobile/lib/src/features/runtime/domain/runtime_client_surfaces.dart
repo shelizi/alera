@@ -524,6 +524,20 @@ abstract interface class MobileWorkspaceContentCursorClient {
   );
 }
 
+const mobileWorkspaceContentOptionsCapability =
+    'mobileWorkspaceContentOptionsV1';
+
+abstract interface class MobileWorkspaceContentOptionsClient
+    implements MobileWorkspaceContentCursorClient {
+  bool get supportsWorkspaceContentOptions;
+  Future<MobileWorkspaceContentCursorSession> startWorkspaceContentWithOptions({
+    required String workspaceId,
+    required String query,
+    required MobileWorkspaceContentSearchOptions options,
+    bool caseSensitive = false,
+  });
+}
+
 /// Workspace listing and mutation surface consumed by the workbench
 /// controllers; kept as an interface so tests can fake the runtime.
 abstract interface class MobileWorkspaceClient {
