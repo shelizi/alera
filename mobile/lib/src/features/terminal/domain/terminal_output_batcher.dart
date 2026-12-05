@@ -41,9 +41,13 @@ class TerminalOutputBatcher({
   int _restoreWrittenChars = 0;
   bool _flushScheduled = false;
   bool _disposed = false;
+  bool _droppedLiveOutput = false;
   Timer? _flushTimer;
 
   int get pendingChars => _pendingChars;
+
+  /// A replay cache must never claim a prefix containing dropped live output.
+  bool get droppedLiveOutput => _droppedLiveOutput;
 
   bool get debugRestoring => _restoreTotalChars > 0;
 
@@ -87,6 +91,7 @@ class TerminalOutputBatcher({
 
   void _trimLiveBacklog() {
     while (_pendingLiveChars > maxPendingChars) {
+      _droppedLiveOutput = true;
       final chunk = _pending.firstWhere(
         (candidate) => candidate.source == _OutputSource.live,
       );

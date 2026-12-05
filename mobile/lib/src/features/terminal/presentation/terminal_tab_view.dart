@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
@@ -287,8 +288,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
   MobileTerminalReplayEntry? _replayCandidate;
+  final BytesBuilder _liveReplayBytes = BytesBuilder();
   int? _replayCacheGeneration;
-  bool _writingHistory = false;
+  bool _writingVerifiedOutput = false;
 
   @override
   void initState() {
@@ -322,12 +324,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         cache != null &&
         !_outputEnded &&
         _batcher?.pendingChars == 0 &&
+        _batcher?.droppedLiveOutput == false &&
         _batcher?.debugRestoring == false;
     _batcher?.dispose();
-    if (!retain || !cache.put(widget.tabId, generation, candidate)) {
+    if (!retain ||
+        !cache.put(widget.tabId, generation, _withLivePrefix(candidate))) {
       _terminal.dispose();
     }
-    _replayCandidate = null;
+    _invalidateReplayCandidate();
     _restoreProgress.dispose();
     _controller.dispose();
     _scrollController.dispose();
@@ -402,7 +406,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // incomplete UTF-8 prefix from the previous connection to its first byte.
     _utf8Input = null;
     _decodingSnapshot = false;
-    _replayCandidate = null;
+    _invalidateReplayCandidate();
     _replayCacheGeneration = null;
     _suppressedViewportSize = null;
     _controller.clearSelection();
@@ -429,7 +433,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // A cached emulator has no old widget callbacks; rebind to this view.
     next.onOutput = (data) {
       if (_batcher?.debugRestoring == true) return;
-      _replayCandidate = null;
+      _invalidateReplayCandidate();
       widget.onInput(data);
     };
     next.onResize = (width, height, _, _) =>
@@ -438,11 +442,11 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // build parse and repaint many times inside a single frame.
     _batcher = TerminalOutputBatcher(
       write: (text) {
-        _writingHistory = _batcher?.debugRestoring == true;
+        _writingVerifiedOutput = true;
         try {
           next.write(text);
         } finally {
-          _writingHistory = false;
+          _writingVerifiedOutput = false;
         }
       },
       onRestoreProgress: _handleRestoreProgress,
@@ -460,7 +464,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     next.addListener(() {
       // A local clear/write or another out-of-band emulator mutation is not
       // part of the confirmed Host snapshot.
-      if (!_writingHistory) _replayCandidate = null;
+      if (!_writingVerifiedOutput) _invalidateReplayCandidate();
     });
     if (!identical(previous, next)) previous?.dispose();
     if (notify) {
@@ -470,10 +474,32 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
   }
 
-  void _handleOutput(MobileTerminalOutputEvent event) {
-    // A live write may have been dropped by the bounded queue or parsed at
-    // another viewport. Do not claim it equals a fresh historical replay.
+  void _invalidateReplayCandidate() {
     _replayCandidate = null;
+    _liveReplayBytes.clear();
+  }
+
+  MobileTerminalReplayEntry _withLivePrefix(MobileTerminalReplayEntry entry) {
+    if (_liveReplayBytes.isEmpty) return entry;
+    final suffix = _liveReplayBytes.takeBytes();
+    final snapshot = Uint8List(entry.snapshot.length + suffix.length)
+      ..setRange(0, entry.snapshot.length, entry.snapshot)
+      ..setRange(
+        entry.snapshot.length,
+        entry.snapshot.length + suffix.length,
+        suffix,
+      );
+    return MobileTerminalReplayEntry(
+      source: entry.source,
+      sessionId: entry.sessionId,
+      cols: entry.cols,
+      rows: entry.rows,
+      snapshot: snapshot.asUnmodifiableView(),
+      terminal: entry.terminal,
+    );
+  }
+
+  void _handleOutput(MobileTerminalOutputEvent event) {
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
       _restoreSnapshot(
@@ -485,6 +511,23 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
     // PTY frames do not align to Unicode code points. Keep at most the
     // decoder's incomplete suffix between frames, including snapshot/live.
+    final candidate = _replayCandidate;
+    if (candidate != null && event.data.isNotEmpty) {
+      // Bound the raw prefix independently of the output queue. Each frame
+      // must contain complete, safe text/SGR. Cache insertion also requires
+      // a fully drained queue without dropped output, and the next Host
+      // snapshot must confirm the entire prefix before we reuse it.
+      final bytes =
+          candidate.snapshot.length +
+          _liveReplayBytes.length +
+          event.data.length;
+      if (bytes > MobileTerminalReplayCache.maxSnapshotBytes ||
+          !MobileTerminalReplayCache.isReplaySafe(event.data)) {
+        _invalidateReplayCandidate();
+      } else {
+        _liveReplayBytes.add(event.data);
+      }
+    }
     _utf8Input!.add(event.data);
   }
 
@@ -540,7 +583,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     final candidate = _replayCandidate;
     if (candidate != null &&
         (width != candidate.cols || height != candidate.rows)) {
-      _replayCandidate = null;
+      _invalidateReplayCandidate();
     }
     final suppressed = _suppressedViewportSize;
     _suppressedViewportSize = null;

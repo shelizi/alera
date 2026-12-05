@@ -137,6 +137,7 @@ void main() {
     }
 
     expect(subject.pendingChars, lessThanOrEqualTo(50));
+    expect(subject.droppedLiveOutput, isTrue);
   });
 
   test('a snapshot is exempt from the backlog cap', () {
@@ -152,6 +153,7 @@ void main() {
     subject.addSnapshot('y' * 300);
 
     expect(subject.pendingChars, 300);
+    expect(subject.droppedLiveOutput, isFalse);
   });
 
   test('live backlog trimming never discards a restore snapshot', () {

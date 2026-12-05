@@ -95,7 +95,7 @@ void main() {
   });
 
   testWidgets(
-    'switching tabs reuses a verified parsed prefix and rejects live mutation',
+    'switching tabs reuses verified parsed history and confirmed live output',
     (tester) async {
       tester.view.physicalSize = const Size(360, 720);
       tester.view.devicePixelRatio = 1;
@@ -179,26 +179,57 @@ void main() {
         reason: 'no historical or hidden PTY input',
       );
 
-      // A detached emulator cannot write to the old session. The live output
-      // below invalidates its reuse, since the raw live backlog may be trimmed.
+      // Safe, fully drained live bytes become part of the candidate only if
+      // the next snapshot confirms the exact raw prefix.
+      const live = '\x1b[34mconfirmed live\x1b[0m\r\n';
+      client.emitOutput('session-b', Uint8List.fromList(utf8.encode(live)));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 50));
+      client.attachmentSnapshot = utf8.encode(history + suffix + live);
+      await select('First');
+      expect(terminal(), same(first));
+      await select('Second');
+      expect(terminal(), same(second));
+      expect(terminal().buffer.getText(), contains('confirmed live'));
+
+      // The same bytes cannot be reused if the Host does not confirm them.
       client.emitOutput(
         'session-b',
-        Uint8List.fromList(utf8.encode('live output')),
+        Uint8List.fromList(utf8.encode('unconfirmed')),
       );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 50));
       await select('First');
-      expect(terminal(), same(first));
       await select('Second');
       expect(terminal(), isNot(same(second)));
+      expect(terminal().buffer.getText(), isNot(contains('unconfirmed')));
       final afterLive = terminal();
+      // A split UTF-8 scalar still renders correctly, but cannot independently
+      // prove safe live replay at each event boundary.
+      final split = utf8.encode('中');
+      client.emitOutput(
+        'session-b',
+        Uint8List.fromList(split.take(2).toList()),
+      );
+      client.emitOutput(
+        'session-b',
+        Uint8List.fromList(split.skip(2).toList()),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 50));
+      client.attachmentSnapshot = utf8.encode('$history$suffix${live}中');
+      await select('First');
+      await select('Second');
+      expect(terminal(), isNot(same(afterLive)));
+      expect(terminal().buffer.getText(), contains('confirmed live'));
+      final afterSplit = terminal();
       await select('First');
       tester.binding.handleMemoryPressure();
       await tester.pump();
       await select('Second');
       expect(
         terminal(),
-        isNot(same(afterLive)),
+        isNot(same(afterSplit)),
         reason:
             'memory pressure invalidates inactive and in-flight cache entries',
       );
