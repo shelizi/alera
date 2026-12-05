@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
@@ -9,6 +10,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_content_location_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +21,7 @@ class const WorkspaceFileViewerScreen({
   required final String hostId,
   required final String workspaceId,
   required final String relativePath,
+  final MobileWorkspaceContentHit? contentHit,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileViewerScreen> createState() =>
@@ -34,6 +37,7 @@ class _WorkspaceFileViewerScreenState
   bool _renaming = false;
   bool _trashing = false;
   bool _moving = false;
+  late bool _showContentLocation = widget.contentHit != null;
 
   @override
   void initState() {
@@ -356,6 +360,35 @@ class _WorkspaceFileViewerScreenState
             final preview = snapshot.data;
             if (preview == null) {
               return const Center(child: CircularProgressIndicator());
+            }
+            if (_showContentLocation && widget.contentHit != null) {
+              return MobileWorkspaceContentLocationView(
+                preview: preview,
+                hit: widget.contentHit!,
+                openFile: () => setState(() => _showContentLocation = false),
+                editSelection: canEdit && preview.originalSha256 != null
+                    ? (selection) async {
+                        final saved = await Navigator.of(context).push<bool>(
+                          MaterialPageRoute<bool>(
+                            builder: (_) => WorkspaceTextEditorScreen(
+                              hostId: widget.hostId,
+                              workspaceId: widget.workspaceId,
+                              relativePath: widget.relativePath,
+                              originalText: preview.text,
+                              originalSha256: preview.originalSha256!,
+                              initialSelection: selection,
+                            ),
+                          ),
+                        );
+                        if (saved == true && mounted) {
+                          setState(() {
+                            _showContentLocation = false;
+                            _preview = _readPreview();
+                          });
+                        }
+                      }
+                    : null,
+              );
             }
             return Column(
               crossAxisAlignment: .stretch,

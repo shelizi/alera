@@ -32,6 +32,10 @@ mod mobile_workspace_git_sync;
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
+#[path = "mobile_workspace_content_search.rs"]
+mod mobile_workspace_content_search;
+
+static MOBILE_CONTENT_SEARCH_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // Serialize mobile Git writes across devices, including linked worktrees.
 static MOBILE_GIT_WRITE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -139,6 +143,27 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::QuickOpenSearch => {
             search_mobile_workspace_quick_open(payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceContentSearch => {
+            let workspace = workspace_for_mobile_file_request(&runtime_store, payload).await?;
+            let query = payload.get("query").and_then(Value::as_str)
+                .ok_or_else(|| HostError::format("query must be a string"))?.to_owned();
+            let case_sensitive = match payload.get("caseSensitive") {
+                None => false,
+                Some(Value::Bool(value)) => *value,
+                _ => return Err(HostError::format("caseSensitive must be a boolean")),
+            };
+            let roots = known_workspace_paths(&runtime_store).await?;
+            let _gate = MOBILE_CONTENT_SEARCH_GATE.try_lock()
+                .map_err(|_| HostError::state("A workspace content search is already running; retry shortly"))?;
+            spawn_blocking_workspace("Workspace content search", move || {
+                let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+                let mut response = mobile_workspace_content_search::search(&root, &query, case_sensitive)?;
+                response["workspaceId"] = json!(workspace.id);
+                response["query"] = json!(query);
+                response["caseSensitive"] = json!(case_sensitive);
+                Ok(response)
+            }).await
         }
         MobileWorkspaceFileOperation::WorkspaceDirectoryList => {
             list_mobile_workspace_directory(&runtime_store, payload).await

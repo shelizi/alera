@@ -9,7 +9,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashClient,
         MobileWorkspaceGitStashPreviewClient,
         MobileWorkspaceGitStashManageClient,
-        MobileWorkspaceGitDiscardClient {
+        MobileWorkspaceGitDiscardClient,
+        MobileWorkspaceContentSearchClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -26,6 +27,42 @@ mixin MobileRuntimeCodexWorkspaceRequests
 
   bool get supportsCodexWorkspaceFiles =>
       runtimeCapabilities.contains(mobileCodexWorkspaceFilesCapability);
+
+  @override
+  bool get supportsWorkspaceContentSearch =>
+      supportsCodexWorkspaceFiles &&
+      runtimeCapabilities.contains(mobileWorkspaceContentSearchCapability);
+
+  @override
+  Future<MobileWorkspaceContentSearchResult> searchWorkspaceContent({
+    required String workspaceId,
+    required String query,
+    bool caseSensitive = false,
+  }) async {
+    if (!supportsWorkspaceContentSearch) {
+      throw UnsupportedError('Update the paired runtime for content search.');
+    }
+    if (query.isEmpty ||
+        query.length > 256 ||
+        query.contains('\n') ||
+        query.contains('\r') ||
+        query.contains('\u0000')) {
+      throw ArgumentError.value(query.length, 'query length');
+    }
+    final payload = await requestMap('mobile.workspaceContent.search', {
+      'workspaceId': workspaceId,
+      'query': query,
+      'caseSensitive': caseSensitive,
+    }, const Duration(seconds: 45));
+    if (payload['workspaceId'] != workspaceId ||
+        payload['query'] != query ||
+        payload['caseSensitive'] != caseSensitive) {
+      throw const FormatException(
+        'Workspace search response identity mismatch',
+      );
+    }
+    return MobileWorkspaceContentSearchResult.fromJson(payload);
+  }
 
   bool get supportsWorkspaceDirectoryBrowse =>
       runtimeCapabilities.contains(mobileWorkspaceDirectoryBrowseCapability);

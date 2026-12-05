@@ -496,6 +496,17 @@ abstract interface class MobileCodexWorkspaceClient {
   });
 }
 
+const mobileWorkspaceContentSearchCapability = 'mobileWorkspaceContentSearchV1';
+
+abstract interface class MobileWorkspaceContentSearchClient {
+  bool get supportsWorkspaceContentSearch;
+  Future<MobileWorkspaceContentSearchResult> searchWorkspaceContent({
+    required String workspaceId,
+    required String query,
+    bool caseSensitive = false,
+  });
+}
+
 /// Workspace listing and mutation surface consumed by the workbench
 /// controllers; kept as an interface so tests can fake the runtime.
 abstract interface class MobileWorkspaceClient {

@@ -39,6 +39,12 @@ Smart edit adds an indented newline action (hardware Enter or the editor's newli
 
 Local outline offers a searchable, approximate declaration list for Rust, Python, Dart, JavaScript/TypeScript, Go and Markdown headings. It runs against a draft snapshot on a background isolate, uses lexical highlighting to filter code comment/string candidates, and skips fenced Markdown headings. It navigates exact UTF-16 symbol ranges only if the draft is unchanged, supports keyboard-inset-aware scrolling, and is limited to the first 1,000 symbols within the syntax input budget. This is not an LSP/Tree-sitter semantic outline.
 
+## Search in Workspace
+
+The directory browser offers Search in workspace on hosts advertising mobileWorkspaceContentSearchV1. Submit a literal single-line query (up to 256 UTF-16 units), optionally match case, and inspect highlighted results with UTF-16 line/column positions. Quick Open remains available from the search screen. The Host uses the existing authenticated read-only workspace root, no-follow reads, Git ignore rules, protected metadata and default Quick Open directory exclusions, and skips linked worktrees and binary files. No additional authorization is required.
+
+The first implementation searches complete UTF-8 files up to 512 KiB, with a 64 MiB content budget, 30,000 walked entries, cooperative 12-second scan deadline, 200 matches and a 256 KiB result JSON budget. It reports skipped files and whether a limit was reached; a capped search is not exhaustive. Search runs in the existing deferred bulk lane with a single active content scan, never on the terminal actor. Result navigation rereads the file and verifies its decoded-text SHA-256 and exact match range. A stale result offers the current file without jumping to an incorrect position. The verified raw context list is virtualized and editable files can open the existing SHA-256-protected editor at the selected match.
+
 ## Batch staging and Git Stash
 
 Source Control groups staged and unstaged changes separately. With `mobileWorkspaceGitBatchV1`, Stage visible / Unstage visible operate on the displayed eligible paths only (up to 200), not on hidden files. Every path is validated before one index write; conflicts, unsupported renames and paths outside the workspace are excluded or rejected. Unstage leaves working files intact. Mobile Git writes are serialized and the batch rechecks the disk index and HEAD before writing; independent external Git clients do not share that mutex.

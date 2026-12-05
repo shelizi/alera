@@ -27,6 +27,7 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
     required this.relativePath,
     required this.originalText,
     required this.originalSha256,
+    this.initialSelection,
   });
 
   final String hostId;
@@ -34,6 +35,7 @@ class WorkspaceTextEditorScreen extends ConsumerStatefulWidget {
   final String relativePath;
   final String originalText;
   final String originalSha256;
+  final TextSelection? initialSelection;
 
   @override
   ConsumerState<WorkspaceTextEditorScreen> createState() =>
@@ -74,7 +76,20 @@ class _WorkspaceTextEditorScreenState
       path: widget.relativePath,
       text: widget.originalText,
     );
-    _editor.selection = const TextSelection.collapsed(offset: 0);
+    final initial = widget.initialSelection;
+    _editor.selection =
+        initial != null &&
+            initial.isValid &&
+            initial.end <= widget.originalText.length
+        ? initial
+        : const TextSelection.collapsed(offset: 0);
+    if (initial != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _revealSelection();
+        WidgetsBinding.instance.scheduleFrame();
+      });
+    }
     _observedDraft = _editor.text;
     _editor.addListener(_draftChanged);
   }

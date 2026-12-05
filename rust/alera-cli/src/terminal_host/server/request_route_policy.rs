@@ -164,6 +164,7 @@ pub(crate) enum MobilePromptFileOperation {
 pub(crate) enum MobileWorkspaceFileOperation {
     QuickOpenStart,
     QuickOpenSearch,
+    WorkspaceContentSearch,
     WorkspaceDirectoryList,
     WorkspaceFileRead,
     WorkspaceFileWrite,
@@ -372,6 +373,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceQuickOpen.search" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::QuickOpenSearch),
+        ),
+        "mobile.workspaceContent.search" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceContentSearch),
         ),
         "mobile.workspaceFile.read" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileRead),
@@ -1010,6 +1014,10 @@ mod tests {
             (
                 "mobile.workspaceQuickOpen.search",
                 MobileWorkspaceFileOperation::QuickOpenSearch,
+            ),
+            (
+                "mobile.workspaceContent.search",
+                MobileWorkspaceFileOperation::WorkspaceContentSearch,
             ),
             (
                 "mobile.workspaceFile.read",
