@@ -58,6 +58,26 @@ for (const implementation of ['rust', 'dart']) {
   cleanup();
   assert(signal.aborted);
 
+  // Canonical managed v2 launches keep their saved v1 profile ID, while
+  // legacy explicit v2 launches keep the distinct historical provider ID.
+  process.env.ALERA_OPENCODE_HOOK_AGENT = 'opencode';
+  let canonicalComplete;
+  const canonicalFinished = new Promise(resolve => { canonicalComplete = resolve; });
+  emitted = [];
+  const canonicalStop = v2.default.setup({
+    session: { get: async ({ sessionID }) => ({ id: sessionID }) },
+    event: { subscribe: async function* () {
+      yield { type: 'session.execution.started', sessionId: session };
+      yield { type: 'session.execution.succeeded', sessionId: session };
+      canonicalComplete();
+    } },
+  });
+  await canonicalFinished;
+  canonicalStop();
+  assert.deepEqual(types(), ['SessionBusy', 'SessionIdle']);
+  assert(emitted.every(event => event.url.endsWith('/hook/opencode')));
+  delete process.env.ALERA_OPENCODE_HOOK_AGENT;
+
   // Shared services must not subscribe under the initiating tab's identity.
   process.argv.push('--service');
   try {

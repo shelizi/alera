@@ -17,6 +17,7 @@ use crate::terminal_host::session::Session;
 
 use super::agent_hook_settings::AgentHookSettingsQuery;
 use super::agent_resume_settings::{apply_resume_settings, CodexResumeSettings};
+use super::ai_assist_open_code::{adapt_managed_tui, OpenCodeGeneration};
 use super::pty_event_forwarder::forward_pty_event;
 use super::terminal_launch_defaults::default_terminal_launch;
 use super::terminal_startup_commands::{
@@ -358,7 +359,7 @@ impl ServerActor {
         // Claude can start with a caller-selected native session UUID.
         // Persist it BEFORE scheduling the first CLI input, so a quick close
         // or missed SessionStart Hook cannot lose this Tab's conversation.
-        let managed_launch = initial_managed_agent_launch(tab)?;
+        let mut managed_launch = initial_managed_agent_launch(tab)?;
         let mut seeded_record = tab.clone();
         let seeded_claude = managed_launch
             .as_ref()
@@ -399,6 +400,12 @@ impl ServerActor {
             .await;
         let default_launch =
             default_terminal_launch(&launch_directory, self.config.login_shell).await;
+        let opencode_generation = match managed_launch.as_mut() {
+            Some(launch) => {
+                adapt_managed_tui(tab_agent_type(tab), launch, &default_launch.launch.environment).await
+            }
+            None => None,
+        };
         self.start_new_terminal_session(
             session_id.clone(),
             workspace.id,
@@ -410,6 +417,7 @@ impl ServerActor {
             initial_scrollback,
             initial_output_stream_bytes,
             pending_agent_type(tab),
+            opencode_generation,
             true,
         )
         .await?;
@@ -640,6 +648,7 @@ impl ServerActor {
         initial_scrollback: Vec<u8>,
         initial_output_stream_bytes: u64,
         forced_agent_hook: Option<&str>,
+        opencode_generation: Option<OpenCodeGeneration>,
         allow_reconnect: bool,
     ) -> HostResult<()> {
         // This is the final owner-creation boundary for client, automation,
@@ -726,6 +735,13 @@ impl ServerActor {
         if let Some(agent) = forced_agent_hook {
             agent_settings.set_enabled(agent, true);
         }
+        // The canonical v2 profile still reports as opencode. Enable the
+        // matching plugin for this launch only, never change saved settings.
+        let canonical_opencode2 = selected_agent == Some("opencode")
+            && opencode_generation == Some(OpenCodeGeneration::V2);
+        if canonical_opencode2 && agent_settings.is_enabled("opencode") {
+            agent_settings.set_enabled("opencode2", true);
+        }
         // Capturing a provider UUID is a recovery guarantee, not an opt-in
         // presence notification. Enable hooks for Alera-owned, auto-launched
         // Codex/Claude tabs even if the user disabled status notifications.
@@ -768,6 +784,14 @@ impl ServerActor {
         .await
         .map_err(|error| HostError::state(error.to_string()))?
         .map_err(|error| HostError::state(error.to_string()))?;
+        // Never accept a route hint from an inherited or client environment.
+        launch.environment.remove("ALERA_OPENCODE_HOOK_AGENT");
+        if canonical_opencode2 {
+            launch.environment.insert(
+                "ALERA_OPENCODE_HOOK_AGENT".into(),
+                "opencode".into(),
+            );
+        }
         // Strip any inherited token before considering an app-owned Agent
         // profile. A nested shell may inherit its parent's environment, but
         // that is never evidence of authority for a newly created session.

@@ -90,6 +90,8 @@ async function loadEndpointEnv() {
 }
 
 async function post(eventName, payload = {}) {
+  // Host-owned canonical v2 launch keeps its original OpenCode profile ID.
+  const canonical = process.env.ALERA_OPENCODE_HOOK_AGENT === "opencode";
   await loadEndpointEnv();
   const { ALERA_AGENT_HOOK_PORT: port, ALERA_AGENT_HOOK_TOKEN: token } = process.env;
   const terminalSessionId = process.env.ALERA_TERMINAL_SESSION_ID;
@@ -100,7 +102,7 @@ async function post(eventName, payload = {}) {
   const attempts = eventName === "SessionIdle" ? 3 : 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/hook/opencode2`, {
+      const response = await fetch(canonical ? `http://127.0.0.1:${port}/hook/opencode` : `http://127.0.0.1:${port}/hook/opencode2`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

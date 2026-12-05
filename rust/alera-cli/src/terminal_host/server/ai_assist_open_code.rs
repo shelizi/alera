@@ -124,17 +124,29 @@ fn resolve_probe(path: &str, extensions: Option<&str>) -> Option<ProbeKey> {
     None
 }
 
+fn environment_value<'a>(
+    environment: &'a BTreeMap<String, String>,
+    key: &str,
+) -> Option<&'a String> {
+    environment.get(key).or_else(|| {
+        if cfg!(windows) {
+            environment
+                .iter()
+                .find_map(|(name, value)| name.eq_ignore_ascii_case(key).then_some(value))
+        } else {
+            None
+        }
+    })
+}
+
 async fn detected_generation(environment: &BTreeMap<String, String>) -> Option<OpenCodeGeneration> {
-    match environment
-        .get("ALERA_OPENCODE_GENERATION")
-        .map(|v| v.trim())
-    {
+    match environment_value(environment, "ALERA_OPENCODE_GENERATION").map(|v| v.trim()) {
         Some("1" | "v1") => return Some(OpenCodeGeneration::V1),
         Some("2" | "v2") => return Some(OpenCodeGeneration::V2),
         _ => {}
     }
-    let path = environment.get("PATH").cloned()?;
-    let extensions = environment.get("PATHEXT").cloned();
+    let path = environment_value(environment, "PATH").cloned()?;
+    let extensions = environment_value(environment, "PATHEXT").cloned();
     let key = tokio::task::spawn_blocking(move || resolve_probe(&path, extensions.as_deref()))
         .await
         .ok()??;
@@ -150,7 +162,7 @@ async fn detected_generation(environment: &BTreeMap<String, String>) -> Option<O
         &key.path.to_string_lossy(),
         &["--version".into()],
         Some(&directory.to_string_lossy()),
-        environment.get("PATH").map(String::as_str),
+        environment_value(environment, "PATH").map(String::as_str),
     );
     command
         .current_dir(directory)
@@ -172,6 +184,46 @@ async fn detected_generation(environment: &BTreeMap<String, String>) -> Option<O
         checked: Instant::now(),
     });
     generation
+}
+
+/// Adapt only canonical Managed Profiles. Custom executables and unknown
+/// snapshots remain untouched. The saved profile is never rewritten.
+pub(super) async fn adapt_managed_tui(
+    agent: Option<&str>,
+    launch: &mut alera_core::managed_agent_launch::ManagedAgentLaunch,
+    environment: &BTreeMap<String, String>,
+) -> Option<OpenCodeGeneration> {
+    if agent != Some("opencode") || launch.executable != "opencode" {
+        return None;
+    }
+    let generation = detected_generation(environment).await?;
+    adapt_tui_arguments(&mut launch.arguments, generation).then_some(generation)
+}
+
+fn adapt_tui_arguments(args: &mut Vec<String>, generation: OpenCodeGeneration) -> bool {
+    let mut retained = Vec::with_capacity(args.len() + 1);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--model" | "--agent" if i + 1 < args.len() && !args[i + 1].starts_with('-') => {
+                if generation == OpenCodeGeneration::V1 {
+                    retained.extend_from_slice(&args[i..i + 2]);
+                }
+                i += 2;
+            }
+            "--auto" => {
+                retained.push(args[i].clone());
+                i += 1;
+            }
+            "--standalone" => i += 1,
+            _ => return false,
+        }
+    }
+    if generation == OpenCodeGeneration::V2 {
+        retained.insert(0, "--standalone".into());
+    }
+    *args = retained;
+    true
 }
 
 pub(super) fn open_code_run_arguments(
@@ -206,6 +258,85 @@ pub(super) fn open_code_run_arguments(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_probe_accepts_mixed_case_environment_keys() {
+        let env = BTreeMap::from([
+            ("Path".into(), "fixture-path".into()),
+            ("PathExt".into(), ".CMD".into()),
+        ]);
+        assert_eq!(
+            environment_value(&env, "PATH").map(String::as_str),
+            Some("fixture-path")
+        );
+        assert_eq!(
+            environment_value(&env, "PATHEXT").map(String::as_str),
+            Some(".CMD")
+        );
+    }
+
+    #[tokio::test]
+    async fn canonical_managed_tui_uses_detected_generation_without_changing_profile() {
+        let mut env = BTreeMap::from([("ALERA_OPENCODE_GENERATION".into(), "2".into())]);
+        let launch = alera_core::managed_agent_launch::build_managed_agent_launch(
+            "opencode",
+            &serde_json::json!({"model": "provider/model", "agent": "build", "autoApprove": true}),
+        )
+        .unwrap();
+        let mut v2 = launch.clone();
+        assert_eq!(
+            adapt_managed_tui(Some("opencode"), &mut v2, &env).await,
+            Some(OpenCodeGeneration::V2)
+        );
+        assert_eq!(v2.arguments, ["--standalone", "--auto"]);
+        assert_eq!(v2.executable, "opencode");
+        let mut v1 = launch.clone();
+        env.insert("ALERA_OPENCODE_GENERATION".into(), "1".into());
+        assert_eq!(
+            adapt_managed_tui(Some("opencode"), &mut v1, &env).await,
+            Some(OpenCodeGeneration::V1)
+        );
+        assert_eq!(v1, launch);
+        let mut explicit = alera_core::managed_agent_launch::build_managed_agent_launch(
+            "opencode2",
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        let original = explicit.clone();
+        assert_eq!(
+            adapt_managed_tui(Some("opencode2"), &mut explicit, &env).await,
+            None
+        );
+        assert_eq!(explicit, original);
+        let mut custom = launch.clone();
+        custom.executable = "wrapper".into();
+        let original = custom.clone();
+        assert_eq!(
+            adapt_managed_tui(Some("opencode"), &mut custom, &env).await,
+            None
+        );
+        assert_eq!(custom, original);
+    }
+
+    #[test]
+    fn tui_adapter_rejects_unknown_arguments_and_never_enables_auto_approval() {
+        let mut args = vec!["--model".into(), "provider/model".into()];
+        assert!(adapt_tui_arguments(&mut args, OpenCodeGeneration::V2));
+        assert_eq!(args, ["--standalone"]);
+        assert!(adapt_tui_arguments(&mut args, OpenCodeGeneration::V2));
+        assert_eq!(args, ["--standalone"]);
+        for mut args in [
+            vec!["--model".into()],
+            vec!["--agent".into(), "--auto".into()],
+            vec!["--custom".into(), "value".into()],
+            vec!["--".into(), "prompt".into()],
+        ] {
+            let original = args.clone();
+            assert!(!adapt_tui_arguments(&mut args, OpenCodeGeneration::V2));
+            assert_eq!(args, original);
+        }
+    }
 
     #[tokio::test]
     async fn real_version_probe_handles_cli_shims_and_changed_installations() {
