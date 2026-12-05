@@ -140,6 +140,8 @@ class MobileRuntimeClient._(
   StackTrace? _closedStackTrace;
   Set<String> _runtimeCapabilities = const <String>{};
   bool _binaryFrames = false;
+  int? _negotiatedProtocolVersion;
+  int? get negotiatedProtocolVersion => _negotiatedProtocolVersion;
   CloudRelayGrant? _relayGrant;
   Future<CloudRelayGrant> Function()? _requestRelayGrant;
   Timer? _relayRenewalTimer;
@@ -219,17 +221,14 @@ class MobileRuntimeClient._(
     // this phone to the runtime, and exported logs are meant to be shareable.
     registerLogSecret(deviceToken);
     final payload = await requestMap('mobile.hello', <String, Object?>{
-      'protocolVersion': aleraMobileProtocolVersion,
+      ...mobileHelloProtocolFields,
       'deviceId': deviceId,
       'deviceToken': deviceToken,
       'cloudDeviceId': ?cloudDeviceId,
       'binaryFrames': true,
       'supportedTabKinds': const <String>[],
     });
-    _runtimeCapabilities = payload.stringList('runtimeCapabilities').toSet();
-    // The response decides, not the request: an older runtime simply omits it
-    // and keeps sending base64 inside JSON.
-    _binaryFrames = payload['binaryFrames'] == true;
+    _applyHelloCapabilities(payload);
     unawaited(_refreshCrashReportingRuntimeContext());
     return payload;
   }
@@ -380,10 +379,26 @@ class MobileRuntimeClient._(
     }
   }
 
+  void _applyHelloCapabilities(Map<String, Object?> payload) {
+    try {
+      _negotiatedProtocolVersion = negotiatedMobileProtocolVersion(payload);
+    } on FormatException {
+      // Never keep an authenticated transport or stale capabilities after an
+      // explicitly incompatible or malformed negotiation reply.
+      _negotiatedProtocolVersion = null;
+      _runtimeCapabilities = const <String>{};
+      _binaryFrames = false;
+      unawaited(dispose());
+      rethrow;
+    }
+    _runtimeCapabilities = payload.stringList('runtimeCapabilities').toSet();
+    // A legacy Host may omit binaryFrames and keep using JSON/base64.
+    _binaryFrames = payload['binaryFrames'] == true;
+  }
+
   @override
   void _applyRelayCapabilities(Map<String, Object?> payload) {
-    _runtimeCapabilities = payload.stringList('runtimeCapabilities').toSet();
-    _binaryFrames = payload['binaryFrames'] == true;
+    _applyHelloCapabilities(payload);
     _startRelayRenewal();
   }
 

@@ -50,9 +50,8 @@ use super::request_route_policy::request_route_policy;
 ///
 /// A different list from the one `status.get` answers with, and the one the app
 /// feature-detects against. Named rather than inlined so a test can assert a
-/// capability is in it: the runtime enforces an exact `MOBILE_PROTOCOL_VERSION`
-/// match, so an omission here is invisible and silently leaves every phone on
-/// the older code path with no version to blame.
+/// capability is in it: features are independent of release versions and of
+/// the negotiated wire range. An omission leaves phones on the older code path.
 pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     "configurationSyncV1",
     "relayAuthorizationRenewalV1",

@@ -158,9 +158,8 @@ abstract interface class MobileScopedTerminalViewLeaseClient {
 }
 
 /// The runtime can send terminal output as a binary WebSocket message instead
-/// of base64 inside JSON. Feature-detected, never version-gated: the runtime
-/// requires an exact `aleraMobileProtocolVersion` match, so bumping it would
-/// lock out every device that has not updated at the same moment.
+/// of base64 inside JSON. Feature-detected, never gated on product versions.
+/// RPC wire compatibility is negotiated independently during mobile.hello.
 const String mobileBinaryFramesCapability = 'binaryFrames';
 
 /// The runtime accepts `bracketedPaste` and `deferredEnter` on `write`, so a

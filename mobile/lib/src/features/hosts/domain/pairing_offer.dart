@@ -28,8 +28,8 @@ class const PairingOffer({
 
   factory fromJson(Map<String, Object?> json) {
     final version = json.requiredInt('v');
-    if (version != aleraMobileProtocolVersion) {
-      throw FormatException('Unsupported pairing version $version');
+    if (version != aleraMobilePairingFormatVersion) {
+      throw FormatException('Unsupported pairing format version $version');
     }
     final expiresAt = DateTime.parse(json.requiredString('expiresAt'));
     final endpoint = json.requiredString('endpoint');

@@ -13,7 +13,58 @@ use uuid::Uuid;
 
 use pairing_endpoint_rules::{endpoint_host, validate_pairing_endpoint};
 
+/// Supported RPC wire range; product releases do not change it.
+pub const MOBILE_MIN_PROTOCOL_VERSION: i64 = 1;
 pub const MOBILE_PROTOCOL_VERSION: i64 = 1;
+/// Version of the pairing QR envelope, not the authenticated RPC protocol.
+pub const MOBILE_PAIRING_FORMAT_VERSION: i64 = 1;
+
+/// Highest mutually supported wire version. Legacy clients omit the range
+/// and offer just their existing protocol version.
+pub(crate) fn negotiate_mobile_protocol(
+    legacy: i64,
+    client_range: Option<(i64, i64)>,
+    host_min: i64,
+    host_max: i64,
+) -> Option<i64> {
+    let (client_min, client_max) = client_range.unwrap_or((legacy, legacy));
+    if host_min < 1
+        || host_max < host_min
+        || client_min < 1
+        || client_max < client_min
+        || legacy < client_min
+        || legacy > client_max
+    {
+        return None;
+    }
+    let highest = client_max.min(host_max);
+    (highest >= client_min.max(host_min)).then_some(highest)
+}
+
+#[cfg(test)]
+mod protocol_negotiation_tests {
+    use super::negotiate_mobile_protocol as negotiate;
+
+    #[test]
+    fn picks_highest_shared_version_and_preserves_legacy() {
+        assert_eq!(negotiate(1, None, 1, 3), Some(1));
+        assert_eq!(negotiate(3, Some((1, 3)), 1, 1), Some(1));
+        assert_eq!(negotiate(1, Some((1, 3)), 2, 4), Some(3));
+        assert_eq!(negotiate(2, Some((2, 5)), 1, 3), Some(3));
+        assert_eq!(negotiate(2, Some((1, 2)), 1, 1), Some(1));
+    }
+
+    #[test]
+    fn rejects_no_overlap_and_invalid_ranges() {
+        assert_eq!(negotiate(0, None, 1, 1), None);
+        assert_eq!(negotiate(2, None, 1, 1), None);
+        assert_eq!(negotiate(2, Some((2, 3)), 1, 1), None);
+        assert_eq!(negotiate(1, Some((0, 3)), 1, 2), None);
+        assert_eq!(negotiate(1, Some((3, 1)), 1, 2), None);
+        assert_eq!(negotiate(4, Some((1, 3)), 1, 2), None);
+        assert_eq!(negotiate(1, Some((1, 3)), 3, 2), None);
+    }
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -414,7 +465,7 @@ pub async fn create_mobile_pairing_offer_for_settings(
         None
     };
     Ok(MobilePairingOfferPayload {
-        v: MOBILE_PROTOCOL_VERSION,
+        v: MOBILE_PAIRING_FORMAT_VERSION,
         pairing_id: offer.id,
         endpoint,
         runtime_id: runtime_id(store).await?,

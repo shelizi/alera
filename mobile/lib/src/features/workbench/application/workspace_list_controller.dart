@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_provider
 import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
+import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:logging/logging.dart';
 
@@ -66,11 +67,7 @@ class WorkspaceListController extends _$WorkspaceListController {
   @override
   Future<WorkspaceListData> build(String hostId) async {
     final client = await ref.watch(workspaceClientProvider(hostId).future);
-    if (!client.supportsWorkspaceSidebarParity) {
-      throw UnsupportedError(
-        'Update Alera on this host to use mobile workspaces.',
-      );
-    }
+    final fullSidebar = client.supportsWorkspaceSidebarParity;
     if (ref.mounted) {
       final subscription = client.events.listen((event) {
         if (ref.mounted && _refreshEvents.contains(event.name)) {
@@ -79,16 +76,28 @@ class WorkspaceListController extends _$WorkspaceListController {
       });
       ref.onDispose(subscription.cancel);
     }
-    final snapshot = await client.workspaceSidebarSnapshot();
+    // Keep legacy Hosts usable with their original read-only listing methods.
+    final snapshot = fullSidebar
+        ? await client.workspaceSidebarSnapshot()
+        : WorkspaceSidebarSnapshot(
+            projects: await client.listProjects(),
+            workspaces: await client.listWorkspaces(),
+            tags: const <WorkspaceTagSummary>[],
+            activity: const <String, DateTime>{},
+            viewPrefs: const MobileViewPrefs(),
+            confirmWorkspaceRemoval: true,
+          );
     return WorkspaceListData(
       sections: snapshot.sections,
       supportsSections:
+          fullSidebar &&
           client is MobileWorkspaceSectionClient &&
           (client as MobileWorkspaceSectionClient).supportsWorkspaceSections,
       workspaces: snapshot.workspaces,
       projects: snapshot.projects,
-      supportsMutations: client.supportsWorkspaceMutations,
-      supportsPromptWorkspaceCreation: client.supportsPromptWorkspaceCreation,
+      supportsMutations: fullSidebar && client.supportsWorkspaceMutations,
+      supportsPromptWorkspaceCreation:
+          fullSidebar && client.supportsPromptWorkspaceCreation,
       supportsPromptImageUpload: client.supportsPromptImageUpload,
       // Sibling interface of MobileWorkspaceClient rather than a subtype: the
       // runtime client implements both, but neither promotes from the other.

@@ -9,12 +9,47 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('legacy Host lists existing workspaces without sidebar RPCs', () async {
+    final client = _FakeWorkspaceClient()..sidebarParity = false;
+    final container = _container(client);
+    final data = await container.read(
+      workspaceListControllerProvider('host-1').future,
+    );
+    expect(data.workspaces.map((workspace) => workspace.id), ['a']);
+    expect(data.projects.single.id, 'p1');
+    expect(data.supportsMutations, isFalse);
+    expect(data.supportsSections, isFalse);
+    expect(data.supportsPromptWorkspaceCreation, isFalse);
+
+    final prefsProvider = mobileViewPrefsControllerProvider('host-1');
+    final listener = container.listen(prefsProvider, (_, _) {});
+    addTearDown(listener.close);
+    final prefs = await container.read(prefsProvider.future);
+    expect(prefs.groupBy, MobileWorkspaceGroupBy.project);
+    await container
+        .read(prefsProvider.notifier)
+        .setGroupBy(MobileWorkspaceGroupBy.none);
+    expect(
+      (await container.read(prefsProvider.future)).groupBy,
+      MobileWorkspaceGroupBy.none,
+    );
+    client.workspaces = [_workspace('a'), _workspace('b')];
+    client.emit('workspacesChanged');
+    await Future.pause(.zero);
+    expect(
+      (await container.read(workspaceListControllerProvider('host-1').future))
+          .workspaces,
+      hasLength(2),
+    );
+  });
+
   test('Loads workspaces and refreshes on runtime events', () async {
     final client = _FakeWorkspaceClient();
     final container = _container(client);
@@ -213,8 +248,10 @@ class _FakeWorkspaceClient() implements MobileWorkspaceClient {
   @override
   bool get supportsWorkspaceMutations => true;
 
+  bool sidebarParity = true;
+
   @override
-  bool get supportsWorkspaceSidebarParity => true;
+  bool get supportsWorkspaceSidebarParity => sidebarParity;
 
   @override
   bool get supportsTabRename => true;
@@ -230,6 +267,7 @@ class _FakeWorkspaceClient() implements MobileWorkspaceClient {
 
   @override
   Future<WorkspaceSidebarSnapshot> workspaceSidebarSnapshot() async {
+    if (!sidebarParity) throw UnsupportedError('sidebar snapshot unavailable');
     return WorkspaceSidebarSnapshot(
       projects: await listProjects(),
       workspaces: workspaces,
@@ -241,13 +279,18 @@ class _FakeWorkspaceClient() implements MobileWorkspaceClient {
   }
 
   @override
-  Future<MobileViewPrefs> loadWorkbenchViewPrefs() async =>
-      const MobileViewPrefs();
+  Future<MobileViewPrefs> loadWorkbenchViewPrefs() async {
+    if (!sidebarParity) throw UnsupportedError('view prefs unavailable');
+    return const MobileViewPrefs();
+  }
 
   @override
   Future<MobileViewPrefs> updateWorkbenchViewPrefs(
     MobileViewPrefs prefs,
-  ) async => prefs.copyWith(revision: prefs.revision + 1);
+  ) async {
+    if (!sidebarParity) throw UnsupportedError('view prefs unavailable');
+    return prefs.copyWith(revision: prefs.revision + 1);
+  }
 
   @override
   Future<List<AgentPresenceSummary>> listAgentPresence() async =>

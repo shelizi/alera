@@ -24,7 +24,7 @@ pub const RUNTIME_HOST_MOBILE_NETBIRD_CAPABILITY: &str = "mobileNetBirdGatewayV1
 pub const RUNTIME_HOST_WORKSPACE_SECTIONS_CAPABILITY: &str = "workspaceSectionsV1";
 // Advertised once mobile clients may call workspace mutations (pin, link,
 // create/remove managed, tab removal). Mobile apps feature-check this instead
-// of the strict-equality mobile protocol version.
+// of the negotiated mobile protocol version.
 pub const RUNTIME_HOST_MOBILE_MUTATIONS_CAPABILITY: &str = "mobileWorkspaceMutations";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_ARCHIVE_CAPABILITY: &str = "mobileWorkspaceArchiveV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_BRANCH_SWITCH_CAPABILITY: &str = "mobileWorkspaceBranchSwitchV1";

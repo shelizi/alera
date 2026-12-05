@@ -10,9 +10,7 @@ class MobileViewPrefsController extends _$MobileViewPrefsController {
   Future<MobileViewPrefs> build(String hostId) async {
     final client = await ref.watch(workspaceClientProvider(hostId).future);
     if (!client.supportsWorkspaceSidebarParity) {
-      throw UnsupportedError(
-        'Update Alera on this host to use mobile workspaces.',
-      );
+      return const MobileViewPrefs();
     }
     final subscription = client.events.listen((event) {
       if (event.name == 'workbenchViewPrefsChanged') {
@@ -107,6 +105,10 @@ class MobileViewPrefsController extends _$MobileViewPrefsController {
     state = AsyncData(next);
     try {
       final client = await ref.read(workspaceClientProvider(hostId).future);
+      if (!client.supportsWorkspaceSidebarParity) {
+        // Transient local view preferences; legacy Hosts have no shared RPC.
+        return;
+      }
       state = AsyncData(await client.updateWorkbenchViewPrefs(next));
     } on Object {
       ref.invalidateSelf();

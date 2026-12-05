@@ -28,7 +28,7 @@ mixin MobileRuntimeClientRelay {
     }
     registerLogSecret(relayClientId);
     final payload = await requestMap('mobile.hello', <String, Object?>{
-      'protocolVersion': aleraMobileProtocolVersion,
+      ...mobileHelloProtocolFields,
       'deviceId': relayClientId,
       'deviceToken': '',
       'relayClientId': relayClientId,

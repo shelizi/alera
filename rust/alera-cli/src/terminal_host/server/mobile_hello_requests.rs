@@ -1,7 +1,10 @@
 use chrono::Utc;
 use serde_json::{json, Value};
 
-use crate::mobile_access::{authenticate_mobile_device, MOBILE_PROTOCOL_VERSION};
+use crate::mobile_access::{
+    authenticate_mobile_device, negotiate_mobile_protocol, MOBILE_MIN_PROTOCOL_VERSION,
+    MOBILE_PROTOCOL_VERSION,
+};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::{event, ok_response};
 
@@ -13,6 +16,10 @@ use super::{ServerActor, ServerCommand};
 #[serde(rename_all = "camelCase")]
 pub(super) struct MobileHelloRequest {
     protocol_version: i64,
+    #[serde(default)]
+    min_protocol_version: Option<i64>,
+    #[serde(default)]
+    max_protocol_version: Option<i64>,
     device_id: String,
     device_token: String,
     #[serde(default)]
@@ -131,12 +138,32 @@ impl ServerActor {
             ));
         }
         let request: MobileHelloRequest = parse_payload(payload)?;
-        if request.protocol_version != MOBILE_PROTOCOL_VERSION {
-            return Err(HostError::state(format!(
-                "Unsupported mobile protocol version: {}",
-                request.protocol_version
-            )));
-        }
+        let has_range = payload.get("minProtocolVersion").is_some()
+            || payload.get("maxProtocolVersion").is_some();
+        let client_range = match (request.min_protocol_version, request.max_protocol_version) {
+            (Some(min), Some(max)) => Some((min, max)),
+            (None, None) if !has_range => None,
+            _ => return Err(HostError::state("Invalid mobile protocol version range.")),
+        };
+        let negotiated_version = negotiate_mobile_protocol(
+            request.protocol_version,
+            client_range,
+            MOBILE_MIN_PROTOCOL_VERSION,
+            MOBILE_PROTOCOL_VERSION,
+        )
+        .ok_or_else(|| {
+            if has_range {
+                HostError::state(format!(
+                    "No compatible mobile protocol version (Host supports {}-{}).",
+                    MOBILE_MIN_PROTOCOL_VERSION, MOBILE_PROTOCOL_VERSION
+                ))
+            } else {
+                HostError::state(format!(
+                    "Unsupported mobile protocol version: {}",
+                    request.protocol_version
+                ))
+            }
+        })?;
         let (device_id, device_name, device) = if let Some(relay_client_id) = request
             .relay_client_id
             .as_deref()
@@ -201,14 +228,20 @@ impl ServerActor {
             self.upgrade_client_to_binary(client_id);
         }
         self.broadcast_authenticated(event("mobileDevicesChanged", json!({})));
-        Ok(json!({
-            "protocolVersion": MOBILE_PROTOCOL_VERSION,
+        let mut response = json!({
+            "protocolVersion": negotiated_version,
             "runtime": "alera",
             "runtimeCapabilities": mobile_hello_capabilities(crate::terminal_host::relay_connection::renewal_enabled()),
             "authenticated": true,
             "binaryFrames": binary_frames,
             "supportedTabKinds": request.supported_tab_kinds,
             "device": device,
-        }))
+        });
+        // Keep the exact legacy response shape for clients that do not opt in.
+        if has_range {
+            response["minProtocolVersion"] = json!(MOBILE_MIN_PROTOCOL_VERSION);
+            response["maxProtocolVersion"] = json!(MOBILE_PROTOCOL_VERSION);
+        }
+        Ok(response)
     }
 }

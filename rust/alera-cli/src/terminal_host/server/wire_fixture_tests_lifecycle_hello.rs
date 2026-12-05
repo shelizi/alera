@@ -284,3 +284,51 @@ async fn mobile_hello_version_mismatch_matches_shared_fixture() {
         &wire_fixture("response.error.mobile_version_mismatch.json"),
     );
 }
+
+#[tokio::test]
+async fn mobile_hello_negotiates_overlapping_range_without_weakening_auth() {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, mut receiver) = ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, mobile_client(handle, "phone"))]),
+        HashMap::new(),
+    )
+    .await;
+    actor
+        .runtime_store
+        .upsert_mobile_device(fixture_mobile_device())
+        .await
+        .unwrap();
+
+    // A future phone prefers v3 but still implements the Host's v1 wire.
+    let mut request = wire_fixture("request.mobile_hello.json");
+    request["payload"]["protocolVersion"] = json!(3);
+    request["payload"]["minProtocolVersion"] = json!(1);
+    request["payload"]["maxProtocolVersion"] = json!(3);
+    request["payload"]["binaryFrames"] = json!(false);
+
+    // An invalid token must never authenticate even when the range overlaps.
+    request["payload"]["deviceToken"] = json!("invalid-token");
+    let (response, events, markers) = exchange(&mut actor, 1, &request, &mut receiver).await;
+    assert_eq!(response["ok"], false);
+    assert!(events.is_empty());
+    assert!(markers.is_empty());
+
+    request["payload"]["deviceToken"] = json!("token-1");
+    request["payload"]["minProtocolVersion"] = json!(2);
+    let (response, events, markers) = exchange(&mut actor, 1, &request, &mut receiver).await;
+    assert_eq!(response["ok"], false);
+    assert!(events.is_empty());
+    assert!(markers.is_empty());
+
+    request["payload"]["minProtocolVersion"] = json!(1);
+    let (response, _, markers) = exchange(&mut actor, 1, &request, &mut receiver).await;
+    assert_eq!(response["ok"], true);
+    assert_eq!(response["payload"]["protocolVersion"], 1);
+    assert_eq!(response["payload"]["minProtocolVersion"], 1);
+    assert_eq!(response["payload"]["maxProtocolVersion"], 1);
+    assert_eq!(response["payload"]["authenticated"], true);
+    assert!(response["payload"]["runtimeCapabilities"].is_array());
+    assert!(markers.is_empty());
+}
