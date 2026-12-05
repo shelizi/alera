@@ -6,6 +6,10 @@ on:
       ref:
         required: true
         type: string
+      expected_signer_sha256:
+        required: false
+        type: string
+        default: ''
     outputs:
       tag:
         value: ${{ jobs.build.outputs.tag }}
@@ -80,6 +84,7 @@ jobs:
 
       - name: Configure persistent Android signing
         env:
+          EXPECTED_SIGNER_SHA256: ${{ inputs.expected_signer_sha256 }}
           ALERA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ALERA_ANDROID_KEYSTORE_BASE64 }}
           ALERA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ALERA_ANDROID_KEYSTORE_PASSWORD }}
           ALERA_ANDROID_KEY_ALIAS: ${{ secrets.ALERA_ANDROID_KEY_ALIAS }}
@@ -93,6 +98,10 @@ jobs:
           printf '%s' "$ALERA_ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
           chmod 600 "$keystore"
           fingerprint="$(keytool -exportcert -keystore "$keystore" -storepass:env ALERA_ANDROID_KEYSTORE_PASSWORD -alias "$ALERA_ANDROID_KEY_ALIAS" | sha256sum | cut -d ' ' -f 1)"
+          if [[ -n "$EXPECTED_SIGNER_SHA256" && "$fingerprint" != "$EXPECTED_SIGNER_SHA256" ]]; then
+            echo "::error::Android signing certificate does not match the previous release."
+            exit 1
+          fi
           echo "ALERA_ANDROID_SIGNER_SHA256=$fingerprint" >> "$GITHUB_ENV"
           cat > mobile/android/key.properties <<EOF
           storePassword=$ALERA_ANDROID_KEYSTORE_PASSWORD

@@ -1,0 +1,74 @@
+name: Fork Android Only Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+-mobile'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-android-only-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'shelizi/alera'
+    uses: ./.github/workflows/fork-android-release.yml
+    with:
+      ref: ${{ github.sha }}
+      expected_signer_sha256: fb10c1cc8169de909b5ddda6e14480adc3317fc6acec72319533b12b2b46a224
+    secrets: inherit
+
+  publish:
+    needs: build
+    if: github.repository == 'shelizi/alera'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.build.outputs.mobile_tag }}
+      TARGET_SHA: ${{ needs.build.outputs.target_sha }}
+      MOBILE_VERSION: ${{ needs.build.outputs.mobile_version }}
+    steps:
+      - name: Validate mobile tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" == "$GITHUB_REF_NAME" && "$TAG" == "v$MOBILE_VERSION-mobile" ]]
+          [[ "$TARGET_SHA" == "$GITHUB_SHA" ]]
+          [[ "$MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+      - name: Download verified Android APK
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: fork-android-release
+          path: dist
+
+      - name: Publish Android only without changing desktop latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="alera-$MOBILE_VERSION-android.apk"
+          test -s "dist/$apk"
+          test -s "dist/$apk.sha256"
+          [[ "$(find dist -type f | wc -l)" -eq 2 ]]
+          (cd dist && sha256sum -c "$apk.sha256")
+          actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)"
+          [[ "$actual_sha" == "$TARGET_SHA" ]]
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            [[ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --draft --latest=false --title "Alera Android $MOBILE_VERSION" \
+              --notes "Android-only update from $TARGET_SHA. Includes secure LAN pairing and the current mobile workspace improvements. Existing desktop releases remain unchanged."
+          fi
+          gh release upload "$TAG" "dist/$apk" "dist/$apk.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          printf '%s\n' "$assets" | grep -Fxq "$apk"
+          printf '%s\n' "$assets" | grep -Fxq "$apk.sha256"
+          [[ "$(printf '%s\n' "$assets" | wc -l)" -eq 2 ]]
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
