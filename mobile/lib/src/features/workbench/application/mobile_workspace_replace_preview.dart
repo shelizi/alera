@@ -115,6 +115,7 @@ class MobileWorkspaceReplaceFilePlan {
     required this.newText,
     required this.originalBytes,
     required this.newBytes,
+    required this.hadBom,
     required this.changes,
   });
 
@@ -124,6 +125,7 @@ class MobileWorkspaceReplaceFilePlan {
   final String newText;
   final int originalBytes;
   final int newBytes;
+  final bool hadBom;
   final List<MobileWorkspaceReplaceChange> changes;
 
   int get changedCount => changes.where((change) => change.changed).length;
@@ -301,6 +303,7 @@ MobileWorkspaceReplaceFilePlan planMobileWorkspaceReplacement(
     newText: newText,
     originalBytes: preview.totalBytes,
     newBytes: outputBytes,
+    hadBom: hadBom,
     changes: List.unmodifiable(changes),
   );
 }
@@ -363,9 +366,24 @@ Future<MobileWorkspaceReplacePreview?> prepareMobileWorkspaceReplacePreview({
   );
 }
 
+/// Narrow write port, shared by forward replacement and inverse restoration.
+class MobileReplaceWriteRequest {
+  const MobileReplaceWriteRequest({
+    required this.relativePath,
+    required this.expectedSha256,
+    required this.newText,
+    required this.newBytes,
+  });
+
+  final String relativePath;
+  final String expectedSha256;
+  final String newText;
+  final int newBytes;
+}
+
 typedef MobileReplaceFileWriter =
     Future<MobileWorkspaceTextSaveResult> Function(
-      MobileWorkspaceReplaceFilePlan file,
+      MobileReplaceWriteRequest file,
     );
 
 enum MobileReplaceWriteStatus { saved, conflict, unconfirmed, notAttempted }
@@ -377,41 +395,163 @@ class MobileReplaceWriteOutcome {
   final MobileReplaceWriteStatus status;
 }
 
-/// Apply only the reviewed plans. The Host must compare expectedSha256 with
-/// the current raw bytes in its guarded write operation, not in a separate
-/// client read. Never retry a write whose acknowledgement may have been lost.
+/// Reconstruct the exact raw original bytes using the immutable review plan.
+/// No second full-file snapshot is retained. Check the original SHA before
+/// issuing any inverse request, including for empty replacements and BOMs.
+String originalMobileWorkspaceReplacementText(
+  MobileWorkspaceReplaceFilePlan file,
+) {
+  final output = StringBuffer();
+  var offset = 0;
+  var originalOffset = 0;
+  if (file.hadBom) {
+    if (!file.newText.startsWith('\ufeff')) {
+      throw const FormatException('Replacement BOM is missing.');
+    }
+    output.write('\ufeff');
+    offset = 1;
+  }
+  for (final change in file.changes) {
+    final start = offset + change.start - originalOffset;
+    final end = start + change.replacement.length;
+    if (start < offset ||
+        end > file.newText.length ||
+        change.end - change.start != change.excerpt.matched.length ||
+        !_scalarBoundary(file.newText, start) ||
+        !_scalarBoundary(file.newText, end) ||
+        file.newText.substring(start, end) != change.replacement) {
+      throw const FormatException('Replacement cannot be safely reversed.');
+    }
+    output.write(file.newText.substring(offset, start));
+    output.write(change.excerpt.matched);
+    offset = end;
+    originalOffset = change.end;
+  }
+  output.write(file.newText.substring(offset));
+  final original = output.toString();
+  final bytes = utf8.encode(original);
+  if (bytes.length != file.originalBytes ||
+      bytes.length > maxMobileWorkspaceTextEditBytes ||
+      _sha(bytes) != file.expectedSha256 ||
+      utf8.decode([0x61, ...bytes]).substring(1) != original) {
+    throw const FormatException('Original file snapshot does not match.');
+  }
+  return original;
+}
+
+typedef _ReplacementWrite = ({
+  MobileWorkspaceReplaceFilePlan plan,
+  MobileReplaceWriteRequest request,
+});
+
+/// Apply only reviewed plans. The Host compares the expected SHA with its
+/// current raw bytes within the guarded write, not in a separate client read.
 Future<List<MobileReplaceWriteOutcome>> applyMobileWorkspaceReplacement({
   required MobileWorkspaceReplacePreview preview,
   required MobileReplaceFileWriter write,
   required bool Function() shouldContinue,
   void Function(MobileReplaceWriteOutcome outcome)? progress,
+}) => _writeMobileWorkspaceReplacementFiles(
+  files: [
+    for (final file in preview.files)
+      if (file.changedCount > 0)
+        (
+          plan: file,
+          request: MobileReplaceWriteRequest(
+            relativePath: file.relativePath,
+            expectedSha256: file.expectedSha256,
+            newText: file.newText,
+            newBytes: file.newBytes,
+          ),
+        ),
+  ],
+  write: write,
+  shouldContinue: shouldContinue,
+  progress: progress,
+);
+
+/// Only confirmed forward writes are eligible for undo. All inverse payloads
+/// are reconstructed and checked before the first write. A newer edit is
+/// protected by the exact SHA of the bytes acknowledged by the forward write.
+Future<List<MobileReplaceWriteOutcome>> undoMobileWorkspaceReplacement({
+  required List<MobileReplaceWriteOutcome> applied,
+  required MobileReplaceFileWriter write,
+  required bool Function() shouldContinue,
+  void Function(MobileReplaceWriteOutcome outcome)? progress,
 }) async {
-  final files = preview.files.where((file) => file.changedCount > 0).toList();
+  final saved = applied
+      .where((item) => item.status == MobileReplaceWriteStatus.saved)
+      .map((item) => item.file)
+      .toList();
+  if (saved.length > maxMobileReplacePreviewFiles ||
+      saved.fold(0, (int sum, file) => sum + file.changes.length) >
+          maxMobileReplacePreviewMatches) {
+    throw const FormatException('Invalid replacement undo plan.');
+  }
+  final files = <_ReplacementWrite>[];
+  for (final file in saved.reversed) {
+    final original = originalMobileWorkspaceReplacementText(file);
+    final current = utf8.encode(file.newText);
+    if (current.length != file.newBytes ||
+        current.length > maxMobileWorkspaceTextEditBytes) {
+      throw const FormatException(
+        'Replacement output snapshot does not match.',
+      );
+    }
+    files.add((
+      plan: file,
+      request: MobileReplaceWriteRequest(
+        relativePath: file.relativePath,
+        expectedSha256: _sha(current),
+        newText: original,
+        newBytes: file.originalBytes,
+      ),
+    ));
+  }
+  return _writeMobileWorkspaceReplacementFiles(
+    files: files,
+    write: write,
+    shouldContinue: shouldContinue,
+    progress: progress,
+  );
+}
+
+/// One bounded, sequential execution path for writes and undo. Conflict is
+/// definite and can be skipped; any other error may hide a committed write,
+/// so no subsequent write is dispatched and no request is retried.
+Future<List<MobileReplaceWriteOutcome>> _writeMobileWorkspaceReplacementFiles({
+  required List<_ReplacementWrite> files,
+  required MobileReplaceFileWriter write,
+  required bool Function() shouldContinue,
+  void Function(MobileReplaceWriteOutcome outcome)? progress,
+}) async {
   if (files.length > maxMobileReplacePreviewFiles ||
-      files.map((file) => file.relativePath).toSet().length != files.length ||
-      files.fold(0, (int sum, file) => sum + file.changes.length) >
+      files.map((file) => file.request.relativePath).toSet().length !=
+          files.length ||
+      files.fold(0, (int sum, file) => sum + file.plan.changes.length) >
           maxMobileReplacePreviewMatches ||
       files.any(
         (file) =>
-            !RegExp(r'^[a-f0-9]{64}$').hasMatch(file.expectedSha256) ||
-            file.newText.contains('\u0000') ||
-            file.newBytes > maxMobileWorkspaceTextEditBytes ||
-            utf8.encode(file.newText).length != file.newBytes,
+            !RegExp(r'^[a-f0-9]{64}$').hasMatch(file.request.expectedSha256) ||
+            file.request.newText.contains('\u0000') ||
+            file.request.newBytes > maxMobileWorkspaceTextEditBytes ||
+            utf8.encode(file.request.newText).length != file.request.newBytes,
       )) {
     throw const FormatException('Invalid replacement plan. Preview again.');
   }
   final outcomes = <MobileReplaceWriteOutcome>[];
   var uncertain = false;
   for (final file in files) {
+    final request = file.request;
     MobileReplaceWriteStatus status;
     if (uncertain || !shouldContinue()) {
       status = MobileReplaceWriteStatus.notAttempted;
     } else {
       try {
-        final result = await write(file);
-        if (result.relativePath != file.relativePath ||
-            result.sha256 != _sha(utf8.encode(file.newText)) ||
-            result.sizeBytes != file.newBytes) {
+        final result = await write(request);
+        if (result.relativePath != request.relativePath ||
+            result.sha256 != _sha(utf8.encode(request.newText)) ||
+            result.sizeBytes != request.newBytes) {
           throw const FormatException(
             'Write acknowledgement does not match the reviewed bytes.',
           );
@@ -420,13 +560,11 @@ Future<List<MobileReplaceWriteOutcome>> applyMobileWorkspaceReplacement({
       } on MobileRuntimeConflictException {
         status = MobileReplaceWriteStatus.conflict;
       } on Object {
-        // The server may have committed before a connection/response failure.
-        // Stop dispatching and require a fresh search instead of retrying.
         uncertain = true;
         status = MobileReplaceWriteStatus.unconfirmed;
       }
     }
-    final outcome = MobileReplaceWriteOutcome(file, status);
+    final outcome = MobileReplaceWriteOutcome(file.plan, status);
     outcomes.add(outcome);
     progress?.call(outcome);
   }

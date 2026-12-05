@@ -59,9 +59,17 @@ class _WorkspaceReplacePreviewScreenState
   bool _confirming = false;
   bool _stopWrites = false;
   List<MobileReplaceWriteOutcome>? _outcomes;
+  List<MobileReplaceWriteOutcome>? _undoOutcomes;
+  bool _undoing = false;
   int _writeCompleted = 0;
-  int get _writeTotal =>
-      _preview?.files.where((f) => f.changedCount > 0).length ?? 0;
+  int get _savedCount =>
+      _outcomes
+          ?.where((outcome) => outcome.status == MobileReplaceWriteStatus.saved)
+          .length ??
+      0;
+  int get _writeTotal => _undoing
+      ? _savedCount
+      : _preview?.files.where((f) => f.changedCount > 0).length ?? 0;
 
   Map<String, List<int>> _groupIndexes() {
     final grouped = <String, List<int>>{};
@@ -207,6 +215,80 @@ class _WorkspaceReplacePreviewScreenState
     }
   }
 
+  Future<void> _undo() async {
+    final applied = _outcomes;
+    final writer = widget.write;
+    if (applied == null ||
+        writer == null ||
+        _savedCount == 0 ||
+        _applying ||
+        _confirming ||
+        _undoOutcomes != null) {
+      return;
+    }
+    _confirming = true;
+    bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Undo saved replacements?'),
+          content: Text(
+            'Restore $_savedCount confirmed saved files. '
+            'Files edited since replacement are skipped. '
+            'Unconfirmed writes are not undone. '
+            'Cancel stops after the current restore.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Undo'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _confirming = false;
+    }
+    if (!mounted || confirmed != true || !identical(applied, _outcomes)) {
+      return;
+    }
+    setState(() {
+      _applying = true;
+      _undoing = true;
+      _stopWrites = false;
+      _writeCompleted = 0;
+      _error = null;
+    });
+    try {
+      final outcomes = await undoMobileWorkspaceReplacement(
+        applied: applied,
+        write: (file) {
+          widget.onWriteAttempted?.call();
+          return writer(file);
+        },
+        shouldContinue: () => mounted && !_stopWrites,
+        progress: (_) {
+          if (mounted) setState(() => _writeCompleted++);
+        },
+      );
+      if (mounted) setState(() => _undoOutcomes = outcomes);
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _applying = false;
+          _undoing = false;
+        });
+      }
+    }
+  }
+
   String _outcomeLabel(MobileReplaceWriteStatus status) => switch (status) {
     MobileReplaceWriteStatus.saved => 'Saved',
     MobileReplaceWriteStatus.conflict => 'Conflict — file changed, skipped',
@@ -226,6 +308,19 @@ class _WorkspaceReplacePreviewScreenState
       '${count(MobileReplaceWriteStatus.notAttempted)} not attempted. '
       'Return to search for fresh results.',
       key: const ValueKey('workspace-replace-write-summary'),
+    );
+  }
+
+  Widget _undoSummary() {
+    final outcomes = _undoOutcomes!;
+    int count(MobileReplaceWriteStatus status) =>
+        outcomes.where((item) => item.status == status).length;
+    return Text(
+      '${count(MobileReplaceWriteStatus.saved)} restored · '
+      '${count(MobileReplaceWriteStatus.conflict)} conflicts · '
+      '${count(MobileReplaceWriteStatus.unconfirmed)} unconfirmed · '
+      '${count(MobileReplaceWriteStatus.notAttempted)} not attempted.',
+      key: const ValueKey('workspace-replace-undo-summary'),
     );
   }
 
@@ -529,6 +624,7 @@ class _WorkspaceReplacePreviewScreenState
                                 : '${preview.issues.length} files could not be verified. Preview is incomplete; no files written.',
                           ),
                         if (_outcomes != null) _writeSummary(),
+                        if (_undoOutcomes != null) _undoSummary(),
                         if (_error != null) Text(_error!),
                         if (_applying) ...[
                           LinearProgressIndicator(
@@ -537,13 +633,19 @@ class _WorkspaceReplacePreviewScreenState
                           Text(
                             _stopWrites
                                 ? 'Stopping after current write…'
+                                : _undoing
+                                ? 'Restoring ($_writeCompleted/$_writeTotal)'
                                 : 'Applying ($_writeCompleted/$_writeTotal)',
                           ),
                           TextButton(
                             onPressed: _stopWrites
                                 ? null
                                 : () => setState(() => _stopWrites = true),
-                            child: const Text('Cancel remaining writes'),
+                            child: Text(
+                              _undoing
+                                  ? 'Cancel remaining restores'
+                                  : 'Cancel remaining writes',
+                            ),
                           ),
                         ],
                         if (widget.partialSearch)
@@ -553,6 +655,17 @@ class _WorkspaceReplacePreviewScreenState
                         const Text(
                           'Before/after fragments show each selected change independently.',
                         ),
+                        if (!_applying &&
+                            _savedCount > 0 &&
+                            _undoOutcomes == null) ...[
+                          OutlinedButton(
+                            onPressed: _undo,
+                            child: const Text('Undo saved files'),
+                          ),
+                          const Text(
+                            'Undo is available while this preview is open.',
+                          ),
+                        ],
                         if (!_applying && _outcomes == null) ...[
                           if (widget.write != null)
                             FilledButton(
@@ -589,6 +702,21 @@ class _WorkspaceReplacePreviewScreenState
                       return ListTile(
                         title: Text(outcome.file.relativePath),
                         subtitle: Text(_outcomeLabel(outcome.status)),
+                      );
+                    },
+                  ),
+                if (_undoOutcomes != null)
+                  SliverList.builder(
+                    itemCount: _undoOutcomes!.length,
+                    itemBuilder: (_, index) {
+                      final outcome = _undoOutcomes![index];
+                      return ListTile(
+                        title: Text(outcome.file.relativePath),
+                        subtitle: Text(
+                          outcome.status == MobileReplaceWriteStatus.saved
+                              ? 'Restored'
+                              : _outcomeLabel(outcome.status),
+                        ),
                       );
                     },
                   ),
