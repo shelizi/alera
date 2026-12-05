@@ -65,6 +65,9 @@ fn valid_device(id: &str, key: &[u8], version: i32) -> bool {
     valid(id, 128) && id != "~mcp" && key.len() == 32 && (1..=1_000_000).contains(&version)
 }
 impl SqliteStore {
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
     /// A dedicated local disk file; not the desktop runtime DB or a live
     /// database on a synchronized/network drive.
     pub(crate) async fn open(path: &Path) -> Result<Self, StoreError> {
@@ -132,7 +135,7 @@ impl SqliteStore {
             return Err(StoreError::Invalid);
         }
         let now = Utc::now().timestamp();
-        let result=sqlx::query("INSERT INTO relay_devices(account_id,kind,id,name,public_key,key_version,created_at,updated_at) SELECT id,?,?,?,?,?,?,? FROM accounts WHERE id=? AND revoked_at IS NULL")
+        let result=sqlx::query("INSERT INTO relay_devices(account_id,kind,id,name,public_key,key_version,created_at,updated_at) SELECT id,?,?,?,?,?,?,? FROM accounts WHERE id=? AND revoked_at IS NULL ON CONFLICT(account_id,kind,id) DO UPDATE SET name=excluded.name,public_key=excluded.public_key,key_version=excluded.key_version,updated_at=excluded.updated_at WHERE relay_devices.public_key IS NULL AND relay_devices.revoked_at IS NULL")
             .bind(kind(role)).bind(id).bind(name).bind(key).bind(version).bind(now).bind(now)
             .bind(account.to_string()).execute(&self.pool).await?;
         if result.rows_affected() != 1 {
@@ -152,7 +155,7 @@ impl SqliteStore {
             return Err(StoreError::Invalid);
         }
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let row: Option<(Vec<u8>,i32)> = sqlx::query_as("SELECT d.public_key,d.key_version FROM relay_devices d JOIN accounts a ON a.id=d.account_id WHERE d.account_id=? AND d.kind=? AND d.id=? AND d.revoked_at IS NULL AND a.revoked_at IS NULL")
+        let row: Option<(Vec<u8>,i32)> = sqlx::query_as("SELECT d.public_key,d.key_version FROM relay_devices d JOIN accounts a ON a.id=d.account_id WHERE d.account_id=? AND d.kind=? AND d.id=? AND d.revoked_at IS NULL AND a.revoked_at IS NULL AND d.public_key IS NOT NULL")
             .bind(account.to_string()).bind(kind(role)).bind(id).fetch_optional(&mut *tx).await?;
         let Some((current, old)) = row else {
             return Err(StoreError::Unavailable);
@@ -178,7 +181,7 @@ impl SqliteStore {
         if (role == Role::Mobile || !enabled) && mcp != McpAccess::Off {
             return Err(StoreError::Invalid);
         }
-        let result=sqlx::query("UPDATE relay_devices SET relay_enabled=?,mcp_access=?,updated_at=? WHERE account_id=? AND kind=? AND id=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM accounts WHERE id=relay_devices.account_id AND revoked_at IS NULL)")
+        let result=sqlx::query("UPDATE relay_devices SET relay_enabled=?,mcp_access=?,updated_at=? WHERE account_id=? AND kind=? AND id=? AND revoked_at IS NULL AND public_key IS NOT NULL AND EXISTS(SELECT 1 FROM accounts WHERE id=relay_devices.account_id AND revoked_at IS NULL)")
             .bind(enabled).bind(access_value(mcp)).bind(Utc::now().timestamp()).bind(account.to_string()).bind(kind(role)).bind(id).execute(&self.pool).await?;
         if result.rows_affected() != 1 {
             return Err(StoreError::Unavailable);

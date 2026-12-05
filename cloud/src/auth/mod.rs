@@ -1,6 +1,8 @@
 mod handlers;
 mod mcp_call_grants;
 mod sessions;
+#[allow(dead_code)]
+pub(crate) mod sqlite;
 mod tokens;
 mod transactions;
 mod validation;

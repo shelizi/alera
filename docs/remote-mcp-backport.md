@@ -167,6 +167,43 @@ refresh-token rotation, mobile enrollment codes, account HTTP APIs, MCP
 OAuth consent/audit storage or persistent MCP call replay protection. The
 production router is still unchanged; there is no deployed SQLite service.
 
+## Private SQLite sign-in and refresh sessions
+
+Migration 0002 separates pending sign-in devices from enrolled relay keys.
+Existing account/device/key/policy and consumed relay credential records are
+preserved. A signed-in device without a key cannot enable relay. Trusted
+enrollment can fill the pending key once, without overwriting an enrolled key
+or resurrecting a revoked device. Runtime IDs remain globally owned.
+
+The private sign-in engine reuses the existing OAuth provider registry,
+exact loopback callback validation, PKCE S256, Google nonce verification and
+Ed25519 access-token envelope. It admits only pre-linked provider subjects
+with a verified email, not arbitrary provider users or email-based account
+linking. Pending login transactions expire after five minutes, with a global
+cap of 1024 unexpired transactions. State is stored only as a SHA-256 hash.
+Valid exchanges consume the transaction before calling the provider;
+provider errors require a fresh sign-in transaction.
+
+Refresh tokens contain 32 random bytes; only SHA-256 hashes are persisted.
+Sessions have a 30-day inactivity timeout and a 365-day absolute lifetime,
+with at most 32 active families per device. Access tokens retain the existing
+15-minute lifetime and are checked against live account, device, family,
+client kind, client ID, authentication time and scopes. An immediate SQLite
+write transaction marks the old token used, inserts the successor and links
+the replacement. A partial unique index permits one unused token per family.
+Replay revokes the entire family. Signing is performed before taking the
+writer lock, so a signing failure cannot consume a usable refresh token.
+
+Tests use real SQLite files, independent pools, a local signing key and a
+fixture OAuth provider; the external Google/GitHub login flow has not yet
+been exercised against a deployed server. These methods are not mounted as
+HTTP endpoints. Mobile enrollment codes, public API compatibility, session
+maintenance/retention, authenticated relay key registration and runtime
+configuration remain future work. Session revocation blocks subsequent API
+authentication but does not immediately revoke an already-issued relay
+lease, whose existing wire claims do not contain a session family ID; use
+device/account revocation to retire the corresponding live relay connection.
+
 ## Required before enabling remote execution
 
 - Live consent, revocation, OAuth resource/audience separation, PKCE and
