@@ -10,6 +10,7 @@ use alera_core::runtime::{
     open_private_runtime_file, prepare_private_runtime_directory,
 };
 use alera_core::workspace_files::is_protected_workspace_path;
+use futures_util::TryStreamExt;
 use notify::{Event, EventKind};
 use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode};
@@ -44,7 +45,7 @@ fn gram_positions(bytes: &[u8]) -> (usize, usize) {
 #[derive(Clone)]
 struct Signature {
     ascii: bool,
-    bits: Box<[u8; GRAM_BYTES]>,
+    bits: Arc<[u8; GRAM_BYTES]>,
 }
 
 impl Signature {
@@ -69,7 +70,7 @@ impl Signature {
                 return None;
             }
         }
-        Some(Self { ascii: text.is_ascii(), bits })
+        Some(Self { ascii: text.is_ascii(), bits: Arc::from(bits) })
     }
 
     fn contains(&self, position: usize) -> bool {
@@ -90,6 +91,11 @@ impl QueryFilter {
             case_sensitive,
             ascii: query.is_ascii(),
         }
+    }
+
+    /// A query that cannot exclude any signature must not load or build an index.
+    pub(super) fn can_exclude(&self) -> bool {
+        !self.grams.is_empty() && (self.case_sensitive || self.ascii)
     }
 
     fn excludes(&self, signature: &Signature) -> bool {
@@ -148,42 +154,40 @@ fn subscribe(root: &Path) -> Arc<Mutex<DirtyHints>> {
     hints
 }
 
-pub(super) fn note_change(root: &Path, event: Option<&Event>) {
-    if event.is_some_and(|e| matches!(e.kind, EventKind::Access(_))) {
+/// Recognize only the host's UUID-named atomic edit staging files.
+/// They are transient, may contain incomplete bytes and are never indexed.
+pub(super) fn is_edit_staging_path(path: &Path) -> bool {
+    path.file_name().and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(".alera-mobile-edit-"))
+        .and_then(|name| name.strip_suffix(".tmp"))
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
+fn relative_key(relative: &Path) -> Option<Key> {
+    use std::path::Component;
+    let mut normalized = String::new();
+    for component in relative.components() {
+        match component {
+            Component::Normal(name) => {
+                if !normalized.is_empty() { normalized.push('/'); }
+                normalized.push_str(name.to_str()?);
+            }
+            Component::CurDir => continue,
+            _ => return None,
+        }
+    }
+    (!normalized.is_empty()).then(|| digest(normalized.as_bytes()))
+}
+
+/// Dispatch only small in-memory dirty hints. In particular, the successful
+/// text write RPC never opens SQLite or waits for filesystem watcher delivery.
+fn broadcast_hints(root: &Path, keys: &[Key], broad: bool) {
+    if !broad && keys.is_empty() {
         return;
     }
     let Some(map) = WATCHES.get() else { return };
     let Ok(map) = map.lock() else { return };
     let Some(subscriptions) = map.get(root) else { return };
-    let mut keys = Vec::new();
-    let broad = match event {
-        Some(event) if !event.need_rescan()
-            && !event.paths.is_empty()
-            && matches!(event.kind, EventKind::Modify(notify::event::ModifyKind::Data(_))
-                | EventKind::Modify(notify::event::ModifyKind::Metadata(_))) => {
-            let mut invalid = false;
-            for path in &event.paths {
-                let Some(relative) = path.strip_prefix(root).ok().and_then(Path::to_str) else {
-                    invalid = true;
-                    break;
-                };
-                if relative.is_empty() {
-                    invalid = true;
-                    break;
-                }
-                if is_protected_workspace_path(Path::new(relative)) {
-                    continue;
-                }
-                keys.push(digest(relative.replace('\\', "/").as_bytes()));
-                if keys.len() > MAX_DIRTY_PATHS {
-                    invalid = true;
-                    break;
-                }
-            }
-            invalid
-        }
-        _ => true,
-    };
     for weak in subscriptions {
         let Some(hints) = weak.upgrade() else { continue };
         let Ok(mut hints) = hints.lock() else { continue };
@@ -198,6 +202,72 @@ pub(super) fn note_change(root: &Path, event: Option<&Event>) {
             }
         }
     }
+}
+
+/// Called after a successful guarded save (also used by batch apply and undo).
+/// The persistent index still verifies the current handle's file identity and
+/// change time on every lookup, including when no cursor was subscribed.
+pub(super) fn note_written_path(root: &Path, relative: &str) {
+    if let Some(key) = relative_key(Path::new(relative)) {
+        broadcast_hints(root, &[key], false);
+    } else {
+        broadcast_hints(root, &[], true);
+    }
+}
+
+pub(super) fn note_change(root: &Path, event: Option<&Event>) {
+    use notify::event::{CreateKind, ModifyKind, RemoveKind};
+    let Some(event) = event else {
+        broadcast_hints(root, &[], true);
+        return;
+    };
+    if event.need_rescan() {
+        broadcast_hints(root, &[], true);
+        return;
+    }
+    if matches!(event.kind, EventKind::Access(_)) {
+        return;
+    }
+    if event.paths.is_empty() {
+        broadcast_hints(root, &[], true);
+        return;
+    }
+
+    let mut keys = Vec::new();
+    for path in &event.paths {
+        let Ok(relative) = path.strip_prefix(root) else {
+            broadcast_hints(root, &[], true);
+            return;
+        };
+        if is_protected_workspace_path(relative) || is_edit_staging_path(relative) {
+            continue;
+        }
+        let Some(key) = relative_key(relative) else {
+            broadcast_hints(root, &[], true);
+            return;
+        };
+        keys.push(key);
+        if keys.len() > MAX_DIRTY_PATHS {
+            broadcast_hints(root, &[], true);
+            return;
+        }
+    }
+    if keys.is_empty() {
+        return;
+    }
+
+    // A file replacement commonly arrives as create/remove/rename (including
+    // split Windows notifications). Do not discard all unrelated signatures.
+    // Ambiguous path-addressed file events are safe as hints: the walker
+    // discovers paths afresh and the cache uses the full opened-file stamp,
+    // not a directory inventory, as its mandatory negative-filter guard.
+    // Explicit directory events, root loss and unclassified notifications
+    // remain conservative whole-scope invalidations.
+    let precise = matches!(event.kind,
+        EventKind::Create(CreateKind::Any | CreateKind::File)
+        | EventKind::Remove(RemoveKind::Any | RemoveKind::File)
+        | EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Metadata(_) | ModifyKind::Name(_)));
+    broadcast_hints(root, &keys, !precise);
 }
 
 fn ordinary_path(path: &Path, directory: bool) -> bool {
@@ -260,32 +330,36 @@ async fn connect(path: &Path) -> anyhow::Result<SqliteConnection> {
 
 async fn load(path: &Path, scope: &Key) -> anyhow::Result<HashMap<Key, Entry>> {
     let mut db = connect(path).await?;
-    let rows = sqlx::query("SELECT path_key,stamp,ascii,grams,checksum FROM signatures
-        WHERE scope=? AND length(path_key)=32 AND length(stamp)=32
-          AND length(grams)=1024 AND length(checksum)=32 AND ascii IN (0,1)
-        ORDER BY touched DESC LIMIT ?")
-        .bind(scope.as_slice()).bind(MAX_SCOPE_ROWS as i64)
-        .fetch_all(&mut db).await?;
-    db.close().await?;
-    let mut entries = HashMap::with_capacity(rows.len());
-    for row in rows {
-        let path: Vec<u8> = row.try_get("path_key")?;
-        let stamp: Vec<u8> = row.try_get("stamp")?;
-        let ascii: i64 = row.try_get("ascii")?;
-        let grams: Vec<u8> = row.try_get("grams")?;
-        let stored_checksum: Vec<u8> = row.try_get("checksum")?;
-        let (Ok(key), Ok(stamp), Ok(bits)) = (
-            Key::try_from(path), Key::try_from(stamp),
-            <[u8; GRAM_BYTES]>::try_from(grams),
-        ) else { continue };
-        if !matches!(ascii, 0 | 1) { continue; }
-        let entry = Entry { stamp, signature: Signature {
-            ascii: ascii == 1, bits: Box::new(bits),
-        }};
-        if checksum(scope, &key, &entry).as_slice() == stored_checksum.as_slice() {
-            entries.insert(key, entry);
+    // Stream rows straight into the bounded map. Do not retain an additional
+    // Vec<SqliteRow> containing every signature while constructing the map.
+    let mut entries = HashMap::new();
+    {
+        let mut rows = sqlx::query("SELECT path_key,stamp,ascii,grams,checksum FROM signatures
+            WHERE scope=? AND length(path_key)=32 AND length(stamp)=32
+              AND length(grams)=1024 AND length(checksum)=32 AND ascii IN (0,1)
+            ORDER BY touched DESC LIMIT ?")
+            .bind(scope.as_slice()).bind(MAX_SCOPE_ROWS as i64)
+            .fetch(&mut db);
+        while let Some(row) = rows.try_next().await? {
+            let path: Vec<u8> = row.try_get("path_key")?;
+            let stamp: Vec<u8> = row.try_get("stamp")?;
+            let ascii: i64 = row.try_get("ascii")?;
+            let grams: Vec<u8> = row.try_get("grams")?;
+            let stored_checksum: Vec<u8> = row.try_get("checksum")?;
+            let (Ok(key), Ok(stamp), Ok(bits)) = (
+                Key::try_from(path), Key::try_from(stamp),
+                <[u8; GRAM_BYTES]>::try_from(grams),
+            ) else { continue };
+            if !matches!(ascii, 0 | 1) { continue; }
+            let entry = Entry { stamp, signature: Signature {
+                ascii: ascii == 1, bits: Arc::new(bits),
+            }};
+            if checksum(scope, &key, &entry).as_slice() == stored_checksum.as_slice() {
+                entries.insert(key, entry);
+            }
         }
     }
+    db.close().await?;
     Ok(entries)
 }
 
@@ -456,6 +530,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn query_filter_capability_and_shared_signature_storage() {
+        assert!(!QueryFilter::new("abc", true).can_exclude());
+        assert!(!QueryFilter::new("猫猫", false).can_exclude());
+        assert!(QueryFilter::new("猫猫", true).can_exclude());
+        assert!(QueryFilter::new("abcd", false).can_exclude());
+        let signature = Signature::build("alpha beta gamma").unwrap();
+        let copy = signature.clone();
+        assert!(Arc::ptr_eq(&signature.bits, &copy.bits));
+        assert_eq!(Arc::strong_count(&signature.bits), 2);
+        assert!(QueryFilter::new("very-unlikely-marker", false).excludes(&copy));
+    }
+
+    #[test]
     fn byte_gram_filter_never_rejects_supported_literal_matches() {
         for text in ["alpha BETA needle\n", "中文abc😀\r\n", "xyz", "Kelvin K ſ"] {
             let signature = Signature::build(text).unwrap();
@@ -476,6 +563,45 @@ mod tests {
         assert!(!QueryFilter::new("zzz", false).excludes(&signature));
         let unicode = Signature::build("Kelvin K ſ").unwrap();
         assert!(!QueryFilter::new("KELVIN", false).excludes(&unicode));
+    }
+
+    #[test]
+    fn atomic_edit_notifications_keep_unrelated_signatures_warm() {
+        use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let hints = subscribe(root.path());
+        let unrelated = subscribe(other.path());
+        let staging = root.path().join(".alera-mobile-edit-01234567-89ab-cdef-0123-456789abcdef.tmp");
+        let target = root.path().join("src/a.rs");
+        assert!(is_edit_staging_path(&staging));
+        assert!(!is_edit_staging_path(Path::new(".alera-mobile-edit-not-a-uuid.tmp")));
+        for event in [
+            Event::new(EventKind::Create(CreateKind::Any)).add_path(staging.clone()),
+            Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::From))).add_path(staging.clone()),
+            Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To))).add_path(target.clone()),
+            Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+                .add_path(staging.clone()).add_path(target.clone()),
+            Event::new(EventKind::Remove(RemoveKind::Any)).add_path(target.clone()),
+            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(target.clone()),
+            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(root.path().join(".git/index")),
+        ] {
+            note_change(root.path(), Some(&event));
+        }
+        note_written_path(root.path(), "src/b.rs");
+        let dirty = hints.lock().unwrap();
+        assert!(!dirty.all);
+        assert_eq!(dirty.paths, HashSet::from([digest(b"src/a.rs"), digest(b"src/b.rs")]));
+        drop(dirty);
+        assert!(!unrelated.lock().unwrap().all);
+        assert!(unrelated.lock().unwrap().paths.is_empty());
+
+        // Explicit directory events and loss of watcher consistency still
+        // take the conservative whole-workspace path.
+        note_change(root.path(), Some(&Event::new(EventKind::Remove(RemoveKind::Folder))
+            .add_path(root.path().join("src"))));
+        assert!(hints.lock().unwrap().all);
+        assert!(hints.lock().unwrap().paths.is_empty());
     }
 
     #[test]

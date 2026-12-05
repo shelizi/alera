@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 String sha(String text) => crypto.sha256.convert(utf8.encode(text)).toString();
 
-MobileWorkspaceTextSaveResult ack(MobileWorkspaceReplaceFilePlan file) =>
+MobileWorkspaceTextSaveResult ack(MobileReplaceWriteRequest file) =>
     MobileWorkspaceTextSaveResult(
       relativePath: file.relativePath,
       sha256: sha(file.newText),
@@ -58,6 +58,179 @@ MobileWorkspaceContentHit hit(
 );
 
 void main() {
+  test(
+    'undo restores exact raw bytes for confirmed writes and skips newer edits',
+    () async {
+      const text = '😀猫12 needle\r\n';
+      final a = planMobileWorkspaceReplacement(snapshot('a', text, bom: true), [
+        hit('a', text, 1, 7, matched: 'needle'),
+      ], '');
+      final b = planMobileWorkspaceReplacement(snapshot('b', 'needle'), [
+        hit('b', 'needle', 1, 1),
+      ], 'changed');
+      final c = planMobileWorkspaceReplacement(snapshot('c', 'needle'), [
+        hit('c', 'needle', 1, 1),
+      ], 'changed');
+      final d = planMobileWorkspaceReplacement(snapshot('d', 'needle'), [
+        hit('d', 'needle', 1, 1),
+      ], 'changed');
+      expect(originalMobileWorkspaceReplacementText(a), '\ufeff$text');
+      final disk = {
+        'a': a.newText,
+        'b': 'agent edit',
+        'c': c.newText,
+        'd': d.newText,
+      };
+      final writes = <String>[];
+      final outcomes = await undoMobileWorkspaceReplacement(
+        applied: [
+          MobileReplaceWriteOutcome(a, MobileReplaceWriteStatus.saved),
+          MobileReplaceWriteOutcome(b, MobileReplaceWriteStatus.saved),
+          MobileReplaceWriteOutcome(c, MobileReplaceWriteStatus.unconfirmed),
+          MobileReplaceWriteOutcome(d, MobileReplaceWriteStatus.notAttempted),
+        ],
+        shouldContinue: () => true,
+        write: (request) async {
+          writes.add(request.relativePath);
+          if (sha(disk[request.relativePath]!) != request.expectedSha256) {
+            throw const MobileRuntimeConflictException(
+              code: 'mobile_workspace_file_changed',
+              message: 'changed',
+            );
+          }
+          disk[request.relativePath] = request.newText;
+          return ack(request);
+        },
+      );
+      expect(writes, ['b', 'a']);
+      expect(outcomes.map((o) => o.status), [
+        MobileReplaceWriteStatus.conflict,
+        MobileReplaceWriteStatus.saved,
+      ]);
+      expect(disk, {
+        'a': '\ufeff$text',
+        'b': 'agent edit',
+        'c': c.newText,
+        'd': d.newText,
+      });
+    },
+  );
+
+  test(
+    'undo stops dispatch after cancellation or uncertain acknowledgement',
+    () async {
+      const text = 'needle';
+      final applied = [
+        for (final path in ['a', 'b'])
+          MobileReplaceWriteOutcome(
+            planMobileWorkspaceReplacement(snapshot(path, text), [
+              hit(path, text, 1, 1),
+            ], 'longer'),
+            MobileReplaceWriteStatus.saved,
+          ),
+      ];
+      var current = true;
+      final writes = <String>[];
+      final cancelled = await undoMobileWorkspaceReplacement(
+        applied: applied,
+        shouldContinue: () => current,
+        write: (request) async {
+          writes.add(request.relativePath);
+          expect(request.expectedSha256, sha('longer'));
+          expect(request.newText, text);
+          current = false;
+          return ack(request);
+        },
+      );
+      expect(writes, ['b']);
+      expect(cancelled.map((o) => o.status), [
+        MobileReplaceWriteStatus.saved,
+        MobileReplaceWriteStatus.notAttempted,
+      ]);
+      writes.clear();
+      final unknown = await undoMobileWorkspaceReplacement(
+        applied: applied,
+        shouldContinue: () => true,
+        write: (request) async {
+          writes.add(request.relativePath);
+          throw TimeoutException('response lost');
+        },
+      );
+      expect(writes, ['b']);
+      expect(unknown.map((o) => o.status), [
+        MobileReplaceWriteStatus.unconfirmed,
+        MobileReplaceWriteStatus.notAttempted,
+      ]);
+    },
+  );
+
+  test('undo reconstructs varied-length replacements including adjacent deletes and BOM-like literal', () {
+    const text = 'needle needle needle\r\n';
+    final plan = planMobileWorkspaceReplacement(
+      snapshot('a', text, bom: true),
+      [hit('a', text, 1, 1), hit('a', text, 1, 8), hit('a', text, 1, 15)],
+      '',
+    );
+    expect(originalMobileWorkspaceReplacementText(plan), '\ufeff$text');
+    final startsBom = planMobileWorkspaceReplacement(snapshot('b', 'needle'), [
+      hit('b', 'needle', 1, 1),
+    ], '\ufeffx');
+    expect(startsBom.hadBom, isFalse);
+    expect(originalMobileWorkspaceReplacementText(startsBom), 'needle');
+  });
+
+  testWidgets('confirmed batch undo restores saved file exactly once', (
+    tester,
+  ) async {
+    const text = 'needle';
+    final disk = {'a': text, 'b': text};
+    final writes = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceReplacePreviewScreen(
+          hits: [hit('a', text, 1, 1), hit('b', text, 1, 1)],
+          partialSearch: false,
+          read: (path) async => snapshot(path, disk[path]!),
+          write: (request) async {
+            expect(request.expectedSha256, sha(disk[request.relativePath]!));
+            disk[request.relativePath] = request.newText;
+            writes.add(request.relativePath);
+            return ack(request);
+          },
+        ),
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('workspace-replace-literal')),
+      'x',
+    );
+    await tester.tap(find.text('Select all loaded'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Preview selected replacements'));
+    await tester.tap(find.text('Preview selected replacements'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply verified replacements'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(writes, ['a', 'b']);
+    expect(disk, {'a': 'x', 'b': 'x'});
+    await tester.tap(find.text('Undo saved files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(writes, ['a', 'b']);
+    await tester.tap(find.text('Undo saved files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(writes, ['a', 'b', 'b', 'a']);
+    expect(disk, {'a': text, 'b': text});
+    expect(find.textContaining('2 restored'), findsOneWidget);
+    expect(find.text('Undo saved files'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('regex preview expands captures and can switch to literal mode', (
     tester,
   ) async {

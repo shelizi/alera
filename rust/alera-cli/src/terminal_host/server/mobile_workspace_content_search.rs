@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::terminal_host::host_error::{HostError, HostResult};
+use super::mobile_workspace_content_index::is_edit_staging_path;
 
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_SCAN_BYTES: u64 = 64 * 1024 * 1024;
@@ -46,7 +47,7 @@ pub(super) fn search(root: &WorkspaceFileRoot, query: &str, case_sensitive: bool
             if entry.depth() == 0 {
                 return true;
             }
-            if is_protected_workspace_path(path) || worktrees.contains(path) {
+            if is_protected_workspace_path(path) || is_edit_staging_path(path) || worktrees.contains(path) {
                 return false;
             }
             !entry.file_type().is_some_and(|kind| {

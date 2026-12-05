@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::agent_session_history_scan::HistoryFileStamp;
-use super::mobile_workspace_content_index::{ContentIndex, QueryFilter};
+use super::mobile_workspace_content_index::{ContentIndex, QueryFilter, is_edit_staging_path};
 use super::mobile_workspace_content_options::{PathFilters, SearchOptions};
 
 const MAX_FILE_BYTES: u64 = 512 * 1024;
@@ -33,7 +33,10 @@ const MAX_CAPTURE_GROUPS: usize = 65;
 const MAX_RESULT_BYTES: usize = 8 * 1024 * 1024;
 const PAGE_MATCHES: usize = 64;
 const PAGE_RESULT_BYTES: usize = 128 * 1024;
-const PAGE_ENTRIES: usize = 256;
+// Keep cold reads bounded as before, but let warm metadata-only scans
+// advance through more paths per request instead of sending empty pages.
+const PAGE_ENTRIES: usize = 1024;
+const PAGE_READ_FILES: usize = 256;
 const PAGE_BYTES: u64 = 8 * 1024 * 1024;
 const PAGE_TIME: Duration = Duration::from_millis(300);
 const IDLE_TTL: Duration = Duration::from_secs(180);
@@ -231,7 +234,7 @@ impl Scan {
             .filter_entry(move |entry| {
                 let path = entry.path();
                 if entry.depth() == 0 { return true; }
-                if is_protected_workspace_path(path) || worktrees.contains(path) {
+                if is_protected_workspace_path(path) || is_edit_staging_path(path) || worktrees.contains(path) {
                     return false;
                 }
                 !entry.file_type().is_some_and(|kind| {
@@ -255,7 +258,7 @@ impl Scan {
     fn enable_index(&mut self, runtime_dir: &Path, workspace_id: &str) {
         // The byte-gram negative filter is valid only for literal patterns.
         // Regex may match text containing none of its pattern's source bytes.
-        if !self.regex_mode {
+        if !self.regex_mode && self.filter.can_exclude() {
             self.index = ContentIndex::open(runtime_dir, workspace_id, self.root.canonical_path());
         }
     }
@@ -268,9 +271,14 @@ impl Scan {
     }
 
     fn page(&mut self, cancelled: &AtomicBool) -> HostResult<Value> {
+        self.page_with_limits(cancelled, PAGE_ENTRIES, PAGE_TIME)
+    }
+
+    fn page_with_limits(&mut self, cancelled: &AtomicBool, entry_limit: usize, time_limit: Duration) -> HostResult<Value> {
         let start = Instant::now();
         let initial_entries = self.visited;
-        let initial_bytes = self.bytes;
+        let initial_read_bytes = self.read_bytes;
+        let mut read_files = 0;
         let mut items = Vec::new();
         let mut page_bytes = 0;
         let mut progressed = false;
@@ -279,9 +287,10 @@ impl Scan {
                 return Err(HostError::state("Workspace search cancelled"));
             }
             if progressed && (items.len() >= PAGE_MATCHES
-                || self.visited - initial_entries >= PAGE_ENTRIES
-                || self.bytes - initial_bytes >= PAGE_BYTES
-                || start.elapsed() >= PAGE_TIME)
+                || self.visited - initial_entries >= entry_limit
+                || read_files >= PAGE_READ_FILES
+                || self.read_bytes - initial_read_bytes >= PAGE_BYTES
+                || start.elapsed() >= time_limit)
             {
                 break;
             }
@@ -375,6 +384,7 @@ impl Scan {
                     continue;
                 }
             }
+            read_files += 1;
             self.read_bytes += size;
             let Ok(Some(mut text)) = reader.read_text() else { self.skipped += 1; continue; };
             if text.len() as u64 != size {
@@ -635,6 +645,75 @@ mod tests {
     }
 
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn content_cursor_warm_pages_reduce_round_trips_and_preserve_cold_budget() {
+        let workspace = tempfile::tempdir().unwrap();
+        let runtime = tempfile::tempdir().unwrap();
+        let root_path = workspace.path().to_owned();
+        let runtime_path = runtime.path().to_owned();
+        let filler = "ordinary alphabet and punctuation\n".repeat(4);
+        const FILES: usize = 1200;
+        for n in 0..FILES {
+            fs::write(root_path.join(format!("file-{n:04}.txt")), &filler).unwrap();
+        }
+        tokio::task::spawn_blocking(move || {
+            let build_scan = |indexed: bool, query: &str, case_sensitive: bool| {
+                let root = open_workspace_file_root(root_path.to_str().unwrap()).unwrap();
+                let mut scan = Scan::new(root, query, case_sensitive, &SearchOptions::default()).unwrap();
+                if indexed {
+                    scan.enable_index(&runtime_path, "large-workspace");
+                }
+                scan
+            };
+            let collect_pages = |mut scan: Scan, entry_limit: usize, time_limit: Duration| {
+                let cancelled = AtomicBool::new(false);
+                let mut pages = 0;
+                loop {
+                    let before_visited = scan.visited;
+                    let before_scanned = scan.scanned;
+                    let before_skipped = scan.index_skipped;
+                    let page = scan.page_with_limits(&cancelled, entry_limit, time_limit).unwrap();
+                    pages += 1;
+                    assert!(page["items"].as_array().unwrap().is_empty());
+                    assert!(scan.visited - before_visited <= entry_limit);
+                    assert!((scan.scanned - before_scanned) - (scan.index_skipped - before_skipped) <= PAGE_READ_FILES);
+                    if page["done"] == true {
+                        assert_eq!(page["limited"], false);
+                        assert_eq!(page["scannedFiles"], FILES);
+                        return (pages, page);
+                    }
+                    assert!(pages < 100);
+                }
+            };
+            // Isolate page-size effects from wall-clock scheduling; both
+            // compared scans use the same extended time budget and corpus.
+            let stable_time = Duration::from_secs(30);
+            let (cold_pages, cold) = collect_pages(build_scan(true, "UNIQUE_MARKER", true), PAGE_ENTRIES, stable_time);
+            assert_eq!(cold["readBytes"], (FILES * filler.len()) as u64);
+            assert_eq!(cold_pages, 5);
+            let (legacy_pages, legacy) = collect_pages(build_scan(true, "UNIQUE_MARKER", true), 256, stable_time);
+            let (warm_pages, warm) = collect_pages(build_scan(true, "UNIQUE_MARKER", true), PAGE_ENTRIES, stable_time);
+            assert_eq!(warm, legacy);
+            assert_eq!(warm["readBytes"], 0);
+            assert_eq!(warm["indexSkippedFiles"], FILES);
+            assert_eq!(legacy_pages, 5);
+            assert_eq!(warm_pages, 2);
+            // Exercise the actual production slice without making elapsed
+            // time a flaky assertion on a busy CI machine.
+            let (actual_pages, actual) = collect_pages(build_scan(true, "UNIQUE_MARKER", true), PAGE_ENTRIES, PAGE_TIME);
+            assert_eq!(actual, warm);
+            println!("large content search: files={FILES}, cold pages={cold_pages}, old warm pages={legacy_pages}, new warm pages={warm_pages}, production time slice pages={actual_pages}, warm bytes={}", warm["readBytes"]);
+            for (query, case_sensitive) in [("xyz", true), ("猫猫", false), ("Kelvin", false)] {
+                let mut scan = build_scan(true, query, case_sensitive);
+                assert!(scan.index.is_none(), "unusable query must not load the index");
+                let (rows, stats) = collect(&mut scan);
+                assert!(rows.is_empty());
+                assert_eq!(stats["indexSkippedFiles"], 0);
+            }
+            assert!(build_scan(true, "猫猫", true).index.is_some());
+        }).await.unwrap();
+    }
+
     /// Compare every emitted hit against the original full scan, not just
     /// counts. Reopen SQLite between queries to exercise actual persistence.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -657,7 +736,7 @@ mod tests {
                 let mut scan = Scan::new(root, query, case, &SearchOptions::default()).unwrap();
                 if let Some(runtime) = runtime {
                     scan.enable_index(runtime, "test-workspace");
-                    assert!(scan.index.is_some(), "index must be enabled");
+                    assert_eq!(scan.index.is_some(), scan.filter.can_exclude());
                 }
                 let mut items = Vec::new();
                 let cancelled = AtomicBool::new(false);
@@ -711,6 +790,106 @@ mod tests {
             drop(root);
         }).await;
         report.unwrap();
+    }
+
+    /// A real guarded write/undo changes file identity. Simulate the
+    /// notifications produced by atomic rename on both watcher backends
+    /// while an earlier cursor holds a warm persistent index.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn content_cursor_incremental_batch_apply_and_undo_preserves_warm_index() {
+        use alera_core::workspace_files::write_workspace_text_from_root;
+        use notify::{Event, EventKind};
+        use notify::event::{CreateKind, ModifyKind, RenameMode, RemoveKind};
+        use super::super::mobile_workspace_content_index::{note_change, note_written_path};
+
+        let workspace = tempfile::tempdir().unwrap();
+        let runtime = tempfile::tempdir().unwrap();
+        let root_path = workspace.path().to_owned();
+        let runtime_path = runtime.path().to_owned();
+        tokio::task::spawn_blocking(move || {
+            let root = open_workspace_file_root(root_path.to_str().unwrap()).unwrap();
+            let root_path = root.canonical_path().to_owned();
+            let filler = "ordinary alphabet and punctuation\n".repeat(128);
+            let new_text = filler.replacen("ordinary", "UNIQUE_MARKER", 1);
+            for n in 0..96 {
+                fs::write(root_path.join(format!("file-{n:03}.txt")), &filler).unwrap();
+            }
+            // Simulate a staging file still present while another client scans.
+            let staging = root_path.join(".alera-mobile-edit-01234567-89ab-cdef-0123-456789abcdef.tmp");
+            fs::write(&staging, "UNIQUE_MARKER").unwrap();
+            let scan = |indexed: bool| {
+                let mut scan = Scan::new(
+                    open_workspace_file_root(root_path.to_str().unwrap()).unwrap(),
+                    "UNIQUE_MARKER", true, &SearchOptions::default(),
+                ).unwrap();
+                if indexed {
+                    scan.enable_index(&runtime_path, "incremental-write");
+                    assert!(scan.index.is_some());
+                }
+                let (mut rows, stats) = collect(&mut scan);
+                rows.sort_by_key(Value::to_string);
+                assert_eq!(stats["limited"], false);
+                (rows, stats, scan)
+            };
+            let (cold_rows, cold, _) = scan(true);
+            assert!(cold_rows.is_empty(), "staging content must never match");
+            let (_, warm, mut old_cursor) = scan(true);
+            assert_eq!(warm["indexSkippedFiles"], 96);
+            assert_eq!(warm["readBytes"], 0);
+
+            let original_hash = hex::encode(Sha256::digest(filler.as_bytes()));
+            let replacement_hash = hex::encode(Sha256::digest(new_text.as_bytes()));
+            let paths = ["file-000.txt", "file-001.txt", "file-002.txt"];
+            let notify_write = |relative: &str| {
+                let target = root_path.join(relative);
+                for event in [
+                    Event::new(EventKind::Create(CreateKind::Any)).add_path(staging.clone()),
+                    Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::From))).add_path(staging.clone()),
+                    Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::To))).add_path(target.clone()),
+                    Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+                        .add_path(staging.clone()).add_path(target.clone()),
+                    Event::new(EventKind::Remove(RemoveKind::Any)).add_path(target),
+                ] {
+                    note_change(&root_path, Some(&event));
+                }
+                note_written_path(&root_path, relative);
+            };
+            for relative in paths {
+                let result = write_workspace_text_from_root(&root, relative, &original_hash, &new_text).unwrap();
+                assert_eq!(result.sha256, replacement_hash);
+                notify_write(relative);
+            }
+            // A paused/older cursor may flush its invalidation hints after the
+            // batch. It must not discard the other 93 persistent signatures.
+            old_cursor.index.as_mut().unwrap().flush();
+            let (baseline, _, _) = scan(false);
+            let (applied, apply_stats, mut applied_cursor) = scan(true);
+            assert_eq!(applied, baseline);
+            assert_eq!(applied.len(), paths.len());
+            assert_eq!(apply_stats["indexSkippedFiles"], 93);
+            assert_eq!(apply_stats["readBytes"], new_text.len() as u64 * 3);
+
+            for relative in paths {
+                write_workspace_text_from_root(&root, relative, &replacement_hash, &filler).unwrap();
+                notify_write(relative);
+            }
+            applied_cursor.index.as_mut().unwrap().flush();
+            let (baseline, _, _) = scan(false);
+            let (restored, undo_stats, _) = scan(true);
+            assert_eq!(restored, baseline);
+            assert!(restored.is_empty());
+            assert_eq!(undo_stats["indexSkippedFiles"], 93);
+            assert_eq!(undo_stats["readBytes"], filler.len() as u64 * 3);
+            println!("incremental apply/undo: cold={} B, apply={} B, undo={} B, unchanged cached={}/96",
+                cold["readBytes"], apply_stats["readBytes"], undo_stats["readBytes"], undo_stats["indexSkippedFiles"]);
+            let (_, rewarmed, _) = scan(true);
+            assert_eq!(rewarmed["readBytes"], 0);
+            assert_eq!(rewarmed["indexSkippedFiles"], 96);
+
+            // Legacy and paged searches must both exclude the staging path.
+            let legacy = super::super::mobile_workspace_content_search::search(&root, "UNIQUE_MARKER", true).unwrap();
+            assert!(legacy["items"].as_array().unwrap().is_empty());
+        }).await.unwrap();
     }
 
     #[test]

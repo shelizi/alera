@@ -601,6 +601,7 @@ async fn write_mobile_workspace_text(
                     workspace_file_error(error)
                 }
             })?;
+        mobile_workspace_content_index::note_written_path(root.canonical_path(), &path);
         Ok(json!({
             "relativePath": path,
             "sha256": written.sha256,
