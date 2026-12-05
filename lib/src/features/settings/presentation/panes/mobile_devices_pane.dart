@@ -153,7 +153,9 @@ class _MobileDevicesSettingsPaneState
 
   Widget _pairingGroup(MobileAccessStatus status) {
     final overlayMode = switch (displayedEndpointMode(status.settings)) {
-      MobileEndpointMode.tailscale || MobileEndpointMode.netbird => true,
+      MobileEndpointMode.tailscale ||
+      MobileEndpointMode.netbird ||
+      MobileEndpointMode.lan => true,
       _ => false,
     };
     return AleraSettingsGroup(
@@ -329,7 +331,13 @@ class _MobileDevicesSettingsPaneState
   }
 
   Future<void> _generateOffer(MobileAccessStatus status) async {
-    final endpoint = _endpointController.text.trim();
+    final mode = displayedEndpointMode(status.settings);
+    final endpoint =
+        mode == MobileEndpointMode.lan ||
+            mode == MobileEndpointMode.tailscale ||
+            mode == MobileEndpointMode.netbird
+        ? ''
+        : _endpointController.text.trim();
     if (endpoint.isNotEmpty) {
       final validationError = validateMobilePairingEndpoint(
         endpoint: endpoint,

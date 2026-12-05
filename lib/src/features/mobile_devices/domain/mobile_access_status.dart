@@ -5,6 +5,7 @@ enum MobileEndpointMode {
   loopback,
   tailscale,
   netbird,
+  lan,
   manual;
 
   /// Defaults to loopback for unknown values so the desktop keeps working
@@ -13,6 +14,7 @@ enum MobileEndpointMode {
     return switch (value) {
       'tailscale' => MobileEndpointMode.tailscale,
       'netbird' => MobileEndpointMode.netbird,
+      'lan' => MobileEndpointMode.lan,
       'manual' => MobileEndpointMode.manual,
       _ => MobileEndpointMode.loopback,
     };
@@ -131,6 +133,7 @@ class const MobileAccessStatus({
   final bool? runtimeHostActive,
   final MobileTailscaleStatus? tailscale,
   final MobileNetbirdStatus? netbird,
+  final List<String> lanAddresses = const <String>[],
 }) {
   factory fromJson(Map<String, Object?> json) {
     final settings = json['settings'];
@@ -168,6 +171,9 @@ class const MobileAccessStatus({
       tailscale: tailscale is Map
           ? MobileTailscaleStatus.fromJson(Map<String, Object?>.from(tailscale))
           : null,
+      lanAddresses: (json['lanAddresses'] as List? ?? const <Object?>[])
+          .whereType<String>()
+          .toList(growable: false),
       netbird: netbird is Map
           ? MobileNetbirdStatus.fromJson(Map<String, Object?>.from(netbird))
           : null,

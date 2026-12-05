@@ -88,10 +88,11 @@ class const MobileGatewayGroup({
               'Devices on your Tailnet reach the gateway over Tailscale.',
             MobileEndpointMode.netbird =>
               'Devices on your NetBird network reach the gateway over NetBird.',
+            MobileEndpointMode.lan => 'Direct encrypted connection over your local Wi-Fi, Ethernet or private VPN.',
             MobileEndpointMode.manual =>
               'Configure the bind host and endpoint yourself.',
           },
-          controlWidth: 320,
+          controlWidth: 400,
           child: Align(
             alignment: Alignment.centerRight,
             child: AleraSegmentedButton<MobileEndpointMode>(
@@ -109,6 +110,12 @@ class const MobileGatewayGroup({
                   ButtonSegment<MobileEndpointMode>(
                     value: .netbird,
                     label: Text('NetBird'),
+                  ),
+                if (status.lanAddresses.isNotEmpty ||
+                    mode == MobileEndpointMode.lan)
+                  const ButtonSegment<MobileEndpointMode>(
+                    value: .lan,
+                    label: Text('LAN'),
                   ),
                 ButtonSegment<MobileEndpointMode>(
                   value: .manual,
@@ -140,6 +147,42 @@ class const MobileGatewayGroup({
               description:
                   'If the phone cannot connect, allow Alera through Windows '
                   'Firewall for incoming connections on the gateway port.',
+              child: SizedBox.shrink(),
+            ),
+        ],
+        if (mode == MobileEndpointMode.lan) ...<Widget>[
+          AleraSettingRow(
+            title: 'LAN Address',
+            description:
+                'Select the local IPv4 address that your phone can reach.',
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: status.lanAddresses.contains(bindHostController.text)
+                  ? bindHostController.text
+                  : null,
+              hint: Text(bindHostController.text),
+              items: [
+                for (final address in status.lanAddresses)
+                  DropdownMenuItem(value: address, child: Text(address)),
+              ],
+              onChanged: applying
+                  ? null
+                  : (address) {
+                      if (address == null) return;
+                      bindHostController.text = address;
+                      onBindHostChanged(address);
+                    },
+            ),
+          ),
+          const AleraSettingRow(
+            title: 'TLS Security',
+            description: 'The host generates a private TLS identity. The pairing QR includes its certificate fingerprint.',
+            child: SizedBox.shrink(),
+          ),
+          if (defaultTargetPlatform == TargetPlatform.windows)
+            const AleraSettingRow(
+              title: 'Windows Firewall',
+              description: 'If needed, allow Alera on the selected gateway port for the trusted private subnet only.',
               child: SizedBox.shrink(),
             ),
         ],

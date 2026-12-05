@@ -13,6 +13,7 @@ class const PairedHostProfile({
   required final DateTime pairedAt,
   final String? serverPublicKeyB64,
   final String? endpointNetwork,
+  final String? serverCertificateSha256,
   this.alias,
   final bool isRemote = false,
   final String? accountId,
@@ -33,6 +34,7 @@ class const PairedHostProfile({
         pairedAt: pairedAt,
         serverPublicKeyB64: serverPublicKeyB64,
         endpointNetwork: endpointNetwork,
+        serverCertificateSha256: serverCertificateSha256,
         alias: alias,
         isRemote: isRemote,
         accountId: accountId,
@@ -52,6 +54,7 @@ class const PairedHostProfile({
       pairedAt: pairedAt,
       serverPublicKeyB64: serverPublicKeyB64,
       endpointNetwork: endpointNetwork,
+      serverCertificateSha256: serverCertificateSha256,
       alias: alias,
       isRemote: isRemote,
       accountId: accountId,
@@ -70,6 +73,7 @@ class const PairedHostProfile({
       pairedAt: pairedAt,
       serverPublicKeyB64: serverPublicKeyB64,
       endpointNetwork: endpointNetwork,
+      serverCertificateSha256: serverCertificateSha256,
       alias: alias,
       isRemote: isRemote,
       accountId: cloudAccountId,
@@ -112,6 +116,7 @@ class const PairedHostProfile({
       deviceId: credentials.deviceId,
       serverPublicKeyB64: offer.serverPublicKeyB64,
       endpointNetwork: offer.endpointNetwork,
+      serverCertificateSha256: offer.serverCertificateSha256,
       pairedAt: DateTime.now().toUtc(),
     );
   }
@@ -120,8 +125,15 @@ class const PairedHostProfile({
     final isRemote = json['isRemote'] == true;
     final endpoint = json.requiredString('endpoint');
     final endpointNetwork = json.optionalString('endpointNetwork');
+    final serverCertificateSha256 = json.optionalString(
+      'serverCertificateSha256',
+    );
     if (!isRemote) {
-      validatePairingEndpoint(endpoint, endpointNetwork: endpointNetwork);
+      validatePairingEndpoint(
+        endpoint,
+        endpointNetwork: endpointNetwork,
+        serverCertificateSha256: serverCertificateSha256,
+      );
     }
     return PairedHostProfile(
       id: json.requiredString('id'),
@@ -131,6 +143,7 @@ class const PairedHostProfile({
       deviceId: json.requiredString('deviceId'),
       serverPublicKeyB64: json.optionalString('serverPublicKeyB64'),
       endpointNetwork: endpointNetwork,
+      serverCertificateSha256: serverCertificateSha256,
       pairedAt: DateTime.parse(json.requiredString('pairedAt')),
       alias: json.optionalString('alias'),
       isRemote: isRemote,
@@ -147,6 +160,7 @@ class const PairedHostProfile({
       'deviceId': deviceId,
       'serverPublicKeyB64': serverPublicKeyB64,
       'endpointNetwork': ?endpointNetwork,
+      'serverCertificateSha256': ?serverCertificateSha256,
       'pairedAt': pairedAt.toUtc().toIso8601String(),
       'alias': ?alias,
       'isRemote': isRemote,

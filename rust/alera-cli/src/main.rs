@@ -971,10 +971,7 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
                 "closeSessions": args.close_sessions,
             });
             let value: Value = match runtime_host_required(&runtime).await {
-                Ok(mut client) => match client
-                    .request_value(request_type, &payload)
-                    .await
-                {
+                Ok(mut client) => match client.request_value(request_type, &payload).await {
                     Ok(value) => value,
                     Err(error) => return print_error(error),
                 },
@@ -1514,7 +1511,9 @@ async fn run_mobile_command(command: MobileCommand) -> i32 {
                 remote_access_enabled: None,
                 bind_host: args.bind_host,
                 port: args.port,
-                endpoint_mode: if args.netbird {
+                endpoint_mode: if args.lan {
+                    Some(MobileEndpointMode::Lan)
+                } else if args.netbird {
                     Some(MobileEndpointMode::Netbird)
                 } else {
                     args.tailscale.then_some(MobileEndpointMode::Tailscale)

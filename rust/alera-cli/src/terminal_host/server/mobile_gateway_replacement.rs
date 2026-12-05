@@ -1,7 +1,8 @@
 use tokio::net::TcpListener;
 
-use alera_core::runtime::MobileAccessSettings;
+use alera_core::runtime::{MobileAccessSettings, MobileEndpointMode};
 use serde_json::json;
+use tokio_rustls::TlsAcceptor;
 
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::mobile_gateway::spawn_mobile_gateway_accept_loop;
@@ -16,6 +17,7 @@ pub(super) enum MobileGatewayReplacement {
     Bound {
         listener: TcpListener,
         bind_address: String,
+        tls: Option<TlsAcceptor>,
     },
 }
 
@@ -79,6 +81,8 @@ impl ServerActor {
             && next.enabled
             && current.bind_host == next.bind_host
             && current.port == next.port
+            && (current.endpoint_mode == MobileEndpointMode::Lan)
+                == (next.endpoint_mode == MobileEndpointMode::Lan)
     }
 
     fn should_release_mobile_gateway_before_bind(
@@ -90,7 +94,9 @@ impl ServerActor {
             && current.enabled
             && next.enabled
             && current.port == next.port
-            && current.bind_host != next.bind_host
+            && (current.bind_host != next.bind_host
+                || (current.endpoint_mode == MobileEndpointMode::Lan)
+                    != (next.endpoint_mode == MobileEndpointMode::Lan))
     }
 
     pub(super) async fn prepare_mobile_gateway_replacement(
@@ -106,6 +112,23 @@ impl ServerActor {
                 settings.port
             ))
         })?;
+        let tls = if settings.endpoint_mode == MobileEndpointMode::Lan {
+            crate::mobile_access::lan_tls::resolve_address(Some(&settings.bind_host))
+                .map_err(|error| HostError::state(error.to_string()))?;
+            let runtime_id = crate::mobile_access::runtime_id(&self.runtime_store)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?;
+            let identity = crate::mobile_access::lan_tls::load_identity(runtime_id, true)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?;
+            Some(
+                identity
+                    .acceptor()
+                    .map_err(|error| HostError::state(error.to_string()))?,
+            )
+        } else {
+            None
+        };
         let bind_address = display_socket_address(&settings.bind_host, port);
         let listener = TcpListener::bind((settings.bind_host.as_str(), port))
             .await
@@ -121,6 +144,7 @@ impl ServerActor {
         Ok(MobileGatewayReplacement::Bound {
             listener,
             bind_address: local_address,
+            tls,
         })
     }
 
@@ -138,6 +162,7 @@ impl ServerActor {
             MobileGatewayReplacement::Bound {
                 listener,
                 bind_address,
+                tls,
             } => {
                 self.stop_mobile_gateway().await;
                 self.dispose_mobile_clients().await;
@@ -145,6 +170,7 @@ impl ServerActor {
                     listener,
                     self.inbox.clone(),
                     self.next_client_id.clone(),
+                    tls,
                 ));
                 self.cancel_shutdown_timer();
                 self.broadcast_authenticated(event(

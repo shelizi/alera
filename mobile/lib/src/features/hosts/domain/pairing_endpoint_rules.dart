@@ -1,6 +1,10 @@
 import 'dart:io';
 
-void validatePairingEndpoint(String endpoint, {String? endpointNetwork}) {
+void validatePairingEndpoint(
+  String endpoint, {
+  String? endpointNetwork,
+  String? serverCertificateSha256,
+}) {
   final uri = Uri.tryParse(endpoint.trim());
   if (uri == null ||
       uri.scheme.isEmpty ||
@@ -11,6 +15,20 @@ void validatePairingEndpoint(String endpoint, {String? endpointNetwork}) {
   if (!uri.hasPort || uri.port == 0) {
     throw const FormatException('Pairing endpoint must include a valid port');
   }
+  if (endpointNetwork == 'lan' || serverCertificateSha256 != null) {
+    if (endpointNetwork != 'lan' ||
+        uri.scheme != 'wss' ||
+        !_isPrivateLanIpv4(uri.host) ||
+        uri.userInfo.isNotEmpty ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !isValidLanCertificatePin(serverCertificateSha256)) {
+      throw const FormatException(
+        'LAN pairing requires a private IPv4 wss:// endpoint and a SHA-256 certificate pin',
+      );
+    }
+  }
   if (uri.scheme == 'ws' &&
       !_isLocalPairingHost(uri.host) &&
       !_isPrivateOverlayPairingHost(uri.host) &&
@@ -20,6 +38,20 @@ void validatePairingEndpoint(String endpoint, {String? endpointNetwork}) {
       'private overlay address',
     );
   }
+}
+
+bool isValidLanCertificatePin(String? pin) =>
+    pin != null && pin.length == 64 && RegExp(r'^[0-9a-f]+$').hasMatch(pin);
+
+bool _isPrivateLanIpv4(String host) {
+  final address = InternetAddress.tryParse(host);
+  if (address == null || address.type != InternetAddressType.IPv4) {
+    return false;
+  }
+  final bytes = address.rawAddress;
+  return bytes[0] == 10 ||
+      (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) ||
+      (bytes[0] == 192 && bytes[1] == 168);
 }
 
 bool _isDnsHostname(String host) {

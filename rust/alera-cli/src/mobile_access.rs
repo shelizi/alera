@@ -1,3 +1,4 @@
+pub(crate) mod lan_tls;
 mod pairing_endpoint_rules;
 
 use alera_core::runtime::{
@@ -66,6 +67,8 @@ pub struct MobileStatusPayload {
     pub tailscale: Option<crate::tailscale::TailscaleStatusSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub netbird: Option<crate::netbird::NetbirdStatusSummary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lan_addresses: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,6 +105,8 @@ pub struct MobilePairingOfferPayload {
     pub pairing_secret: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_certificate_sha256: Option<String>,
     pub server_public_key_b64: Option<String>,
     pub expires_at: chrono::DateTime<Utc>,
 }
@@ -150,6 +155,15 @@ pub async fn mobile_status_with_network(
             Some(crate::tailscale::detect().await)
         } else {
             None
+        },
+        lan_addresses: if include_network_status {
+            lan_tls::available_addresses()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|ip| ip.to_string())
+                .collect()
+        } else {
+            Vec::new()
         },
         netbird: if include_network_status {
             Some(crate::netbird::detect().await)
@@ -226,6 +240,14 @@ pub async fn apply_mobile_settings_update_resolved(
                     .bind_ip
                     .to_string();
         }
+        MobileEndpointMode::Lan if settings.enabled || switched_mode => {
+            let requested = if request_has_bind_host || !switched_mode {
+                Some(settings.bind_host.as_str())
+            } else {
+                None
+            };
+            settings.bind_host = lan_tls::resolve_address(requested)?.to_string();
+        }
         MobileEndpointMode::Loopback if switched_mode && !request_has_bind_host => {
             settings.bind_host = MobileAccessSettings::default().bind_host;
         }
@@ -286,6 +308,22 @@ fn prepare_mobile_pairing_offer_settings_with_network(
     generated_endpoint: Option<String>,
     endpoint_network: Option<String>,
 ) -> Result<(MobileAccessSettings, String)> {
+    if settings.endpoint_mode == MobileEndpointMode::Lan {
+        settings.bind_host = lan_tls::resolve_address(Some(&settings.bind_host))?.to_string();
+        let endpoint = format!("wss://{}:{}", settings.bind_host, settings.port);
+        if let Some(explicit) = request
+            .endpoint
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            if explicit != endpoint {
+                bail!("LAN pairing endpoint must match the encrypted gateway: {endpoint}");
+            }
+        }
+        settings.enabled = true;
+        return Ok((settings, endpoint));
+    }
     let explicit_endpoint = request
         .endpoint
         .as_deref()
@@ -331,6 +369,16 @@ pub async fn create_mobile_pairing_offer_for_settings(
     request: &MobilePairingCreateRequest,
     endpoint: String,
 ) -> Result<MobilePairingOfferPayload> {
+    let server_certificate_sha256 = if settings.endpoint_mode == MobileEndpointMode::Lan {
+        let expected = format!("wss://{}:{}", settings.bind_host, settings.port);
+        if !settings.enabled || endpoint != expected {
+            bail!("LAN pairing requires the active encrypted LAN endpoint");
+        }
+        let identity = lan_tls::load_identity(runtime_id(store).await?, false).await?;
+        Some(identity.fingerprint()?)
+    } else {
+        None
+    };
     let expires_minutes = request.expires_minutes.unwrap_or(10).clamp(1, 60);
     let now = Utc::now();
     let pairing_secret = new_secret();
@@ -350,7 +398,9 @@ pub async fn create_mobile_pairing_offer_for_settings(
         claimed_device_id: None,
     };
     let offer = store.upsert_mobile_pairing_offer(offer).await?;
-    let endpoint_network = if request
+    let endpoint_network = if settings.endpoint_mode == MobileEndpointMode::Lan {
+        Some("lan".to_string())
+    } else if request
         .endpoint
         .as_deref()
         .map(str::trim)
@@ -371,6 +421,7 @@ pub async fn create_mobile_pairing_offer_for_settings(
         host_name: host_name(),
         pairing_secret,
         endpoint_network,
+        server_certificate_sha256,
         server_public_key_b64: offer.server_public_key_b64,
         expires_at: offer.expires_at,
     })

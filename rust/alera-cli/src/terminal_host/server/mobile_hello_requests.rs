@@ -90,6 +90,12 @@ impl ServerActor {
                     tokio::join!(crate::tailscale::detect(), crate::netbird::detect());
                 payload["tailscale"] = json!(tailscale);
                 payload["netbird"] = json!(netbird);
+                payload["lanAddresses"] =
+                    json!(crate::mobile_access::lan_tls::available_addresses()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|ip| ip.to_string())
+                        .collect::<Vec<_>>());
                 let _ = inbox.send(ServerCommand::MobileStatusFinished {
                     client_id,
                     request_id,

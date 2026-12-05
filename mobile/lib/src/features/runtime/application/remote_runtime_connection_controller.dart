@@ -117,7 +117,11 @@ class RemoteRuntimeConnectionController
     final installationId = await ref
         .read(cloudAccountRepositoryProvider)
         .getOrCreateInstallationId();
-    final client = await MobileRuntimeClient.connect(host.endpoint);
+    final client = await MobileRuntimeClient.connect(
+      host.endpoint,
+      endpointNetwork: host.endpointNetwork,
+      serverCertificateSha256: host.serverCertificateSha256,
+    );
     try {
       await client.authenticate(
         deviceId: host.deviceId,

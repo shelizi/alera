@@ -3,11 +3,28 @@ part of 'mobile_runtime_client.dart';
 Future<MobileRuntimeClient> _connectDirectTransport(
   String endpoint, {
   Duration connectTimeout = _defaultRequestTimeout,
+  String? endpointNetwork,
+  String? serverCertificateSha256,
 }) async {
+  final endpointUri = Uri.parse(endpoint);
+  final isPinnedLan =
+      endpointNetwork == 'lan' || serverCertificateSha256 != null;
+  if (isPinnedLan) {
+    validatePairingEndpoint(
+      endpoint,
+      endpointNetwork: endpointNetwork,
+      serverCertificateSha256: serverCertificateSha256,
+    );
+  }
+  final trust = isPinnedLan
+      ? LanCertificateTrust(endpointUri, serverCertificateSha256!)
+      : null;
+  final pinnedHttpClient = trust?.createHttpClient();
   final client = MobileRuntimeClient._(
     IOWebSocketChannel.connect(
-      Uri.parse(endpoint),
+      endpointUri,
       connectTimeout: connectTimeout,
+      customClient: pinnedHttpClient,
     ),
   );
   final attempt = ConnectionAttempt.current;
@@ -16,12 +33,20 @@ Future<MobileRuntimeClient> _connectDirectTransport(
   }
   try {
     await client._channel.ready.timeout(connectTimeout);
+    // The isolated trust context has no system roots. Even if the TLS stack
+    // did not invoke the callback, never send pairing or device credentials.
+    if (trust != null && !trust.verified) {
+      throw const FormatException('LAN TLS certificate was not verified');
+    }
     return client;
   } on Object catch (error, stackTrace) {
     await client.dispose();
     // Convert only transport reachability at this boundary. Authentication
     // and protocol errors happen later and retain their original types.
     Error.throwWithStackTrace(normalizeHostConnectionError(error), stackTrace);
+  } finally {
+    // WebSocket upgrade detaches its socket from the HTTP client.
+    pinnedHttpClient?.close(force: false);
   }
 }
 
@@ -63,7 +88,11 @@ Future<PairedDeviceCredentials> _pairDirectDevice(
   PairingOffer offer, {
   String? deviceName,
 }) async {
-  final client = await MobileRuntimeClient.connect(offer.endpoint);
+  final client = await MobileRuntimeClient.connect(
+    offer.endpoint,
+    endpointNetwork: offer.endpointNetwork,
+    serverCertificateSha256: offer.serverCertificateSha256,
+  );
   try {
     final deviceNameOverride = deviceName?.trim();
     final requestPayload = <String, Object?>{

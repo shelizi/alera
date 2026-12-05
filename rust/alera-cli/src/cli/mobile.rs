@@ -38,6 +38,9 @@ pub struct MobileEnableArgs {
     /// Bind the gateway to this machine's NetBird peer IP.
     #[arg(long, conflicts_with_all = ["bind_host", "tailscale"])]
     pub netbird: bool,
+    /// Bind an encrypted LAN gateway to an assigned private IPv4 address.
+    #[arg(long, conflicts_with_all = ["tailscale", "netbird"])]
+    pub lan: bool,
     /// Address source advertised by NetBird pairing offers.
     #[arg(long, value_enum, default_value_t = NetbirdEndpointArg::Ip)]
     pub netbird_endpoint: NetbirdEndpointArg,

@@ -64,6 +64,8 @@ class HostConnectionClientFactory({
     final client = await MobileRuntimeClient.connect(
       host.endpoint,
       connectTimeout: const Duration(seconds: 3),
+      endpointNetwork: host.endpointNetwork,
+      serverCertificateSha256: host.serverCertificateSha256,
     );
     if (attempt != null) {
       unawaited(attempt.cancelled.then((_) => client.dispose()));

@@ -4,9 +4,12 @@ use std::sync::{
 };
 
 use futures_util::{stream::SplitSink, SinkExt as _, StreamExt as _};
-use tokio::net::{TcpListener, TcpStream};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc::{self, error::TryRecvError, Receiver, UnboundedReceiver, UnboundedSender};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::{
     accept_async,
     tungstenite::{Message, Utf8Bytes},
@@ -22,14 +25,41 @@ pub fn spawn_mobile_gateway_accept_loop(
     listener: TcpListener,
     inbox: UnboundedSender<ServerCommand>,
     next_client_id: Arc<AtomicU64>,
+    tls: Option<TlsAcceptor>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
+        let handshakes = Arc::new(tokio::sync::Semaphore::new(32));
+        // A gateway replacement must also cancel incomplete TLS/WS handshakes
+        // and established sockets from the old mode, not only its listener.
+        let mut connections = JoinSet::new();
+        loop {
+            let (stream, _) = tokio::select! {
+                result = listener.accept() => match result {
+                    Ok(stream) => stream,
+                    Err(_) => break,
+                },
+                _ = connections.join_next(), if !connections.is_empty() => continue,
+            };
+            let Ok(permit) = handshakes.clone().try_acquire_owned() else {
+                continue;
+            };
             let _ = stream.set_nodelay(true);
             let id = next_client_id.fetch_add(1, Ordering::Relaxed);
             let inbox = inbox.clone();
-            tokio::spawn(async move {
-                if let Err(error) = accept_mobile_connection(stream, id, inbox).await {
+            let tls = tls.clone();
+            connections.spawn(async move {
+                let result = async {
+                    if let Some(tls) = tls {
+                        let stream =
+                            tokio::time::timeout(Duration::from_secs(10), tls.accept(stream))
+                                .await??;
+                        accept_mobile_connection(stream, id, inbox, permit).await
+                    } else {
+                        accept_mobile_connection(stream, id, inbox, permit).await
+                    }
+                }
+                .await;
+                if let Err(error) = result {
                     tracing::warn!("alera mobile gateway connection failed: {error}");
                 }
             });
@@ -37,12 +67,14 @@ pub fn spawn_mobile_gateway_accept_loop(
     })
 }
 
-async fn accept_mobile_connection(
-    stream: TcpStream,
+async fn accept_mobile_connection<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
     id: u64,
     inbox: UnboundedSender<ServerCommand>,
+    permit: tokio::sync::OwnedSemaphorePermit,
 ) -> anyhow::Result<()> {
-    let socket = accept_async(stream).await?;
+    let socket = tokio::time::timeout(Duration::from_secs(10), accept_async(stream)).await??;
+    drop(permit);
     let (control_out_tx, control_out_rx) = mpsc::unbounded_channel::<ClientFrame>();
     let (terminal_out_tx, terminal_out_rx) =
         mpsc::channel::<ClientFrame>(MOBILE_CLIENT_TERMINAL_OUT_QUEUE_CAPACITY);
@@ -55,8 +87,8 @@ async fn accept_mobile_connection(
     Ok(())
 }
 
-async fn mobile_websocket_loop(
-    socket: tokio_tungstenite::WebSocketStream<TcpStream>,
+async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
+    socket: tokio_tungstenite::WebSocketStream<S>,
     id: u64,
     inbox: UnboundedSender<ServerCommand>,
     mut control_out_rx: UnboundedReceiver<ClientFrame>,
@@ -207,8 +239,8 @@ async fn mobile_websocket_loop(
     }
 }
 
-async fn send_mobile_control_frame(
-    write: &mut SplitSink<tokio_tungstenite::WebSocketStream<TcpStream>, Message>,
+async fn send_mobile_control_frame<S: AsyncRead + AsyncWrite + Unpin>(
+    write: &mut SplitSink<tokio_tungstenite::WebSocketStream<S>, Message>,
     control: ClientFrame,
     terminal_out_rx: &mut Receiver<ClientFrame>,
     ordering: &mut ClientFrameOrdering,
@@ -226,8 +258,8 @@ async fn send_mobile_control_frame(
 /// The WebSocket already delimits messages, so a device that negotiated binary
 /// output just gets a `Message::Binary` with the session id and the raw bytes.
 /// No length-prefixed framing is needed here, unlike the local TCP socket.
-async fn send_mobile_value(
-    write: &mut SplitSink<tokio_tungstenite::WebSocketStream<TcpStream>, Message>,
+async fn send_mobile_value<S: AsyncRead + AsyncWrite + Unpin>(
+    write: &mut SplitSink<tokio_tungstenite::WebSocketStream<S>, Message>,
     frame: &ClientFrame,
     binary: &mut bool,
 ) -> anyhow::Result<()> {

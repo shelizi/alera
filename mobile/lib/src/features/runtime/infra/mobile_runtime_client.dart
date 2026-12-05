@@ -14,6 +14,8 @@ import 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 import 'package:alera_mobile/src/features/runtime/infra/relay_wire.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/hosts/domain/pairing_offer.dart';
+import 'package:alera_mobile/src/features/hosts/domain/pairing_endpoint_rules.dart';
+import 'package:alera_mobile/src/features/runtime/infra/lan_certificate_trust.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_runtime_status.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -93,7 +95,14 @@ class MobileRuntimeClient._(
   static Future<MobileRuntimeClient> connect(
     String endpoint, {
     Duration connectTimeout = _defaultRequestTimeout,
-  }) => _connectDirectTransport(endpoint, connectTimeout: connectTimeout);
+    String? endpointNetwork,
+    String? serverCertificateSha256,
+  }) => _connectDirectTransport(
+    endpoint,
+    connectTimeout: connectTimeout,
+    endpointNetwork: endpointNetwork,
+    serverCertificateSha256: serverCertificateSha256,
+  );
 
   static Future<MobileRuntimeClient> connectRelay({
     required CloudRelayGrant grant,

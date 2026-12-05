@@ -246,6 +246,7 @@ pub enum MobileEndpointMode {
     Loopback,
     Tailscale,
     Netbird,
+    Lan,
     Manual,
 }
 
@@ -282,6 +283,7 @@ impl MobileEndpointMode {
             MobileEndpointMode::Loopback => "loopback",
             MobileEndpointMode::Tailscale => "tailscale",
             MobileEndpointMode::Netbird => "netbird",
+            MobileEndpointMode::Lan => "lan",
             MobileEndpointMode::Manual => "manual",
         }
     }
@@ -290,6 +292,7 @@ impl MobileEndpointMode {
         match value {
             "tailscale" => MobileEndpointMode::Tailscale,
             "netbird" => MobileEndpointMode::Netbird,
+            "lan" => MobileEndpointMode::Lan,
             "manual" => MobileEndpointMode::Manual,
             _ => MobileEndpointMode::Loopback,
         }
