@@ -115,4 +115,4 @@ impl ReadExecutor<'_> {
 
 #[cfg(test)]
 #[path = "remote_mcp_executor_tests.rs"]
-mod tests;
+pub(super) mod tests;

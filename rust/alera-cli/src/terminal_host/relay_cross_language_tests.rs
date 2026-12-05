@@ -56,6 +56,7 @@ async fn relay_cross_language_fixture() {
         &verifier,
         &mut backoff,
         1,
+        None,
     );
     tokio::pin!(transport);
     let mut handles = HashMap::<u64, ClientHandle>::new();

@@ -42,8 +42,30 @@ The catalog omits paths, commands, tab payloads and profile configuration;
 terminal text and user-chosen display names can still contain sensitive
 information. Explicit consent to runtime-wide read access is required.
 This executor is internal only, runs outside the Host actor, and does not
-change the existing PTY-scoped local MCP server. Write tools, transport
-admission, consent management and live cloud revocation are not wired yet.
+change the existing PTY-scoped local MCP server. Write tools, consent
+management and live cloud revocation are not wired yet.
+
+## Staged runtime relay multiplexing
+
+The runtime relay now reserves the upstream `~mcp` frame ID for
+`mcp.call`, `mcp.cancel`, and `mcp.result`. It never creates a mobile peer
+for that ID. The connection owns at most four in-flight futures; no
+detached call task can survive the socket. Duplicate in-flight IDs do not
+replace the original, cancellation closes the outstanding Host RPC, and
+the process-wide replay guard prevents reusing a consumed grant after a
+reconnect. Policy changes (even off then on again) invalidate queued
+calls, and deadlines begin at frame admission, capped at 15 seconds.
+Input frames are capped at 32 KiB; encoded result frames at 1 MiB.
+Saturated outgoing control queues fail the connection rather than grow
+without bound.
+
+The production relay still supplies no MCP configuration, so requests
+are denied. Only an explicitly configured, trusted local relay owner may
+provide the runtime directory and live access receiver. The gateway-side
+dispatch, cancellation and consent integration are still missing. The
+new cancellation behavior applies to reads: closing an RPC connection
+does not guarantee rollback of a future mutation already accepted by
+the Host.
 
 ## Required before enabling remote execution
 
@@ -55,8 +77,8 @@ admission, consent management and live cloud revocation are not wired yet.
   mutation semantics and authorization; do not dispatch arbitrary shell
   commands. Pass catalog access, never an
   untrusted client's requested access value, into local admission.
-- Bind relay connection identity to the authenticated runtime and wire
-  cancellation, disconnects and the bounded read executor into the relay.
+- Implement gateway-side dispatch, pending-call identity binding and
+  cancellation; wire explicit local consent into the staged runtime relay.
 - Re-check expiry, current runtime policy and revocation immediately before
   dispatch. Add persistent replay protection if restart-safe replay rejection
   is required.

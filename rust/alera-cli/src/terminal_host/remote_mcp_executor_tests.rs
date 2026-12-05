@@ -16,7 +16,13 @@ use tokio::{
 };
 use uuid::Uuid;
 
-fn signed_call(key: &SigningKey, id: &str, runtime: &str, tool: &str, access: &str) -> String {
+pub(in crate::terminal_host) fn signed_call(
+    key: &SigningKey,
+    id: &str,
+    runtime: &str,
+    tool: &str,
+    access: &str,
+) -> String {
     let now = chrono::Utc::now().timestamp();
     let header = encode(
         serde_json::to_vec(&json!({"alg":"EdDSA","typ":"mcp-call+jwt","kid":"fixture"})).unwrap(),
@@ -34,7 +40,9 @@ fn signed_call(key: &SigningKey, id: &str, runtime: &str, tool: &str, access: &s
     format!("{input}.{}", encode(key.sign(input.as_bytes()).to_bytes()))
 }
 
-async fn fixture_keys(key: &SigningKey) -> (GrantVerifier, tokio::task::JoinHandle<()>) {
+pub(in crate::terminal_host) async fn fixture_keys(
+    key: &SigningKey,
+) -> (GrantVerifier, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let body = json!({"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","kid":"fixture","x":encode(key.verifying_key().to_bytes())}]}).to_string();
@@ -61,11 +69,12 @@ async fn fixture_keys(key: &SigningKey) -> (GrantVerifier, tokio::task::JoinHand
     )
 }
 
-async fn fixture_host(
+pub(in crate::terminal_host) async fn fixture_host(
     root: &Path,
 ) -> (
     mpsc::Receiver<Value>,
     Arc<Notify>,
+    mpsc::Receiver<()>,
     tokio::task::JoinHandle<()>,
 ) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -76,12 +85,14 @@ async fn fixture_host(
         "runtimeCapabilities":[RUNTIME_HOST_CAPABILITY,RUNTIME_HOST_BOOTSTRAP_CAPABILITY,RUNTIME_HOST_MANAGED_WORKSPACE_CAPABILITY]
     }).to_string()).await.unwrap();
     let (sent, received) = mpsc::channel(16);
+    let (closed, disconnected) = mpsc::channel(16);
     let release = Arc::new(Notify::new());
     let release_task = release.clone();
     let task = tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             let sent = sent.clone();
             let release = release_task.clone();
+            let closed = closed.clone();
             tokio::spawn(async move {
                 let (reader, mut writer) = socket.into_split();
                 let mut lines = BufReader::new(reader).lines();
@@ -107,7 +118,10 @@ async fn fixture_host(
                         json!({"id":request["id"],"ok":true,"payload":{"items":[{"id":"profile","name":"Example","agentType":"codex","command":"SECRET","managedConfig":{"token":"SECRET"}}]}})
                     }
                     Some("project.list") => {
-                        release.notified().await;
+                        tokio::select! {
+                            _ = release.notified() => {},
+                            _ = lines.next_line() => { let _ = closed.send(()).await; return; }
+                        }
                         json!({"id":request["id"],"ok":true,"payload":[{"id":"project","repoPath":"SECRET"}]})
                     }
                     Some("terminal.read") => {
@@ -119,7 +133,7 @@ async fn fixture_host(
             });
         }
     });
-    (received, release, task)
+    (received, release, disconnected, task)
 }
 
 #[tokio::test]
@@ -127,7 +141,7 @@ async fn signed_remote_reads_use_authenticated_host_and_never_bypass_live_policy
     let root = tempfile::tempdir().unwrap();
     let key = SigningKey::from_bytes(&[17; 32]);
     let (verifier, jwks_task) = fixture_keys(&key).await;
-    let (mut requests, release, host_task) = fixture_host(root.path()).await;
+    let (mut requests, release, _disconnected, host_task) = fixture_host(root.path()).await;
     let (set_access, access) = watch::channel(McpAccess::Off);
     let executor = ReadExecutor {
         runtime_dir: root.path(),
