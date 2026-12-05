@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
+import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
@@ -57,8 +58,6 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   Timer? _swipeAttachTimer;
   String? _pendingSwipeTabId;
   String? _selectedTabId;
-  String? _animatedTabId;
-  int _tabTransitionDirection = 0;
   String? _requiredInitialSessionId;
   String? _requiredInitialConversationId;
   bool _creating = false;
@@ -96,20 +95,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
         .value;
     final selected = tabs == null ? null : _selectedTab(tabs);
-    final ordered = tabs == null
-        ? const <WorkspaceTabSummary>[]
-        : _orderedTabs(tabs);
-    final from = ordered.indexWhere((item) => item.id == selected?.id);
-    final to = ordered.indexWhere((item) => item.id == tab.id);
     FocusManager.instance.primaryFocus?.unfocus();
     final defer = fromSwipe && selected?.id != tab.id;
     _cancelPendingSwipeAttach();
     setState(() {
       _pendingSwipeTabId = defer ? tab.id : null;
-      _animatedTabId = tab.id;
-      _tabTransitionDirection = from < 0 || to < 0 || from == to
-          ? 0
-          : (to > from ? 1 : -1);
       _selectedTabId = tab.id;
       _requiredInitialSessionId = null;
       _requiredInitialConversationId = null;
@@ -163,8 +153,6 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         oldWidget.workspace.id != widget.workspace.id) {
       _scopeEpoch++;
       _cancelPendingSwipeAttach();
-      _animatedTabId = null;
-      _tabTransitionDirection = 0;
       _selectedTabId = widget.initialTabId;
       _requiredInitialSessionId = widget.initialTerminalSessionId;
       _requiredInitialConversationId = widget.initialAgentConversationId;
@@ -605,30 +593,6 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     return supported.first;
   }
 
-  /// Animate only the incoming body, never keep the outgoing Terminal alive.
-  Widget _animateIncomingTab(
-    BuildContext context,
-    MobileAgentOpenScope scope,
-    String tabId,
-    Widget child,
-  ) {
-    final direction = _animatedTabId == tabId ? _tabTransitionDirection : 0;
-    final animate = direction != 0 && !MediaQuery.disableAnimationsOf(context);
-    return TweenAnimationBuilder<double>(
-      key: ValueKey((scope, tabId)),
-      tween: Tween(begin: animate ? 0.08 * direction : 0.0, end: 0),
-      duration: animate ? const Duration(milliseconds: 160) : Duration.zero,
-      curve: Curves.easeOutCubic,
-      child: child,
-      builder: (context, offset, child) => ClipRect(
-        child: FractionalTranslation(
-          translation: Offset(offset, 0),
-          child: child!,
-        ),
-      ),
-    );
-  }
-
   /// Agent state per tab, so a chip can say whether its agent is working or
   /// waiting without opening it. Absent while presence is still loading, which
   /// leaves the chip exactly as it was before.
@@ -824,13 +788,15 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         // rebuilds this provider, and swapping the body for a spinner disposes
         // the tab's state along with anything it is waiting on, which silently
         // dropped an attachment whose upload was still in flight.
-        child: switch (tabs) {
-          AsyncValue(value: final tabList?) => switch (_selectedTab(tabList)) {
-            final WorkspaceTabSummary tab => _animateIncomingTab(
-              context,
-              scope,
-              tab.id,
-              TerminalTabView(
+        child: DirectionalTabTransition(
+          key: ValueKey(scope),
+          pageIdentity: selectedTab?.id,
+          index: selectedIndex,
+          child: switch (tabs) {
+            AsyncValue(value: final tabList?) => switch (_selectedTab(
+              tabList,
+            )) {
+              final WorkspaceTabSummary tab => TerminalTabView(
                 key: ValueKey((scope, tab.id)),
                 hostId: widget.hostId,
                 workspaceId: tab.workspaceId,
@@ -849,22 +815,22 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                   }
                 },
               ),
+              null => _EmptyTabs(
+                creating: _creating,
+                onNewTab: () => unawaited(_createTab()),
+                targetUnavailable:
+                    tabList.isNotEmpty && !widget.selectFallbackTab,
+              ),
+            },
+            AsyncError(:final error) => Center(
+              child: Padding(
+                padding: AleraTokens.contentPadding,
+                child: Text(error.toString(), textAlign: .center),
+              ),
             ),
-            null => _EmptyTabs(
-              creating: _creating,
-              onNewTab: () => unawaited(_createTab()),
-              targetUnavailable:
-                  tabList.isNotEmpty && !widget.selectFallbackTab,
-            ),
+            _ => const Center(child: CircularProgressIndicator()),
           },
-          AsyncError(:final error) => Center(
-            child: Padding(
-              padding: AleraTokens.contentPadding,
-              child: Text(error.toString(), textAlign: .center),
-            ),
-          ),
-          _ => const Center(child: CircularProgressIndicator()),
-        },
+        ),
       ),
     );
   }

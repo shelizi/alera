@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_text_field.dart';
+import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
@@ -129,11 +130,15 @@ class _RuntimeWorkspacesScreenState
       body: WorkspaceTabSwipeRegion(
         canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
         onSwitch: _swipe,
-        child: _HostSectionPages(
+        child: DirectionalTabTransition(
           key: ValueKey(host.id),
-          selected: _selected,
-          visited: _visited,
-          builder: (section) => _page(section, host),
+          pageIdentity: _selected,
+          index: _selected.index,
+          child: _HostSectionPages(
+            selected: _selected,
+            visited: _visited,
+            builder: (section) => _page(section, host),
+          ),
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -147,7 +152,6 @@ class _RuntimeWorkspacesScreenState
 /// Each section owns its primary scroll controller. A single host route
 /// must not share one PrimaryScrollController among four mounted lists.
 class const _HostSectionPages({
-  super.key,
   required final _HostSection selected,
   required final Set<_HostSection> visited,
   required final Widget Function(_HostSection) builder,

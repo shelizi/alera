@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
+import 'package:alera_mobile/src/app/horizontal_navigation_edges.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-/// Android devices with three-button navigation have no native back gesture.
-/// Provide a narrow, touch-only fallback there, without competing with native
-/// predictive back, text selection, or horizontal scrolling in the page body.
+/// Android may intercept Back before Flutter receives a pointer. For touches
+/// actually delivered to the app, reserve an edge-only fallback even when
+/// the device reports native gesture insets. Cancelled native gestures and
+/// already active Navigator gestures never commit an application pop.
 class AleraEdgeBackNavigation extends StatefulWidget {
   const AleraEdgeBackNavigation({
     super.key,
@@ -25,7 +27,6 @@ class AleraEdgeBackNavigation extends StatefulWidget {
 }
 
 class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
-  static const _edgeWidth = 24.0;
   static const _commitDistance = 72.0;
   static const _flingDistance = 32.0;
   static const _flingVelocity = 650.0;
@@ -52,16 +53,7 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
         route?.isCurrent != true) {
       return 0;
     }
-    final media = MediaQuery.of(context);
-    // A nonzero inset means the system owns that side. Let Android handle it.
-    if (media.systemGestureInsets.left == 0 && position.dx <= _edgeWidth) {
-      return 1;
-    }
-    if (media.systemGestureInsets.right == 0 &&
-        position.dx >= media.size.width - _edgeWidth) {
-      return -1;
-    }
-    return 0;
+    return mobileBackEdgeDirection(MediaQuery.of(context), position).toDouble();
   }
 
   void _start(DragDownDetails details) {
@@ -137,14 +129,14 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
             behavior: HitTestBehavior.translucent,
             excludeFromSemantics: true,
             gestures: {
-              _EdgeHorizontalDragRecognizer:
+              MobileNavigationDragRecognizer:
                   GestureRecognizerFactoryWithHandlers<
-                    _EdgeHorizontalDragRecognizer
-                  >(() => _EdgeHorizontalDragRecognizer(debugOwner: this), (
+                    MobileNavigationDragRecognizer
+                  >(() => MobileNavigationDragRecognizer(debugOwner: this), (
                     recognizer,
                   ) {
-                    recognizer.acceptEdge = (position) =>
-                        _edgeAt(position) != 0;
+                    recognizer.allowed = (position) => _edgeAt(position) != 0;
+                    recognizer.onPointerCancelled = _reset;
                     recognizer
                       ..dragStartBehavior = DragStartBehavior.down
                       ..onDown = _start
@@ -191,16 +183,4 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
       ],
     );
   }
-}
-
-class _EdgeHorizontalDragRecognizer extends HorizontalDragGestureRecognizer {
-  _EdgeHorizontalDragRecognizer({super.debugOwner})
-    : super(supportedDevices: const {PointerDeviceKind.touch});
-
-  bool Function(Offset position)? acceptEdge;
-
-  @override
-  bool isPointerAllowed(PointerEvent event) =>
-      (acceptEdge?.call(event.position) ?? false) &&
-      super.isPointerAllowed(event);
 }
