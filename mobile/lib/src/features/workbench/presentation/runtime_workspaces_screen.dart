@@ -377,14 +377,6 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
                       hostId: host.id,
                       projects: listData.projects,
                       workspaces: listData.workspaces,
-                      defaultAgentProfileId: listData.defaultAgentProfileId,
-                      supportsPromptWorkspaceCreation:
-                          listData.supportsPromptWorkspaceCreation,
-                      supportsPromptImageUpload:
-                          listData.supportsPromptImageUpload,
-                      supportsPromptFileUpload:
-                          listData.supportsPromptFileUpload,
-                      supportsWorkspaceFiles: listData.supportsWorkspaceFiles,
                     ),
                   ),
                 );

@@ -25,88 +25,88 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                 onChanged: _selectProject,
               ),
               const SizedBox(height: AleraTokens.spaceLg),
-              TextField(
-                controller: _branch,
-                enabled: !_creating,
-                onChanged: (_) => _update(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Branch Name',
-                  helperText: 'The worktree branch for this workspace',
-                ),
-              ),
-              const SizedBox(height: AleraTokens.spaceLg),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 value: _reuseExistingBranch,
-                onChanged: _creating
+                onChanged: _creating || _loadingBranches
                     ? null
                     : (value) {
                         _update(() {
                           _reuseExistingBranch = value;
+                          _sourceBranch = _preferredBranch(
+                            value ? _availableExistingBranches : _branches,
+                          );
                         });
                       },
                 title: const Text('Reuse Existing Branch'),
               ),
-              if (!_reuseExistingBranch) ...<Widget>[
-                const SizedBox(height: AleraTokens.spaceSm),
-                if (_loadingBranches)
-                  const Center(child: CircularProgressIndicator())
-                else
-                  AleraDropdownField<String>(
-                    value: _sourceBranch,
-                    labelText: 'Source Branch',
-                    hintText: _loadingBranches
-                        ? 'Loading branches'
-                        : 'Select Branch',
-                    entries: <AleraDropdownFieldEntry<String>>[
-                      for (final branch in _branches)
-                        AleraDropdownFieldEntry<String>(
-                          value: branch,
-                          label: branch,
+              const SizedBox(height: AleraTokens.spaceSm),
+              if (_loadingBranches)
+                const Center(child: CircularProgressIndicator())
+              else
+                AleraDropdownField<String>(
+                  value: _sourceBranch,
+                  labelText: _reuseExistingBranch
+                      ? 'Existing Branch'
+                      : 'Source Branch',
+                  hintText: 'Select Branch',
+                  entries: [
+                    for (final branch
+                        in _reuseExistingBranch
+                            ? _availableExistingBranches
+                            : _branches)
+                      AleraDropdownFieldEntry<String>(
+                        value: branch,
+                        label: branch,
+                      ),
+                  ],
+                  enabled: !_creating,
+                  filterable: true,
+                  filterHintText: 'Search Branches',
+                  onChanged: (value) => _update(() => _sourceBranch = value),
+                ),
+              if (!_reuseExistingBranch) ...[
+                const SizedBox(height: AleraTokens.spaceLg),
+                TextField(
+                  controller: _branch,
+                  enabled: !_creating,
+                  onChanged: (_) => _update(() {}),
+                  decoration: const InputDecoration(labelText: 'Branch Name'),
+                ),
+              ],
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Advanced'),
+                children: [
+                  TextField(
+                    controller: _name,
+                    enabled: !_creating,
+                    decoration: const InputDecoration(
+                      labelText: 'Display Name (Optional)',
+                    ),
+                  ),
+                  const SizedBox(height: AleraTokens.spaceLg),
+                  AleraDropdownField<String?>(
+                    value: _parentWorkspaceId,
+                    labelText: 'Parent Workspace',
+                    entries: [
+                      const AleraDropdownFieldEntry<String?>(
+                        value: null,
+                        label: 'No Parent',
+                      ),
+                      for (final workspace in _orderedParentWorkspaces)
+                        AleraDropdownFieldEntry<String?>(
+                          value: workspace.id,
+                          label: _parentWorkspaceLabel(workspace),
                         ),
                     ],
-                    enabled: !_creating && !_loadingBranches,
+                    enabled: !_creating,
                     filterable: true,
-                    filterHintText: 'Search Branches',
-                    onChanged: (value) {
-                      _update(() {
-                        _sourceBranch = value;
-                      });
-                    },
+                    filterHintText: 'Search Workspaces',
+                    onChanged: (value) =>
+                        _update(() => _parentWorkspaceId = value),
                   ),
-              ],
-              const SizedBox(height: AleraTokens.spaceLg),
-              TextField(
-                controller: _name,
-                enabled: !_creating,
-                decoration: const InputDecoration(
-                  labelText: 'Display Name (Optional)',
-                ),
-              ),
-              const SizedBox(height: AleraTokens.spaceLg),
-              AleraDropdownField<String?>(
-                value: _parentWorkspaceId,
-                labelText: 'Parent Workspace',
-                hintText: 'Select Parent Workspace',
-                entries: <AleraDropdownFieldEntry<String?>>[
-                  const AleraDropdownFieldEntry<String?>(
-                    value: null,
-                    label: 'No Parent',
-                  ),
-                  for (final workspace in _orderedParentWorkspaces)
-                    AleraDropdownFieldEntry<String?>(
-                      value: workspace.id,
-                      label: _parentWorkspaceLabel(workspace),
-                    ),
                 ],
-                enabled: !_creating,
-                filterable: true,
-                filterHintText: 'Search Workspaces',
-                onChanged: (value) {
-                  _update(() {
-                    _parentWorkspaceId = value;
-                  });
-                },
               ),
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AleraTokens.spaceMd),
@@ -115,50 +115,24 @@ extension _CreateWorkspaceManualForm on _CreateWorkspaceScreenState {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ],
-              const SizedBox(height: AleraTokens.spaceMd),
-              const SizedBox(height: AleraTokens.spaceMd),
             ],
           ),
         ),
-        Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    minTileHeight: 48,
-                    controlAffinity: .leading,
-                    value: _createAnother,
-                    onChanged: _creating
-                        ? null
-                        : (value) {
-                            _update(() {
-                              _createAnother = value ?? false;
-                            });
-                          },
-                    title: const Text('Create Another'),
-                  ),
-                  FilledButton.icon(
-                    onPressed: _canSubmit ? _create : null,
-                    icon: _creating
-                        ? const SizedBox.square(
-                            dimension: AleraTokens.spaceLg,
-                            child: CircularProgressIndicator(
-                              strokeWidth: AleraTokens.strokeSm,
-                            ),
-                          )
-                        : const Icon(Icons.add),
-                    label: Text(_creating ? 'Creating' : 'Create Workspace'),
-                  ),
-                ],
-              ),
+        Padding(
+          padding: AleraTokens.pagePadding,
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _canSubmit ? _create : null,
+              icon: _creating
+                  ? const SizedBox.square(
+                      dimension: AleraTokens.spaceLg,
+                      child: CircularProgressIndicator(
+                        strokeWidth: AleraTokens.strokeSm,
+                      ),
+                    )
+                  : const Icon(Icons.add),
+              label: Text(_creating ? 'Creating' : 'Create Workspace'),
             ),
           ),
         ),

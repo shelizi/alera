@@ -1,376 +1,129 @@
-import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_settings_controller.dart';
-import 'package:alera_mobile/src/features/ai_dictation/domain/mobile_ai_dictation_settings.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/create_workspace_screen.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/fake_ai_dictation_settings.dart';
 import 'support/fake_terminal_client.dart';
 
+Future<void> _pump(
+  WidgetTester tester,
+  FakeTerminalClient client, {
+  List<WorkspaceSummary> workspaces = const [],
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        terminalClientProvider('host-1').overrideWith((ref) async => client),
+      ],
+      child: MaterialApp(
+        home: CreateWorkspaceScreen(
+          hostId: 'host-1',
+          projects: const [
+            ProjectSummary(
+              id: 'project-1',
+              name: 'Alera',
+              repoPath: '/repo/alera',
+            ),
+          ],
+          workspaces: workspaces,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+AleraDropdownField<String> _field(WidgetTester tester, String label) =>
+    tester.widget<AleraDropdownField<String>>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is AleraDropdownField<String> && widget.labelText == label,
+      ),
+    );
+
 void main() {
-  testWidgets('320dp phone keeps both creation actions above the keyboard', (
+  testWidgets('manual form opens directly without an agent or extra step', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetViewInsets);
-    final client = FakeTerminalClient()..projectBranches = ['main'];
+    final client = FakeTerminalClient()..projectBranches = ['develop', 'main'];
     addTearDown(client.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workspaceClientProvider('host-1').overrideWith((ref) async => client),
-          terminalClientProvider('host-1').overrideWith((ref) async => client),
-        ],
-        child: MaterialApp(
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(1.25)),
-            child: child!,
-          ),
-          home: const CreateWorkspaceScreen(
-            hostId: 'host-1',
-            projects: [
-              ProjectSummary(
-                id: 'project-1',
-                name: 'Alera',
-                repoPath: '/repo/alera',
-              ),
-            ],
-            workspaces: [],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Initial Prompt'),
-      'Build offline support',
-    );
-    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
-    await tester.pumpAndSettle();
-    expect(find.text('Create And Start Agent').hitTestable(), findsOneWidget);
-    expect(find.text('Create Another').hitTestable(), findsOneWidget);
-    expect(
-      tester.getBottomRight(find.text('Create And Start Agent')).dy,
-      lessThan(400),
-    );
-    expect(tester.takeException(), isNull);
-    tester.view.resetViewInsets();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Manual'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Branch Name'),
-      'feature/mobile',
-    );
-    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
-    await tester.pumpAndSettle();
-    expect(find.text('Create Workspace').hitTestable(), findsOneWidget);
-    expect(find.text('Create Another').hitTestable(), findsOneWidget);
-    expect(
-      tester.getBottomRight(find.text('Create Workspace')).dy,
-      lessThan(400),
-    );
+    await _pump(tester, client);
+    expect(_field(tester, 'Project').value, 'project-1');
+    expect(_field(tester, 'Source Branch').value, 'main');
     expect(find.text('Agent Profile'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Create Another keeps the mobile form open and resets it', (
-    tester,
-  ) async {
-    final client = FakeTerminalClient()
-      ..projectBranches = const <String>['main']
-      ..deferredSetupCommand = '/bin/sh "/runtime/setup.sh"';
-    addTearDown(client.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workspaceClientProvider('host-1').overrideWith((ref) async => client),
-          terminalClientProvider('host-1').overrideWith((ref) async => client),
-        ],
-        child: const MaterialApp(
-          home: CreateWorkspaceScreen(
-            hostId: 'host-1',
-            projects: <ProjectSummary>[
-              ProjectSummary(
-                id: 'project-1',
-                name: 'Alera',
-                repoPath: '/repo/alera',
-              ),
-            ],
-            workspaces: [],
-          ),
-        ),
-      ),
+    expect(find.text('From Prompt'), findsNothing);
+    expect(find.text('Manual'), findsNothing);
+    expect(find.text('Create Another'), findsNothing);
+    expect(find.text('Advanced'), findsOneWidget);
+    expect(find.text('Display Name (Optional)'), findsNothing);
+    expect(
+      find.widgetWithText(FilledButton, 'Create Workspace'),
+      findsOneWidget,
     );
-    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Create Workspace'),
+          )
+          .onPressed,
+      isNull,
+    );
 
-    await tester.tap(find.text('Manual'));
-    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Branch Name'),
       'feature/one',
     );
-    await tester.tap(find.text('Create Another'));
     await tester.pump();
-    expect(
-      tester
-          .widget<CheckboxListTile>(
-            find.widgetWithText(CheckboxListTile, 'Create Another'),
-          )
-          .value,
-      isTrue,
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Create Workspace'));
-    await tester.pump();
-    for (var attempt = 0; attempt < 100; attempt += 1) {
-      if (client.calls.contains('detach session-created-1')) {
-        break;
-      }
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(client.calls, contains('create created Setup'));
-    expect(client.calls, contains('detach session-created-1'));
-    expect(find.text('New Workspace'), findsOneWidget);
-    expect(find.text('Workspace created'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, 500));
     await tester.pumpAndSettle();
+    expect(find.byType(WorkspaceTabsScreen), findsOneWidget);
     expect(
-      tester
-          .widget<TextField>(find.widgetWithText(TextField, 'Branch Name'))
-          .controller
-          ?.text,
+      client.calls.where((call) => call.startsWith('launchAgentProfile')),
       isEmpty,
     );
-    expect(client.writes, hasLength(1));
+    expect(find.text('New Workspace'), findsNothing);
   });
 
-  testWidgets('Create Another resets the mobile prompt flow', (tester) async {
-    final client = FakeTerminalClient()
-      ..projectBranches = const <String>['main'];
-    addTearDown(client.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workspaceClientProvider('host-1').overrideWith((ref) async => client),
-          terminalClientProvider('host-1').overrideWith((ref) async => client),
-        ],
-        child: const MaterialApp(
-          home: CreateWorkspaceScreen(
-            hostId: 'host-1',
-            projects: <ProjectSummary>[
-              ProjectSummary(
-                id: 'project-1',
-                name: 'Alera',
-                repoPath: '/repo/alera',
-              ),
-            ],
-            workspaces: [],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Initial Prompt'),
-      'Build offline support',
-    );
-    await tester.tap(find.text('Create Another'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Create And Start Agent'));
-    for (var attempt = 0; attempt < 100; attempt += 1) {
-      if (client.calls.any((call) => call.startsWith('launchAgentProfile'))) {
-        break;
-      }
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(
-      client.calls,
-      contains('launchAgentProfile created profile-1 Build offline support'),
-    );
-    expect(find.text('New Workspace'), findsOneWidget);
-    expect(find.text('Workspace created'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, 500));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<TextField>(find.widgetWithText(TextField, 'Initial Prompt'))
-          .controller
-          ?.text,
-      isEmpty,
-    );
-  });
-
-  testWidgets('Prompt exposes a configurable cross-project Parent', (
-    tester,
-  ) async {
-    final client = FakeTerminalClient()
-      ..projectBranches = const <String>['main'];
-    addTearDown(client.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workspaceClientProvider('host-1').overrideWith((ref) async => client),
-          terminalClientProvider('host-1').overrideWith((ref) async => client),
-        ],
-        child: MaterialApp(
-          home: CreateWorkspaceScreen(
-            hostId: 'host-1',
-            projects: const <ProjectSummary>[
-              ProjectSummary(
-                id: 'project-1',
-                name: 'Alera',
-                repoPath: '/repo/alera',
-              ),
-              ProjectSummary(
-                id: 'folder-1',
-                name: 'Notes',
-                repoPath: '/notes',
-                kind: 'folder',
-              ),
-            ],
-            workspaces: const <WorkspaceSummary>[
-              WorkspaceSummary(
-                id: 'main-1',
-                projectId: 'project-1',
-                name: 'Main',
-                path: '/workspaces/alera',
-                branch: 'main',
-                kind: 'main',
-              ),
-              WorkspaceSummary(
-                id: 'notes-1',
-                projectId: 'folder-1',
-                name: 'Shared',
-                path: '/workspaces/notes',
-                branch: 'feature/shared',
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Alera / Main - main'), findsOneWidget);
-    await tester.tap(find.text('Alera / Main - main'));
-    await tester.pumpAndSettle();
-    expect(find.text('Notes / Shared - feature/shared'), findsOneWidget);
-    await tester.tap(find.text('Notes / Shared - feature/shared'));
-    await tester.pumpAndSettle();
-    expect(find.text('Notes / Shared - feature/shared'), findsOneWidget);
-
-    await tester.tap(find.text('Alera'));
-    await tester.pumpAndSettle();
-    expect(find.text('Notes'), findsNothing);
-  });
-
-  testWidgets('From Prompt shows AI Dictation when it is enabled', (
-    tester,
-  ) async {
-    final client = FakeTerminalClient()
-      ..projectBranches = const <String>['main'];
-    addTearDown(client.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workspaceClientProvider('host-1').overrideWith((ref) async => client),
-          terminalClientProvider('host-1').overrideWith((ref) async => client),
-          mobileAiDictationSettingsControllerProvider.overrideWith(
-            () => FakeMobileAiDictationSettingsController(
-              const MobileAiDictationSettings(enabled: true),
-            ),
+  testWidgets(
+    'existing branch mode uses available branches without a duplicate name field',
+    (tester) async {
+      final client = FakeTerminalClient()
+        ..projectBranches = ['main', 'origin/main', 'feature/reuse'];
+      addTearDown(client.dispose);
+      await _pump(
+        tester,
+        client,
+        workspaces: const [
+          WorkspaceSummary(
+            id: 'main-1',
+            projectId: 'project-1',
+            name: 'Main',
+            path: '/repo/alera',
+            branch: 'main',
+            kind: 'main',
           ),
         ],
-        child: const MaterialApp(
-          home: CreateWorkspaceScreen(
-            hostId: 'host-1',
-            projects: <ProjectSummary>[
-              ProjectSummary(
-                id: 'project-1',
-                name: 'Alera',
-                repoPath: '/repo/alera',
-              ),
-            ],
-            workspaces: [],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final promptField = tester.getRect(
-      find.widgetWithText(TextField, 'Initial Prompt'),
-    );
-    final dictationControl = tester.getRect(
-      find.byKey(const ValueKey<String>('prompt-workspace-dictation-control')),
-    );
-    expect(find.byTooltip('Start Dictation'), findsOneWidget);
-    expect(promptField.right - dictationControl.right, lessThan(48));
-    expect(promptField.bottom - dictationControl.bottom, lessThan(48));
-
-    await tester.tap(find.text('Manual'));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('prompt-workspace-dictation-control')),
-      findsNothing,
-    );
-  });
-
-  testWidgets('From Prompt hides AI Dictation when it is disabled', (
-    tester,
-  ) async {
-    final client = FakeTerminalClient()
-      ..projectBranches = const <String>['main'];
-    addTearDown(client.dispose);
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          workspaceClientProvider('host-1').overrideWith((ref) async => client),
-          terminalClientProvider('host-1').overrideWith((ref) async => client),
-          mobileAiDictationSettingsControllerProvider.overrideWith(
-            () => FakeMobileAiDictationSettingsController(),
-          ),
-        ],
-        child: const MaterialApp(
-          home: CreateWorkspaceScreen(
-            hostId: 'host-1',
-            projects: <ProjectSummary>[
-              ProjectSummary(
-                id: 'project-1',
-                name: 'Alera',
-                repoPath: '/repo/alera',
-              ),
-            ],
-            workspaces: [],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey<String>('prompt-workspace-dictation-control')),
-      findsNothing,
-    );
-  });
+      );
+      await tester.tap(find.text('Reuse Existing Branch'));
+      await tester.pumpAndSettle();
+      final branches = _field(tester, 'Existing Branch');
+      expect(branches.entries.map((entry) => entry.value), ['feature/reuse']);
+      expect(branches.value, 'feature/reuse');
+      expect(find.widgetWithText(TextField, 'Branch Name'), findsNothing);
+      await tester.tap(find.text('Create Workspace'));
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceTabsScreen), findsOneWidget);
+      expect(
+        client.calls.where((call) => call.startsWith('launchAgentProfile')),
+        isEmpty,
+      );
+    },
+  );
 }

@@ -1,42 +1,23 @@
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
-import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_settings_controller.dart';
-import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_control.dart';
-import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_review_bar.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_selection_order.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
-import 'package:alera_mobile/src/features/workbench/application/prompt_workspace_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/workspace_parent_selection_order.dart';
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
-import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
-import 'package:alera_mobile/src/features/workbench/infra/prompt_image_picker.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/prompt_attachment_sheet.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/prompt_path_insertion.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 part 'create_workspace_manual.dart';
-part 'create_workspace_prompt.dart';
-part 'create_workspace_prompt_attachments.dart';
 
 class const CreateWorkspaceScreen({
   super.key,
   required final String hostId,
   required final List<ProjectSummary> projects,
   required final List<WorkspaceSummary> workspaces,
-  final String? defaultAgentProfileId,
-  final bool supportsPromptWorkspaceCreation = true,
-  final bool supportsPromptImageUpload = false,
-  final bool supportsPromptFileUpload = false,
-  final bool supportsWorkspaceFiles = false,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<CreateWorkspaceScreen> createState() =>
@@ -46,24 +27,31 @@ class const CreateWorkspaceScreen({
 class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   final TextEditingController _branch = TextEditingController();
   final TextEditingController _name = TextEditingController();
-  final TextEditingController _prompt = TextEditingController();
-  bool _fromPrompt = true;
   String? _projectId;
   List<String> _branches = const <String>[];
   String? _sourceBranch;
   String? _parentWorkspaceId;
-  String? _promptParentWorkspaceId;
   bool _reuseExistingBranch = false;
-  bool _createAnother = false;
   bool _loadingBranches = false;
   bool _creating = false;
-  bool _uploadingAttachment = false;
-  String? _promptAttachmentError;
   String? _error;
 
   List<ProjectSummary> get _orderedProjects => sortProjectsForSelection(
     widget.projects.where((project) => project.supportsLinkedWorkspaces),
   );
+
+  List<String> get _availableExistingBranches => _branches
+      .where(
+        (branch) =>
+            !branch.startsWith('origin/') &&
+            !widget.workspaces.any(
+              (workspace) =>
+                  workspace.projectId == _projectId &&
+                  workspace.status == 'active' &&
+                  workspace.branch == branch,
+            ),
+      )
+      .toList();
 
   List<WorkspaceSummary> get _orderedParentWorkspaces =>
       _parentWorkspacesFor(_projectId);
@@ -96,24 +84,6 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       );
   }
 
-  String? _defaultParentWorkspaceId(String? projectId) {
-    if (projectId == null) {
-      return null;
-    }
-    final candidates = _parentWorkspacesFor(projectId);
-    for (final workspace in candidates) {
-      if (workspace.projectId == projectId && workspace.isMain) {
-        return workspace.id;
-      }
-    }
-    for (final workspace in candidates) {
-      if (workspace.projectId == projectId) {
-        return workspace.id;
-      }
-    }
-    return null;
-  }
-
   String _parentWorkspaceLabel(WorkspaceSummary workspace) {
     String? projectName;
     for (final project in widget.projects) {
@@ -130,24 +100,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   @override
   void initState() {
     super.initState();
-    _fromPrompt = widget.supportsPromptWorkspaceCreation;
-    if (_orderedProjects.length == 1) {
-      _selectProject(_orderedProjects.single.id);
-    }
-    final initialPromptProject = _orderedProjects.firstOrNull;
-    if (widget.supportsPromptWorkspaceCreation &&
-        initialPromptProject != null) {
-      _promptParentWorkspaceId = _defaultParentWorkspaceId(
-        initialPromptProject.id,
-      );
-      Future<void>.microtask(
-        () => ref
-            .read(promptWorkspaceControllerProvider(widget.hostId).notifier)
-            .selectProject(
-              initialPromptProject.id,
-              defaultAgentProfileId: widget.defaultAgentProfileId,
-            ),
-      );
+    final project = _orderedProjects.firstOrNull;
+    if (project != null) {
+      _selectProject(project.id);
     }
   }
 
@@ -155,24 +110,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   void dispose() {
     _branch.dispose();
     _name.dispose();
-    _prompt.dispose();
     super.dispose();
   }
 
   void _update(VoidCallback update) => setState(update);
-
-  void _selectPromptProject(
-    String projectId,
-    PromptWorkspaceController controller,
-  ) {
-    setState(() {
-      _promptParentWorkspaceId = _defaultParentWorkspaceId(projectId);
-    });
-    controller.selectProject(
-      projectId,
-      defaultAgentProfileId: widget.defaultAgentProfileId,
-    );
-  }
 
   Future<void> _selectProject(String projectId) async {
     setState(() {
@@ -181,6 +122,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       _sourceBranch = null;
       _parentWorkspaceId = null;
       _loadingBranches = true;
+      _error = null;
     });
     try {
       final client = await ref.read(
@@ -192,9 +134,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       }
       setState(() {
         _branches = branches.branches;
-        _sourceBranch = branches.branches.isEmpty
-            ? null
-            : branches.branches.first;
+        _sourceBranch = _preferredBranch(
+          _reuseExistingBranch ? _availableExistingBranches : _branches,
+        );
       });
     } on Object catch (error) {
       if (mounted && _projectId == projectId) {
@@ -212,13 +154,19 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   }
 
   bool get _canSubmit {
-    if (_creating || _projectId == null || _branch.text.trim().isEmpty) {
+    if (_creating ||
+        _loadingBranches ||
+        _projectId == null ||
+        (_reuseExistingBranch
+            ? _sourceBranch == null
+            : _branch.text.trim().isEmpty)) {
       return false;
     }
     return _reuseExistingBranch || _sourceBranch != null;
   }
 
   Future<void> _create() async {
+    if (!_canSubmit) return;
     setState(() {
       _creating = true;
       _error = null;
@@ -229,7 +177,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           .read(workspaceListControllerProvider(widget.hostId).notifier)
           .createWorkspace(
             projectId: _projectId!,
-            branch: _branch.text.trim(),
+            branch: _reuseExistingBranch ? _sourceBranch! : _branch.text.trim(),
             sourceBranch: _reuseExistingBranch ? null : _sourceBranch,
             reuseExistingBranch: _reuseExistingBranch,
             name: name.isEmpty ? null : name,
@@ -237,11 +185,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           );
       if (mounted) {
         _showCreationMessage(result);
-        if (_createAnother) {
-          await _resetManualForm();
-        } else {
-          Navigator.of(context).pop(true);
-        }
+        _openWorkspace(result);
       }
     } on Object catch (error) {
       if (mounted) {
@@ -258,18 +202,16 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     }
   }
 
-  Future<void> _resetManualForm() async {
-    final projectId = _projectId;
-    _branch.clear();
-    _name.clear();
-    setState(() {
-      _parentWorkspaceId = null;
-      _reuseExistingBranch = false;
-      _error = null;
-    });
-    if (projectId != null) {
-      await _selectProject(projectId);
+  String? _preferredBranch(List<String> branches) {
+    for (final candidate in [
+      'main',
+      'origin/main',
+      'master',
+      'origin/master',
+    ]) {
+      if (branches.contains(candidate)) return candidate;
     }
+    return branches.firstOrNull;
   }
 
   void _showCreationMessage(WorkspaceCreationResult creation) {
@@ -286,73 +228,18 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final promptState = widget.supportsPromptWorkspaceCreation
-        ? ref.watch(promptWorkspaceControllerProvider(widget.hostId))
-        : const PromptWorkspaceState();
-    final modeLocked = _creating || promptState.loading || _uploadingAttachment;
-    final segments = widget.supportsPromptWorkspaceCreation
-        ? const <ButtonSegment<bool>>[
-            ButtonSegment<bool>(
-              value: true,
-              label: Text('From Prompt'),
-              icon: Icon(Icons.smart_toy_outlined),
-            ),
-            ButtonSegment<bool>(
-              value: false,
-              label: Text('Manual'),
-              icon: Icon(Icons.account_tree_outlined),
-            ),
-          ]
-        : const <ButtonSegment<bool>>[
-            ButtonSegment<bool>(
-              value: false,
-              label: Text('Manual'),
-              icon: Icon(Icons.account_tree_outlined),
-            ),
-          ];
     return Scaffold(
       appBar: AppBar(title: const Text('New Workspace')),
-      body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AleraTokens.spaceLg,
-                AleraTokens.spaceMd,
-                AleraTokens.spaceLg,
-                0,
-              ),
-              child: SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: segments,
-                selected: <bool>{_fromPrompt},
-                onSelectionChanged: modeLocked
-                    ? null
-                    : (selection) {
-                        if (selection.isNotEmpty) {
-                          setState(() => _fromPrompt = selection.first);
-                        }
-                      },
-              ),
-            ),
-            Expanded(
-              child: _fromPrompt
-                  ? _buildPromptForm(context)
-                  : _buildForm(context),
-            ),
-          ],
-        ),
-      ),
+      body: SafeArea(child: _buildForm(context)),
     );
   }
 
-  void _openWorkspace(WorkspaceCreationResult creation, {String? tabId}) {
+  void _openWorkspace(WorkspaceCreationResult creation) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => WorkspaceTabsScreen(
           hostId: widget.hostId,
           workspace: creation.workspace,
-          initialTabId: tabId,
         ),
       ),
     );
