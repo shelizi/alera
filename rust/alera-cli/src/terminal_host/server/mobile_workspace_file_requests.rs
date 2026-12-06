@@ -35,6 +35,9 @@ mod mobile_workspace_git_stash;
 mod mobile_workspace_git_branches;
 #[path = "mobile_workspace_git_branch_remote.rs"]
 mod mobile_workspace_git_branch_remote;
+#[path = "mobile_workspace_git_remote_checkout.rs"]
+mod mobile_workspace_git_remote_checkout;
+pub(super) use mobile_workspace_git_remote_checkout::apply as apply_remote_checkout;
 #[path = "mobile_workspace_git_checkout.rs"]
 mod mobile_workspace_git_checkout;
 #[path = "mobile_workspace_git_integrate.rs"]
@@ -43,6 +46,12 @@ mod mobile_workspace_git_integrate;
 mod mobile_workspace_git_archive;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
+#[path = "mobile_workspace_git_file_history.rs"]
+mod mobile_workspace_git_file_history;
+#[path = "mobile_workspace_git_file_compare.rs"]
+mod mobile_workspace_git_file_compare;
+#[path = "mobile_workspace_git_blame.rs"]
+mod mobile_workspace_git_blame;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
 #[path = "mobile_workspace_content_search.rs"]
@@ -286,6 +295,9 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview | MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply => {
             mobile_workspace_git_branch_remote::handle(&runtime_store, operation, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitRemoteCheckoutReview => {
+            mobile_workspace_git_remote_checkout::review(&runtime_store, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitCheckoutState | MobileWorkspaceFileOperation::WorkspaceGitCheckoutApply => {
             mobile_workspace_git_checkout::handle(&runtime_store, operation, payload).await
         }
@@ -309,6 +321,15 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitHistory => {
             read_mobile_workspace_git_history(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitFileHistory => {
+            mobile_workspace_git_file_history::read(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitFileCompare => {
+            mobile_workspace_git_file_compare::read(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitBlame => {
+            mobile_workspace_git_blame::read(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCompare => {
             read_mobile_workspace_git_comparison(&runtime_store, payload).await
@@ -1898,7 +1919,10 @@ fn workspace_git_revision_patch_with_tag(
     }
     let mut patch = Vec::new();
     let mut truncated = false;
-    diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
+    diff.print(DiffFormat::Patch, |delta, _hunk, line| {
+        if delta.old_file().path() != Some(path) && delta.new_file().path() != Some(path) {
+            return true;
+        }
         if patch.len() >= MAX_MOBILE_GIT_DIFF_BYTES {
             truncated = true;
             return true;

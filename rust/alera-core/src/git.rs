@@ -163,7 +163,7 @@ pub fn create_worktree(
     source_branch: &str,
     reuse_existing_branch: bool,
 ) -> Result<(), GitError> {
-    create_worktree_impl(repo_path, target_branch, path, source_branch, reuse_existing_branch, None)
+    create_worktree_impl(repo_path, target_branch, path, source_branch, reuse_existing_branch, None, None)
 }
 
 /// Create an owned branch and managed worktree at an immutable, full commit ID.
@@ -175,12 +175,66 @@ pub fn create_worktree_at_commit(
         return Err(GitError::new(GitErrorKind::InvalidBranchName, "A full commit ID is required"));
     }
     let oid = git2::Oid::from_str(commit_id).map_err(GitError::from_git2)?;
-    create_worktree_impl(repo_path, target_branch, path, "", false, Some(oid))
+    create_worktree_impl(repo_path, target_branch, path, "", false, Some(oid), None)
+}
+
+/// Open an existing local branch at a reviewed tip without moving that branch.
+pub fn create_worktree_at_existing_branch(
+    repo_path: &str, target_branch: &str, path: &str, commit_id: &str,
+) -> Result<(), GitError> {
+    if commit_id.len() != 40 || !commit_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(GitError::new(GitErrorKind::InvalidBranchName, "A full commit ID is required"));
+    }
+    let oid = git2::Oid::from_str(commit_id).map_err(GitError::from_git2)?;
+    create_worktree_impl(repo_path, target_branch, path, "", true, Some(oid), None)
+}
+
+/// Create a new tracking branch and worktree at the reviewed cached remote tip.
+/// Do not fetch or resolve ambiguous short refs.
+pub fn create_worktree_at_remote_branch(
+    repo_path: &str, target_branch: &str, path: &str, source: &str, commit_id: &str,
+) -> Result<(), GitError> {
+    if commit_id.len() != 40 || !commit_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(GitError::new(GitErrorKind::InvalidBranchName, "A full commit ID is required"));
+    }
+    let oid = git2::Oid::from_str(commit_id).map_err(GitError::from_git2)?;
+    create_worktree_impl(repo_path, target_branch, path, source, false, Some(oid), Some(source))
+}
+
+/// Refuse symbolic remote HEAD, unknown remotes and non-standard fetch mappings.
+fn reviewed_remote_upstream(repo: &Repository, source: &str, oid: git2::Oid) -> Result<String, GitError> {
+    let invalid = || GitError::new(GitErrorKind::Conflict, "Reviewed remote branch changed or tracking is unavailable");
+    let reference = repo.find_reference(&format!("refs/remotes/{source}")).map_err(GitError::from_git2)?;
+    if reference.symbolic_target().map_err(GitError::from_git2)?.is_some() || reference.target() != Some(oid) {
+        return Err(invalid());
+    }
+    let remotes = repo.remotes().map_err(GitError::from_git2)?;
+    let remote = remotes.iter().filter_map(|entry| entry.ok().flatten())
+        .filter(|name| source.strip_prefix(*name).is_some_and(|tail| tail.starts_with('/')))
+        .max_by_key(|name| name.len()).ok_or_else(invalid)?;
+    let branch = &source[remote.len() + 1..];
+    if branch == "HEAD" || !is_valid_branch_name(branch)? || !is_valid_branch_name(remote)? {
+        return Err(invalid());
+    }
+    let handle = repo.find_remote(remote).map_err(GitError::from_git2)?;
+    let specs = handle.fetch_refspecs().map_err(GitError::from_git2)?;
+    let wildcard = format!("refs/heads/*:refs/remotes/{remote}/*");
+    let exact = format!("refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+    let mut matches = false;
+    for entry in specs.iter() {
+        let spec = entry.map_err(GitError::from_git2)?.ok_or_else(invalid)?;
+        if spec.starts_with('^') { return Err(invalid()); }
+        let spec = spec.strip_prefix('+').unwrap_or(spec);
+        matches |= spec == wildcard || spec == exact;
+    }
+    if !matches { return Err(invalid()); }
+    Ok(source.to_owned())
 }
 
 fn create_worktree_impl(
     repo_path: &str, target_branch: &str, path: &str, source_branch: &str,
     reuse_existing_branch: bool, exact_commit: Option<git2::Oid>,
+    reviewed_remote: Option<&str>,
 ) -> Result<(), GitError> {
     let repo = open_repo(repo_path)?;
 
@@ -189,6 +243,18 @@ fn create_worktree_impl(
     }
 
     if reuse_existing_branch {
+        // Hold the selected branch ref stable until the linked checkout exists.
+        // The ordinary unreviewed desktop path keeps its existing behavior.
+        let mut reviewed_lock = None;
+        if exact_commit.is_some() {
+            let mut tx = repo.transaction().map_err(GitError::from_git2)?;
+            tx.lock_ref(&format!("refs/heads/{target_branch}"))
+                .map_err(GitError::from_git2)?;
+            if checkout_path_for_branch(&repo, target_branch)?.is_some() {
+                return Err(GitError::new(GitErrorKind::Conflict, "Branch is already checked out"));
+            }
+            reviewed_lock = Some(tx);
+        }
         let branch =
             repo.find_branch(target_branch, BranchType::Local)
                 .map_err(|error| match error.code() {
@@ -197,6 +263,11 @@ fn create_worktree_impl(
                     }
                     _ => GitError::from_git2(error),
                 })?;
+        if let Some(expected) = exact_commit {
+            if branch.get().target() != Some(expected) {
+                return Err(GitError::new(GitErrorKind::Conflict, "Reviewed branch tip changed"));
+            }
+        }
         let worktree_result = {
             let reference = branch.into_reference();
             let mut options = WorktreeAddOptions::new();
@@ -204,6 +275,7 @@ fn create_worktree_impl(
             let admin_name = unique_worktree_admin_name(&repo, path);
             repo.worktree(&admin_name, Path::new(path), Some(&options))
         };
+        drop(reviewed_lock);
         return worktree_result
             .map(|_| ())
             .map_err(|error| match error.code() {
@@ -212,8 +284,18 @@ fn create_worktree_impl(
             });
     }
 
+    // Keep the selected cached remote ref stable until the linked checkout
+    // exists. A fetch from another process cannot silently change our source.
+    let _remote_lock = if let Some(source) = reviewed_remote {
+        let mut tx = repo.transaction().map_err(GitError::from_git2)?;
+        tx.lock_ref(&format!("refs/remotes/{source}")).map_err(GitError::from_git2)?;
+        Some(tx)
+    } else {
+        None
+    };
     let (source_commit, upstream_name) = if let Some(oid) = exact_commit {
-        (repo.find_commit(oid).map_err(GitError::from_git2)?, None)
+        let upstream = reviewed_remote.map(|source| reviewed_remote_upstream(&repo, source, oid)).transpose()?;
+        (repo.find_commit(oid).map_err(GitError::from_git2)?, upstream)
     } else {
         (repo.revparse_single(source_branch)
             .map_err(|_| GitError::new(GitErrorKind::BranchNotFound, source_branch))?
@@ -231,10 +313,29 @@ fn create_worktree_impl(
                 }
                 _ => GitError::from_git2(error),
             })?;
+    let _target_lock = if reviewed_remote.is_some() {
+        let mut tx = repo.transaction().map_err(GitError::from_git2)?;
+        let target_ref = format!("refs/heads/{target_branch}");
+        tx.lock_ref(&target_ref).map_err(GitError::from_git2)?;
+        if repo.find_reference(&target_ref).map_err(GitError::from_git2)?.target() != exact_commit
+            || checkout_path_for_branch(&repo, target_branch)?.is_some()
+        {
+            return Err(GitError::new(GitErrorKind::Conflict, "New branch changed or was checked out"));
+        }
+        Some(tx)
+    } else {
+        None
+    };
     if let Some(upstream_name) = upstream_name.as_deref() {
         if let Err(error) = branch.set_upstream(Some(upstream_name)) {
-            let _ = branch.delete();
+            // Leave unconfirmed remote-created refs for inspection.
+            if reviewed_remote.is_none() { let _ = branch.delete(); }
             return Err(GitError::from_git2(error));
+        }
+        if reviewed_remote.is_some()
+            && branch.upstream().map_err(GitError::from_git2)?.name().map_err(GitError::from_git2)? != Some(upstream_name)
+        {
+            return Err(GitError::new(GitErrorKind::Conflict, "Tracking upstream not confirmed"));
         }
     }
 
@@ -246,13 +347,27 @@ fn create_worktree_impl(
         repo.worktree(&admin_name, Path::new(path), Some(&options))
     };
     if let Err(error) = worktree_result {
-        if let Ok(mut created) = repo.find_branch(target_branch, BranchType::Local) {
-            let _ = created.delete();
+        if reviewed_remote.is_none() {
+            if let Ok(mut created) = repo.find_branch(target_branch, BranchType::Local) {
+                let _ = created.delete();
+            }
         }
         return Err(match error.code() {
             ErrorCode::Exists => GitError::new(GitErrorKind::WorktreeAlreadyExists, path),
             _ => GitError::from_git2(error),
         });
+    }
+    if let Some(source) = reviewed_remote {
+        let linked = Repository::open(path).map_err(GitError::from_git2)?;
+        let head = linked.head().map_err(GitError::from_git2)?;
+        let expected_head = format!("refs/heads/{target_branch}");
+        if head.name().ok() != Some(expected_head.as_str())
+            || head.target() != exact_commit
+            || linked.find_branch(target_branch, BranchType::Local).map_err(GitError::from_git2)?
+                .upstream().map_err(GitError::from_git2)?.name().map_err(GitError::from_git2)? != Some(source)
+        {
+            return Err(GitError::new(GitErrorKind::Conflict, "Worktree checkout or upstream not confirmed"));
+        }
     }
     Ok(())
 }

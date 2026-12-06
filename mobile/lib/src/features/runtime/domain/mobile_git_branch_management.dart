@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 
 const mobileWorkspaceGitBranchManageCapability =
     'mobileWorkspaceGitBranchManageV1';
@@ -10,6 +11,96 @@ enum MobileLocalBranchAction { create, rename, delete, track }
 
 const mobileWorkspaceGitBranchRemoteCapability =
     'mobileWorkspaceGitBranchRemoteV1';
+
+const mobileWorkspaceGitRemoteCheckoutCapability =
+    'mobileWorkspaceGitRemoteCheckoutV1';
+
+const mobileWorkspaceGitBranchWorktreeCapability =
+    'mobileWorkspaceGitBranchWorktreeV1';
+
+const mobileWorkspaceGitRemoteWorktreeCapability =
+    'mobileWorkspaceGitRemoteWorktreeV1';
+
+class MobileGitRemoteCheckoutReview {
+  MobileGitRemoteCheckoutReview._(this.plan);
+  final Map<String, Object?> plan;
+  String get sourceBranch => plan['sourceBranch'] as String;
+  String get sourceOid => plan['sourceOid'] as String;
+  String get localBranch => plan['localBranch'] as String;
+  String get previousBranch => plan['expectedBranch'] as String;
+
+  static bool permits(
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch source,
+  ) =>
+      catalog.canMutate &&
+      !catalog.remoteTruncated &&
+      source.remote &&
+      validMobileLocalBranchName(source.name) &&
+      source.name.contains('/') &&
+      _oid(source.oid) &&
+      catalog.find(source.name, remote: true)?.matches(source) == true;
+
+  static Map<String, Object?> request(
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch source,
+  ) {
+    if (!permits(catalog, source)) {
+      throw ArgumentError('Select a reviewed remote branch.');
+    }
+    return {
+      'workspaceId': catalog.workspaceId,
+      'expectedProjectId': catalog.projectId,
+      'expectedInstanceId': catalog.instanceId,
+      'expectedBranch': catalog.branch,
+      'expectedHeadOid': catalog.headOid,
+      'sourceBranch': source.name,
+      'sourceOid': source.oid,
+    };
+  }
+
+  factory MobileGitRemoteCheckoutReview.fromJson(
+    Map<String, Object?> json,
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch source,
+  ) {
+    final expected = request(catalog, source);
+    final remote = json['remote'];
+    final local = json['localBranch'];
+    if (json.length != expected.length + 2 ||
+        !expected.entries.every((entry) => json[entry.key] == entry.value) ||
+        remote is! String ||
+        local is! String ||
+        !validMobileLocalBranchName(remote) ||
+        !validMobileLocalBranchName(local) ||
+        '$remote/$local' != source.name ||
+        catalog.find(local) != null) {
+      throw const FormatException('Invalid remote checkout review.');
+    }
+    return MobileGitRemoteCheckoutReview._(Map.unmodifiable(json));
+  }
+
+  WorkspaceSummary verifyReceipt(Map<String, Object?> json) {
+    final returned = asJsonMap(json['plan']);
+    final raw = asJsonMap(json['workspace']);
+    final workspace = WorkspaceSummary.fromJson(raw);
+    if (returned.length != plan.length ||
+        !plan.entries.every((entry) => returned[entry.key] == entry.value) ||
+        json['headOid'] != sourceOid ||
+        json['upstream'] != sourceBranch ||
+        workspace.id != plan['workspaceId'] ||
+        workspace.projectId != plan['expectedProjectId'] ||
+        raw['instanceId'] != plan['expectedInstanceId'] ||
+        workspace.branch != localBranch ||
+        workspace.path.isEmpty ||
+        workspace.status != 'active' ||
+        workspace.isArchived ||
+        workspace.sourceBranch != null) {
+      throw StateError('Host did not confirm the reviewed checkout.');
+    }
+    return workspace;
+  }
+}
 
 enum MobileGitBranchRemoteAction { pull, push, deleteRemote }
 
@@ -23,6 +114,30 @@ class MobileGitBranchRemoteReview {
   String get sourceOid => plan['sourceOid'] as String;
   bool get publish => plan['publish'] == true;
   String? get targetWorkspaceName => plan['targetWorkspaceName'] as String?;
+
+  /// Classic's remote-row Pull action is exclusively the current branch's
+  /// configured upstream. A different remote row must never redirect it.
+  void verifyCurrentUpstreamPull(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch selectedUpstream,
+  ) {
+    final current = observed.currentUpstreamPullSource(selectedUpstream);
+    if (current == null) {
+      throw StateError('Selected remote is not the current upstream.');
+    }
+    MobileGitBranchRemoteReview.fromJson(
+      plan,
+      observed,
+      current,
+      MobileGitBranchRemoteAction.pull,
+    );
+    if (plan['targetWorkspaceId'] != observed.workspaceId ||
+        plan['targetInstanceId'] != observed.instanceId ||
+        '$remote/$remoteBranch' != selectedUpstream.name ||
+        publish) {
+      throw StateError('Host did not review the current worktree.');
+    }
+  }
 
   static Map<String, Object?> request(
     MobileLocalBranchCatalog observed,
@@ -308,6 +423,109 @@ class MobileLocalBranchCatalog {
   }
 
   bool get canMutate => !truncated && !operationInProgress && items.isNotEmpty;
+
+  bool canOpenNewWorktree(MobileLocalBranch source) =>
+      canMutate &&
+      !source.remote &&
+      !source.protected &&
+      source.workspaceId == null &&
+      source.name != branch &&
+      validMobileLocalBranchName(source.name) &&
+      _oid(source.oid) &&
+      find(source.name)?.matches(source) == true;
+
+  Map<String, Object?> reviewNewWorktree(MobileLocalBranch source) {
+    if (!canOpenNewWorktree(source)) {
+      throw ArgumentError('Review an available local branch first.');
+    }
+    return {
+      'workspaceId': workspaceId,
+      'instanceId': instanceId,
+      'currentBranch': branch,
+      'headOid': headOid,
+      'targetOid': source.oid,
+    };
+  }
+
+  bool matchesNewWorktree(
+    MobileLocalBranch source,
+    WorkspaceSummary workspace,
+  ) =>
+      workspace.id.isNotEmpty &&
+      workspace.id != workspaceId &&
+      workspace.projectId == projectId &&
+      workspace.branch == source.name &&
+      workspace.kind == 'linked' &&
+      workspace.status == 'active' &&
+      !workspace.isArchived &&
+      workspace.reusesExistingBranch &&
+      workspace.sourceBranch == null;
+
+  bool canOpenRemoteWorktree(MobileLocalBranch source) =>
+      canMutate &&
+      !remoteTruncated &&
+      source.remote &&
+      source.name.contains('/') &&
+      validMobileLocalBranchName(source.name) &&
+      _oid(source.oid) &&
+      items.length < mobileBranchCatalogLimit &&
+      find(source.name, remote: true)?.matches(source) == true;
+
+  bool permitsRemoteWorktree(MobileLocalBranch source, String name) =>
+      canOpenRemoteWorktree(source) &&
+      permits(MobileLocalBranchAction.track, source, newBranch: name);
+
+  Map<String, Object?> reviewRemoteWorktree(
+    MobileLocalBranch source,
+    String name,
+  ) {
+    if (!permitsRemoteWorktree(source, name)) {
+      throw ArgumentError('Review a remote branch and unused local name.');
+    }
+    return {
+      'workspaceId': workspaceId,
+      'instanceId': instanceId,
+      'currentBranch': branch,
+      'headOid': headOid,
+      'targetOid': source.oid,
+      'remoteSource': source.name,
+    };
+  }
+
+  bool matchesRemoteWorktree(
+    MobileLocalBranch source,
+    String name,
+    WorkspaceSummary workspace,
+  ) =>
+      workspace.id.isNotEmpty &&
+      workspace.id != workspaceId &&
+      workspace.projectId == projectId &&
+      workspace.branch == name &&
+      workspace.kind == 'linked' &&
+      workspace.status == 'active' &&
+      !workspace.isArchived &&
+      !workspace.reusesExistingBranch &&
+      workspace.sourceBranch == source.name;
+
+  MobileLocalBranch? currentUpstreamPullSource(MobileLocalBranch remote) {
+    if (!remoteActions ||
+        !canMutate ||
+        remoteTruncated ||
+        !remote.remote ||
+        !validMobileLocalBranchName(remote.name) ||
+        find(remote.name, remote: true)?.matches(remote) != true) {
+      return null;
+    }
+    final current = find(branch);
+    if (current == null ||
+        !current.protected ||
+        current.oid != headOid ||
+        current.workspaceId != workspaceId ||
+        current.upstream != remote.name) {
+      return null;
+    }
+    return current;
+  }
 
   MobileLocalBranch? find(String name, {bool remote = false}) =>
       (remote ? remoteItems ?? const <MobileLocalBranch>[] : items)

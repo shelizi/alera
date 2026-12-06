@@ -34,6 +34,14 @@ class _Host implements MobileRuntimeClient {
   final renames = <(String, String, String)>[];
   final fileReads = <String>[];
   static const content = 'needle\nneedle again\n';
+  String fileContent = content;
+  bool createEnabled = true;
+  bool wrongCopyReceipt = false;
+  final copies = <String, String>{};
+  int copyRequests = 0;
+  final moves = <(String, String, String)>[];
+  bool sourceMoved = false;
+  bool wrongMoveReceipt = false;
   bool batchSupported = true;
   bool batchFailed = false;
   Completer<void>? batchGate;
@@ -41,10 +49,214 @@ class _Host implements MobileRuntimeClient {
   List<MobileWorkspaceGitStatusEntry>? customChanges;
   bool wrongArea = false;
   int combinedReads = 0;
+  bool fileHistory = false;
+  bool staleFileHistory = false;
+  final historyReads = <(String, int?)>[];
+  final historyPatches = <(String, String?, String)>[];
+  bool wrongHistoryPatch = false;
+  @override
+  bool get supportsWorkspaceGitFileHistory => fileHistory;
+  bool fileCompare = false;
+  bool wrongFileCompare = false;
+  bool staleFileCompare = false;
+  final fileCompareCatalogReads = <String>[];
+  final fileCompareReads = <(String, String, bool, String, bool)>[];
+  @override
+  Future<MobileGitFileCompareCatalog> loadWorkspaceGitFileCompareBranches(
+    String workspaceId, {
+    required String relativePath,
+  }) async {
+    expect(workspaceId, 'workspace');
+    fileCompareCatalogReads.add(relativePath);
+    return MobileGitFileCompareCatalog(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      currentBranch: 'main',
+      branches: [
+        MobileGitFileCompareBranch(
+          name: 'main',
+          remote: false,
+          commitId: 'a' * 40,
+        ),
+        MobileGitFileCompareBranch(
+          name: 'origin/topic',
+          remote: false,
+          commitId: 'b' * 40,
+        ),
+        MobileGitFileCompareBranch(
+          name: 'origin/topic',
+          remote: true,
+          commitId: 'c' * 40,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<MobileGitFileComparison> compareWorkspaceGitFile(
+    MobileGitFileCompareCatalog catalog,
+    MobileGitFileCompareBranch branch, {
+    bool fullContext = false,
+  }) async {
+    fileCompareReads.add((
+      catalog.relativePath,
+      branch.name,
+      branch.remote,
+      branch.commitId,
+      fullContext,
+    ));
+    if (staleFileCompare) throw StateError('Branch changed');
+    return MobileGitFileComparison(
+      catalog: catalog,
+      branch: wrongFileCompare ? catalog.branches.first : branch,
+      status: MobileGitFileCompareStatus.modified,
+      patch: '@@ -1 +1 @@\n-branch\n+saved file\n',
+      truncated: false,
+      fullContext: fullContext,
+      branchBytes: 7,
+      worktreeBytes: 11,
+      worktreeSha256: 'd' * 64,
+    );
+  }
+
+  @override
+  bool get supportsWorkspaceGitFileCompare => fileCompare;
+  bool fileLatest = false;
+  bool changedLatest = false;
+  final latestReads = <(String, bool, String?)>[];
+  @override
+  bool get supportsWorkspaceGitFileLatest => fileLatest;
+  @override
+  Future<MobileGitFileLatestComparison> compareWorkspaceGitFileLatest(
+    String workspaceId, {
+    required String relativePath,
+    bool fullContext = false,
+    MobileGitFileLatestComparison? expected,
+  }) async {
+    expect(workspaceId, 'workspace');
+    latestReads.add((relativePath, fullContext, expected?.headOid));
+    return MobileGitFileLatestComparison(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      headOid: changedLatest ? 'c' * 40 : 'a' * 40,
+      revisionOid: changedLatest ? 'd' * 40 : 'b' * 40,
+      revisionSubject: changedLatest
+          ? 'Updated revision'
+          : 'Latest file change',
+      diff: MobileGitFileDiffContent(
+        status: MobileGitFileCompareStatus.modified,
+        patch: '@@ -1 +1 @@\n-old\n+working\n',
+        truncated: false,
+        fullContext: fullContext,
+        branchBytes: 4,
+        worktreeBytes: 8,
+        worktreeSha256: 'e' * 64,
+      ),
+    );
+  }
+
+  bool gitBlame = false;
+  bool staleBlame = false;
+  bool wrongBlameCommit = false;
+  final blameReads = <(String, MobileGitBlameVersion, int?)>[];
+  final blameDetails = <(String, int)>[];
+
+  @override
+  Future<MobileGitBlamePage> loadWorkspaceGitBlame(
+    String workspaceId, {
+    required String relativePath,
+    required MobileGitBlameVersion version,
+    MobileGitBlameCursor? cursor,
+  }) async {
+    expect(workspaceId, 'workspace');
+    blameReads.add((relativePath, version, cursor?.offset));
+    final committed = MobileGitBlameLine(
+      line: 1,
+      text: 'fn main() {',
+      textTruncated: false,
+      commitId: 'a' * 40,
+      author: 'Alice',
+      summary: 'Create file',
+      timestamp: 1700000000,
+      originPath: relativePath,
+      originLine: 1,
+    );
+    return MobileGitBlamePage(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      version: version,
+      headOid: 'a' * 40,
+      snapshotSha256: cursor != null && staleBlame ? 'c' * 64 : 'b' * 64,
+      totalLines: 3,
+      lines: cursor == null
+          ? [
+              committed,
+              if (version == MobileGitBlameVersion.saved)
+                const MobileGitBlameLine(
+                  line: 2,
+                  text: 'working edit',
+                  textTruncated: false,
+                )
+              else
+                MobileGitBlameLine(
+                  line: 2,
+                  text: 'committed line',
+                  textTruncated: false,
+                  commitId: 'a' * 40,
+                  author: 'Alice',
+                  summary: 'Create file',
+                  timestamp: 1700000000,
+                  originPath: relativePath,
+                  originLine: 2,
+                ),
+            ]
+          : [
+              MobileGitBlameLine(
+                line: 3,
+                text: '}',
+                textTruncated: false,
+                commitId: 'a' * 40,
+                author: 'Alice',
+                summary: 'Create file',
+                timestamp: 1700000000,
+                originPath: relativePath,
+                originLine: 3,
+              ),
+            ],
+      nextCursor: cursor == null
+          ? MobileGitBlameCursor(offset: 2, fingerprint: 'e' * 64)
+          : null,
+    );
+  }
+
+  @override
+  Future<MobileGitFileHistoryEntry> loadWorkspaceGitBlameCommit(
+    MobileGitBlamePage page,
+    MobileGitBlameLine line,
+  ) async {
+    blameDetails.add((page.relativePath, line.line));
+    return MobileGitFileHistoryEntry(
+      MobileWorkspaceGitCommit(
+        id: wrongBlameCommit ? 'b' * 40 : line.commitId!,
+        summary: 'Create file',
+        message: 'Create file',
+        author: 'Alice',
+        timestamp: 1700000000,
+        parents: [],
+      ),
+      [null],
+    );
+  }
+
+  @override
+  bool get supportsWorkspaceGitBlame => gitBlame;
   @override
   bool get supportsWorkspaceContentSearch => true;
   @override
-  bool get supportsWorkspaceTextCreate => true;
+  bool get supportsWorkspaceTextCreate => createEnabled;
   @override
   bool get supportsWorkspaceDirectoryCreate => false;
   @override
@@ -81,6 +293,71 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceGitHistory => false;
 
   @override
+  Future<MobileGitFileHistoryPage> loadWorkspaceGitFileHistory(
+    String workspaceId, {
+    required String relativePath,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    expect(workspaceId, 'workspace');
+    historyReads.add((relativePath, cursor?.offset));
+    if (cursor != null && staleFileHistory) throw StateError('refs changed');
+    return MobileGitFileHistoryPage(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      commits: [
+        if (cursor == null)
+          MobileGitFileHistoryEntry(
+            MobileWorkspaceGitCommit(
+              id: 'a' * 40,
+              summary: 'Merge file changes',
+              message: 'Complete merge message',
+              author: 'Test Author',
+              timestamp: 1700000000,
+              parents: ['b' * 40, 'c' * 40],
+            ),
+            ['b' * 40, 'c' * 40],
+          )
+        else
+          MobileGitFileHistoryEntry(
+            MobileWorkspaceGitCommit(
+              id: 'b' * 40,
+              summary: 'Create original file',
+              message: 'Create original file',
+              author: 'Test Author',
+              timestamp: 1690000000,
+              parents: [],
+            ),
+            [null],
+          ),
+      ],
+      nextCursor: cursor == null
+          ? MobileGitHistoryCursor(offset: 1, fingerprint: 'e' * 64)
+          : null,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitFileHistoryPatch({
+    required String workspaceId,
+    required String relativePath,
+    required String? baseCommit,
+    required String targetCommit,
+  }) async {
+    expect(workspaceId, 'workspace');
+    historyPatches.add((relativePath, baseCommit, targetCommit));
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      relativePath: wrongHistoryPatch ? 'other.dart' : relativePath,
+      patch: '@@ -1 +1 @@\n-old\n+new',
+      truncated: false,
+      includeBranches: true,
+    );
+  }
+
+  @override
   Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
     required String workspaceId,
     String relativePath = '',
@@ -95,16 +372,30 @@ class _Host implements MobileRuntimeClient {
       'src' => 'nested',
       _ => renames.isEmpty ? 'leaf.dart' : renames.last.$2,
     };
+    final localCopies = copies.entries.where((entry) {
+      final slash = entry.key.lastIndexOf('/');
+      return (slash < 0 ? '' : entry.key.substring(0, slash)) == relativePath;
+    }).toList();
     return MobileWorkspaceDirectoryPage(
       items: [
-        MobileWorkspaceDirectoryEntry(
-          name: name,
-          relativePath: relativePath.isEmpty ? name : '$relativePath/$name',
-          isDirectory: relativePath != 'src/nested',
-          sizeBytes: 5,
-        ),
+        if (!(sourceMoved && relativePath == 'src/nested'))
+          MobileWorkspaceDirectoryEntry(
+            name: name,
+            relativePath: relativePath.isEmpty ? name : '$relativePath/$name',
+            isDirectory: relativePath != 'src/nested',
+            sizeBytes: 5,
+          ),
+        for (final entry in localCopies)
+          MobileWorkspaceDirectoryEntry(
+            name: entry.key.split('/').last,
+            relativePath: entry.key,
+            isDirectory: false,
+            sizeBytes: utf8.encode(entry.value).length,
+          ),
       ],
-      nextOffset: 1,
+      nextOffset:
+          (sourceMoved && relativePath == 'src/nested' ? 0 : 1) +
+          localCopies.length,
       hasMore: false,
     );
   }
@@ -119,7 +410,7 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     fileReads.add(relativePath);
-    final bytes = utf8.encode(content);
+    final bytes = utf8.encode(copies[relativePath] ?? fileContent);
     return MobileWorkspaceFileRange(
       relativePath: wrongReadPath ? 'another.dart' : relativePath,
       offset: offset,
@@ -129,6 +420,56 @@ class _Host implements MobileRuntimeClient {
       isText: !binaryFile,
       bytes: bytes,
     );
+  }
+
+  @override
+  Future<MobileWorkspaceTextSaveResult> createWorkspaceText({
+    required String workspaceId,
+    required String relativePath,
+    required String text,
+  }) async {
+    expect(workspaceId, 'workspace');
+    copyRequests++;
+    if (copies.containsKey(relativePath) ||
+        relativePath == 'src/nested/leaf.dart') {
+      throw const MobileRuntimeConflictException(
+        code: 'mobile_workspace_file_exists',
+        message: 'exists',
+      );
+    }
+    copies[relativePath] = text;
+    return MobileWorkspaceTextSaveResult(
+      relativePath: wrongCopyReceipt ? 'another.dart' : relativePath,
+      sha256: crypto.sha256.convert(utf8.encode(text)).toString(),
+      sizeBytes: utf8.encode(text).length,
+    );
+  }
+
+  @override
+  Future<String> moveWorkspaceText({
+    required String workspaceId,
+    required String relativePath,
+    required String destinationDirectory,
+    required String expectedSha256,
+  }) async {
+    expect(workspaceId, 'workspace');
+    expect(relativePath, 'src/nested/leaf.dart');
+    moves.add((relativePath, destinationDirectory, expectedSha256));
+    final target = destinationDirectory.isEmpty
+        ? 'leaf.dart'
+        : '$destinationDirectory/leaf.dart';
+    if (sourceMoved ||
+        copies.containsKey(target) ||
+        expectedSha256 !=
+            crypto.sha256.convert(utf8.encode(fileContent)).toString()) {
+      throw const MobileRuntimeConflictException(
+        code: 'mobile_workspace_file_move_conflict',
+        message: 'source changed or destination exists',
+      );
+    }
+    sourceMoved = true;
+    copies[target] = fileContent;
+    return wrongMoveReceipt ? 'wrong/path.dart' : target;
   }
 
   @override
@@ -232,8 +573,9 @@ class _Connection extends HostConnectionController {
 Future<GlobalKey<NavigatorState>> _mount(
   WidgetTester tester,
   _Host host,
-  Widget page,
-) async {
+  Widget page, {
+  ValueNotifier<_Host>? connection,
+}) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -246,7 +588,7 @@ Future<GlobalKey<NavigatorState>> _mount(
     ProviderScope(
       overrides: [
         hostConnectionControllerProvider.overrideWith2(
-          (_) => _Connection(host),
+          (_) => _Connection(connection?.value ?? host),
         ),
         workspaceClientProvider('host').overrideWith((_) async => catalog),
       ],
@@ -399,6 +741,277 @@ Future<void> _openFileActions(WidgetTester tester) async {
 
 void main() {
   testWidgets(
+    'latest Git revision opens directly, shows file revision distinct from HEAD and pins context',
+    (tester) async {
+      final host = _Host()..fileLatest = true;
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Compare With Latest Git Revision'));
+      expect(host.latestReads.single, ('src/nested/leaf.dart', false, null));
+      expect(find.text('Latest file change'), findsOneWidget);
+      expect(find.text('Revision bbbbbbbb · HEAD aaaaaaaa'), findsOneWidget);
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(host.latestReads.last, ('src/nested/leaf.dart', true, 'a' * 40));
+      expect(
+        tester
+            .widget<MobileGitPatchView>(find.byType(MobileGitPatchView))
+            .fullContext,
+        isTrue,
+      );
+      host.changedLatest = true;
+      await _tap(tester, find.byTooltip('Show patch context'));
+      expect(
+        find.textContaining('Latest revision unavailable'),
+        findsOneWidget,
+      );
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      await _tap(tester, find.byTooltip('Refresh latest revision'));
+      expect(host.latestReads.last, ('src/nested/leaf.dart', false, null));
+      expect(find.text('Revision dddddddd · HEAD cccccccc'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'viewer exposes direct latest comparison only on a capable Host',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      await _tap(tester, find.byTooltip('File actions'));
+      expect(find.text('Compare With Latest Git Revision'), findsNothing);
+      await _tap(tester, find.text('Copy relative path'));
+      host.fileLatest = true;
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Compare With Latest Git Revision'));
+      expect(host.latestReads.single, ('src/nested/leaf.dart', false, null));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Git blame distinguishes working edits, switches to HEAD and opens the exact commit',
+    (tester) async {
+      final host = _Host()..gitBlame = true;
+      final navigator = await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Git Blame'));
+      expect(host.blameReads.single, (
+        'src/nested/leaf.dart',
+        MobileGitBlameVersion.saved,
+        null,
+      ));
+      expect(find.text('Uncommitted changes'), findsOneWidget);
+      expect(find.text('working edit'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('blame-line-2')));
+      expect(host.blameDetails, isEmpty);
+      await _tap(tester, find.text('HEAD'));
+      expect(find.text('committed line'), findsOneWidget);
+      expect(find.text('Uncommitted changes'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('blame-line-1')));
+      expect(host.blameDetails.single, ('src/nested/leaf.dart', 1));
+      expect(host.historyPatches.single, (
+        'src/nested/leaf.dart',
+        null,
+        'a' * 40,
+      ));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Load more lines'));
+      expect(host.blameReads.last, (
+        'src/nested/leaf.dart',
+        MobileGitBlameVersion.head,
+        2,
+      ));
+      expect(find.byKey(const ValueKey('blame-line-3')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'preview blame rejects stale pages and mismatched commit details',
+    (tester) async {
+      final host = _Host()
+        ..gitBlame = true
+        ..staleBlame = true
+        ..wrongBlameCommit = true;
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Git Blame'));
+      await _tap(tester, find.text('Load more lines'));
+      expect(find.textContaining('File or HEAD changed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('blame-line-3')), findsNothing);
+      await _tap(tester, find.byTooltip('Refresh blame'));
+      await _tap(tester, find.byKey(const ValueKey('blame-line-1')));
+      expect(find.textContaining('Commit change unavailable'), findsOneWidget);
+      expect(host.historyPatches, isEmpty);
+      host.wrongBlameCommit = false;
+      await _tap(tester, find.byKey(const ValueKey('blame-line-1')));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'compare file with exact remote branch, search and full context',
+    (tester) async {
+      final host = _Host()..fileCompare = true;
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Compare With Branch'));
+      expect(host.fileCompareCatalogReads, ['src/nested/leaf.dart']);
+      expect(find.text('Branch version → saved working file'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'origin/topic');
+      await tester.pumpAndSettle();
+      expect(find.text('main'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'origin/topic'), findsNWidgets(2));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('file-compare-true-origin/topic')),
+      );
+      expect(host.fileCompareReads.single, (
+        'src/nested/leaf.dart',
+        'origin/topic',
+        true,
+        'c' * 40,
+        false,
+      ));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(find.text('Modified in working file'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(host.fileCompareReads.last, (
+        'src/nested/leaf.dart',
+        'origin/topic',
+        true,
+        'c' * 40,
+        true,
+      ));
+      expect(
+        tester
+            .widget<MobileGitPatchView>(find.byType(MobileGitPatchView))
+            .fullContext,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'viewer compare rejects wrong branch receipt and stale selected tip',
+    (tester) async {
+      final host = _Host()
+        ..fileCompare = true
+        ..wrongFileCompare = true;
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Compare With Branch'));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('file-compare-true-origin/topic')),
+      );
+      expect(find.textContaining('Comparison unavailable'), findsOneWidget);
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      await _tap(tester, find.text('Back to branches'));
+      host.wrongFileCompare = false;
+      host.staleFileCompare = true;
+      await _tap(tester, find.byKey(const ValueKey('file-compare-false-main')));
+      expect(find.textContaining('Comparison unavailable'), findsOneWidget);
+      await _tap(tester, find.text('Back to branches'));
+      host.staleFileCompare = false;
+      await _tap(tester, find.byTooltip('Refresh branches'));
+      await _tap(tester, find.byKey(const ValueKey('file-compare-false-main')));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'file history opens from Explorer, pages and compares exact merge parent',
+    (tester) async {
+      final host = _Host()..fileHistory = true;
+      final navigator = await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('View File History'));
+      expect(host.historyReads, [('src/nested/leaf.dart', null)]);
+      expect(find.text('Merge file changes'), findsOneWidget);
+      await _tap(tester, find.text('Merge file changes'));
+      expect(host.historyPatches, [
+        ('src/nested/leaf.dart', 'b' * 40, 'a' * 40),
+      ]);
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      await _tap(tester, find.byType(DropdownButton<String>));
+      await _tap(tester, find.textContaining('Compare parent 2').last);
+      expect(host.historyPatches.last, (
+        'src/nested/leaf.dart',
+        'c' * 40,
+        'a' * 40,
+      ));
+      await _tap(tester, find.byTooltip('Copy commit SHA').first);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Load more history'));
+      expect(host.historyReads.last, ('src/nested/leaf.dart', 1));
+      expect(find.text('Merge file changes'), findsOneWidget);
+      await _tap(tester, find.text('Create original file'));
+      expect(host.historyPatches.last, (
+        'src/nested/leaf.dart',
+        null,
+        'b' * 40,
+      ));
+      expect(find.text('Root commit · new file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('viewer history rejects stale paging and wrong patch identity', (
+    tester,
+  ) async {
+    final host = _Host()
+      ..fileHistory = true
+      ..staleFileHistory = true
+      ..wrongHistoryPatch = true;
+    final navigator = await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+    await _tap(tester, find.byTooltip('File actions'));
+    await _tap(tester, find.text('View File History'));
+    await _tap(tester, find.text('Load more history'));
+    expect(
+      find.textContaining('History changed or the next page'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Merge file changes'))
+          .enabled,
+      isFalse,
+    );
+    await _tap(tester, find.byTooltip('Refresh file history'));
+    await _tap(tester, find.text('Merge file changes'));
+    expect(find.text('Unable to load this file revision.'), findsOneWidget);
+    expect(find.byType(MobileGitPatchView), findsNothing);
+    host.wrongHistoryPatch = false;
+    await _tap(tester, find.text('Retry'));
+    expect(find.byType(MobileGitPatchView), findsOneWidget);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Merge file changes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
     'Explorer folder shortcuts copy path and create in the selected folder',
     (tester) async {
       final host = _Host();
@@ -437,6 +1050,399 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'cut selects without moving, disables same folder, and moves through existing Host API',
+    (tester) async {
+      final host = _Host()
+        ..fileContent = '\ufeff中文\r\nline\r\n'
+        ..createEnabled = false;
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      expect(find.text('Copy text file'), findsNothing);
+      await _tap(tester, find.text('Cut text file'));
+      expect(find.text('Cut: leaf.dart'), findsOneWidget);
+      expect(host.moves, isEmpty);
+      expect(host.sourceMoved, isFalse);
+      expect(
+        find.byKey(const ValueKey('src/nested/leaf.dart')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Paste here'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      expect(find.text('Move cut text file?'), findsOneWidget);
+      expect(find.text('From: /src/nested/leaf.dart'), findsOneWidget);
+      expect(find.text('To folder: /src'), findsOneWidget);
+      expect(find.text('Filename: leaf.dart'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      await _tap(tester, find.text('Cancel'));
+      expect(host.moves, isEmpty);
+      expect(find.text('Cut: leaf.dart'), findsOneWidget);
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves, [
+        (
+          'src/nested/leaf.dart',
+          'src',
+          crypto.sha256.convert(utf8.encode(host.fileContent)).toString(),
+        ),
+      ]);
+      expect(host.copyRequests, 0);
+      expect(host.copies, {'src/leaf.dart': host.fileContent});
+      expect(host.sourceMoved, isTrue);
+      expect(find.byKey(const ValueKey('src/leaf.dart')), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsNothing);
+      expect(find.text('This folder is empty'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cut conflicts preserve original and uncertain move is not retried',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Cut text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      host.fileContent = 'changed by another Agent';
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves.length, 1);
+      expect(host.sourceMoved, isFalse);
+      expect(host.copies, isEmpty);
+      expect(
+        find.textContaining('Source changed or destination already exists'),
+        findsOneWidget,
+      );
+      expect(find.text('Paste here'), findsNothing);
+
+      Future<void> cutAgain() async {
+        await _tap(tester, find.byKey(const ValueKey('src/nested')));
+        await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+        await _tap(tester, find.text('Cut text file'));
+        await _tap(tester, find.byTooltip('Parent folder'));
+      }
+
+      host.copies['src/leaf.dart'] = 'existing';
+      await cutAgain();
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves.length, 2);
+      expect(host.copies['src/leaf.dart'], 'existing');
+      expect(host.sourceMoved, isFalse);
+      expect(find.text('Paste here'), findsNothing);
+      host.copies.clear();
+      host.wrongMoveReceipt = true;
+      await cutAgain();
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves.length, 3);
+      expect(host.copyRequests, 0);
+      expect(find.textContaining('Move not confirmed'), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cut selection clears without mutation and connection replacement blocks confirmation',
+    (tester) async {
+      final host = _Host();
+      final replacement = _Host();
+      final connection = ValueNotifier(host);
+      addTearDown(connection.dispose);
+      await _mount(tester, host, _browser, connection: connection);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Cut text file'));
+      await _tap(tester, find.byTooltip('Clear cut file'));
+      expect(host.moves, isEmpty);
+      expect(find.text('Paste here'), findsNothing);
+      await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+      await _tap(tester, find.text('Cut text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+      );
+      connection.value = replacement;
+      container.invalidate(hostConnectionControllerProvider('host'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves, isEmpty);
+      expect(replacement.moves, isEmpty);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('unsupported and binary files cannot be cut', (tester) async {
+    final host = _Host()..textMutations = false;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Cut text file'), findsNothing);
+    expect(find.text('Copy text file'), findsOneWidget);
+    await _tap(tester, find.text('Copy text file'));
+    await _tap(tester, find.byTooltip('Clear copied file'));
+    host.textMutations = true;
+    host.binaryFile = true;
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Cut text file'));
+    expect(
+      find.textContaining('Cut requires a complete verified UTF-8'),
+      findsOneWidget,
+    );
+    expect(find.text('Paste here'), findsNothing);
+    expect(host.moves, isEmpty);
+  });
+
+  testWidgets(
+    'copy into a different folder reviews source and target and keeps exact contents',
+    (tester) async {
+      final host = _Host()..fileContent = '\ufeff中文\r\nline 2\r\n';
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      expect(find.text('Copied: leaf.dart'), findsOneWidget);
+      expect(host.copyRequests, 0);
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      expect(find.text('From: /src/nested/leaf.dart'), findsOneWidget);
+      expect(find.text('To folder: /src'), findsOneWidget);
+      expect(find.text('leaf.dart'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(host.copyRequests, 0);
+      expect(find.text('Paste here'), findsOneWidget);
+      await _tap(tester, find.text('Paste here'));
+      final name = find.widgetWithText(TextFormField, 'Paste filename');
+      final paste = find.widgetWithText(FilledButton, 'Paste');
+      await tester.enterText(name, '../escape');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+      await tester.enterText(name, 'leaf.dart');
+      await _tap(tester, paste);
+      expect(host.fileReads, ['src/nested/leaf.dart', 'src/nested/leaf.dart']);
+      expect(host.copies, {'src/leaf.dart': host.fileContent});
+      expect(host.copyRequests, 1);
+      expect(find.byKey(const ValueKey('src/leaf.dart')), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      expect(find.text('New text file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'copy paste rejects stale source, preserves selection for conflicts, and clears uncertain copies',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      host.fileContent = 'modified by another Agent';
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 0);
+      expect(
+        find.textContaining('Source changed or unavailable'),
+        findsOneWidget,
+      );
+      expect(find.text('Paste here'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      host.copies['src/leaf.dart'] = 'existing';
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 1);
+      expect(host.copies['src/leaf.dart'], 'existing');
+      expect(find.textContaining('Destination already exists'), findsOneWidget);
+      expect(find.text('Paste here'), findsOneWidget);
+      host.wrongCopyReceipt = true;
+      await _tap(tester, find.text('Paste here'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Paste filename'),
+        'other.dart',
+      );
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 2);
+      expect(find.textContaining('Paste not confirmed'), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'same folder paste proposes copy filename and clear removes selection',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.text('Paste here'));
+      expect(find.text('leaf copy.dart'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Paste filename'),
+        'LEAF.DART',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Paste'))
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, find.text('Cancel'));
+      await _tap(tester, find.byTooltip('Clear copied file'));
+      expect(find.text('Paste here'), findsNothing);
+      expect(host.copyRequests, 0);
+    },
+  );
+
+  testWidgets('binary and mismatched source cannot enter the copy tray', (
+    tester,
+  ) async {
+    final host = _Host()..binaryFile = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Copy text file'));
+    expect(
+      find.textContaining('Copy requires a complete verified UTF-8'),
+      findsOneWidget,
+    );
+    expect(find.text('Paste here'), findsNothing);
+    host.binaryFile = false;
+    host.wrongReadPath = true;
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Copy text file'));
+    expect(find.text('Paste here'), findsNothing);
+    expect(host.copyRequests, 0);
+  });
+
+  testWidgets(
+    'connection replacement clears copy selection and rejects an open paste confirmation',
+    (tester) async {
+      final host = _Host();
+      final replacement = _Host();
+      final connection = ValueNotifier(host);
+      addTearDown(connection.dispose);
+      await _mount(tester, host, _browser, connection: connection);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+      );
+      connection.value = replacement;
+      container.invalidate(hostConnectionControllerProvider('host'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 0);
+      expect(replacement.copyRequests, 0);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'duplicate via Explorer confirms portable name and preserves exact bytes',
+    (tester) async {
+      final host = _Host()..fileContent = '\ufeff中文\r\nsecond\r\n';
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Duplicate text file'));
+      expect(find.text('Duplicate text file?'), findsOneWidget);
+      expect(host.copyRequests, 0);
+      final name = find.widgetWithText(TextFormField, 'Copy filename');
+      final confirm = find.widgetWithText(FilledButton, 'Create copy');
+      expect(find.text('leaf copy.dart'), findsOneWidget);
+      await tester.enterText(name, '../escape');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(name, 'LEAF.DART');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(name, 'leaf 副本.dart');
+      await _tap(tester, confirm);
+      expect(host.fileReads, ['src/nested/leaf.dart', 'src/nested/leaf.dart']);
+      expect(host.copies, {'src/nested/leaf 副本.dart': host.fileContent});
+      expect(
+        find.byKey(const ValueKey('src/nested/leaf 副本.dart')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'viewer duplicate rejects stale source, conflicts and uncertain receipts',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      Future<void> review() async {
+        await _tap(tester, find.byTooltip('File actions'));
+        await _tap(tester, find.text('Duplicate text file'));
+      }
+
+      await review();
+      host.fileContent = 'changed by another Agent';
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create copy'));
+      expect(host.copyRequests, 0);
+      expect(
+        find.textContaining('Source changed or unavailable'),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Reload file'));
+      host.copies['src/nested/leaf copy.dart'] = 'existing';
+      await review();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create copy'));
+      expect(host.copyRequests, 1);
+      expect(host.copies['src/nested/leaf copy.dart'], 'existing');
+      expect(find.textContaining('Destination already exists'), findsOneWidget);
+      host.wrongCopyReceipt = true;
+      await review();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Copy filename'),
+        'other.dart',
+      );
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create copy'));
+      expect(host.copyRequests, 2);
+      expect(find.textContaining('Copy not confirmed'), findsOneWidget);
+      expect(find.byType(WorkspaceFileViewerScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('older Host without create support hides duplicate', (
+    tester,
+  ) async {
+    final host = _Host()..createEnabled = false;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('View File History'), findsNothing);
+    expect(find.text('Copy text file'), findsNothing);
+    expect(find.text('Paste here'), findsNothing);
+    expect(find.text('Duplicate text file'), findsNothing);
+    await _tap(tester, find.text('Open file'));
+    await _tap(tester, find.byTooltip('File actions'));
+    expect(find.text('Duplicate text file'), findsNothing);
+  });
 
   testWidgets(
     'file rename shortcut uses fresh verified text and explicit confirmation',

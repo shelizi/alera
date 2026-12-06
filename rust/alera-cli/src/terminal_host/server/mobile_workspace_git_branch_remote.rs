@@ -23,7 +23,7 @@ fn active(workspace: &Workspace) -> bool {
     workspace.status == WorkspaceStatus::Active && workspace.archived_at.is_none()
 }
 
-fn configured_remotes(repo: &Repository) -> HostResult<Vec<String>> {
+pub(super) fn configured_remotes(repo: &Repository) -> HostResult<Vec<String>> {
     Ok(repo
         .remotes()
         .map_err(git_error)?
@@ -34,7 +34,7 @@ fn configured_remotes(repo: &Repository) -> HostResult<Vec<String>> {
         .collect())
 }
 
-fn direct_ref(repo: &Repository, name: &str) -> HostResult<Oid> {
+pub(super) fn direct_ref(repo: &Repository, name: &str) -> HostResult<Oid> {
     let reference = repo.find_reference(name).map_err(git_error)?;
     if reference.symbolic_target().map_err(git_error)?.is_some() {
         return Err(unavailable());
@@ -46,7 +46,7 @@ fn direct_ref(repo: &Repository, name: &str) -> HostResult<Oid> {
 
 // Only ordinary named tracking mappings. Custom or negative refspecs are
 // intentionally not guessed from a displayed remote-tracking branch name.
-fn standard_tracking(repo: &Repository, remote: &str, branch: &str) -> HostResult<()> {
+pub(super) fn standard_tracking(repo: &Repository, remote: &str, branch: &str) -> HostResult<()> {
     branches::valid_name(remote)?;
     branches::valid_name(branch)?;
     let handle = repo.find_remote(remote).map_err(git_error)?;
@@ -722,7 +722,97 @@ mod tests {
         )
         .await
         .is_err());
-        let mut delete = request("deleteRemote", &next, "origin/topic", &next, true);
+        // The Classic remote-row "Pull into Current Branch" entry invokes
+        // the same reviewed Pull RPC with the current local branch as source.
+        // Simulate the actual remote advancing beyond its cached tracking ref.
+        std::fs::write(local.join("tracked.txt"), "new upstream").unwrap();
+        git(&local, &["commit", "-am", "upstream advances"]);
+        let latest = git(&local, &["rev-parse", "HEAD"]);
+        run(
+            &local,
+            push_args(
+                "origin",
+                "topic",
+                branches::exact_oid(&latest).unwrap(),
+                false,
+            ),
+            "Fixture advances upstream",
+        )
+        .await
+        .unwrap();
+        git(&local, &["update-ref", "refs/remotes/origin/topic", &next]);
+        let mut current_pull = request("pull", &next, "topic", &next, false);
+        current_pull["workspaceId"] = json!("linked");
+        current_pull["expectedInstanceId"] = json!("linked-instance");
+        current_pull["expectedBranch"] = json!("topic");
+        let plan = handle(
+            &store,
+            MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview,
+            &current_pull,
+        )
+        .await
+        .unwrap();
+        assert_eq!(plan["targetWorkspaceId"], "linked");
+        assert_eq!(plan["targetInstanceId"], "linked-instance");
+        assert_eq!(plan["remote"], "origin");
+        assert_eq!(plan["remoteBranch"], "topic");
+        current_pull["plan"] = plan;
+        current_pull["confirmed"] = json!(true);
+        // Reconfiguring the upstream after review cannot redirect the Pull.
+        git(
+            &linked,
+            &["config", "branch.topic.merge", "refs/heads/other"],
+        );
+        assert!(handle(
+            &store,
+            MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply,
+            &current_pull,
+        )
+        .await
+        .is_err());
+        assert_eq!(git(&linked, &["rev-parse", "HEAD"]), next);
+        git(
+            &linked,
+            &["config", "branch.topic.merge", "refs/heads/topic"],
+        );
+        std::fs::write(linked.join("dirty.txt"), "pending").unwrap();
+        assert!(handle(
+            &store,
+            MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply,
+            &current_pull,
+        )
+        .await
+        .is_err());
+        std::fs::remove_file(linked.join("dirty.txt")).unwrap();
+        let receipt = handle(
+            &store,
+            MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply,
+            &current_pull,
+        )
+        .await
+        .unwrap();
+        assert_eq!(receipt["resultOid"], latest);
+        assert_eq!(git(&linked, &["rev-parse", "HEAD"]), latest);
+        assert_eq!(git(&linked, &["symbolic-ref", "--short", "HEAD"]), "topic");
+        assert_eq!(
+            git(&linked, &["config", "branch.topic.merge"]),
+            "refs/heads/topic"
+        );
+        assert_eq!(
+            std::fs::read_to_string(linked.join("tracked.txt")).unwrap(),
+            "new upstream"
+        );
+        assert_eq!(
+            store
+                .find_workspace("linked")
+                .await
+                .unwrap()
+                .unwrap()
+                .instance_id,
+            "linked-instance"
+        );
+        assert_eq!(git(&local, &["symbolic-ref", "--short", "HEAD"]), "main");
+        let mut delete = request("deleteRemote", &latest, "origin/topic", &latest, true);
         delete["plan"] = handle(
             &store,
             MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview,
@@ -743,8 +833,8 @@ mod tests {
             .unwrap()
             .find_reference("refs/heads/topic")
             .is_err());
-        assert_eq!(git(&linked, &["rev-parse", "HEAD"]), next);
-        assert_eq!(git(&local, &["rev-parse", "HEAD"]), next);
+        assert_eq!(git(&linked, &["rev-parse", "HEAD"]), latest);
+        assert_eq!(git(&local, &["rev-parse", "HEAD"]), latest);
     }
 
     #[tokio::test]

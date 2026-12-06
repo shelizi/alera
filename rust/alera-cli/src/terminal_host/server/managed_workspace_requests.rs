@@ -137,7 +137,14 @@ impl ServerActor {
         let store = self.runtime_store.clone();
         let inbox = self.inbox.clone();
         let task = async move {
-            let result = json_result(create_managed_workspace(&store, request).await);
+            let review = request.reviewed_existing_branch.clone();
+            let result = json_result(create_managed_workspace(&store, request).await)
+                .map(|mut payload| {
+                    if let Some(review) = review {
+                        payload["reviewedExistingBranch"] = serde_json::json!(review);
+                    }
+                    payload
+                });
             let _ = inbox.send(ServerCommand::ManagedWorkspaceCreated {
                 client_id,
                 request_id,

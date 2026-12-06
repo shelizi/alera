@@ -12,6 +12,7 @@ pub(super) enum SerializedRuntimeMutation {
     RemoveProjectWorkspaces,
     RemoveManagedWorkspace,
     SwitchWorkspaceBranch,
+    CheckoutRemoteBranch,
     RemoveTab,
     RemoveWorkspaceTabs,
     SleepWorkspace,
@@ -189,6 +190,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitBranchMutate,
     WorkspaceGitBranchWorkspace,
     WorkspaceGitBranchRemoteReview,
+    WorkspaceGitRemoteCheckoutReview,
     WorkspaceGitBranchRemoteApply,
     WorkspaceGitCheckoutState,
     WorkspaceGitCheckoutApply,
@@ -209,6 +211,9 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitSyncState,
     WorkspaceGitSync,
     WorkspaceGitHistory,
+    WorkspaceGitFileHistory,
+    WorkspaceGitFileCompare,
+    WorkspaceGitBlame,
     WorkspaceGitArchiveStart,
     WorkspaceGitArchiveRead,
     WorkspaceGitArchiveRelease,
@@ -455,6 +460,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "mobile.workspaceGit.branchRemoteReview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview),
         ),
+        "mobile.workspaceGit.remoteCheckoutReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitRemoteCheckoutReview),
+        ),
         "mobile.workspaceGit.branchRemoteApply" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply),
         ),
@@ -517,6 +525,15 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.history" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitHistory),
+        ),
+        "mobile.workspaceGit.fileHistory" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitFileHistory),
+        ),
+        "mobile.workspaceGit.fileCompare" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitFileCompare),
+        ),
+        "mobile.workspaceGit.blame" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBlame),
         ),
         "mobile.workspaceGit.archiveStart" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitArchiveStart),
@@ -691,6 +708,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         }
         "mobile.workspace.switchBranch" => {
             serialized_mobile(SerializedRuntimeMutation::SwitchWorkspaceBranch)
+        }
+        "mobile.workspace.checkoutRemoteBranch" => {
+            serialized_mobile(SerializedRuntimeMutation::CheckoutRemoteBranch)
         }
 
         "agentPresence.list"

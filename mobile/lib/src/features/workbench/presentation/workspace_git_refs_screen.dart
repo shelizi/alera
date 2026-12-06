@@ -25,12 +25,16 @@ class WorkspaceGitRefsScreen extends ConsumerStatefulWidget {
     this.mode = MobileGitRefMode.tags,
     this.targetOid,
     this.targetLabel,
+    this.sourceTag,
+    this.sourceTagWorkspace,
   });
   final String hostId;
   final String workspaceId;
   final MobileGitRefMode mode;
   final String? targetOid;
   final String? targetLabel;
+  final MobileGitSelectedTag? sourceTag;
+  final MobileGitIntegrationState? sourceTagWorkspace;
 
   @override
   ConsumerState<WorkspaceGitRefsScreen> createState() =>
@@ -72,6 +76,10 @@ class _WorkspaceGitRefsScreenState
   void initState() {
     super.initState();
     _showCreate = !_tags || widget.targetOid != null;
+    final tagName = widget.sourceTag?.name;
+    if (tagName != null && validMobileLocalBranchName(tagName)) {
+      _name.text = tagName;
+    }
     _load();
   }
 
@@ -81,6 +89,20 @@ class _WorkspaceGitRefsScreenState
     _message.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  bool _matchesSourceTag(MobileGitIntegrationState state) {
+    final selected = widget.sourceTag;
+    if (selected == null) return true;
+    return widget.mode == MobileGitRefMode.worktree &&
+        widget.targetOid == selected.commitOid &&
+        widget.sourceTagWorkspace?.sameWorkspace(state) == true &&
+        state.tags?.items.any(
+          (tag) =>
+              tag.name == selected.name &&
+              tag.objectOid == selected.objectOid &&
+              tag.commitOid == selected.commitOid,
+        ) == true;
   }
 
   Future<void> _load() async {
@@ -97,12 +119,13 @@ class _WorkspaceGitRefsScreenState
       if (!_current(client) || !client.supportsWorkspaceGitCommitActions) {
         throw StateError('Commit actions unavailable');
       }
-      final state = _tags
+      final state = _tags || widget.sourceTag != null
           ? await client.loadWorkspaceGitTags(widget.workspaceId)
           : await client.loadWorkspaceGitIntegration(widget.workspaceId);
       if (!_current(client) ||
           state.workspaceId != widget.workspaceId ||
-          (_tags && state.tags == null)) {
+          (_tags && state.tags == null) ||
+          !_matchesSourceTag(state)) {
         throw StateError('Workspace changed');
       }
       setState(() {
@@ -112,7 +135,9 @@ class _WorkspaceGitRefsScreenState
     } on Object {
       if (mounted) {
         setState(
-          () => _notice = 'Could not verify Git state. Refresh to retry.',
+          () => _notice = widget.sourceTag == null
+              ? 'Could not verify Git state. Refresh to retry.'
+              : 'Tag or workspace changed. Go back and select the tag again.',
         );
       }
     } finally {
@@ -148,6 +173,7 @@ class _WorkspaceGitRefsScreenState
         !_completed &&
         state != null &&
         state.snapshot.state == 'clean' &&
+        _matchesSourceTag(state) &&
         target != null &&
         RegExp(r'^[0-9a-f]{40}$').hasMatch(target) &&
         validMobileLocalBranchName(_name.text) &&
@@ -167,9 +193,12 @@ class _WorkspaceGitRefsScreenState
     final name = _name.text;
     final target = widget.targetOid ?? state.snapshot.headOid;
     final message = _annotated ? _message.text : null;
+    final sourceTag = widget.sourceTag;
     if (!await _confirm(
       '$_createLabel?',
-      '$name\n\nCommit: $target\n\n'
+      '$name\n\n'
+          '${sourceTag == null ? '' : 'Tag: ${sourceTag.name}\n\n'}'
+          'Commit: $target\n\n'
           '${widget.mode == MobileGitRefMode.worktree ? 'Create a new managed worktree and branch at this commit.' : 'Create the local Git ref without changing the current checkout.'}',
       _createLabel,
     )) {
@@ -182,6 +211,22 @@ class _WorkspaceGitRefsScreenState
     });
     try {
       if (widget.mode == MobileGitRefMode.worktree) {
+        if (sourceTag != null) {
+          final fresh = await client.loadWorkspaceGitTags(widget.workspaceId);
+          if (!_current(client) ||
+              !identical(state, _state) ||
+              !state.sameWorkspace(fresh) ||
+              fresh.snapshot.state != 'clean' ||
+              !_matchesSourceTag(fresh)) {
+            if (mounted) {
+              setState(() {
+                _state = null;
+                _notice = 'Tag or workspace changed. Go back and select the tag again.';
+              });
+            }
+            return;
+          }
+        }
         var result = await client.createManagedWorkspaceAtCommit(
           projectId: state.projectId,
           branch: name,
@@ -326,6 +371,38 @@ class _WorkspaceGitRefsScreenState
     if (mounted) await _load();
   }
 
+  Future<void> _openTagWorktree(MobileGitTag tag) async {
+    final state = _state;
+    final client = _connection;
+    if (_busy ||
+        state == null ||
+        client == null ||
+        !_current(client) ||
+        !client.supportsWorkspaceGitCommitActions ||
+        state.snapshot.state != 'clean' ||
+        tag.commitOid == null ||
+        !identical(
+          state.tags?.items.where((item) => item.name == tag.name).singleOrNull,
+          tag,
+        )) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitRefsScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          mode: MobileGitRefMode.worktree,
+          targetOid: tag.commitOid,
+          targetLabel: 'Tag: ${tag.name}',
+          sourceTag: _selectedTag(tag),
+          sourceTagWorkspace: state,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _exportTag(MobileGitTag tag) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -422,7 +499,7 @@ class _WorkspaceGitRefsScreenState
         .watch(hostConnectionControllerProvider(widget.hostId))
         .value;
     final state = identical(client, _connection) ? _state : null;
-    final catalog = state?.tags;
+    final catalog = _tags ? state?.tags : null;
     final remote = _selectedRemote(catalog);
     final canTransfer =
         remote != null && client?.supportsWorkspaceGitHistoryMutate == true;
@@ -614,6 +691,8 @@ class _WorkspaceGitRefsScreenState
                             await _browseTag(tag);
                           } else if (value == 'archive') {
                             await _exportTag(tag);
+                          } else if (value == 'worktree') {
+                            await _openTagWorktree(tag);
                           } else {
                             await Clipboard.setData(
                               ClipboardData(
@@ -629,6 +708,13 @@ class _WorkspaceGitRefsScreenState
                             const PopupMenuItem(
                               value: 'history',
                               child: Text('Browse tag history'),
+                            ),
+                          if (tag.commitOid != null &&
+                              client?.supportsWorkspaceGitCommitActions == true)
+                            PopupMenuItem(
+                              value: 'worktree',
+                              enabled: state.snapshot.state == 'clean',
+                              child: const Text('Open in new worktree'),
                             ),
                           if (tag.commitOid != null && canArchive)
                             const PopupMenuItem(

@@ -7,6 +7,10 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_i
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
@@ -311,6 +315,173 @@ class _WorkspaceGitBranchManagerScreenState
     }
   }
 
+  MobileWorkspaceGitBranchCreateWorktreeClient? _newWorktreeClient(
+    MobileWorkspaceClient? connection,
+  ) {
+    if (connection is! MobileWorkspaceGitBranchCreateWorktreeClient) return null;
+    final client = connection as MobileWorkspaceGitBranchCreateWorktreeClient;
+    return client.supportsWorkspaceGitBranchWorktree ? client : null;
+  }
+
+  MobileWorkspaceGitRemoteWorktreeClient? _remoteWorktreeClient(
+    MobileWorkspaceClient? connection,
+  ) {
+    if (connection is! MobileWorkspaceGitRemoteWorktreeClient) return null;
+    final client = connection as MobileWorkspaceGitRemoteWorktreeClient;
+    return client.supportsWorkspaceGitRemoteWorktree ? client : null;
+  }
+
+  Future<void> _createWorktree(MobileLocalBranch item) async {
+    final connection = _connection;
+    final observed = _catalog;
+    final client = item.remote ? null : _newWorktreeClient(connection);
+    final remoteClient = item.remote ? _remoteWorktreeClient(connection) : null;
+    if (_busy ||
+        connection == null ||
+        observed == null ||
+        !_current(connection) ||
+        (item.remote
+            ? remoteClient == null || !observed.canOpenRemoteWorktree(item)
+            : client == null || !observed.canOpenNewWorktree(item))) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _reviewing = true;
+      _notice = null;
+    });
+    var requested = false;
+    try {
+      String? localName;
+      if (item.remote) {
+        localName = await Navigator.of(context).push<String>(
+          MaterialPageRoute(
+            builder: (_) => _BranchNameScreen(
+              catalog: observed,
+              source: item,
+              action: MobileLocalBranchAction.track,
+              openWorktree: true,
+            ),
+          ),
+        );
+        if (localName == null ||
+            !observed.permitsRemoteWorktree(item, localName)) {
+          return;
+        }
+        if (!mounted ||
+            !_current(connection) ||
+            !identical(_catalog, observed) ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+      }
+      final confirmed = item.remote || (await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Open in new worktree?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Branch: ${item.name}'),
+              const SizedBox(height: 8),
+              SelectableText('Commit: ${item.oid}'),
+              const SizedBox(height: 8),
+              const Text(
+                'Create a separate workspace using this existing branch. Your current workspace and terminals stay open. No branch is reset, fetched or pushed.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Create worktree'),
+            ),
+          ],
+        ),
+      ) == true);
+      if (!confirmed ||
+          !mounted ||
+          !_current(connection) ||
+          !identical(_catalog, observed) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      setState(() {
+        _reviewing = false;
+        _mutating = true;
+      });
+      requested = true;
+      final creation = item.remote
+          ? await remoteClient!.createWorkspaceGitRemoteWorktree(
+              observed, item, localName!,
+            )
+          : await client!.createWorkspaceGitBranchWorktree(observed, item);
+      if (!_current(connection) ||
+          !identical(_catalog, observed) ||
+          !(item.remote
+              ? observed.matchesRemoteWorktree(item, localName!, creation.workspace)
+              : observed.matchesNewWorktree(item, creation.workspace))) {
+        throw StateError('Worktree creation not confirmed');
+      }
+      if (!mounted) return;
+      ref.invalidate(workspaceListControllerProvider(widget.hostId));
+      var setup = creation;
+      if (creation.hasDeferredSetup) {
+        final terminal = await ref.read(
+          terminalClientProvider(widget.hostId).future,
+        );
+        if (!mounted ||
+            !_current(connection) ||
+            !identical(terminal, connection)) {
+          return;
+        }
+        setup = await launchDeferredWorkspaceSetup(terminal, creation);
+      }
+      if (!mounted ||
+          !_current(connection) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      if (setup.hasSetupWarnings) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Worktree created with setup warnings.')),
+        );
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceTabsScreen(
+            hostId: widget.hostId,
+            workspace: creation.workspace,
+          ),
+        ),
+      );
+      if (mounted) await _reload();
+    } on Object {
+      if (mounted) {
+        setState(() {
+          if (requested) _catalog = null;
+          _notice = 'Worktree creation not confirmed. Refresh before retrying.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        if (requested) {
+          ref.invalidate(workspaceListControllerProvider(widget.hostId));
+        }
+        setState(() {
+          _reviewing = false;
+          _mutating = false;
+        });
+      }
+    }
+  }
+
   bool _canArchive(MobileWorkspaceClient? connection) =>
       connection is MobileRuntimeClient &&
       connection.supportsWorkspaceGitIntegrate &&
@@ -377,10 +548,154 @@ class _WorkspaceGitBranchManagerScreenState
     return client.supportsWorkspaceGitBranchRemote ? client : null;
   }
 
+  MobileWorkspaceGitRemoteCheckoutClient? _checkoutClient(
+    MobileWorkspaceClient? connection,
+  ) {
+    if (connection is! MobileWorkspaceGitRemoteCheckoutClient) return null;
+    final client = connection as MobileWorkspaceGitRemoteCheckoutClient;
+    return client.supportsWorkspaceGitRemoteCheckout ? client : null;
+  }
+
+  Future<void> _checkoutRemote(MobileLocalBranch source) async {
+    final connection = _connection;
+    final observed = _catalog;
+    final client = _checkoutClient(connection);
+    if (_busy ||
+        connection == null ||
+        observed == null ||
+        client == null ||
+        !_current(connection) ||
+        !MobileGitRemoteCheckoutReview.permits(observed, source)) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _reviewing = true;
+      _notice = null;
+    });
+    try {
+      final review = await client.reviewWorkspaceGitRemoteCheckout(
+        observed,
+        source,
+      );
+      MobileGitRemoteCheckoutReview.fromJson(review.plan, observed, source);
+      if (!mounted ||
+          !_current(connection) ||
+          !identical(_catalog, observed) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Checkout remote branch?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Remote: ${review.sourceBranch}'),
+              Text('New local branch: ${review.localBranch}'),
+              const SizedBox(height: 8),
+              SelectableText('Commit: ${review.sourceOid}'),
+              const SizedBox(height: 8),
+              Text('Switch from ${review.previousBranch} in this worktree.'),
+              const SizedBox(height: 8),
+              const Text(
+                'Create a tracking branch at the locally known commit. Requires a clean working tree. Existing branches are not reset; terminals stay open. No fetch or push.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Checkout'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          confirmed != true ||
+          !_current(connection) ||
+          !identical(_catalog, observed) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      setState(() {
+        _reviewing = false;
+        _mutating = true;
+      });
+      final cache = ref.read(mobileWorkspaceBrowseCacheProvider);
+      try {
+        final result = await client.checkoutWorkspaceGitRemoteBranch(
+          observed,
+          source,
+          review,
+        );
+        if (!mounted ||
+            !_current(connection) ||
+            result.id != observed.workspaceId ||
+            result.projectId != observed.projectId ||
+            result.branch != review.localBranch ||
+            result.isArchived ||
+            result.status != 'active') {
+          throw StateError('Checkout not confirmed');
+        }
+      } finally {
+        cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+        if (mounted) {
+          ref.invalidate(workspaceListControllerProvider(widget.hostId));
+        }
+      }
+      await _reload();
+      if (!mounted) return;
+      final fresh = _catalog;
+      if (fresh == null ||
+          fresh.instanceId != observed.instanceId ||
+          fresh.projectId != observed.projectId ||
+          fresh.branch != review.localBranch ||
+          fresh.headOid != review.sourceOid ||
+          fresh.find(review.localBranch)?.upstream != review.sourceBranch) {
+        throw StateError('Checkout state changed');
+      }
+      setState(() {
+        _remote = false;
+        _filter = _BranchFilter.all;
+        _query.text = review.localBranch;
+        _notice =
+            'Checked out ${review.localBranch} tracking ${review.sourceBranch}.';
+      });
+    } on Object {
+      if (mounted) {
+        setState(() {
+          if (_mutating) {
+            _catalog = null;
+            _connection = null;
+          }
+          _notice = _mutating
+              ? 'Checkout not confirmed. Refresh Git and workspace state before retrying.'
+              : 'Remote checkout unavailable. Check for local branch conflicts, uncommitted changes, and upstream configuration.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _reviewing = false;
+          _mutating = false;
+        });
+      }
+    }
+  }
+
   Future<void> _reviewRemote(
     MobileLocalBranch source,
-    MobileGitBranchRemoteAction action,
-  ) async {
+    MobileGitBranchRemoteAction action, {
+    MobileLocalBranch? selectedUpstream,
+  }) async {
     final connection = _connection;
     final observed = _catalog;
     final client = _remoteClient(connection, observed);
@@ -394,39 +709,54 @@ class _WorkspaceGitBranchManagerScreenState
             true) {
       return;
     }
+    if (selectedUpstream != null &&
+        (action != MobileGitBranchRemoteAction.pull ||
+            observed
+                    .currentUpstreamPullSource(selectedUpstream)
+                    ?.matches(source) !=
+                true)) {
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _reviewing = true;
       _notice = null;
     });
-    final label = switch (action) {
-      MobileGitBranchRemoteAction.pull => 'Pull branch',
-      MobileGitBranchRemoteAction.push => 'Push branch',
-      MobileGitBranchRemoteAction.deleteRemote => 'Delete remote branch',
-    };
+    final label = selectedUpstream != null
+        ? 'Pull into Current Branch'
+        : switch (action) {
+            MobileGitBranchRemoteAction.pull => 'Pull branch',
+            MobileGitBranchRemoteAction.push => 'Push branch',
+            MobileGitBranchRemoteAction.deleteRemote => 'Delete remote branch',
+          };
     try {
       final review = await client.reviewWorkspaceGitBranchRemote(
         observed,
         source,
         action,
       );
+      if (selectedUpstream != null) {
+        review.verifyCurrentUpstreamPull(observed, selectedUpstream);
+      }
       if (!mounted) return;
       if (!_current(connection) ||
           !identical(_catalog, observed) ||
           ModalRoute.of(context)?.isCurrent != true) {
         throw StateError('Branch changed');
       }
-      final detail = switch (action) {
-        MobileGitBranchRemoteAction.pull =>
-          review.targetWorkspaceName == null
-              ? 'Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.'
-              : 'Fetch and fast-forward the selected worktree: ${review.targetWorkspaceName}. Local changes and divergent history are rejected.',
-        MobileGitBranchRemoteAction.push =>
-          review.publish
-              ? 'Publish the reviewed commit and set its upstream. No checkout or force push.'
-              : 'Push the reviewed commit to its upstream. No checkout or force push.',
-        MobileGitBranchRemoteAction.deleteRemote => 'Permanently remove the reviewed remote branch. Local branches are preserved. The Host refuses deletion if the remote tip has changed.',
-      };
+      final detail = selectedUpstream != null
+          ? 'Fetch the latest tip of ${selectedUpstream.name} and fast-forward the current worktree (${source.name}). The remote tip may be newer than the cached branch list. The upstream stays unchanged; local changes and divergent history are rejected.'
+          : switch (action) {
+              MobileGitBranchRemoteAction.pull =>
+                review.targetWorkspaceName == null
+                    ? 'Fetch and fast-forward only the selected local branch. No checkout or changes to the current worktree.'
+                    : 'Fetch and fast-forward the selected worktree: ${review.targetWorkspaceName}. Local changes and divergent history are rejected.',
+              MobileGitBranchRemoteAction.push =>
+                review.publish
+                    ? 'Publish the reviewed commit and set its upstream. No checkout or force push.'
+                    : 'Push the reviewed commit to its upstream. No checkout or force push.',
+              MobileGitBranchRemoteAction.deleteRemote => 'Permanently remove the reviewed remote branch. Local branches are preserved. The Host refuses deletion if the remote tip has changed.',
+            };
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -444,7 +774,11 @@ class _WorkspaceGitBranchManagerScreenState
               Text('Remote: ${review.remote}'),
               Text('Remote branch: ${review.remoteBranch}'),
               const SizedBox(height: 8),
-              SelectableText('Commit: ${review.sourceOid}'),
+              SelectableText(
+                selectedUpstream == null
+                    ? 'Commit: ${review.sourceOid}'
+                    : 'Current HEAD: ${review.sourceOid}',
+              ),
               const SizedBox(height: 12),
               Text(detail),
             ],
@@ -479,25 +813,65 @@ class _WorkspaceGitBranchManagerScreenState
         _reviewing = false;
         _mutating = true;
       });
-      final result = await client.applyWorkspaceGitBranchRemote(
-        observed,
-        source,
-        action,
-        review,
-      );
+      if (selectedUpstream != null) {
+        final fresh = await (connection as MobileWorkspaceGitBranchManageClient)
+            .loadWorkspaceGitBranches(widget.workspaceId);
+        final upstream = fresh.find(selectedUpstream.name, remote: true);
+        // The cached upstream SHA may advance; the confirmed operation fetches
+        // its latest tip. The local HEAD, upstream mapping and worktree may not.
+        if (!_current(connection) ||
+            !observed.sameHead(fresh) ||
+            upstream == null ||
+            fresh.currentUpstreamPullSource(upstream)?.matches(source) !=
+                true) {
+          throw StateError('Current branch or upstream changed');
+        }
+        review.verifyCurrentUpstreamPull(fresh, upstream);
+      }
+      final cache = selectedUpstream == null
+          ? null
+          : ref.read(mobileWorkspaceBrowseCacheProvider);
+      String? result;
+      try {
+        result = await client.applyWorkspaceGitBranchRemote(
+          observed,
+          source,
+          action,
+          review,
+        );
+      } finally {
+        cache?.invalidateWorkspace(widget.hostId, widget.workspaceId);
+      }
       if (!mounted) return;
       if (!_current(connection)) throw StateError('Connection changed');
       await _reload();
       if (!mounted) return;
+      if (selectedUpstream != null) {
+        final fresh = _catalog;
+        if (!_current(connection) ||
+            fresh == null ||
+            fresh.workspaceId != observed.workspaceId ||
+            fresh.projectId != observed.projectId ||
+            fresh.instanceId != observed.instanceId ||
+            fresh.branch != observed.branch ||
+            result == null ||
+            fresh.headOid != result ||
+            fresh.find(fresh.branch)?.workspaceId != observed.workspaceId ||
+            fresh.find(fresh.branch)?.upstream != selectedUpstream.name) {
+          throw StateError('Current pull not confirmed');
+        }
+      }
       setState(
-        () => _notice = switch (action) {
-          MobileGitBranchRemoteAction.pull =>
-            'Pulled ${source.name} · ${result!.substring(0, 12)}.',
-          MobileGitBranchRemoteAction.push =>
-            'Pushed ${source.name} to ${review.remote}/${review.remoteBranch}.',
-          MobileGitBranchRemoteAction.deleteRemote =>
-            'Deleted remote branch ${source.name}.',
-        },
+        () => _notice = selectedUpstream != null
+            ? 'Pulled ${selectedUpstream.name} into ${source.name} · ${result!.substring(0, 12)}.'
+            : switch (action) {
+                MobileGitBranchRemoteAction.pull =>
+                  'Pulled ${source.name} · ${result!.substring(0, 12)}.',
+                MobileGitBranchRemoteAction.push =>
+                  'Pushed ${source.name} to ${review.remote}/${review.remoteBranch}.',
+                MobileGitBranchRemoteAction.deleteRemote =>
+                  'Deleted remote branch ${source.name}.',
+              },
       );
     } on Object {
       if (mounted) {
@@ -1045,8 +1419,24 @@ class _WorkspaceGitBranchManagerScreenState
                                 unawaited(_copy(item, commitId: true));
                               } else if (value == 'worktree') {
                                 unawaited(_openWorktree(item));
+                              } else if (value == 'newWorktree') {
+                                unawaited(_createWorktree(item));
                               } else if (value == 'archive') {
                                 unawaited(_archiveBranch(item));
+                              } else if (value == 'checkoutRemote') {
+                                unawaited(_checkoutRemote(item));
+                              } else if (value == 'pullCurrent') {
+                                final source = catalog
+                                    .currentUpstreamPullSource(item);
+                                if (source != null) {
+                                  unawaited(
+                                    _reviewRemote(
+                                      source,
+                                      MobileGitBranchRemoteAction.pull,
+                                      selectedUpstream: item,
+                                    ),
+                                  );
+                                }
                               } else if (value == 'pullRemote' ||
                                   value == 'pushRemote' ||
                                   value == 'deleteRemote') {
@@ -1087,10 +1477,30 @@ class _WorkspaceGitBranchManagerScreenState
                               }
                             },
                             itemBuilder: (_) => [
+                              if (item.remote &&
+                                  _checkoutClient(connection) != null)
+                                PopupMenuItem(
+                                  value: 'checkoutRemote',
+                                  enabled:
+                                      MobileGitRemoteCheckoutReview.permits(
+                                        catalog,
+                                        item,
+                                      ),
+                                  child: const Text('Checkout Remote Branch'),
+                                ),
                               if (_canOpenWorktree(connection, item))
                                 const PopupMenuItem(
                                   value: 'worktree',
                                   child: Text('Open existing worktree'),
+                                ),
+                              if (item.remote
+                                  ? _remoteWorktreeClient(connection) != null &&
+                                        catalog.canOpenRemoteWorktree(item)
+                                  : _newWorktreeClient(connection) != null &&
+                                        catalog.canOpenNewWorktree(item))
+                                const PopupMenuItem(
+                                  value: 'newWorktree',
+                                  child: Text('Open in new worktree'),
                                 ),
                               if (_canArchive(connection))
                                 const PopupMenuItem(
@@ -1113,6 +1523,18 @@ class _WorkspaceGitBranchManagerScreenState
                                   const PopupMenuItem(
                                     value: 'deleteRemote',
                                     child: Text('Delete remote branch'),
+                                  ),
+                                if (item.remote)
+                                  PopupMenuItem(
+                                    value: 'pullCurrent',
+                                    enabled:
+                                        catalog.currentUpstreamPullSource(
+                                          item,
+                                        ) !=
+                                        null,
+                                    child: const Text(
+                                      'Pull into Current Branch',
+                                    ),
                                   ),
                               ],
                               if (_canBrowseHistory(connection))
@@ -1212,10 +1634,12 @@ class _BranchNameScreen extends StatefulWidget {
     required this.catalog,
     required this.source,
     required this.action,
+    this.openWorktree = false,
   });
   final MobileLocalBranchCatalog catalog;
   final MobileLocalBranch source;
   final MobileLocalBranchAction action;
+  final bool openWorktree;
 
   @override
   State<_BranchNameScreen> createState() => _BranchNameScreenState();
@@ -1240,17 +1664,21 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
   Widget build(BuildContext context) {
     final create = widget.action == MobileLocalBranchAction.create;
     final tracking = widget.action == MobileLocalBranchAction.track;
-    final label = tracking
+    final label = widget.openWorktree
+        ? 'Create worktree'
+        : tracking
         ? 'Create tracking branch'
         : create
         ? 'Create branch'
         : 'Rename branch';
     final name = _name.text;
-    final valid = widget.catalog.permits(
-      widget.action,
-      widget.source,
-      newBranch: name,
-    );
+    final valid = widget.openWorktree
+        ? widget.catalog.permitsRemoteWorktree(widget.source, name)
+        : widget.catalog.permits(
+            widget.action,
+            widget.source,
+            newBranch: name,
+          );
     final error =
         name.isEmpty ||
             (widget.action == MobileLocalBranchAction.rename &&
@@ -1289,7 +1717,9 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
                         SelectableText(widget.source.oid),
                         const SizedBox(height: 12),
                         Text(
-                          tracking
+                          widget.openWorktree
+                              ? 'Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push.'
+                              : tracking
                               ? 'Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.'
                               : create
                               ? 'Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.'
