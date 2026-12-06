@@ -562,12 +562,15 @@ class _WorkspaceGitStatusScreenState
     if (_busy) return;
     setState(() => _mutating = true);
     try {
-      await Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => WorkspaceGitBranchManagerScreen(
-          hostId: widget.hostId,
-          workspaceId: widget.workspaceId,
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceGitBranchManagerScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+            workspaceName: widget.workspaceName,
+          ),
         ),
-      ));
+      );
       if (mounted) {
         ref.invalidate(workspaceListControllerProvider(widget.hostId));
         await _refresh();
@@ -687,8 +690,11 @@ class _WorkspaceGitStatusScreenState
             ?.supportsWorkspaceGitBatch ==
         true;
     final canManageBranches =
-        ref.watch(hostConnectionControllerProvider(widget.hostId)).value
-            ?.supportsWorkspaceGitBranchManage == true;
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitBranchManage ==
+        true;
     final canStash =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -858,8 +864,12 @@ class _WorkspaceGitStatusScreenState
                                 children: [
                                   if (canManageBranches)
                                     OutlinedButton.icon(
-                                      onPressed: _mutating ? null : _openBranches,
-                                      icon: const Icon(Icons.account_tree_outlined),
+                                      onPressed: _mutating
+                                          ? null
+                                          : _openBranches,
+                                      icon: const Icon(
+                                        Icons.account_tree_outlined,
+                                      ),
                                       label: const Text('Manage branches'),
                                     ),
                                   if (canSync)

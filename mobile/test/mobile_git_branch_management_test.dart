@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -104,6 +109,69 @@ class _Client extends FakeTerminalClient
   }
 }
 
+class _BrowserClient extends _Client implements MobileRuntimeClient {
+  bool historyPaging = true;
+  final historyRequests = <MobileGitSelectedBranch?>[];
+  final compareRequests = <(String?, String)>[];
+
+  @override
+  bool get supportsWorkspaceGitHistory => true;
+  @override
+  bool get supportsWorkspaceGitBranchHistory => true;
+  @override
+  bool get supportsWorkspaceGitHistoryPaging => historyPaging;
+  @override
+  bool get supportsWorkspaceGitCompare => true;
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    expect(workspaceId, 'ws');
+    expect(scope, MobileGitBranchScope.all);
+    historyRequests.add(selectedBranch);
+    return MobileWorkspaceGitHistory(
+      branch: 'main',
+      branchScope: scope.wireName,
+      selectedBranch: selectedBranch,
+      paged: true,
+      truncated: false,
+      commits: const [],
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitBranchCommits({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    expect(workspaceId, 'ws');
+    compareRequests.add((baseCommit, targetCommit));
+    return MobileWorkspaceGitComparison(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      includeBranches: true,
+      truncated: false,
+      items: const [],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _BrowserConnection extends HostConnectionController {
+  _BrowserConnection(this.client);
+  final MobileRuntimeClient client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
+}
+
 Future<void> _mount(WidgetTester tester, _Client client) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
@@ -115,6 +183,10 @@ Future<void> _mount(WidgetTester tester, _Client client) async {
     ProviderScope(
       overrides: [
         workspaceClientProvider('host').overrideWith((_) async => client),
+        if (client is _BrowserClient)
+          hostConnectionControllerProvider.overrideWith2(
+            (_) => _BrowserConnection(client),
+          ),
       ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
@@ -125,6 +197,7 @@ Future<void> _mount(WidgetTester tester, _Client client) async {
         home: const WorkspaceGitBranchManagerScreen(
           hostId: 'host',
           workspaceId: 'ws',
+          workspaceName: 'Example worktree',
         ),
       ),
     ),
@@ -362,6 +435,105 @@ void main() {
     await _tap(tester, find.byTooltip('Refresh branches'));
     expect(client.mutations, hasLength(1));
   });
+
+  testWidgets(
+    'branch actions open exact history and HEAD comparison without mutations',
+    (tester) async {
+      final client = _BrowserClient();
+      await _mount(tester, client);
+      await _filter(tester, 'old');
+      await _tap(tester, find.byTooltip('Actions for feature/old'));
+      await _tap(tester, find.text('View branch history'));
+      final history = tester.widget<WorkspaceGitHistoryScreen>(
+        find.byType(WorkspaceGitHistoryScreen),
+      );
+      expect(history.workspaceName, 'Example worktree');
+      expect(history.initialScope, MobileGitBranchScope.all);
+      expect(client.historyRequests.single?.name, 'feature/old');
+      expect(client.historyRequests.single?.remote, false);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 4 branches'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Actions for feature/old'));
+      await _tap(tester, find.text('Compare with current HEAD'));
+      final comparison = tester.widget<WorkspaceGitCompareScreen>(
+        find.byType(WorkspaceGitCompareScreen),
+      );
+      expect(comparison.includeBranches, isTrue);
+      expect(client.compareRequests.single, (_head, _older));
+      expect(client.mutations, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'stale branch compare is blocked and matching HEAD cannot compare',
+    (tester) async {
+      final client = _BrowserClient()..historyPaging = false;
+      await _mount(tester, client);
+      await _filter(tester, 'main');
+      await _tap(tester, find.byTooltip('Actions for main'));
+      expect(find.text('View branch history'), findsNothing);
+      expect(
+        tester
+            .widget<PopupMenuItem<String>>(
+              find.widgetWithText(
+                PopupMenuItem<String>,
+                'Compare with current HEAD',
+              ),
+            )
+            .enabled,
+        isFalse,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _filter(tester, 'old');
+      await _tap(tester, find.byTooltip('Actions for feature/old'));
+      client.wire = _wire(instance: 'changed');
+      await _tap(tester, find.text('Compare with current HEAD'));
+      expect(find.byType(WorkspaceGitCompareScreen), findsNothing);
+      expect(
+        find.text(
+          'Branch selection changed or could not be verified. Refresh branches.',
+        ),
+        findsOneWidget,
+      );
+      expect(client.compareRequests, isEmpty);
+      expect(client.mutations, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'copies full commit ID from filtered branch without changing Git',
+    (tester) async {
+      final client = _Client();
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await _mount(tester, client);
+      await _filter(tester, 'old');
+      await _tap(tester, find.byTooltip('Actions for feature/old'));
+      expect(find.text('View branch history'), findsNothing);
+      expect(find.text('Compare with current HEAD'), findsNothing);
+      await _tap(tester, find.text('Copy full commit ID'));
+      expect(copied, _older);
+      expect(find.text('Commit ID copied'), findsOneWidget);
+      expect(client.mutations, isEmpty);
+    },
+  );
 
   test('authenticated branch RPC negotiates capability and verifies full mutation receipt', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
-import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,9 +17,11 @@ class WorkspaceGitBranchManagerScreen extends ConsumerStatefulWidget {
     super.key,
     required this.hostId,
     required this.workspaceId,
+    this.workspaceName,
   });
   final String hostId;
   final String workspaceId;
+  final String? workspaceName;
 
   @override
   ConsumerState<WorkspaceGitBranchManagerScreen> createState() =>
@@ -91,7 +96,7 @@ class _WorkspaceGitBranchManagerScreenState
     }
   }
 
-  Future<void> _copy(MobileLocalBranch source) async {
+  Future<void> _copy(MobileLocalBranch source, {bool commitId = false}) async {
     final connection = _connection;
     if (_busy ||
         connection == null ||
@@ -100,10 +105,99 @@ class _WorkspaceGitBranchManagerScreenState
       return;
     }
     try {
-      await Clipboard.setData(ClipboardData(text: source.name));
-      if (mounted) setState(() => _notice = 'Branch name copied');
+      await Clipboard.setData(
+        ClipboardData(text: commitId ? source.oid : source.name),
+      );
+      if (mounted) {
+        setState(
+          () => _notice = commitId ? 'Commit ID copied' : 'Branch name copied',
+        );
+      }
     } on Object {
-      if (mounted) setState(() => _notice = 'Could not copy branch name');
+      if (mounted) {
+        setState(
+          () => _notice = commitId
+              ? 'Could not copy commit ID'
+              : 'Could not copy branch name',
+        );
+      }
+    }
+  }
+
+  bool _canBrowseHistory(MobileWorkspaceClient? connection) =>
+      connection is MobileRuntimeClient &&
+      connection.supportsWorkspaceGitHistory &&
+      connection.supportsWorkspaceGitBranchHistory &&
+      connection.supportsWorkspaceGitHistoryPaging;
+
+  bool _canCompare(MobileWorkspaceClient? connection) =>
+      connection is MobileRuntimeClient &&
+      connection.supportsWorkspaceGitBranchHistory &&
+      connection.supportsWorkspaceGitCompare;
+
+  Future<void> _browse(
+    MobileLocalBranch source, {
+    required bool history,
+  }) async {
+    final observed = _catalog;
+    final connection = _connection;
+    if (_busy ||
+        observed == null ||
+        connection == null ||
+        !_current(connection) ||
+        connection is! MobileWorkspaceGitBranchManageClient ||
+        observed.find(source.name)?.matches(source) != true ||
+        (history
+            ? !_canBrowseHistory(connection)
+            : !_canCompare(connection) || source.oid == observed.headOid)) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _reviewing = true;
+      _notice = null;
+    });
+    try {
+      final fresh = await (connection as MobileWorkspaceGitBranchManageClient)
+          .loadWorkspaceGitBranches(widget.workspaceId);
+      if (!mounted) return;
+      if (!_current(connection) ||
+          !identical(_catalog, observed) ||
+          !observed.sameHead(fresh) ||
+          fresh.find(source.name)?.oid != source.oid ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw StateError('Branch changed');
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => history
+              ? WorkspaceGitHistoryScreen(
+                  hostId: widget.hostId,
+                  workspaceId: widget.workspaceId,
+                  workspaceName: widget.workspaceName ?? widget.workspaceId,
+                  initialScope: MobileGitBranchScope.all,
+                  initialBranch: MobileGitSelectedBranch(
+                    name: source.name,
+                    remote: false,
+                  ),
+                )
+              : WorkspaceGitCompareScreen(
+                  hostId: widget.hostId,
+                  workspaceId: widget.workspaceId,
+                  baseCommit: fresh.headOid,
+                  targetCommit: source.oid,
+                  includeBranches: true,
+                ),
+        ),
+      );
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _notice = 'Branch selection changed or could not be verified. Refresh branches.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
     }
   }
 
@@ -432,6 +526,12 @@ class _WorkspaceGitBranchManagerScreenState
                         onSelected: (value) {
                           if (value == 'copy') {
                             unawaited(_copy(item));
+                          } else if (value == 'copyCommit') {
+                            unawaited(_copy(item, commitId: true));
+                          } else if (value == 'history' || value == 'compare') {
+                            unawaited(
+                              _browse(item, history: value == 'history'),
+                            );
                           } else {
                             unawaited(
                               _review(
@@ -442,9 +542,24 @@ class _WorkspaceGitBranchManagerScreenState
                           }
                         },
                         itemBuilder: (_) => [
+                          if (_canBrowseHistory(connection))
+                            const PopupMenuItem(
+                              value: 'history',
+                              child: Text('View branch history'),
+                            ),
+                          if (_canCompare(connection))
+                            PopupMenuItem(
+                              value: 'compare',
+                              enabled: item.oid != catalog.headOid,
+                              child: const Text('Compare with current HEAD'),
+                            ),
                           const PopupMenuItem(
                             value: 'copy',
                             child: Text('Copy branch name'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'copyCommit',
+                            child: Text('Copy full commit ID'),
                           ),
                           PopupMenuItem(
                             value: 'create',
