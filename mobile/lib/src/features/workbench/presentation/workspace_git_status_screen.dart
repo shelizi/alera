@@ -37,7 +37,13 @@ class _WorkspaceGitStatusScreenState
   @override
   void initState() {
     super.initState();
-    _status = _fetchStatus();
+    _status = _startStatusRead();
+  }
+
+  Future<MobileWorkspaceGitStatus> _startStatusRead() {
+    final future = _fetchStatus();
+    future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return future;
   }
 
   Future<MobileWorkspaceGitStatus> _fetchStatus() async {
@@ -53,11 +59,15 @@ class _WorkspaceGitStatusScreenState
   }
 
   Future<void> _refresh() async {
-    final next = _fetchStatus();
+    final next = _startStatusRead();
     setState(() {
       _status = next;
     });
-    await next;
+    try {
+      await next;
+    } on Object {
+      // FutureBuilder presents the status-read error, not a mutation failure.
+    }
   }
 
   Future<void> _discard(MobileWorkspaceGitStatusEntry item) async {
@@ -119,10 +129,21 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
-  void _openFile(MobileWorkspaceGitStatusEntry item) {
-    Navigator.of(context).push(
+  Future<void> _openFile(
+    MobileWorkspaceGitStatusEntry item, {
+    required bool stagedGroup,
+    required bool scoped,
+  }) async {
+    final area = !scoped
+        ? null
+        : stagedGroup
+        ? MobileGitDiffArea.staged
+        : item.untracked
+        ? MobileGitDiffArea.untracked
+        : MobileGitDiffArea.unstaged;
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => item.status == 'added'
+        builder: (_) => area == null && item.status == 'added'
             ? WorkspaceFileViewerScreen(
                 hostId: widget.hostId,
                 workspaceId: widget.workspaceId,
@@ -132,9 +153,11 @@ class _WorkspaceGitStatusScreenState
                 hostId: widget.hostId,
                 workspaceId: widget.workspaceId,
                 relativePath: item.relativePath,
+                area: area,
               ),
       ),
     );
+    if (mounted) await _refresh();
   }
 
   Future<void> _setStaged(
@@ -165,7 +188,7 @@ class _WorkspaceGitStatusScreenState
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _mutating) return;
     setState(() => _mutating = true);
     try {
       final client = await ref.read(
@@ -332,6 +355,12 @@ class _WorkspaceGitStatusScreenState
 
   @override
   Widget build(BuildContext context) {
+    final canDiffArea =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitDiffArea ==
+        true;
     final canStage =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -420,11 +449,24 @@ class _WorkspaceGitStatusScreenState
         child: FutureBuilder<MobileWorkspaceGitStatus>(
           future: _status,
           builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
             if (snapshot.hasError) {
               return Center(
                 child: Padding(
                   padding: AleraTokens.contentPadding,
-                  child: Text('Cannot read Git status: ${snapshot.error}'),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Cannot read Git status: ${snapshot.error}'),
+                      TextButton.icon(
+                        onPressed: _refresh,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }
@@ -445,6 +487,7 @@ class _WorkspaceGitStatusScreenState
             return RefreshIndicator(
               onRefresh: _refresh,
               child: ListView(
+                key: PageStorageKey('git-status-${widget.workspaceId}'),
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: <Widget>[
                   if (workspace?.branch != null)
@@ -498,6 +541,13 @@ class _WorkspaceGitStatusScreenState
                         label: const Text('Review & Commit Staged'),
                       ),
                     ),
+                  if (!canDiffArea && status.items.isNotEmpty)
+                    const Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
+                      ),
+                    ),
                   if (status.truncated)
                     const Padding(
                       padding: AleraTokens.contentPadding,
@@ -544,6 +594,10 @@ class _WorkspaceGitStatusScreenState
                       ),
                     for (final item in group.items)
                       ListTile(
+                        key: ValueKey((
+                          group.stage ? 'changes' : 'staged',
+                          item.relativePath,
+                        )),
                         leading: Icon(_statusIcon(item.status)),
                         title: Text(
                           item.relativePath,
@@ -551,53 +605,57 @@ class _WorkspaceGitStatusScreenState
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: Text(
-                          '${_statusLabel(item.status)}${item.staged ? ' · staged' : ''}${item.unstaged ? ' · unstaged' : ''}',
+                          '${_statusLabel(item.status)} · ${group.stage ? (item.untracked
+                                    ? 'untracked'
+                                    : item.unstaged
+                                    ? 'unstaged'
+                                    : 'changes') : 'staged'}',
                         ),
-                        trailing:
-                            !_mutating &&
-                                ((canStage &&
-                                        (item.staged || item.unstaged) &&
-                                        item.status != 'conflict' &&
-                                        item.status != 'renamed') ||
-                                    (canDiscard &&
-                                        group.stage &&
-                                        item.unstaged &&
-                                        item.status == 'modified'))
-                            ? PopupMenuButton<String>(
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (canStage &&
+                                eligible(item) &&
+                                (group.stage ? item.unstaged : item.staged))
+                              IconButton(
+                                key: ValueKey((
+                                  group.stage ? 'stage' : 'unstage',
+                                  item.relativePath,
+                                )),
+                                tooltip: group.stage
+                                    ? 'Stage ${item.relativePath}'
+                                    : 'Unstage ${item.relativePath}',
+                                icon: Icon(
+                                  group.stage ? Icons.add : Icons.remove,
+                                ),
+                                onPressed: _mutating
+                                    ? null
+                                    : () => _setStaged(item, group.stage),
+                              ),
+                            if (canDiscard &&
+                                group.stage &&
+                                item.unstaged &&
+                                item.status == 'modified')
+                              PopupMenuButton<String>(
                                 tooltip: 'Git staging actions',
-                                onSelected: (value) {
-                                  if (value == 'discard') {
-                                    _discard(item);
-                                  } else {
-                                    _setStaged(item, value == 'stage');
-                                  }
-                                },
-                                itemBuilder: (context) =>
-                                    <PopupMenuEntry<String>>[
-                                      if (canStage && item.unstaged)
-                                        const PopupMenuItem<String>(
-                                          value: 'stage',
-                                          child: Text('Stage current changes'),
-                                        ),
-                                      if (canStage && item.staged)
-                                        const PopupMenuItem<String>(
-                                          value: 'unstage',
-                                          child: Text('Unstage changes'),
-                                        ),
-                                      if (canDiscard &&
-                                          group.stage &&
-                                          item.unstaged &&
-                                          item.status == 'modified')
-                                        const PopupMenuItem<String>(
-                                          value: 'discard',
-                                          child: Text(
-                                            'Discard unstaged changes',
-                                          ),
-                                        ),
-                                    ],
-                              )
-                            : const Icon(Icons.chevron_right),
-                        onTap: _mutating ? null : () => _openFile(item),
+                                enabled: !_mutating,
+                                onSelected: (_) => _discard(item),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'discard',
+                                    child: Text('Discard unstaged changes'),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                        onTap: _mutating
+                            ? null
+                            : () => _openFile(
+                                item,
+                                stagedGroup: !group.stage,
+                                scoped: canDiffArea,
+                              ),
                       ),
                   ],
                 ],

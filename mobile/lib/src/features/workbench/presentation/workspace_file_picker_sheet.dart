@@ -39,6 +39,7 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
   Object? _error;
   var _loading = true;
   var _generation = 0;
+  String _queryText = '';
 
   @override
   void initState() {
@@ -92,10 +93,25 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
   }
 
   void _scheduleSearch() {
+    final query = _query.text;
+    if (_queryText == query) return; // Caret changes do not search again.
+    _queryText = query;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 180), () {
-      unawaited(_search());
+    // Invalidate immediately, not after the debounce. A previous response
+    // or visible result must not select a file for a different query.
+    _generation++;
+    setState(() {
+      _matches = const [];
+      if (_session != null) {
+        _loading = true;
+        _error = null;
+      }
     });
+    if (_session != null) {
+      _debounce = Timer(const Duration(milliseconds: 180), () {
+        unawaited(_search());
+      });
+    }
   }
 
   Future<void> _search() async {
@@ -109,7 +125,7 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
       });
     }
     try {
-      final matches = await widget.search(session, _query.text);
+      final matches = await widget.search(session, _queryText);
       if (!mounted || generation != _generation) return;
       setState(() {
         _matches = matches;
@@ -151,10 +167,23 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
           child: TextField(
             controller: _query,
             autofocus: true,
-            decoration: const InputDecoration(
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
               labelText: 'Workspace File',
-              prefixIcon: Icon(Icons.search),
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _queryText.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear file search',
+                      onPressed: _query.clear,
+                      icon: const Icon(Icons.close),
+                    ),
             ),
+            onSubmitted: (_) {
+              if (_session == null) return;
+              _debounce?.cancel();
+              unawaited(_search());
+            },
           ),
         ),
         if (_loading)
@@ -180,16 +209,31 @@ class _WorkspaceFilePickerSheetState extends State<WorkspaceFilePickerSheet> {
                     ),
                   ),
                 )
+              : _loading
+              ? const Center(child: Text('Finding files…'))
+              : _matches.isEmpty
+              ? const Center(child: Text('No matching files'))
               : ListView.builder(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   itemCount: _matches.length,
                   itemBuilder: (context, index) {
                     final match = _matches[index];
                     return ListTile(
                       minTileHeight: AleraTokens.minTapTarget,
                       leading: Icon(workspaceFileIcon(match.relativePath)),
-                      title: Text(match.relativePath),
-                      onTap: () =>
-                          Navigator.of(context).pop(match.relativePath),
+                      title: Text(
+                        match.relativePath,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () {
+                        if (!_loading &&
+                            _matches.contains(match) &&
+                            _query.text == _queryText) {
+                          Navigator.of(context).pop(match.relativePath);
+                        }
+                      },
                     );
                   },
                 ),
@@ -214,9 +258,17 @@ Future<String?> showWorkspaceFilePickerSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => FractionallySizedBox(
-      heightFactor: 0.78,
-      child: WorkspaceFilePickerSheet(start: start, search: search, stop: stop),
+    useSafeArea: true,
+    builder: (context) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: FractionallySizedBox(
+        heightFactor: 0.88,
+        child: WorkspaceFilePickerSheet(
+          start: start,
+          search: search,
+          stop: stop,
+        ),
+      ),
     ),
   );
 }

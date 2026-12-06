@@ -58,6 +58,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _navigate(String directory) {
+    if (directory == _directory) return;
     _directory = directory;
     _load(reset: true);
   }
@@ -227,137 +228,215 @@ class _WorkspaceDirectoryBrowserScreenState
             .value
             ?.supportsWorkspaceTextTrash ==
         true;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _directory.isEmpty ? widget.workspaceName : _directory,
-          overflow: TextOverflow.ellipsis,
-        ),
-        leading: _directory.isNotEmpty
-            ? IconButton(
-                tooltip: 'Parent folder',
-                onPressed: () => _navigate(_parent),
-                icon: const Icon(Icons.arrow_upward),
-              )
-            : null,
-        actions: <Widget>[
-          if (canTrash)
-            IconButton(
-              tooltip: 'Recoverable files',
-              icon: const Icon(Icons.restore_from_trash_outlined),
-              onPressed: () async {
-                await Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => WorkspaceTrashScreen(
-                      hostId: widget.hostId,
-                      workspaceId: widget.workspaceId,
-                    ),
-                  ),
-                );
-                if (mounted) await _load(reset: true);
+    final components = _directory.isEmpty ? <String>[] : _directory.split('/');
+    return PopScope(
+      canPop: _directory.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _directory.isNotEmpty) _navigate(_parent);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.workspaceName, overflow: TextOverflow.ellipsis),
+          leading: _directory.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Parent folder',
+                  onPressed: () => _navigate(_parent),
+                  icon: const Icon(Icons.arrow_back),
+                )
+              : null,
+          actions: [
+            PopupMenuButton<String>(
+              tooltip: 'File browser options',
+              onSelected: (action) async {
+                switch (action) {
+                  case 'recovery':
+                    await Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => WorkspaceTrashScreen(
+                          hostId: widget.hostId,
+                          workspaceId: widget.workspaceId,
+                        ),
+                      ),
+                    );
+                    if (mounted) await _load(reset: true);
+                  case 'hidden':
+                    _showHidden = !_showHidden;
+                    await _load(reset: true);
+                  case 'refresh':
+                    await _load(reset: true);
+                }
               },
+              itemBuilder: (_) => [
+                if (canTrash)
+                  const PopupMenuItem(
+                    value: 'recovery',
+                    child: Text('Recoverable files'),
+                  ),
+                PopupMenuItem(
+                  value: 'hidden',
+                  child: Text(
+                    _showHidden ? 'Hide hidden files' : 'Show hidden files',
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'refresh',
+                  child: Text('Refresh Folder'),
+                ),
+              ],
             ),
-          if (canCreate)
-            IconButton(
-              tooltip: 'New text file',
-              icon: const Icon(Icons.note_add_outlined),
-              onPressed: _createTextFile,
-            ),
-          IconButton(
-            tooltip: 'Quick Open File',
-            icon: const Icon(Icons.insert_drive_file_outlined),
-            onPressed: _quickOpen,
-          ),
-          if (canSearchContent)
-            IconButton(
-              tooltip: 'Search in workspace',
-              icon: const Icon(Icons.search),
-              onPressed: _contentSearch,
-            ),
-          IconButton(
-            tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
-            icon: Icon(_showHidden ? Icons.visibility : Icons.visibility_off),
-            onPressed: () {
-              _showHidden = !_showHidden;
-              _load(reset: true);
-            },
-          ),
-          IconButton(
-            tooltip: 'Refresh Folder',
-            onPressed: () => _load(reset: true),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () => _load(reset: true),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: <Widget>[
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Padding(
-                padding: AleraTokens.contentPadding,
-                child: Text(
-                  _directory.isEmpty ? '/' : '/$_directory',
-                  style: Theme.of(context).textTheme.bodySmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('directory-quick-open'),
+                      onPressed: _quickOpen,
+                      icon: const Icon(
+                        Icons.insert_drive_file_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('Find file'),
+                    ),
+                    if (canSearchContent)
+                      OutlinedButton.icon(
+                        key: const ValueKey('directory-content-search'),
+                        onPressed: _contentSearch,
+                        icon: const Icon(Icons.search, size: 18),
+                        label: const Text('Find text'),
+                      ),
+                  ],
                 ),
               ),
-              if (_directory.isNotEmpty)
-                ListTile(
-                  leading: const Icon(Icons.drive_folder_upload_outlined),
-                  title: const Text('..'),
-                  onTap: () => _navigate(_parent),
+              SingleChildScrollView(
+                key: ValueKey('breadcrumb-$_directory'),
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: _directory.isEmpty
+                          ? null
+                          : () => _navigate(''),
+                      icon: const Icon(Icons.folder_outlined, size: 18),
+                      label: const Text('Files'),
+                    ),
+                    for (var index = 0; index < components.length; index++) ...[
+                      const Icon(Icons.chevron_right, size: 16),
+                      Tooltip(
+                        message: components.take(index + 1).join('/'),
+                        child: TextButton(
+                          key: ValueKey(
+                            'folder-crumb-${components.take(index + 1).join('/')}',
+                          ),
+                          onPressed: index == components.length - 1
+                              ? null
+                              : () => _navigate(
+                                  components.take(index + 1).join('/'),
+                                ),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 180),
+                            child: Text(
+                              components[index],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              for (final entry in _items)
-                ListTile(
-                  key: ValueKey<String>(entry.relativePath),
-                  leading: Icon(
-                    entry.isDirectory
-                        ? Icons.folder_outlined
-                        : Icons.insert_drive_file_outlined,
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () => _load(reset: true),
+                  child: ListView(
+                    key: PageStorageKey('directory:$_directory'),
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: <Widget>[
+                      if (_directory.isNotEmpty)
+                        ListTile(
+                          leading: const Icon(
+                            Icons.drive_folder_upload_outlined,
+                          ),
+                          title: const Text('..'),
+                          onTap: () => _navigate(_parent),
+                        ),
+                      for (final entry in _items)
+                        ListTile(
+                          key: ValueKey<String>(entry.relativePath),
+                          leading: Icon(
+                            entry.isDirectory
+                                ? Icons.folder_outlined
+                                : workspaceFileIcon(entry.relativePath),
+                          ),
+                          title: Text(
+                            entry.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: entry.isDirectory
+                              ? null
+                              : Text('${entry.sizeBytes} bytes'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () {
+                            if (entry.isDirectory) {
+                              _navigate(entry.relativePath);
+                            } else {
+                              _openFile(entry.relativePath);
+                            }
+                          },
+                        ),
+                      if (_loading)
+                        const Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                      if (_error != null)
+                        ListTile(
+                          leading: const Icon(Icons.error_outline),
+                          title: Text(_error!),
+                          trailing: const Icon(Icons.refresh),
+                          onTap: () => _load(reset: _items.isEmpty),
+                        ),
+                      if (!_loading && _hasMore)
+                        ListTile(
+                          title: const Text('Load more files'),
+                          leading: const Icon(Icons.expand_more),
+                          onTap: () => _load(reset: false),
+                        ),
+                      if (!_loading && _error == null && _items.isEmpty)
+                        const ListTile(title: Text('This folder is empty')),
+                    ],
                   ),
-                  title: Text(
-                    entry.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: entry.isDirectory
-                      ? null
-                      : Text('${entry.sizeBytes} bytes'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    if (entry.isDirectory) {
-                      _navigate(entry.relativePath);
-                    } else {
-                      _openFile(entry.relativePath);
-                    }
-                  },
                 ),
-              if (_loading)
-                const Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              if (_error != null)
-                ListTile(
-                  leading: const Icon(Icons.error_outline),
-                  title: Text(_error!),
-                  trailing: const Icon(Icons.refresh),
-                  onTap: () => _load(reset: _items.isEmpty),
-                ),
-              if (!_loading && _hasMore)
-                ListTile(
-                  title: const Text('Load more files'),
-                  leading: const Icon(Icons.expand_more),
-                  onTap: () => _load(reset: false),
-                ),
-              if (!_loading && _error == null && _items.isEmpty)
-                const ListTile(title: Text('This folder is empty')),
+              ),
             ],
           ),
         ),
+        bottomNavigationBar: canCreate
+            ? SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  child: FilledButton.icon(
+                    onPressed: _loading ? null : _createTextFile,
+                    icon: const Icon(Icons.note_add_outlined),
+                    label: const Text('New text file'),
+                  ),
+                ),
+              )
+            : null,
       ),
     );
   }

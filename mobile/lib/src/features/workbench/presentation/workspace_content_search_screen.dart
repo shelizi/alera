@@ -337,6 +337,7 @@ class _WorkspaceContentSearchScreenState
     }
     setState(() {
       _stopped = !clear;
+      _loading = false;
       if (clear) {
         _result = null;
         _resetGroups();
@@ -532,7 +533,7 @@ class _WorkspaceContentSearchScreenState
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (_current(generation)) setState(() => _loading = false);
     }
   }
 
@@ -552,7 +553,7 @@ class _WorkspaceContentSearchScreenState
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (_current(generation)) setState(() => _loading = false);
     }
   }
 
@@ -729,9 +730,19 @@ class _WorkspaceContentSearchScreenState
                           inputFormatters: [
                             LengthLimitingTextInputFormatter(256),
                           ],
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             hintText: 'Find text across files',
-                            prefixIcon: Icon(Icons.search),
+                            prefixIcon: const Icon(Icons.search),
+                            suffixIcon: _query.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Clear text search',
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () {
+                                      _query.clear();
+                                      _invalidate();
+                                    },
+                                  ),
                           ),
                           onSubmitted: (_) => _run(),
                         ),
