@@ -51,6 +51,13 @@ class HostConnectionController extends _$HostConnectionController {
     _lifecycleState = ref.read(appLifecycleControllerProvider);
     ref.listen(appLifecycleControllerProvider, _handleLifecycleChange);
     ref.listen(hostConnectionHealthControllerProvider(hostId), (_, _) {});
+    // A host can remain connected on a dashboard with no terminal route.
+    // Release retained histories on system pressure in that case too.
+    final memoryObserver = _HostTerminalMemoryObserver(
+      () => _client?.discardTerminalSnapshotCache(),
+    );
+    WidgetsBinding.instance.addObserver(memoryObserver);
+    ref.onDispose(() => WidgetsBinding.instance.removeObserver(memoryObserver));
     ref.onDispose(_dispose);
     try {
       final client = await _openClient();
@@ -392,4 +399,13 @@ class HostConnectionController extends _$HostConnectionController {
       }
     });
   }
+}
+
+class _HostTerminalMemoryObserver with WidgetsBindingObserver {
+  _HostTerminalMemoryObserver(this.onPressure);
+
+  final VoidCallback onPressure;
+
+  @override
+  void didHaveMemoryPressure() => onPressure();
 }
