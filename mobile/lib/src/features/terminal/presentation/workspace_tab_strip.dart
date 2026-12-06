@@ -6,10 +6,14 @@ List<WorkspaceTabSummary> _orderedTabs(List<WorkspaceTabSummary> tabs) => [
 ];
 
 class const _TabStrip({
+  super.key,
   required final List<WorkspaceTabSummary> tabs,
   required final String? selectedTabId,
   required final bool creating,
+  final bool readOnly = false,
   required final Map<String, AgentPresenceSummary> presenceByTabId,
+  required final bool Function(WorkspaceTabSummary) canOpenTab,
+  required final Set<String> dirtyTabIds,
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
   required final ValueChanged<WorkspaceTabSummary> onActions,
@@ -113,7 +117,10 @@ class _TabStripState extends State<_TabStrip> {
                         child: _TabChip(
                           tab: tab,
                           selected: tab.id == widget.selectedTabId,
+                          interactive: widget.canOpenTab(tab),
+                          dirty: widget.dirtyTabIds.contains(tab.id),
                           presence: widget.presenceByTabId[tab.id],
+                          readOnly: widget.readOnly,
                           onSelect: widget.onSelect,
                           onClose: widget.onClose,
                           onActions: widget.onActions,
@@ -130,6 +137,7 @@ class _TabStripState extends State<_TabStrip> {
             padding: const EdgeInsets.only(left: AleraTokens.spaceSm),
             child: _NewTabButton(
               creating: widget.creating,
+              readOnly: widget.readOnly,
               onPressed: widget.onNewTab,
             ),
           ),
@@ -142,13 +150,14 @@ class _TabStripState extends State<_TabStrip> {
 /// New Tab presents the paired Host's installed Agents and saved profiles.
 class const _NewTabButton({
   required final bool creating,
+  final bool readOnly = false,
   required final VoidCallback onPressed,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: 'New Tab',
-      onPressed: creating ? null : onPressed,
+      onPressed: creating || readOnly ? null : onPressed,
       icon: creating
           ? const SizedBox.square(
               dimension: AleraTokens.spaceLg,
@@ -164,6 +173,9 @@ class const _NewTabButton({
 class const _TabChip({
   required final WorkspaceTabSummary tab,
   required final bool selected,
+  required final bool interactive,
+  required final bool dirty,
+  final bool readOnly = false,
   required final AgentPresenceSummary? presence,
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
@@ -171,15 +183,22 @@ class const _TabChip({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final interactive = tab.isTerminal;
     final status = presence;
     return GestureDetector(
-      onLongPress: () => onActions(tab),
+      onLongPress: readOnly ? null : () => onActions(tab),
       child: InputChip(
         // The fill already says which tab is active; a checkmark on top of it
         // spends width that the title needs on a phone.
         showCheckmark: false,
-        avatar: status != null ? AgentRunStateIndicator(status: status) : null,
+        avatar: status != null
+            ? AgentRunStateIndicator(status: status)
+            : tab.kind == 'gitHistory'
+            ? const Icon(Icons.account_tree_outlined, size: AleraTokens.iconSm)
+            : tab.kind == 'gitDiff'
+            ? const Icon(Icons.difference_outlined, size: AleraTokens.iconSm)
+            : tab.kind == 'markdownViewer'
+            ? const Icon(Icons.article_outlined, size: AleraTokens.iconSm)
+            : null,
         label: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _tabTitleMaxWidth(tab.kind)),
           child: Row(
@@ -194,7 +213,7 @@ class const _TabChip({
               ],
               Flexible(
                 child: Text(
-                  tab.displayTitle,
+                  dirty ? '${tab.displayTitle} •' : tab.displayTitle,
                   maxLines: 1,
                   softWrap: false,
                   overflow: .ellipsis,
@@ -215,16 +234,86 @@ class const _TabChip({
           ),
         ),
         selected: selected,
-        // Non-terminal tabs remain disabled content surfaces, while
-        // their metadata actions stay available through long press.
-        onSelected: interactive ? (_) => onSelect(tab) : null,
+        // Only supported content surfaces can be selected.
+        onSelected: interactive && !readOnly ? (_) => onSelect(tab) : null,
         // Only the open tab offers Close: on an unselected chip the target sits
         // next to the one that selects it, and the two are a thumb-width apart.
-        onDeleted: interactive && selected ? () => onClose(tab) : null,
+        onDeleted: !readOnly && tab.isTerminal && selected
+            ? () => onClose(tab)
+            : null,
         deleteButtonTooltipMessage: 'Close Tab',
       ),
     );
   }
+}
+
+/// The list is being checked, so only a labeled read-only preview can appear.
+class const _WorkspaceTabsVerifying({
+  required final MobileTerminalReplayCache cache,
+  required final Object? cacheKey,
+  required final String? sessionId,
+  required final Object source,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: cache,
+    builder: (context, _) {
+      final key = cacheKey;
+      final preview = key == null
+          ? null
+          : cache.previewText(tabId: key, source: source, sessionId: sessionId);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
+          Padding(
+            padding: AleraTokens.contentPadding,
+            child: Text(
+              'Checking workspace tabs…',
+              key: const ValueKey('workspace-tabs-verifying'),
+              style: Theme.of(context).textTheme.labelSmall,
+            ),
+          ),
+          if (preview != null)
+            Expanded(
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Padding(
+                    padding: AleraTokens.contentPadding,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cached terminal preview · read-only',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        const SizedBox(height: AleraTokens.spaceSm),
+                        Flexible(
+                          child: Text(
+                            preview,
+                            key: const ValueKey(
+                              'workspace-cached-terminal-preview',
+                            ),
+                            maxLines: 12,
+                            overflow: TextOverflow.clip,
+                            style: const TextStyle(
+                              fontFamily: AleraTokens.monoFontFamily,
+                              color: AleraTokens.foregroundMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 double _tabTitleMaxWidth(String kind) {

@@ -21,6 +21,12 @@ use crate::terminal_host::orchestration::agent_profile_launch_snapshot::{
 
 const CLIENT_MUTATION_ID_MAX_BYTES: usize = 128;
 
+/// Same digest for interactive Profile creation and read-only reconciliation.
+pub(super) fn interactive_profile_open_digest(workspace_id: &str, profile_id: &str) -> String {
+    let digest = agent_profile_launch_payload_digest(workspace_id, profile_id, "", None, false);
+    hex::encode(Sha256::digest(format!("{digest}\0interactive_open").as_bytes()))
+}
+
 fn verify_agy_profile_account_request(payload: &Value) -> HostResult<Option<&str>> {
     match payload.get("agyAccountId") {
         None => Ok(None),
@@ -149,7 +155,7 @@ impl ServerActor {
                 automation_owned,
             );
             if open_only {
-                digest = hex::encode(Sha256::digest(format!("{digest}\0interactive_open").as_bytes()));
+                digest = interactive_profile_open_digest(&workspace_id, &profile_id);
             }
             if let Some(history) = verified_history.as_ref() {
                 digest = hex::encode(Sha256::digest(

@@ -45,6 +45,9 @@ pub struct ManagedWorkspaceCreateRequest {
     pub branch: String,
     #[serde(default)]
     pub source_branch: Option<String>,
+    /// Full commit ID for new-branch worktree creation; mutually exclusive with sourceBranch.
+    #[serde(default)]
+    pub source_commit_oid: Option<String>,
     #[serde(default)]
     pub reuse_existing_branch: bool,
     #[serde(default)]
@@ -129,7 +132,14 @@ pub async fn create_managed_workspace(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string);
-    if !request.reuse_existing_branch && source_branch.is_none() {
+    let source_commit = request.source_commit_oid.as_deref();
+    if let Some(oid) = source_commit {
+        if request.reuse_existing_branch || source_branch.is_some() ||
+            oid.len() != 40 || !oid.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            bail!("Exact commit creation requires a full commit ID and a new branch");
+        }
+        git2::Repository::open(&project.repo_path)?.find_commit(git2::Oid::from_str(oid)?)?;
+    } else if !request.reuse_existing_branch && source_branch.is_none() {
         bail!("Source Branch Is Required");
     }
 
@@ -139,8 +149,9 @@ pub async fn create_managed_workspace(
     if request.reuse_existing_branch {
         ensure_target_branch_exists(&project, &branch)?;
     } else {
-        let source = source_branch.as_deref().expect("checked above");
-        ensure_source_branch_exists(&project, source)?;
+        if let Some(source) = source_branch.as_deref() {
+            ensure_source_branch_exists(&project, source)?;
+        }
         ensure_new_branch_does_not_exist(&project, &branch)?;
     }
 
@@ -167,7 +178,7 @@ pub async fn create_managed_workspace(
         bail!("A workspace already exists at \"{workspace_path}\"");
     }
 
-    if !request.reuse_existing_branch {
+    if !request.reuse_existing_branch && source_commit.is_none() {
         let source = source_branch.as_deref().expect("checked above");
         if let Err(error) = core_git::refresh_source_branch(&project.repo_path, source) {
             tracing::warn!(
@@ -181,14 +192,14 @@ pub async fn create_managed_workspace(
     if let Some(parent) = Path::new(&workspace_path).parent() {
         std::fs::create_dir_all(parent)?;
     }
-    core_git::create_worktree(
-        &project.repo_path,
-        &branch,
-        &workspace_path,
-        source_branch.as_deref().unwrap_or(""),
-        request.reuse_existing_branch,
-    )
-    .context("git worktree add failed")?;
+    if let Some(oid) = source_commit {
+        core_git::create_worktree_at_commit(&project.repo_path, &branch, &workspace_path, oid)
+    } else {
+        core_git::create_worktree(
+            &project.repo_path, &branch, &workspace_path,
+            source_branch.as_deref().unwrap_or(""), request.reuse_existing_branch,
+        )
+    }.context("git worktree add failed")?;
 
     let now = Utc::now();
     let workspace = Workspace {
@@ -206,7 +217,7 @@ pub async fn create_managed_workspace(
         source_branch: if request.reuse_existing_branch {
             None
         } else {
-            source_branch
+            source_branch.or_else(|| source_commit.map(str::to_owned))
         },
         reuses_existing_branch: request.reuse_existing_branch,
         is_pinned: false,

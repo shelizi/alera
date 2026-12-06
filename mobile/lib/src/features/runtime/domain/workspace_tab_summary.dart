@@ -1,4 +1,5 @@
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_context.dart';
 
 class const WorkspaceTabSummary({
@@ -148,6 +149,7 @@ class const MobileTerminalAttachment({
 class const MobileTerminalSession({
   required final WorkspaceTabSummary tab,
   required final MobileTerminalAttachment attachment,
+  final MobileTerminalAttachmentOutput? outputHandoff,
 }) {
   factory fromJson(Map<String, Object?> json) {
     return MobileTerminalSession(

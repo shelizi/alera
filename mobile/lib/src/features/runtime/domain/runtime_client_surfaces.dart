@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
@@ -10,6 +11,7 @@ import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/prompt_image_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -59,6 +61,7 @@ abstract interface class MobileProjectBranchFavoritesClient {
 const String mobileTabRenameCapability = 'mobileTabRenameV1';
 const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
+const String mobileAgentSteerCapability = 'mobileAgentSteerV1';
 const String mobileAgentContextCapability = 'mobileAgentContextV1';
 const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
 const String mobileAgentHistoryGlobalCapability = 'mobileAgentHistoryGlobalV1';
@@ -102,6 +105,17 @@ abstract interface class MobileAgentContextClient {
 abstract interface class MobileObservedTabPinClient {
   bool get supportsTabPin;
   Future<void> setObservedTabPinned(WorkspaceTabSummary tab, bool pinned);
+}
+
+/// Plain text only; Host supplies its own bracketed paste and submit bytes.
+bool isValidMobileAgentInstruction(String prompt) =>
+    prompt.trim().isNotEmpty &&
+    utf8.encode(prompt).length <= 4096 &&
+    !RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]').hasMatch(prompt);
+
+abstract interface class MobileVerifiedAgentSteerClient {
+  bool get supportsVerifiedAgentSteer;
+  Future<void> steerObservedAgent(AgentPresenceSummary presence, String prompt);
 }
 
 abstract interface class MobileVerifiedAgentInterruptClient {
@@ -173,6 +187,11 @@ const String terminalRestartCapability = 'terminalRestartV1';
 /// A Host explicitly verifies mobile per-view attach/detach and guarded
 /// transferred-Tab deletion. Presence does NOT enable cross-Workspace moves.
 const String terminalNamedViewLeaseCapability = 'terminalNamedViewLeaseV1';
+const String mobileTerminalSnapshotPrefixCapability =
+    'mobileTerminalSnapshotPrefixV1';
+const String mobileTerminalOrderedAttachCapability =
+    'mobileTerminalOrderedAttachV1';
+
 const String runtimeHostRestartCapability = 'runtimeHostRestartV1';
 const String mobileTerminalTitlesCapability = 'mobileTerminalTitlesV1';
 const String mobilePortableSettingsCapability = 'mobilePortableSettingsV1';
@@ -197,6 +216,18 @@ const String agentProfilePromptLaunchCapability = 'agentProfilePromptLaunchV1';
 const String agentProfileLaunchIdempotencyCapability =
     'agentProfileLaunchIdempotencyV1';
 const String mobileAgentTerminalCapability = 'mobileAgentTerminalV1';
+const String mobileAgentTerminalReceiptCapability =
+    'mobileAgentTerminalReceiptV1';
+
+/// Optional read-only recovery, separate from legacy Agent open support.
+abstract interface class MobileAgentTerminalReceiptClient {
+  bool get supportsAgentTerminalReceipts;
+  Future<AgentProfileLaunchResult?> findAgentTerminalReceipt({
+    required String workspaceId,
+    required MobileAgentTerminalChoice choice,
+    required String clientMutationId,
+  });
+}
 
 abstract interface class MobileAgentTerminalClient {
   bool get supportsAgentTerminals;
@@ -211,6 +242,8 @@ abstract interface class MobileAgentTerminalClient {
 const String mobileCodexWorkspaceFilesCapability =
     'mobileCodexWorkspaceFilesV1';
 const String mobileWorkspaceFileDiffCapability = 'mobileWorkspaceFileDiffV1';
+const String mobileWorkspaceGitDiffAreaCapability =
+    'mobileWorkspaceGitDiffAreaV1';
 const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
 const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';
@@ -241,6 +274,40 @@ abstract interface class MobileWorkspaceGitStashPreviewClient {
 
 const String mobileWorkspaceGitStashManageCapability =
     'mobileWorkspaceGitStashManageV1';
+
+abstract interface class MobileWorkspaceGitBranchManageClient {
+  bool get supportsWorkspaceGitBranchManage;
+  Future<MobileLocalBranchCatalog> loadWorkspaceGitBranches(String workspaceId);
+  Future<MobileLocalBranchCatalog> mutateWorkspaceGitBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranchAction action,
+    MobileLocalBranch source, {
+    String? newBranch,
+  });
+}
+
+/// Available when the paired Host supplies active registered worktree hints.
+abstract interface class MobileWorkspaceGitBranchRemoteClient {
+  bool get supportsWorkspaceGitBranchRemote;
+  Future<MobileGitBranchRemoteReview> reviewWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  );
+  Future<String?> applyWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+    MobileGitBranchRemoteReview review,
+  );
+}
+
+abstract interface class MobileWorkspaceGitBranchWorktreeClient {
+  Future<WorkspaceSummary> resolveWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch branch,
+  );
+}
 
 abstract interface class MobileWorkspaceGitStashManageClient {
   bool get supportsWorkspaceGitStashManage;
@@ -313,6 +380,8 @@ const String mobileWorkspaceDirectoryBrowseCapability =
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';
 const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
+const String mobileWorkspaceDirectoryCreateCapability =
+    'mobileWorkspaceDirectoryCreateV1';
 const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
@@ -343,8 +412,20 @@ class const MobileTerminalOutputEvent(
   final int? snapshotCols;
 }
 
+/// Local, one-consumer handoff opened at the ordered Host reply boundary.
+abstract interface class MobileTerminalAttachmentOutput {
+  Stream<MobileTerminalOutputEvent> get stream;
+  void discard();
+}
+
 const int defaultTerminalCols = 80;
 const int defaultTerminalRows = 24;
+
+/// Optional local memory-pressure hook. This does not detach a live PTY or
+/// invalidate an authenticated in-flight response needed by the current view.
+abstract interface class MobileTerminalCacheControl {
+  void discardTerminalSnapshotCache();
+}
 
 abstract interface class MobileTerminalClient {
   Stream<MobileRuntimeEvent> get events;
@@ -430,6 +511,12 @@ abstract interface class MobileCodexWorkspaceClient {
   });
   bool get supportsWorkspaceTextEdit;
   bool get supportsWorkspaceTextCreate;
+  bool get supportsWorkspaceDirectoryCreate;
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  });
   bool get supportsWorkspaceTextRename;
   bool get supportsWorkspaceTextMove;
   Future<String> moveWorkspaceText({

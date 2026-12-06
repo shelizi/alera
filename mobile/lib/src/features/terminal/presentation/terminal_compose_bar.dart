@@ -1,4 +1,10 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_draft_editor_screen.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_state.dart';
 import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_settings_controller.dart';
 import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_control.dart';
 import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_review_bar.dart';
@@ -20,11 +26,14 @@ class const TerminalComposeBar({
   this.onPickAttachments,
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
+  final TerminalComposeDraft? draftModel,
+  final bool canSend = true,
+  final Widget Function(VoidCallback? expand)? accessoryBuilder,
 }) extends ConsumerStatefulWidget {
   /// Called with the composed text. How the text and the Enter reach the PTY is
   /// the controller's decision, not this bar's; see
   /// `terminal_compose_delivery.dart`.
-  final void Function(String text, {required bool withEnter}) onSend;
+  final FutureOr<void> Function(String text, {required bool withEnter}) onSend;
 
   /// Resolves with the host paths to insert, or an empty list when the user
   /// backs out. Null hides the attach control, which is what an older host
@@ -36,49 +45,144 @@ class const TerminalComposeBar({
 }
 
 class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
+  late final TerminalComposeDraft _draft =
+      widget.draftModel ?? TerminalComposeDraft(widget.initialDraft);
   late final TextEditingController _controller =
-      TextEditingController.fromValue(widget.initialDraft);
-  bool _hasText = false;
+      TextEditingController.fromValue(_draft.value);
+  bool _syncing = false;
   bool _attaching = false;
+  bool _confirming = false;
+  bool _expanded = false;
+
+  Future<void> _openExpanded() async {
+    if (_expanded ||
+        _attaching ||
+        _confirming ||
+        _draft.sending ||
+        ref
+                .read(
+                  mobileAiDictationControllerProvider(
+                    widget.hostId,
+                    'terminal-${widget.tabId}',
+                  ),
+                )
+                .stage !=
+            MobileAiDictationStage.idle) {
+      return;
+    }
+    final hostId = widget.hostId;
+    final tabId = widget.tabId;
+    final pick = widget.onPickAttachments;
+    setState(() => _expanded = true);
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => TerminalDraftEditorScreen(
+            hostId: hostId,
+            tabId: tabId,
+            draft: _draft,
+            onPickAttachments: pick == null
+                ? null
+                : () async {
+                    if (!mounted ||
+                        !_expanded ||
+                        widget.hostId != hostId ||
+                        widget.tabId != tabId) {
+                      return const <String>[];
+                    }
+                    return pick();
+                  },
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _expanded = false);
+    }
+  }
+
+  bool get _hasText => _controller.text.isNotEmpty;
+  bool get _canSend =>
+      widget.canSend &&
+      !_draft.sending &&
+      !_attaching &&
+      !_confirming &&
+      !_expanded;
 
   @override
   void initState() {
     super.initState();
-    _hasText = _controller.text.isNotEmpty;
-    _controller.addListener(() {
-      widget.onDraftChanged?.call(
-        _controller.value.copyWith(composing: TextRange.empty),
-      );
-      final hasText = _controller.text.isNotEmpty;
-      if (hasText != _hasText) {
-        setState(() {
-          _hasText = hasText;
-        });
-      }
-    });
+    _draft.addListener(_draftChanged);
+    _controller.addListener(_textChanged);
+  }
+
+  void _textChanged() {
+    if (_syncing) return;
+    _draft.update(_controller.value);
+  }
+
+  void _draftChanged() {
+    if (!mounted) return;
+    final next = _draft.value;
+    if (_controller.text != next.text ||
+        _controller.selection != next.selection) {
+      _syncing = true;
+      _controller.value = next;
+      _syncing = false;
+    }
+    widget.onDraftChanged?.call(next);
+    setState(() {});
   }
 
   @override
   void dispose() {
+    _draft.removeListener(_draftChanged);
     _controller.dispose();
     super.dispose();
   }
 
-  void _send({required bool withEnter}) {
-    final text = _controller.text;
-    if (text.isEmpty && withEnter) {
-      // An empty send still means "press Enter" in a terminal.
-      widget.onSend('', withEnter: true);
-      return;
+  Future<void> _send({required bool withEnter}) async {
+    if (!_canSend || (!_hasText && !withEnter)) return;
+    if (_draft.unconfirmed) {
+      final observedText = _controller.text;
+      setState(() => _confirming = true);
+      bool? confirmed;
+      try {
+        confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Previous send not confirmed'),
+            content: const Text(
+              'The previous input may already have reached the terminal. Check the output before sending again.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Send again'),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        if (mounted) setState(() => _confirming = false);
+      }
+      if (!mounted ||
+          confirmed != true ||
+          !_canSend ||
+          _controller.text != observedText ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
     }
-    if (text.isEmpty) {
-      return;
-    }
-    widget.onSend(text, withEnter: withEnter);
-    _controller.clear();
+    await _draft.send(widget.onSend, withEnter: withEnter);
   }
 
   Future<void> _sendOptions() async {
+    if (!_canSend) return;
     final withEnter = await showModalBottomSheet<bool>(
       context: context,
       builder: (context) => SafeArea(
@@ -99,14 +203,12 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
         ),
       ),
     );
-    if (withEnter != null) {
-      _send(withEnter: withEnter);
-    }
+    if (mounted && withEnter != null) await _send(withEnter: withEnter);
   }
 
   Future<void> _attach() async {
     final pick = widget.onPickAttachments;
-    if (pick == null || _attaching) {
+    if (pick == null || _attaching || _draft.sending || _expanded) {
       return;
     }
     setState(() => _attaching = true);
@@ -141,25 +243,42 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
     final dictationEnabled =
         ref.watch(mobileAiDictationSettingsControllerProvider).value?.enabled ==
         true;
+    final voiceIdle = ref.watch(
+      mobileAiDictationControllerProvider(
+        widget.hostId,
+        'terminal-${widget.tabId}',
+      ).select((state) => state.stage == MobileAiDictationStage.idle),
+    );
+    final canExpand =
+        voiceIdle &&
+        !_expanded &&
+        !_draft.sending &&
+        !_attaching &&
+        !_confirming;
     final trailing = <Widget>[
       _action(
         GestureDetector(
-          onLongPress: _hasText ? _sendOptions : null,
+          onLongPress: _hasText && _canSend ? _sendOptions : null,
           child: IconButton.filled(
-            tooltip: 'Send',
-            onPressed: () => _send(withEnter: true),
+            tooltip: _draft.sending ? 'Sending' : 'Send',
+            onPressed: _canSend ? () => _send(withEnter: true) : null,
             // Fills the whole tap target so the circle is exactly as tall as
             // the field beside it, instead of a 40dp glyph floating in 48dp.
             style: IconButton.styleFrom(
               minimumSize: const .square(AleraTokens.minTapTarget),
               padding: EdgeInsets.zero,
             ),
-            icon: const Icon(Icons.arrow_upward),
+            icon: _draft.sending
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.arrow_upward),
           ),
         ),
       ),
     ];
-    return ColoredBox(
+    final composer = ColoredBox(
       color: AleraTokens.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -175,6 +294,16 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
               hostId: widget.hostId,
               targetKey: 'terminal-${widget.tabId}',
             ),
+            if (_draft.unconfirmed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  'Send not confirmed · review terminal',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             Row(
               crossAxisAlignment: .end,
               children: <Widget>[
@@ -220,7 +349,10 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                                 minWidth: AleraTokens.space32,
                                 minHeight: AleraTokens.minTapTarget,
                               ),
-                              onPressed: _attaching ? null : _attach,
+                              onPressed:
+                                  _attaching || _draft.sending || _expanded
+                                  ? null
+                                  : _attach,
                               icon: _attaching
                                   ? const SizedBox.square(
                                       dimension: AleraTokens.spaceLg,
@@ -244,6 +376,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                             alignment: Alignment.centerLeft,
                             child: TextField(
                               controller: _controller,
+                              readOnly: _draft.sending || _expanded,
                               minLines: 1,
                               maxLines: AleraTokens.composeBarMaxLines,
                               autocorrect: true,
@@ -281,6 +414,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                               targetKey: 'terminal-${widget.tabId}',
                               tabId: widget.tabId,
                               controller: _controller,
+                              enabled: !_draft.sending && !_expanded,
                             ),
                           ),
                       ],
@@ -297,5 +431,17 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
         ),
       ),
     );
+    final accessoryBuilder = widget.accessoryBuilder;
+    return accessoryBuilder == null
+        ? composer
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              accessoryBuilder(
+                canExpand ? () => unawaited(_openExpanded()) : null,
+              ),
+              composer,
+            ],
+          );
   }
 }

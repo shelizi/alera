@@ -391,6 +391,10 @@ async fn load_workspace_sidebar_snapshot(runtime_store: &RuntimeStore) -> HostRe
         .terminal_tab_counts_by_workspace()
         .await
         .map_err(state_error)?;
+    let pinned_terminal_tabs: Vec<Value> = runtime_store.pinned_terminal_tab_identities().await
+        .map_err(state_error)?.into_iter().map(|(workspace, tab, session)| json!({
+            "workspaceId": workspace, "tabId": tab, "sessionId": session,
+        })).collect();
     Ok(json!({
         "projects": projects,
         "workspaces": workspaces,
@@ -400,6 +404,7 @@ async fn load_workspace_sidebar_snapshot(runtime_store: &RuntimeStore) -> HostRe
         "viewPrefs": view_prefs,
         "runtimeSettings": runtime_settings,
         "terminalTabCountByWorkspaceId": terminal_tab_count_by_workspace_id,
+        "pinnedTerminalTabs": pinned_terminal_tabs,
     }))
 }
 

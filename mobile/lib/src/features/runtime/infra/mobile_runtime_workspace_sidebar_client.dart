@@ -117,6 +117,16 @@ mixin MobileRuntimeWorkspaceSidebarClient
       final received = actual[entry.key];
       final expected = entry.value;
       if (expected is List) {
+        if (entry.key == 'projectOrder' || entry.key == 'workspaceOrder') {
+          // Manual order is semantic; equal membership is not confirmation.
+          if (received is! List ||
+              expected.length != received.length ||
+              Iterable<int>.generate(expected.length)
+                  .any((i) => expected[i] != received[i])) {
+            return false;
+          }
+          continue;
+        }
         // Selection/collapse lists are sets on the wire; independent clients
         // may serialize the same selection in a different insertion order.
         if (received is! List ||

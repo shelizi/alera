@@ -163,6 +163,25 @@ pub fn create_worktree(
     source_branch: &str,
     reuse_existing_branch: bool,
 ) -> Result<(), GitError> {
+    create_worktree_impl(repo_path, target_branch, path, source_branch, reuse_existing_branch, None)
+}
+
+/// Create an owned branch and managed worktree at an immutable, full commit ID.
+/// Unlike branch-based creation, never resolves a moving ref or configures upstream.
+pub fn create_worktree_at_commit(
+    repo_path: &str, target_branch: &str, path: &str, commit_id: &str,
+) -> Result<(), GitError> {
+    if commit_id.len() != 40 || !commit_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(GitError::new(GitErrorKind::InvalidBranchName, "A full commit ID is required"));
+    }
+    let oid = git2::Oid::from_str(commit_id).map_err(GitError::from_git2)?;
+    create_worktree_impl(repo_path, target_branch, path, "", false, Some(oid))
+}
+
+fn create_worktree_impl(
+    repo_path: &str, target_branch: &str, path: &str, source_branch: &str,
+    reuse_existing_branch: bool, exact_commit: Option<git2::Oid>,
+) -> Result<(), GitError> {
     let repo = open_repo(repo_path)?;
 
     if is_path_occupied(path) {
@@ -193,13 +212,14 @@ pub fn create_worktree(
             });
     }
 
-    let source_commit = repo
-        .revparse_single(source_branch)
-        .map_err(|_| GitError::new(GitErrorKind::BranchNotFound, source_branch))?
-        .peel_to_commit()
-        .map_err(GitError::from_git2)?;
-
-    let upstream_name = remote_tracking_upstream_name(&repo, source_branch)?;
+    let (source_commit, upstream_name) = if let Some(oid) = exact_commit {
+        (repo.find_commit(oid).map_err(GitError::from_git2)?, None)
+    } else {
+        (repo.revparse_single(source_branch)
+            .map_err(|_| GitError::new(GitErrorKind::BranchNotFound, source_branch))?
+            .peel_to_commit().map_err(GitError::from_git2)?,
+         remote_tracking_upstream_name(&repo, source_branch)?)
+    };
     let mut branch =
         repo.branch(target_branch, &source_commit, false)
             .map_err(|error| match error.code() {

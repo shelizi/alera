@@ -4,7 +4,7 @@
 //! is allowed to see, and it grows with every mobile feature, while the
 //! terminal verbs below it do not.
 
-use crate::terminal_host::agent_profile_capabilities::{RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY, RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY};
+use crate::terminal_host::agent_profile_capabilities::{RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY, RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY, RUNTIME_HOST_MOBILE_AGENT_TERMINAL_RECEIPT_CAPABILITY};
 use crate::terminal_host::ai_assist_capabilities::{
     RUNTIME_HOST_AI_ASSIST_AGENT_TITLE_CAPABILITY,
     RUNTIME_HOST_AI_ASSIST_SPEECH_MESSAGE_CAPABILITY,
@@ -35,6 +35,9 @@ use crate::terminal_host::protocol::{
     RUNTIME_HOST_MOBILE_PROMPT_IMAGE_UPLOAD_CAPABILITY,
     RUNTIME_HOST_MOBILE_SIDEBAR_PARITY_CAPABILITY, RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY,
     RUNTIME_HOST_MOBILE_TAB_RENAME_CAPABILITY, RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY,
+    RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY,
+    RUNTIME_HOST_MOBILE_TERMINAL_ORDERED_ATTACH_CAPABILITY,
+    RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY, RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY, RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY, RUNTIME_HOST_MOBILE_WORKSPACE_FILE_DIFF_CAPABILITY,
@@ -67,6 +70,8 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_SIDEBAR_PARITY_CAPABILITY,
     RUNTIME_HOST_MOBILE_TAB_RENAME_CAPABILITY,
     RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY,
+    RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY,
+    RUNTIME_HOST_MOBILE_TERMINAL_ORDERED_ATTACH_CAPABILITY,
     RUNTIME_HOST_MOBILE_PORTABLE_SETTINGS_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_QUOTA_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_QUOTA_PARTIAL_REFRESH_CAPABILITY,
@@ -87,6 +92,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_AGENT_PROFILE_PROMPT_LAUNCH_CAPABILITY,
     RUNTIME_HOST_AGENT_PROFILE_LAUNCH_IDEMPOTENCY_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_TERMINAL_CAPABILITY,
+    RUNTIME_HOST_MOBILE_AGENT_TERMINAL_RECEIPT_CAPABILITY,
     RUNTIME_HOST_BINARY_FRAMES_CAPABILITY,
     RUNTIME_HOST_MOBILE_PROMPT_IMAGE_UPLOAD_CAPABILITY,
     RUNTIME_HOST_MOBILE_PROMPT_FILE_UPLOAD_CAPABILITY,
@@ -102,6 +108,14 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_SYNC_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_STASH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_BRANCH_MANAGE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_BRANCH_REMOTE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_CHECKOUT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_INTEGRATE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_COMMIT_ACTIONS_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HISTORY_MUTATE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_TAG_HISTORY_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_ARCHIVE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY,
@@ -110,9 +124,11 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_HISTORY_PAGING_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DIFF_AREA_CAPABILITY,
     RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY,
     RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_AGENT_STEER_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_HISTORY_GLOBAL_CAPABILITY,
@@ -120,6 +136,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY,
+    RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY,
@@ -183,6 +200,9 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceGit.stashApply"));
         assert!(mobile_request_allowed("mobile.workspaceGit.stashPreview"));
         assert!(mobile_request_allowed("mobile.workspaceGit.stashDrop"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.branchList"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.branchMutate"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_BRANCH_MANAGE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.stashPop"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.discardReview"));
@@ -204,6 +224,8 @@ mod mobile_codex_file_surface_tests {
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceFile.write"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceDirectory.create"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceFile.create"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceFile.rename"));
@@ -299,6 +321,8 @@ mod mobile_codex_file_surface_tests {
         );
         assert!(mobile_request_allowed("mobile.tab.pin.cas"));
         assert!(mobile_request_allowed("mobile.agent.interruptVerified"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_AGENT_STEER_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.agent.steerVerified"));
         for verb in [
             "tab.pin.cas",
             "tab.upsert",

@@ -73,21 +73,30 @@ ignore = "=0.4.34"
 dunce = "=1.0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "=0.37.0", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 uuid = { version = "1", features = ["v4"] }
+url = "=2.5.8"
 base64 = "0.22.1"
 unicode-segmentation = "1.12"
 rust-i18n = "=4.2.4"
+keepawake = "0.6.1"
+tempfile = "3.27.0"
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+qrcode = { version = "=0.14.1", default-features = false }
 alacritty_terminal = "=0.26.0"
 # TextMate syntax definitions from bat. Keep this independent of gpui-kit so
 # NativeEditor can retain its document, IME, undo and pane ownership.
 two-face = { version = "=0.5.2", default-features = false, features = ["syntect-onig"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 alera-native-preview = { path = "../native_preview" }
 # Native toast WinRT and isolated Win32 COM activation callback. Classic's
 # Flutter registration and Runtime Host dependencies remain untouched.
-windows = { version = "=0.62.2", features = ["Data_Xml_Dom", "UI_Notifications", "Foundation", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.62.2", features = ["Data_Xml_Dom", "UI_Notifications", "Foundation", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Security", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 raw-window-handle = "=0.6.2"
 # #[implement] generates direct windows_core references for COM vtables.
 windows-core = "=0.62.2"
@@ -98,4 +107,3 @@ windows-core = "=0.62.2"
 embed-resource = "=3.0.12"
 
 [dev-dependencies]
-tempfile = "3.27.0"

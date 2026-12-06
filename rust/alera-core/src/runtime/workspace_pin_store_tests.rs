@@ -120,6 +120,42 @@ async fn direct_archive_toggle_keeps_tags_pinning_and_branch() {
 }
 
 #[tokio::test]
+async fn auto_archive_only_idle_unpinned_linked_workspaces_without_tabs() {
+    use super::WorkspaceTabRecord;
+    let (_dir, store) = store().await;
+    store.upsert_project(project("p")).await.unwrap();
+    store.set_auto_archive_workspaces_after_days(7).await.unwrap();
+    let now = Utc::now();
+    let old = now - chrono::Duration::days(14);
+    for id in ["idle", "pinned", "main", "active", "tabbed", "recent"] {
+        let mut w = workspace(id, "p");
+        w.created_at = old;
+        w.updated_at = if id == "recent" { now } else { old };
+        w.is_pinned = id == "pinned";
+        if id == "main" { w.kind = WorkspaceKind::Main; }
+        store.upsert_workspace(w).await.unwrap();
+    }
+    store.record_workspace_activity("active", now).await.unwrap();
+    store.upsert_workspace_tab(WorkspaceTabRecord {
+        id: "tab".into(), workspace_id: "tabbed".into(), kind: "terminal".into(),
+        title: "Preserve".into(), payload: serde_json::json!({}), created_at: old, updated_at: old,
+    }).await.unwrap();
+    assert!(!store.archive_idle_workspace_if_safe("idle", 30, now).await.unwrap());
+    assert!(!store.archive_idle_workspace_if_safe("idle", 0, now).await.unwrap());
+    for id in ["pinned", "main", "active", "tabbed", "recent"] {
+        assert!(!store.archive_idle_workspace_if_safe(id, 7, now).await.unwrap(), "{id}");
+        assert!(store.find_workspace(id).await.unwrap().unwrap().archived_at.is_none());
+    }
+    assert!(store.archive_idle_workspace_if_safe("idle", 7, now).await.unwrap());
+    assert!(!store.archive_idle_workspace_if_safe("idle", 7, now).await.unwrap());
+    assert!(store.find_workspace_tab("tab").await.unwrap().is_some());
+    let archived = store.find_workspace("idle").await.unwrap().unwrap();
+    assert_eq!(archived.branch.as_deref(), Some("main"));
+    assert_eq!(archived.status, WorkspaceStatus::Active);
+    assert!(archived.archived_at.is_some());
+}
+
+#[tokio::test]
 async fn workspace_pin_column_is_added_to_legacy_runtime_databases() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(RUNTIME_DATABASE_FILE_NAME);

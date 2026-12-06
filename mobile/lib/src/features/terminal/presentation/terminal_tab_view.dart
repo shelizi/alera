@@ -1,20 +1,35 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_state.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_terminal_display_controller.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_display_prefs.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_display_screen.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_accessory_layout_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_input_mode_controller.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scrollback.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_output_search.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_output_search_screen.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_shortcut_palette.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tab_swipe_region.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -38,9 +53,14 @@ class const TerminalTabView({
   required final String hostId,
   required final String workspaceId,
   required final String tabId,
+  final String? expectedSessionId,
+  final bool deferAttachment = false,
   final ValueChanged<int>? onSwipeTab,
+  final MobileTerminalReplayCache? replayCache,
+  final Object? replayCacheKey,
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
+  final TerminalComposeDraft? draftModel,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalTabView> createState() => _TerminalTabViewState();
@@ -55,20 +75,73 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   bool _hadSession = false;
   // Preserve the latest draft even if switching to Direct Input temporarily
   // unmounts the composer before the workspace itself rebuilds.
-  late TextEditingValue? _latestDraft = widget.initialDraft;
+  late final _localDraft = TerminalComposeDraft(widget.initialDraft);
+  TerminalComposeDraft? _replacementDraft;
+  TerminalTabSession? _draftAttachment;
+  String? _draftSessionId;
+  TerminalComposeDraft get _activeDraft =>
+      _replacementDraft ?? widget.draftModel ?? _localDraft;
+
+  void _bindDraft(TerminalTabSession attachment) {
+    if (identical(_draftAttachment, attachment)) return;
+    final previous = _draftSessionId;
+    final matchesExpected =
+        widget.expectedSessionId == null ||
+        widget.expectedSessionId == attachment.sessionId;
+    if (attachment.created ||
+        !matchesExpected ||
+        (previous != null && previous != attachment.sessionId)) {
+      _replacementDraft = TerminalComposeDraft();
+    }
+    _draftAttachment = attachment;
+    _draftSessionId = attachment.sessionId;
+    if (matchesExpected) widget.onDraftChanged?.call(_activeDraft.value);
+  }
+
+  bool _paletteOpen = false;
+  bool _reading = false;
+
+  void _toggleReading() {
+    if (!mounted) return;
+    if (!_reading &&
+        ref
+                .read(
+                  mobileAiDictationControllerProvider(
+                    widget.hostId,
+                    'terminal-${widget.tabId}',
+                  ),
+                )
+                .stage !=
+            MobileAiDictationStage.idle) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Finish reviewing the recording before reading mode'),
+        ),
+      );
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _reading = !_reading);
+  }
 
   void _draftChanged(TextEditingValue value) {
-    _latestDraft = value;
-    widget.onDraftChanged?.call(value);
+    if (widget.expectedSessionId == null ||
+        widget.expectedSessionId == _draftSessionId)
+      widget.onDraftChanged?.call(value);
   }
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(
-      terminalSessionControllerProvider(widget.hostId, widget.tabId),
-    );
     final inputMode = ref.watch(
       terminalInputModeControllerProvider(widget.tabId),
+    );
+    // Do not even initialize the session provider for an intermediate swipe
+    // target. The cached preview has no live terminal, lease or input controls.
+    if (widget.deferAttachment) {
+      return _loadingSurface(null, inputMode, pendingSwipe: true);
+    }
+    final session = ref.watch(
+      terminalSessionControllerProvider(widget.hostId, widget.tabId),
     );
     final accessoryKeys =
         ref
@@ -79,8 +152,13 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     final notifier = ref.read(
       terminalSessionControllerProvider(widget.hostId, widget.tabId).notifier,
     );
+    final canSend = notifier.inputAttachmentRevision != null && !_reading;
+    final display =
+        ref.watch(mobileTerminalDisplayControllerProvider).value ??
+        MobileTerminalDisplayPrefs.defaults;
     if (session is AsyncData<TerminalTabSession>) {
       _hadSession = true;
+      _bindDraft(session.requireValue);
     }
     // Only the emulator swaps with the session state. The input bars below it
     // stay mounted across a reconnect or a restore, because rebuilding them
@@ -90,11 +168,16 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       AsyncData(value: final tabSession) => _TerminalSurface(
         key: _surfaceKey,
         session: tabSession,
+        tabId: widget.replayCacheKey ?? widget.tabId,
+        replayCache: widget.replayCache,
         inputMode: inputMode,
+        reading: _reading,
+        display: display,
         onInput: (data) => notifier.write(utf8.encode(data)),
         onViewportResize: notifier.resize,
         onReconnect: notifier.reconnect,
         onSwipeTab: widget.onSwipeTab,
+        decodeSnapshot: ref.watch(terminalSnapshotDecoderProvider),
       ),
       AsyncError(:final error) => _SessionError(
         error: error,
@@ -103,36 +186,80 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
             ? () => _confirmRestart(context, notifier)
             : null,
       ),
-      AsyncLoading(:final progress) => _SessionLoading(
-        operation: switch (progress) {
-          0.25 => _TerminalLoadingOperation.reconnecting,
-          0.75 => _TerminalLoadingOperation.restarting,
-          _ => _TerminalLoadingOperation.starting,
-        },
-      ),
+      AsyncLoading(:final progress) => _loadingSurface(progress, inputMode),
     };
+    Widget accessoryBar({bool showExpand = false, VoidCallback? expand}) =>
+        TerminalAccessoryBar(
+          keys: accessoryKeys,
+          enabled: canSend,
+          showExpandComposer: showExpand,
+          onExpandComposer: expand,
+          onMoreKeys: () => _openShortcutPalette(notifier),
+          onKey: (bytes) => unawaited(_writeQuickKey(notifier, bytes)),
+          onAction: (action) => switch (action) {
+            TerminalAccessoryAction.paste => _pasteClipboard(notifier),
+          },
+        );
     final content = Column(
       children: <Widget>[
         Expanded(child: surface),
         // A first start has nothing to compose against yet; only a tab that
         // has already attached keeps its bars through the loading state.
         if (_hadSession) ...<Widget>[
-          if (inputMode == TerminalInputMode.direct) const _DirectModeBanner(),
-          TerminalAccessoryBar(
-            keys: accessoryKeys,
-            onKey: notifier.write,
-            onAction: (action) => switch (action) {
-              TerminalAccessoryAction.paste => _pasteClipboard(notifier),
-            },
-          ),
+          if (inputMode == TerminalInputMode.direct)
+            Visibility(
+              visible: !_reading,
+              maintainState: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [const _DirectModeBanner(), accessoryBar()],
+              ),
+            ),
           if (inputMode == TerminalInputMode.compose)
-            TerminalComposeBar(
-              hostId: widget.hostId,
-              tabId: widget.tabId,
-              initialDraft: _latestDraft,
-              onDraftChanged: _draftChanged,
-              onSend: notifier.sendComposedText,
-              onPickAttachments: _canAttach ? _pickAttachments : null,
+            Visibility(
+              visible: !_reading,
+              maintainState: true,
+              child: TerminalComposeBar(
+                key: ObjectKey(_activeDraft),
+                hostId: widget.hostId,
+                tabId: widget.tabId,
+                draftModel: _activeDraft,
+                canSend: canSend,
+                accessoryBuilder: (expand) =>
+                    accessoryBar(showExpand: true, expand: expand),
+                onDraftChanged: _draftChanged,
+                onSend: notifier.sendComposedText,
+                onPickAttachments: _canAttach ? _pickAttachments : null,
+              ),
+            ),
+          if (_reading)
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 8, 2),
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Reading mode',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Terminal display settings',
+                      icon: const Icon(Icons.text_fields),
+                      onPressed: _openDisplaySettings,
+                    ),
+                    TextButton(
+                      onPressed: _toggleReading,
+                      child: const Text('Exit'),
+                    ),
+                  ],
+                ),
+              ),
             ),
         ],
       ],
@@ -146,35 +273,63 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         Positioned(
           top: AleraTokens.spaceXs,
           right: AleraTokens.spaceXs,
-          child: Column(
-            children: <Widget>[
-              AleraIconButton(
-                tooltip: _refreshing
-                    ? 'Refreshing Terminal'
-                    : 'Refresh Terminal',
-                icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
-                backgroundColor: AleraTokens.surfaceElevated,
-                borderColor: AleraTokens.borderSubtle,
-                onPressed: _refreshing ? null : _refreshTerminal,
-              ),
-              const SizedBox(height: AleraTokens.spaceXs),
-              AleraIconButton(
-                tooltip: inputMode == TerminalInputMode.compose
-                    ? 'Switch To Direct Input'
-                    : 'Switch To Compose Input',
-                icon: inputMode == TerminalInputMode.compose
-                    ? Icons.keyboard_alt_outlined
-                    : Icons.bolt,
-                backgroundColor: inputMode == TerminalInputMode.direct
-                    ? AleraTokens.accentSubtle
-                    : AleraTokens.surfaceElevated,
-                borderColor: AleraTokens.borderSubtle,
-                onPressed: ref
-                    .read(
-                      terminalInputModeControllerProvider(widget.tabId)
-                          .notifier,
-                    )
-                    .toggle,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (session is AsyncData<TerminalTabSession>) ...[
+                AleraIconButton(
+                  tooltip: 'Search Terminal',
+                  icon: Icons.search,
+                  backgroundColor: AleraTokens.surfaceElevated,
+                  borderColor: AleraTokens.borderSubtle,
+                  onPressed: () =>
+                      unawaited(_surfaceKey.currentState?.openOutputSearch()),
+                ),
+                const SizedBox(width: AleraTokens.spaceXs),
+                if (!_reading) ...[
+                  AleraIconButton(
+                    tooltip: 'Enter reading mode',
+                    icon: Icons.open_in_full,
+                    backgroundColor: AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: _toggleReading,
+                  ),
+                  const SizedBox(width: AleraTokens.spaceXs),
+                ],
+              ],
+              Column(
+                children: <Widget>[
+                  AleraIconButton(
+                    tooltip: _refreshing
+                        ? 'Refreshing Terminal'
+                        : 'Refresh Terminal',
+                    icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
+                    backgroundColor: AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: _refreshing ? null : _refreshTerminal,
+                  ),
+                  if (!_reading) ...[
+                    const SizedBox(height: AleraTokens.spaceXs),
+                    AleraIconButton(
+                      tooltip: inputMode == TerminalInputMode.compose
+                          ? 'Switch To Direct Input'
+                          : 'Switch To Compose Input',
+                      icon: inputMode == TerminalInputMode.compose
+                          ? Icons.keyboard_alt_outlined
+                          : Icons.bolt,
+                      backgroundColor: inputMode == TerminalInputMode.direct
+                          ? AleraTokens.accentSubtle
+                          : AleraTokens.surfaceElevated,
+                      borderColor: AleraTokens.borderSubtle,
+                      onPressed: ref
+                          .read(
+                            terminalInputModeControllerProvider(widget.tabId)
+                                .notifier,
+                          )
+                          .toggle,
+                    ),
+                  ],
+                ],
               ),
             ],
           ),
@@ -183,9 +338,115 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     );
   }
 
+  Future<void> _openDisplaySettings() async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const MobileTerminalDisplayScreen()),
+    );
+  }
+
+  Widget _loadingSurface(
+    num? progress,
+    TerminalInputMode inputMode, {
+    bool pendingSwipe = false,
+  }) {
+    final fallback = _SessionLoading(
+      operation: pendingSwipe
+          ? _TerminalLoadingOperation.selecting
+          : switch (progress) {
+              0.25 => _TerminalLoadingOperation.reconnecting,
+              0.75 => _TerminalLoadingOperation.restarting,
+              _ => _TerminalLoadingOperation.starting,
+            },
+    );
+    // Swiping must work on cold tabs as well as cache hits, including while
+    // their Host request is in flight. Recovery of an existing live view is
+    // left alone, and direct input mode keeps its existing gesture policy.
+    Widget withSwipe(Widget child) {
+      final swipe = widget.onSwipeTab;
+      return swipe != null && inputMode == TerminalInputMode.compose
+          ? WorkspaceTabSwipeRegion(onSwitch: swipe, child: child)
+          : child;
+    }
+
+    final cache = widget.replayCache;
+    if (_hadSession || progress != null) return fallback;
+    if (cache == null) return withSwipe(fallback);
+    final client = ref.watch(terminalClientProvider(widget.hostId));
+    if (client is! AsyncData) return withSwipe(fallback);
+
+    return ListenableBuilder(
+      listenable: cache,
+      builder: (context, _) {
+        final preview = cache.previewText(
+          tabId: widget.replayCacheKey ?? widget.tabId,
+          source: client.value,
+          sessionId: widget.expectedSessionId,
+        );
+        return withSwipe(
+          preview == null
+              ? fallback
+              : _CachedTerminalPreview(
+                  text: preview,
+                  pendingSwipe: pendingSwipe,
+                ),
+        );
+      },
+    );
+  }
+
+  Future<void> _writeQuickKey(
+    TerminalSessionController notifier,
+    List<int> bytes,
+  ) async {
+    final revision = notifier.inputAttachmentRevision;
+    if (revision == null) return;
+    try {
+      await notifier.writeShortcut(bytes, revision: revision);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Terminal key not confirmed')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openShortcutPalette(TerminalSessionController notifier) async {
+    final revision = notifier.inputAttachmentRevision;
+    if (_paletteOpen || revision == null) return;
+    _paletteOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final key = await showTerminalShortcutPalette(context);
+      if (key == null ||
+          !mounted ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await notifier.writeShortcut(key.bytes, revision: revision);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Shortcut not confirmed. Review the terminal before retrying.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _paletteOpen = false;
+    }
+  }
+
   Future<void> _pasteClipboard(TerminalSessionController notifier) async {
+    final revision = notifier.inputAttachmentRevision;
+    if (revision == null) return;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted || notifier.inputAttachmentRevision != revision) return;
       final text = data?.text;
       if (text == null || text.isEmpty) {
         if (mounted) {
@@ -255,10 +516,15 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 class const _TerminalSurface({
   super.key,
   required final TerminalTabSession session,
+  required final Object tabId,
+  final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
+  required final bool reading,
+  required final MobileTerminalDisplayPrefs display,
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
+  required final TerminalSnapshotDecoder decodeSnapshot,
   final ValueChanged<int>? onSwipeTab,
 }) extends StatefulWidget {
   @override
@@ -268,20 +534,85 @@ class const _TerminalSurface({
 class _TerminalSurfaceState extends State<_TerminalSurface> {
   late Terminal _terminal;
   final TerminalController _controller = TerminalController();
-  final ScrollController _scrollController = ScrollController();
+  GlobalKey<TerminalViewState> _terminalViewKey =
+      GlobalKey<TerminalViewState>();
+  MobileTerminalOutputHit? _locatedHit;
+  bool _searchOpen = false;
+  late final ScrollController _scrollController = ScrollController(
+    keepScrollOffset: false,
+    onAttach: _onScrollAttach,
+    onDetach: _onScrollDetach,
+  );
+  Terminal? _scrollOwner;
+  MobileTerminalScrollAnchor? _detachedScrollAnchor;
+  MobileTerminalScrollAnchor? _pendingScrollAnchor;
+
+  void _onScrollAttach(ScrollPosition position) {
+    final owner = _terminal;
+    _scrollOwner = owner;
+    final anchor = _pendingScrollAnchor;
+    _pendingScrollAnchor = null;
+    if (anchor == null || widget.inputMode == TerminalInputMode.direct) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(owner, _terminal) ||
+          !_scrollController.positions.contains(position) ||
+          !position.hasContentDimensions ||
+          position.isScrollingNotifier.value) {
+        return;
+      }
+      final offset = anchor.resolve(
+        owner,
+        position.maxScrollExtent,
+        position.viewportDimension,
+      );
+      if (offset != null) position.jumpTo(offset);
+    });
+  }
+
+  MobileTerminalScrollAnchor? _captureScroll(ScrollPosition position) {
+    if (!identical(_scrollOwner, _terminal) ||
+        !position.hasContentDimensions ||
+        _batcher?.debugRestoring == true) {
+      return null;
+    }
+    return MobileTerminalScrollAnchor.capture(
+      _terminal,
+      position.pixels,
+      position.maxScrollExtent,
+      position.viewportDimension,
+    );
+  }
+
+  void _onScrollDetach(ScrollPosition position) {
+    if (identical(_scrollOwner, _terminal)) {
+      _detachedScrollAnchor = _captureScroll(position);
+      _scrollOwner = null;
+    }
+  }
+
   final FocusNode _focusNode = FocusNode(debugLabel: 'MobileTerminal');
   final ValueNotifier<TerminalRestoreProgress?> _restoreProgress =
       ValueNotifier<TerminalRestoreProgress?>(null);
   TerminalOutputBatcher? _batcher;
   StreamSubscription<MobileTerminalOutputEvent>? _outputSub;
+  ByteConversionSink? _utf8Input;
+  bool _decodingSnapshot = false;
+  int _outputEpoch = 0;
   bool _outputEnded = false;
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
+  MobileTerminalReplayEntry? _replayCandidate;
+  TerminalReplaySafetyScanner? _replayScanner;
+  final BytesBuilder _liveReplayBytes = BytesBuilder();
+  int? _replayCacheGeneration;
+  bool _writingVerifiedOutput = false;
 
   @override
   void initState() {
     super.initState();
     _bindSession(widget.session, notify: false);
+    _applyReadingInputPolicy();
   }
 
   @override
@@ -294,13 +625,46 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     if (!identical(oldWidget.session, widget.session)) {
       _bindSession(widget.session, notify: true);
     }
+    if (oldWidget.reading != widget.reading) _applyReadingInputPolicy();
+  }
+
+  void _applyReadingInputPolicy() {
+    _focusNode.canRequestFocus = !widget.reading;
+    _controller.setSuspendPointerInput(widget.reading);
+    if (widget.reading) _focusNode.unfocus();
   }
 
   @override
   void dispose() {
+    _outputEpoch++;
     unawaited(_outputSub?.cancel());
+    _utf8Input = null;
+    final candidate = _replayCandidate;
+    final generation = _replayCacheGeneration;
+    final cache = widget.replayCache;
+    final retain =
+        candidate != null &&
+        generation != null &&
+        cache != null &&
+        !_outputEnded &&
+        _replayScanner?.isComplete == true &&
+        _batcher?.pendingChars == 0 &&
+        _batcher?.droppedLiveOutput == false &&
+        _batcher?.debugRestoring == false;
+    final scrollAnchor = _scrollController.hasClients
+        ? _captureScroll(_scrollController.position)
+        : _detachedScrollAnchor;
     _batcher?.dispose();
-    _terminal.dispose();
+    _locatedHit = null;
+    if (!retain ||
+        !cache.put(
+          widget.tabId,
+          generation,
+          _withLivePrefix(candidate, scrollAnchor),
+        )) {
+      _terminal.dispose();
+    }
+    _invalidateReplayCandidate();
     _restoreProgress.dispose();
     _controller.dispose();
     _scrollController.dispose();
@@ -309,63 +673,130 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _bindSession(TerminalTabSession session, {required bool notify}) {
+    final epoch = ++_outputEpoch;
     unawaited(_outputSub?.cancel());
     _outputSub = null;
     _outputEnded = false;
-    _replaceEmulator(notify: notify);
     final snapshot = session.takeSnapshot();
-    if (snapshot.isNotEmpty) {
-      _restoreSnapshot(
-        utf8.decode(snapshot, allowMalformed: true),
-        cols: session.snapshotCols,
-        rows: session.snapshotRows,
-      );
+    final cache = widget.replayCache;
+    final source = session.replaySource;
+    final cols = session.snapshotCols;
+    final rows = session.snapshotRows;
+    final prepared = cache?.prepare(
+      tabId: widget.tabId,
+      source: source,
+      sessionId: session.sessionId,
+      cols: cols,
+      rows: rows,
+      snapshot: snapshot,
+      allowReuse: !session.created,
+    );
+    final reused = prepared?.retained;
+    _replaceEmulator(notify: notify, retained: reused?.terminal);
+    _pendingScrollAnchor = reused?.scrollAnchor;
+    _setReplayCandidate(prepared?.history, cols, rows, session);
+    if (reused != null) {
+      // A reused emulator has already consumed the start of the UTF-8 stream.
+      _resetUtf8Decoder(afterWorkerPrefix: true);
     }
+    final prefixBytes = reused?.snapshot.length ?? 0;
+    _restoreSnapshot(
+      prefixBytes == 0
+          ? snapshot
+          : snapshot is TerminalSnapshotBytes
+          ? snapshot.slice(prefixBytes).contiguousBytes()
+          : snapshot is Uint8List
+          ? Uint8List.sublistView(snapshot, prefixBytes)
+          : snapshot.sublist(prefixBytes),
+      // The reused parser is already at precisely this geometry. Avoid
+      // resetting margins or reflowing it before applying the suffix.
+      cols: reused == null ? cols : null,
+      rows: reused == null ? rows : null,
+      preserveInitialBom: reused != null,
+    );
     _outputSub = session.output.listen(
-      _handleOutput,
-      // A closed or errored source is otherwise indistinguishable from a
-      // terminal that simply has nothing to say.
-      onError: (Object _, StackTrace _) => _markOutputEnded(),
-      onDone: _markOutputEnded,
+      (event) {
+        if (mounted && epoch == _outputEpoch) _handleOutput(event);
+      },
+      // Old stream callbacks cannot mark a replacement session as ended.
+      onError: (Object _, StackTrace _) {
+        if (mounted && epoch == _outputEpoch) _markOutputEnded();
+      },
+      onDone: () {
+        if (mounted && epoch == _outputEpoch) _markOutputEnded();
+      },
     );
   }
 
   /// Builds a fresh emulator rather than writing clear sequences into the old
   /// one, so alt-buffer, mouse reporting, and cursor modes reset too.
-  void _replaceEmulator({required bool notify}) {
+  void _replaceEmulator({required bool notify, Terminal? retained}) {
     final previous = _batcher == null ? null : _terminal;
+    _pendingScrollAnchor = null;
+    _detachedScrollAnchor = null;
+    _scrollOwner = null;
     _batcher?.dispose();
+    // A replacement snapshot is an independent byte stream. Never append an
+    // incomplete UTF-8 prefix from the previous connection to its first byte.
+    _utf8Input = null;
+    _decodingSnapshot = false;
+    _invalidateReplayCandidate();
+    _replayCacheGeneration = null;
+    _suppressedViewportSize = null;
+    _clearLocatedHit();
     _controller.clearSelection();
-    final next = Terminal(
-      maxLines: mobileTerminalScrollbackLines,
-      preserveOrphanCombiningMarks: true,
-      allowITerm2ClipboardCapture: false,
-      allowKittyClipboard: false,
-      // Unset callbacks let TerminalView grant remote system clipboard access.
-      onClipboardStore: (_, _) {},
-      onClipboardQuery: (_) => null,
-      // A restored scrollback is a recording, not a live PTY request. Never
-      // answer terminal queries replayed from history into the running shell.
-      onOutput: (data) {
-        if (_batcher?.debugRestoring == true) return;
-        widget.onInput(data);
-      },
-      onResize: (width, height, _, _) => _handleViewportResize(width, height),
-      // This emulator is filled from restored history, and the program that
-      // wrote it keeps the cursor hidden for as long as it runs. Without this
-      // the resize down to the phone's width truncates every line of that
-      // history instead of reflowing it, on the assumption that whoever hid
-      // the cursor is about to redraw - which is true of the live screen and
-      // false of everything scrolled above it.
-      reflowWithHiddenCursor: true,
-    );
+    final next =
+        retained ??
+        Terminal(
+          maxLines: mobileTerminalScrollbackLines,
+          preserveOrphanCombiningMarks: true,
+          allowITerm2ClipboardCapture: false,
+          allowKittyClipboard: false,
+          // Unset callbacks let TerminalView grant remote system clipboard access.
+          onClipboardStore: (_, _) {},
+          onClipboardQuery: (_) => null,
+          // Bind callbacks below, for both fresh and retained emulators.
+          // This emulator is filled from restored history, and the program that
+          // wrote it keeps the cursor hidden for as long as it runs. Without this
+          // the resize down to the phone's width truncates every line of that
+          // history instead of reflowing it, on the assumption that whoever hid
+          // the cursor is about to redraw - which is true of the live screen and
+          // false of everything scrolled above it.
+          reflowWithHiddenCursor: true,
+        );
+    // A restored scrollback is a recording, not a live PTY request.
+    // A cached emulator has no old widget callbacks; rebind to this view.
+    next.onOutput = (data) {
+      if (_batcher?.debugRestoring == true) return;
+      _invalidateReplayCandidate();
+      widget.onInput(data);
+    };
+    next.onResize = (width, height, _, _) =>
+        _handleViewportResize(width, height);
     // One write per frame. Writing every chunk straight through made a noisy
     // build parse and repaint many times inside a single frame.
     _batcher = TerminalOutputBatcher(
-      write: next.write,
+      write: (text) {
+        _writingVerifiedOutput = true;
+        try {
+          next.write(text);
+        } finally {
+          _writingVerifiedOutput = false;
+        }
+      },
       onRestoreProgress: _handleRestoreProgress,
     );
-    previous?.dispose();
+    _resetUtf8Decoder();
+    next.addListener(() {
+      // A local clear/write or another out-of-band emulator mutation is not
+      // part of the confirmed Host snapshot.
+      if (!_writingVerifiedOutput) _invalidateReplayCandidate();
+      final located = _locatedHit;
+      if (mounted && located != null && located.resolve(next) == null) {
+        _clearLocatedHit();
+      }
+    });
+    if (!identical(previous, next)) previous?.dispose();
     if (notify) {
       setState(() => _terminal = next);
     } else {
@@ -373,18 +804,119 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
   }
 
+  void _resetUtf8Decoder({bool afterWorkerPrefix = false}) {
+    // A retained emulator or worker prefix has consumed the initial BOM.
+    // Prime the local decoder so an interior U+FEFF remains in the stream.
+    var discardSeed = afterWorkerPrefix;
+    _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
+      _TerminalDecodedTextSink((text) {
+        if (discardSeed) {
+          discardSeed = false;
+          text = text.substring(1);
+          if (text.isEmpty) return;
+        }
+        final batcher = _batcher!;
+        if (_decodingSnapshot) {
+          batcher.addSnapshot(text);
+        } else {
+          batcher.add(text);
+        }
+      }),
+    );
+    if (afterWorkerPrefix) _utf8Input!.add(const [0x20]);
+  }
+
+  void _setReplayCandidate(
+    MobileTerminalReplayHistory? captured,
+    int? cols,
+    int? rows,
+    TerminalTabSession session,
+  ) {
+    final cache = widget.replayCache;
+    final source = session.replaySource;
+    if (cache == null ||
+        captured == null ||
+        source == null ||
+        cols == null ||
+        rows == null) {
+      return;
+    }
+    _replayCacheGeneration = cache.generation;
+    _replayScanner = TerminalReplaySafetyScanner();
+    _replayCandidate = MobileTerminalReplayEntry(
+      source: source,
+      sessionId: session.sessionId,
+      cols: cols,
+      rows: rows,
+      snapshot: captured,
+      terminal: _terminal,
+    );
+  }
+
+  void _invalidateReplayCandidate() {
+    _replayCandidate = null;
+    _replayScanner = null;
+    _liveReplayBytes.clear();
+  }
+
+  MobileTerminalReplayEntry _withLivePrefix(
+    MobileTerminalReplayEntry entry,
+    MobileTerminalScrollAnchor? scrollAnchor,
+  ) {
+    final snapshot = _liveReplayBytes.isEmpty
+        ? entry.snapshot
+        : entry.snapshot.appendVerifiedLive(_liveReplayBytes.takeBytes());
+    return MobileTerminalReplayEntry(
+      source: entry.source,
+      sessionId: entry.sessionId,
+      cols: entry.cols,
+      rows: entry.rows,
+      snapshot: snapshot,
+      terminal: entry.terminal,
+      scrollAnchor: scrollAnchor,
+    );
+  }
+
   void _handleOutput(MobileTerminalOutputEvent event) {
-    final text = utf8.decode(event.data, allowMalformed: true);
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
+      if (widget.replayCache != null &&
+          widget.session.replaySource != null &&
+          event.snapshotCols != null &&
+          event.snapshotRows != null) {
+        _setReplayCandidate(
+          MobileTerminalReplayCache.capture(event.data),
+          event.snapshotCols,
+          event.snapshotRows,
+          widget.session,
+        );
+      }
       _restoreSnapshot(
-        text,
+        event.data,
         cols: event.snapshotCols,
         rows: event.snapshotRows,
       );
       return;
     }
-    _batcher!.add(text);
+    // PTY frames do not align to Unicode code points. Keep at most the
+    // decoder's incomplete suffix between frames, including snapshot/live.
+    final candidate = _replayCandidate;
+    if (candidate != null && event.data.isNotEmpty) {
+      // A frame can end inside a scalar or escape. Track the scanner across
+      // frames, requiring a complete boundary and fully drained queue only
+      // when transferring ownership. The Host still confirms the raw prefix.
+      final bytes =
+          candidate.snapshot.length +
+          _liveReplayBytes.length +
+          event.data.length;
+      if (bytes > MobileTerminalReplayCache.maxSnapshotBytes ||
+          !_replayScanner!.add(event.data)) {
+        _invalidateReplayCandidate();
+      } else {
+        _liveReplayBytes.add(event.data);
+      }
+    }
+    _utf8Input!.add(event.data);
   }
 
   /// Replays restored history at the size it was written at.
@@ -399,14 +931,84 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   ///
   /// The view stays unmounted until the last byte is in, so the resize that
   /// reflows happens once, against the whole history rather than a prefix.
-  void _restoreSnapshot(String text, {required int? cols, required int? rows}) {
+  void _restoreSnapshot(
+    List<int> bytes, {
+    required int? cols,
+    required int? rows,
+    bool preserveInitialBom = false,
+  }) {
+    if (bytes.isEmpty) return;
     if (cols != null && rows != null) {
       // The PTY is already this size; echoing it back would be a pointless
       // round trip, and a wrong one once the view states the real viewport.
       _suppressedViewportSize = (cols, rows);
       _terminal.resize(cols, rows);
     }
-    _batcher!.addSnapshot(text);
+    // Only the bytes actually being restored need a contiguous buffer.
+    // On a cache hit this is the new suffix, never the whole history.
+    final data = bytes is TerminalSnapshotBytes
+        ? bytes.contiguousBytes()
+        : bytes;
+    final boundary = terminalSnapshotWorkerBoundary(data);
+    if (boundary > 0) {
+      final batcher = _batcher!;
+      batcher.beginSnapshotDecode(data.length);
+      _resetUtf8Decoder(afterWorkerPrefix: true);
+      _decodingSnapshot = true;
+      try {
+        _utf8Input!.add(data.sublist(boundary));
+      } finally {
+        _decodingSnapshot = false;
+      }
+      unawaited(
+        _decodeSnapshotPrefix(
+          batcher,
+          data,
+          boundary,
+          preserveInitialBom: preserveInitialBom,
+        ),
+      );
+      return;
+    }
+    _decodingSnapshot = true;
+    try {
+      _utf8Input!.add(data);
+    } finally {
+      _decodingSnapshot = false;
+    }
+  }
+
+  Future<void> _decodeSnapshotPrefix(
+    TerminalOutputBatcher batcher,
+    List<int> bytes,
+    int boundary, {
+    required bool preserveInitialBom,
+  }) async {
+    String decoded;
+    try {
+      decoded = await widget.decodeSnapshot(bytes, boundary);
+    } on Object catch (error, stackTrace) {
+      // A disposed/replaced surface must neither do fallback work nor
+      // deliver its old worker result to a newer emulator.
+      if (!mounted || !identical(_batcher, batcher)) return;
+      Logger('TerminalSurface').warning(
+        'Terminal snapshot worker failed; decoding locally.',
+        error,
+        stackTrace,
+      );
+      decoded = decodeTerminalSnapshotPrefix(bytes, boundary);
+    }
+    if (!mounted || !identical(_batcher, batcher)) return;
+    // The worker decodes a standalone prefix, so it strips a leading BOM.
+    // In a retained stream that byte sequence is an ordinary U+FEFF.
+    if (preserveInitialBom &&
+        bytes.length >= 3 &&
+        bytes[0] == 0xef &&
+        bytes[1] == 0xbb &&
+        bytes[2] == 0xbf) {
+      decoded = '\ufeff$decoded';
+    }
+    batcher.finishSnapshotDecode(decoded);
   }
 
   void _handleRestoreProgress(TerminalRestoreProgress? progress) {
@@ -426,6 +1028,11 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _handleViewportResize(int width, int height) {
+    final candidate = _replayCandidate;
+    if (candidate != null &&
+        (width != candidate.cols || height != candidate.rows)) {
+      _invalidateReplayCandidate();
+    }
     final suppressed = _suppressedViewportSize;
     _suppressedViewportSize = null;
     if (suppressed == (width, height)) {
@@ -439,19 +1046,193 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       return;
     }
     final restoreFocus = _focusNode.hasFocus;
+    _pendingScrollAnchor = _scrollController.hasClients
+        ? _captureScroll(_scrollController.position)
+        : null;
     _suppressedViewportSize = (_terminal.viewWidth, _terminal.viewHeight);
-    setState(() => _viewGeneration += 1);
+    setState(() {
+      _viewGeneration += 1;
+      _terminalViewKey = GlobalKey<TerminalViewState>();
+    });
     await WidgetsBinding.instance.endOfFrame;
     if (mounted && restoreFocus) {
       _focusNode.requestFocus();
     }
   }
 
+  void _clearLocatedHit() {
+    if (_locatedHit == null) return;
+    _locatedHit = null;
+    _controller.clearSearchHighlights();
+  }
+
+  Future<void> openOutputSearch() async {
+    if (_searchOpen || !mounted) return;
+    if (_restoreProgress.value != null || _batcher?.debugRestoring == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Wait for terminal history to finish restoring'),
+        ),
+      );
+      return;
+    }
+    _searchOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final hit = await Navigator.of(context).push<MobileTerminalOutputHit>(
+        MaterialPageRoute(
+          builder: (_) => TerminalOutputSearchScreen(
+            search: (query, {required caseSensitive}) {
+              if (!mounted ||
+                  _restoreProgress.value != null ||
+                  _batcher?.debugRestoring == true) {
+                throw StateError('Terminal history unavailable');
+              }
+              return searchMobileTerminalOutput(
+                _terminal,
+                query,
+                caseSensitive: caseSensitive,
+              );
+            },
+          ),
+        ),
+      );
+      if (!mounted || hit == null) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      _locateOutput(hit);
+    } finally {
+      _searchOpen = false;
+    }
+  }
+
+  void _locateOutput(MobileTerminalOutputHit hit) {
+    final range = hit.resolve(_terminal);
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    if (range == null ||
+        render == null ||
+        !render.attached ||
+        _scrollController.positions.length != 1 ||
+        !_scrollController.position.hasContentDimensions ||
+        !render.lineHeight.isFinite ||
+        render.lineHeight <= 0 ||
+        _restoreProgress.value != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Output changed or was evicted. Search again.'),
+        ),
+      );
+      return;
+    }
+    _controller.clearSelection();
+    _locatedHit = hit;
+    _controller.setSearchHighlights(_terminal.buffer, [range]);
+    final position = _scrollController.position;
+    final target =
+        range.begin.y * render.lineHeight - position.viewportDimension / 3;
+    position.jumpTo(
+      target
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble(),
+    );
+  }
+
+  Future<void> _copyOutput({bool match = false}) async {
+    final selection = _controller.selectionFor(_terminal.buffer);
+    final hit = _locatedHit;
+    final text = match
+        ? (hit != null && hit.resolve(_terminal) != null ? hit.text : null)
+        : selection == null
+        ? null
+        : copyableMobileTerminalSelection(_terminal, selection);
+    if (text == null || text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Output unavailable, concealed, or selection too large',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Terminal text copied')));
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not copy terminal text')),
+        );
+      }
+    }
+  }
+
+  void _jumpToLatest() {
+    _clearLocatedHit();
+    _controller.clearSelection();
+    if (_scrollController.positions.length == 1 &&
+        _scrollController.position.hasContentDimensions) {
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    }
+  }
+
+  Widget _outputControls() => ListenableBuilder(
+    listenable: Listenable.merge([_controller, _scrollController]),
+    builder: (context, _) {
+      final selected = _controller.selectionFor(_terminal.buffer) != null;
+      final located = _locatedHit != null;
+      final away =
+          _scrollController.positions.length == 1 &&
+          _scrollController.position.hasContentDimensions &&
+          _scrollController.position.extentAfter > 8;
+      if (!selected && !located && !away) return const SizedBox.shrink();
+      return Material(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(8),
+        elevation: 2,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected || located) ...[
+              IconButton(
+                tooltip: selected
+                    ? 'Copy terminal selection'
+                    : 'Copy located match',
+                icon: const Icon(Icons.copy),
+                onPressed: () => unawaited(_copyOutput(match: !selected)),
+              ),
+              IconButton(
+                tooltip: 'Clear terminal selection',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  _clearLocatedHit();
+                  _controller.clearSelection();
+                },
+              ),
+            ],
+            IconButton(
+              tooltip: 'Latest output',
+              icon: const Icon(Icons.vertical_align_bottom),
+              onPressed: _jumpToLatest,
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
   bool _canSwipeTab() =>
-      widget.inputMode == TerminalInputMode.compose &&
-      !_terminal.isUsingAltBuffer &&
-      _terminal.mouseMode == MouseMode.none &&
-      _controller.selection == null;
+      (widget.reading || widget.inputMode == TerminalInputMode.compose) &&
+      (_batcher?.debugRestoring == true ||
+          (!_terminal.isUsingAltBuffer &&
+              _terminal.mouseMode == MouseMode.none &&
+              _controller.selection == null));
 
   Widget _withTabSwipe(Widget child) {
     final onSwitch = widget.onSwipeTab;
@@ -465,7 +1246,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final direct = widget.inputMode == TerminalInputMode.direct;
+    final direct =
+        widget.inputMode == TerminalInputMode.direct && !widget.reading;
     return Column(
       children: <Widget>[
         if (_outputEnded) _OutputEndedBanner(onReconnect: widget.onReconnect),
@@ -480,27 +1262,46 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
             child: ValueListenableBuilder<TerminalRestoreProgress?>(
               valueListenable: _restoreProgress,
               builder: (context, progress, _) => progress != null
-                  ? _TerminalRestoreState(progress: progress)
-                  : _withTabSwipe(
-                      TerminalView(
-                        _terminal,
-                        key: ValueKey<int>(_viewGeneration),
-                        shortcuts: clipboardTerminalShortcuts,
-                        shiftOverridesMouseReporting: true,
-                        controller: _controller,
-                        scrollController: _scrollController,
-                        focusNode: _focusNode,
-                        // Compose mode keeps the terminal read-only so tapping it
-                        // scrolls instead of raising the soft keyboard; direct
-                        // mode streams keys.
-                        readOnly: !direct,
-                        autofocus: direct && _viewGeneration == 0,
-                        backgroundOpacity: 0,
-                        textStyle: const TerminalStyle(
-                          fontFamily: AleraTokens.monoFontFamily,
+                  ? _withTabSwipe(_TerminalRestoreState(progress: progress))
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _withTabSwipe(
+                          TerminalView(
+                            _terminal,
+                            key: _terminalViewKey,
+                            shortcuts: clipboardTerminalShortcuts,
+                            shiftOverridesMouseReporting: true,
+                            controller: _controller,
+                            scrollController: _scrollController,
+                            focusNode: _focusNode,
+                            // Compose mode keeps the terminal read-only so tapping it
+                            // scrolls instead of raising the soft keyboard; direct
+                            // mode streams keys.
+                            readOnly: !direct,
+                            hardwareKeyboardOnly: widget.reading,
+                            onPaste: widget.reading ? () async {} : null,
+                            autofocus: direct && _viewGeneration == 0,
+                            backgroundOpacity: 0,
+                            cursorBlink: widget.display.cursorBlink,
+                            textStyle: TerminalStyle(
+                              fontFamily: AleraTokens.monoFontFamily,
+                              fontSize: widget.display.fontSize,
+                              height: widget.display.lineHeight,
+                            ),
+                            padding: EdgeInsets.all(
+                              widget.display.compactPadding
+                                  ? 4
+                                  : AleraTokens.spaceSm,
+                            ),
+                          ),
                         ),
-                        padding: const .all(AleraTokens.spaceSm),
-                      ),
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: _outputControls(),
+                        ),
+                      ],
                     ),
             ),
           ),
@@ -508,4 +1309,30 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       ],
     );
   }
+}
+
+/// Forward decoded text immediately instead of accumulating the full PTY
+/// stream. Dart's chunked UTF-8 decoder owns only its incomplete byte suffix.
+class _TerminalDecodedTextSink extends StringConversionSinkBase {
+  _TerminalDecodedTextSink(this.onText);
+
+  final void Function(String) onText;
+
+  @override
+  void add(String chunk) {
+    if (chunk.isNotEmpty) onText(chunk);
+  }
+
+  @override
+  void addSlice(String chunk, int start, int end, bool isLast) {
+    if (start < end) {
+      onText(
+        start == 0 && end == chunk.length ? chunk : chunk.substring(start, end),
+      );
+    }
+    if (isLast) close();
+  }
+
+  @override
+  void close() {}
 }

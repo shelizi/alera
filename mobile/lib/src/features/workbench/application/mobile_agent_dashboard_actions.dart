@@ -76,6 +76,67 @@ Future<void> interruptDashboardAgent({
       .interruptObservedAgent(presence);
 }
 
+/// Do not attach a Terminal or translate an unavailable capability into
+/// generic keystrokes. The Host rechecks the exact activation and idle epoch.
+Future<void> steerDashboardAgent({
+  required MobileTerminalClient terminalClient,
+  required AgentPresenceSummary presence,
+  required String prompt,
+}) async {
+  if (terminalClient is! MobileVerifiedAgentSteerClient ||
+      !(terminalClient as MobileVerifiedAgentSteerClient)
+          .supportsVerifiedAgentSteer) {
+    throw UnsupportedError('Update the Host for direct Agent instructions.');
+  }
+  if (!presence.canSteer || !isValidMobileAgentInstruction(prompt)) {
+    throw StateError('Select a verified idle Agent and a valid instruction.');
+  }
+  final tab = requireDashboardAgentTab(
+    await terminalClient.listTabs(presence.workspaceId),
+    presence,
+  );
+  final owner = tab.contextOwner;
+  if (tab.hasTransferEvidence ||
+      tab.payload['automationOwned'] == true ||
+      (owner != null && !owner.matches(presence.contextOwner!))) {
+    throw StateError('Agent ownership changed. Open its Terminal to continue.');
+  }
+  await (terminalClient as MobileVerifiedAgentSteerClient).steerObservedAgent(
+    presence,
+    prompt,
+  );
+}
+
+/// Pin is a shared Terminal property. Keep the observed desired state and
+/// use the existing revision CAS; never overwrite the whole tab payload.
+Future<void> setDashboardAgentPinned({
+  required MobileTerminalClient terminalClient,
+  required MobileWorkspaceClient workspaceClient,
+  required AgentPresenceSummary presence,
+  required bool observedPinned,
+  required bool pinned,
+}) async {
+  if (workspaceClient is! MobileObservedTabPinClient ||
+      !(workspaceClient as MobileObservedTabPinClient).supportsTabPin ||
+      !workspaceClient.supportsWorkspaceMutations) {
+    throw UnsupportedError('Update the Host for shared Agent pins.');
+  }
+  final tab = requireDashboardAgentTab(
+    await terminalClient.listTabs(presence.workspaceId),
+    presence,
+  );
+  if (!tab.canPin ||
+      tab.hasTransferEvidence ||
+      tab.isPinned != observedPinned ||
+      tab.isPinned == pinned) {
+    throw StateError('Agent pin or ownership changed. Refresh the dashboard.');
+  }
+  await (workspaceClient as MobileObservedTabPinClient).setObservedTabPinned(
+    tab,
+    pinned,
+  );
+}
+
 /// An immutable launch request owns a single idempotency identity. Retries
 /// must use this exact request rather than minting a second Agent.
 class const DashboardAgentLaunchRequest({

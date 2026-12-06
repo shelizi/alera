@@ -36,6 +36,11 @@ pub const RUNTIME_HOST_MOBILE_TERMINAL_TITLES_CAPABILITY: &str = "mobileTerminal
 /// enabled: the Host accepts named mobile attach/detach/restart and enforces
 /// original receipt + sole View token for transferred tab.remove.
 pub const RUNTIME_HOST_TERMINAL_NAMED_VIEW_LEASE_CAPABILITY: &str = "terminalNamedViewLeaseV1";
+/// Verified raw snapshot-prefix reuse for mobile terminal.attach.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_SNAPSHOT_PREFIX_CAPABILITY: &str = "mobileTerminalSnapshotPrefixV1";
+/// Attach/restart replies are ordered after covered output and before later PTY output.
+/// Phones can use receipt of the response itself as the snapshot/live boundary.
+pub const RUNTIME_HOST_MOBILE_TERMINAL_ORDERED_ATTACH_CAPABILITY: &str = "mobileTerminalOrderedAttachV1";
 pub const RUNTIME_HOST_MOBILE_PORTABLE_SETTINGS_CAPABILITY: &str = "mobilePortableSettingsV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_QUOTA_CAPABILITY: &str = "mobileAgentQuotaV1";
 /// The existing agentQuota.snapshot RPC accepts provider/accountId filters,
@@ -66,6 +71,7 @@ pub const RUNTIME_HOST_MOBILE_DIRECTORY_BROWSE_CAPABILITY: &str =
     "mobileWorkspaceDirectoryBrowseV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_EDIT_CAPABILITY: &str = "mobileWorkspaceTextEditV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_CREATE_CAPABILITY: &str = "mobileWorkspaceTextCreateV1";
+pub const RUNTIME_HOST_MOBILE_DIRECTORY_CREATE_CAPABILITY: &str = "mobileWorkspaceDirectoryCreateV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY: &str = "mobileWorkspaceTextRenameV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceTextTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
@@ -76,6 +82,14 @@ pub const RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY: &str = "mobileWorkspaceGitBa
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_CAPABILITY: &str = "mobileWorkspaceGitStashV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitStashPreviewV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitStashManageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitBranchManageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_REMOTE_CAPABILITY: &str = "mobileWorkspaceGitBranchRemoteV1";
+pub const RUNTIME_HOST_MOBILE_GIT_CHECKOUT_CAPABILITY: &str = "mobileWorkspaceGitCheckoutV1";
+pub const RUNTIME_HOST_MOBILE_GIT_INTEGRATE_CAPABILITY: &str = "mobileWorkspaceGitIntegrateV1";
+pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_ACTIONS_CAPABILITY: &str = "mobileWorkspaceGitCommitActionsV1";
+pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_MUTATE_CAPABILITY: &str = "mobileWorkspaceGitHistoryMutateV1";
+pub const RUNTIME_HOST_MOBILE_GIT_TAG_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitTagHistoryV1";
+pub const RUNTIME_HOST_MOBILE_GIT_ARCHIVE_CAPABILITY: &str = "mobileWorkspaceGitArchiveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY: &str = "mobileWorkspaceGitDiscardV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY: &str =
@@ -84,9 +98,11 @@ pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_PAGING_CAPABILITY: &str =
     "mobileWorkspaceGitHistoryPagingV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY: &str = "mobileWorkspaceGitCompareV1";
 pub const RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY: &str = "mobileWorkspaceGitFullContextV1";
+pub const RUNTIME_HOST_MOBILE_GIT_DIFF_AREA_CAPABILITY: &str = "mobileWorkspaceGitDiffAreaV1";
 pub const RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY: &str = "mobileProjectGitFavoritesV1";
 pub const RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY: &str = "mobileTabPinV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY: &str = "mobileAgentInterruptV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_STEER_CAPABILITY: &str = "mobileAgentSteerV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY: &str = "mobileAgentContextV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_CAPABILITY: &str = "mobileAgentHistoryV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_GLOBAL_CAPABILITY: &str = "mobileAgentHistoryGlobalV1";

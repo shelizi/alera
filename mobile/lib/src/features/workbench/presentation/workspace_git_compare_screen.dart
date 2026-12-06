@@ -18,6 +18,7 @@ class WorkspaceGitCompareScreen extends ConsumerStatefulWidget {
     required this.baseCommit,
     required this.targetCommit,
     this.includeBranches = false,
+    this.selectedTag,
   });
 
   final String hostId;
@@ -25,6 +26,7 @@ class WorkspaceGitCompareScreen extends ConsumerStatefulWidget {
   final String? baseCommit;
   final String targetCommit;
   final bool includeBranches;
+  final MobileGitSelectedTag? selectedTag;
 
   @override
   ConsumerState<WorkspaceGitCompareScreen> createState() =>
@@ -54,7 +56,15 @@ class _WorkspaceGitCompareScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = widget.includeBranches
+      final tag = widget.selectedTag;
+      final result = tag != null
+          ? await client.compareWorkspaceGitTagCommits(
+              workspaceId: widget.workspaceId,
+              tag: tag,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+            )
+          : widget.includeBranches
           ? await client.compareWorkspaceGitBranchCommits(
               workspaceId: widget.workspaceId,
               baseCommit: widget.baseCommit,
@@ -66,6 +76,7 @@ class _WorkspaceGitCompareScreenState
               targetCommit: widget.targetCommit,
             );
       if (result.includeBranches != widget.includeBranches ||
+          !sameMobileGitTag(widget.selectedTag, result.selectedTag) ||
           result.baseCommit != widget.baseCommit ||
           result.targetCommit.toLowerCase() !=
               widget.targetCommit.toLowerCase()) {
@@ -192,6 +203,7 @@ class _WorkspaceGitCompareScreenState
                           targetCommit: comparison.targetCommit,
                           relativePath: file.relativePath,
                           includeBranches: widget.includeBranches,
+                          selectedTag: widget.selectedTag,
                           changedFiles: comparison.items,
                           changedFilesTruncated: comparison.truncated,
                         ),

@@ -33,6 +33,7 @@ fn local_path(path: &str) -> bool {
             | "explorer.showIgnoredFiles"
             | "agents.quotaUnpinnedKeys"
             | "agents.builtinMcpEnabled"
+            | crate::whisper_models::LOCAL_MODEL_PATH
     )
 }
 
@@ -84,6 +85,12 @@ fn default_value(path: &str) -> Result<Value> {
         "editor.autosaveDelaySeconds" => json!(1),
         "keyboard.overrides" => json!({}),
         "keyboard.terminalPolicy" => json!("appFirst"),
+        "aiDictation.enabled" => json!(false),
+        "aiDictation.transcriptionEngine" => json!("localWhisper"),
+        "aiDictation.language" => Value::Null,
+        "aiDictation.rewriteMode" => json!("off"),
+        "aiDictation.timeoutSeconds" => json!(60),
+        crate::whisper_models::LOCAL_MODEL_PATH => json!(crate::whisper_models::DEFAULT_MODEL),
         "editor.quickOpenExcludedDirectories" => {
             crate::desktop_settings_contract::quick_open_default_excluded_directories_json()
         }
@@ -96,6 +103,10 @@ fn default_value(path: &str) -> Result<Value> {
 }
 
 fn validate(path: &str, value: &Value) -> Result<()> {
+    if path == crate::whisper_models::LOCAL_MODEL_PATH {
+        if crate::whisper_models::valid_model_selection(value){return Ok(());}
+        bail!("Invalid local Whisper model selection");
+    }
     if path == "agents.quotaUnpinnedKeys" {
         if crate::desktop_settings_contract::valid_quota_unpinned_keys(value) {
             return Ok(());
@@ -272,8 +283,19 @@ async fn read_setting_in(tx: &mut sqlx::SqliteConnection, path: &str) -> Result<
 async fn snapshot_in(tx: &mut sqlx::SqliteConnection) -> Result<Value> {
     let mut values = Map::new();
     let mut present = Map::new();
+    // Read the optional dictation projection from the existing portable
+    // document. Invalid legacy preferences remain intact and are omitted,
+    // rather than disabling unrelated shared settings or coercing consent.
+    let portable = parse_document(read_raw(tx, PORTABLE_KEY).await?, true)?;
     for path in SHARED_DESKTOP_PATHS {
-        let (value, exists) = read_setting_in(tx, path).await?;
+        let (value, exists) = if crate::desktop_settings_contract::shared_dictation_preference(path) {
+            match value_at(settings_data(&portable, true),path) {
+                Ok(value)=>value,
+                Err(_)=>continue,
+            }
+        } else {
+            read_setting_in(tx, path).await?
+        };
         values.insert(path.to_owned(), value);
         present.insert(path.to_owned(), json!(exists));
     }
@@ -281,6 +303,44 @@ async fn snapshot_in(tx: &mut sqlx::SqliteConnection) -> Result<Value> {
 }
 
 impl RuntimeStore {
+    /// A dedicated local UI route. Do not expand the ordinary settings
+    /// projection or agent-writable allowlist to include remote destinations.
+    pub async fn native_remote_dictation_config(&self) -> Result<crate::native_remote_dictation_contract::RemoteDictationConfig> {
+        let mut tx=self.pool().begin().await?;
+        let doc=parse_document(read_raw(&mut tx,PORTABLE_KEY).await?,true)?;
+        let config=crate::native_remote_dictation_contract::RemoteDictationConfig::from_classic(
+            &doc["desktop"]["settings"]["aiDictation"]).map_err(anyhow::Error::msg)?;
+        config.validate_native().map_err(anyhow::Error::msg)?;
+        tx.commit().await?;
+        Ok(config)
+    }
+
+    /// Exact three-field CAS against Classic's existing portable owner.
+    /// Consent, provider policies and credentials are never migrated or edited.
+    pub async fn native_remote_dictation_cas(&self,edit:&crate::native_remote_dictation_contract::RemoteDictationEdit)
+        ->Result<crate::native_remote_dictation_contract::RemoteDictationConfig>{
+        use crate::native_remote_dictation_contract::RemoteDictationConfig;
+        edit.expected.validate_native().map_err(anyhow::Error::msg)?;
+        edit.next.validate_native().map_err(anyhow::Error::msg)?;
+        let mut tx=self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let mut doc=parse_document(read_raw(&mut tx,PORTABLE_KEY).await?,true)?;
+        let current=RemoteDictationConfig::from_classic(&doc["desktop"]["settings"]["aiDictation"])
+            .map_err(anyhow::Error::msg)?;
+        if current!=edit.expected{bail!("remote_dictation_settings_conflict");}
+        if edit.next!=current{
+            let settings=settings_data_mut(&mut doc,true);
+            if !settings["aiDictation"].is_object(){settings["aiDictation"]=json!({});}
+            let dictation=&mut settings["aiDictation"];
+            if current.base_url!=edit.next.base_url{dictation["remoteBaseUrl"]=json!(edit.next.base_url);}
+            if current.model!=edit.next.model{dictation["remoteModel"]=json!(edit.next.model);}
+            if current.codex_model!=edit.next.codex_model{dictation["codexRealtimeModel"]=json!(edit.next.codex_model);}
+            super::configuration_validation::validate_settings(&doc["desktop"]["settings"])?;
+            write_raw(&mut tx,PORTABLE_KEY,Some(&doc.to_string())).await?;
+        }
+        tx.commit().await?;
+        Ok(edit.next.clone())
+    }
+
     pub async fn desktop_shared_setting(&self, path: &str) -> Result<Value> {
         validate(path, &default_value(path)?)?;
         let mut tx = self.pool().begin().await?;
@@ -561,6 +621,66 @@ mod tests {
                 .is_none(),
             "Local editor choice must never enter portable/cloud settings"
         );
+    }
+
+    #[tokio::test]
+    async fn dictation_shared_preferences_use_portable_cas_without_private_fields() {
+        let dir=tempfile::tempdir().unwrap();
+        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let native=RuntimeStore::open(dir.path()).await.unwrap();
+        let initial=classic.desktop_shared_settings_snapshot().await.unwrap();
+        assert_eq!(initial["values"]["aiDictation.enabled"],false);
+        assert_eq!(initial["values"]["aiDictation.transcriptionEngine"],"localWhisper");
+        assert!(initial["values"]["aiDictation.language"].is_null());
+        assert_eq!(initial["values"]["aiDictation.rewriteMode"],"off");
+        assert_eq!(initial["values"]["aiDictation.timeoutSeconds"],60);
+        assert_eq!(initial["present"]["aiDictation.language"],false);
+        let changes=[
+            DesktopSettingChange{path:"aiDictation.transcriptionEngine".into(),expected_value:json!("localWhisper"),value:json!("systemOnDevice")},
+            DesktopSettingChange{path:"aiDictation.language".into(),expected_value:Value::Null,value:json!("zh-TW")},
+            DesktopSettingChange{path:"aiDictation.rewriteMode".into(),expected_value:json!("off"),value:json!("cleanUp")},
+            DesktopSettingChange{path:"aiDictation.timeoutSeconds".into(),expected_value:json!(60),value:json!(90)},
+        ];
+        let saved=native.desktop_shared_compare_and_set_batch(&changes).await.unwrap();
+        assert_eq!(saved["values"]["aiDictation.language"],"zh-TW");
+        assert_eq!(classic.desktop_shared_setting("aiDictation.rewriteMode").await.unwrap(),"cleanUp");
+        assert!(classic.desktop_shared_compare_and_set_batch(&changes).await.is_err());
+        assert!(native.desktop_shared_compare_and_set("aiDictation.remoteConsentVersion",&Value::Null,&json!(1)).await.is_err());
+        assert!(native.desktop_shared_compare_and_set("aiDictation.remoteBaseUrl",&Value::Null,&json!("https://example.invalid")).await.is_err());
+        assert!(native.desktop_shared_compare_and_set("aiDictation.language",&json!("zh-TW"),&json!("../private")).await.is_err());
+        let portable=classic.configuration_settings().await.unwrap();
+        assert_eq!(portable["aiDictation"]["language"],"zh-TW");
+        assert_eq!(portable["aiDictation"]["timeoutSeconds"],90);
+        for key in ["remoteConsentVersion","systemRecognitionConsentVersion","localModelId","apiToken"] {
+            assert!(portable["aiDictation"].get(key).is_none());
+            if key!="localModelId" {assert!(saved["values"].get(format!("aiDictation.{key}")).is_none());}
+        }
+        native.desktop_shared_compare_and_set("aiDictation.language",&json!("zh-TW"),&Value::Null).await.unwrap();
+        assert!(classic.desktop_shared_setting("aiDictation.language").await.unwrap().is_null());
+        drop(classic);drop(native);
+        let restarted=RuntimeStore::open(dir.path()).await.unwrap();
+        assert_eq!(restarted.desktop_shared_setting("aiDictation.transcriptionEngine").await.unwrap(),"systemOnDevice");
+        assert!(restarted.desktop_shared_setting("aiDictation.language").await.unwrap().is_null());
+    }
+
+    #[tokio::test]
+    async fn whisper_model_selection_migrates_locally_and_rejects_stale_cas() {
+        let dir=tempfile::tempdir().unwrap();
+        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let native=RuntimeStore::open(dir.path()).await.unwrap();
+        let path=crate::whisper_models::LOCAL_MODEL_PATH;
+        let initial=classic.desktop_shared_settings_snapshot().await.unwrap();
+        assert_eq!(initial["values"][path],"whisper-base");
+        assert_eq!(initial["present"][path],false);
+        classic.desktop_shared_seed_local(&json!({(path):"whisper-small"})).await.unwrap();
+        native.desktop_shared_compare_and_set(path,&json!("whisper-small"),&json!("whisper-tiny")).await.unwrap();
+        classic.desktop_shared_seed_local(&json!({(path):"whisper-small"})).await.unwrap();
+        assert_eq!(classic.desktop_shared_setting(path).await.unwrap(),"whisper-tiny");
+        assert!(classic.desktop_shared_compare_and_set(path,&json!("whisper-small"),&json!("whisper-base")).await.is_err());
+        assert!(native.desktop_shared_compare_and_set(path,&json!("whisper-tiny"),&json!("../private")).await.is_err());
+        assert!(classic.configuration_settings().await.unwrap()["aiDictation"].get("localModelId").is_none());
+        drop(classic);drop(native);
+        assert_eq!(RuntimeStore::open(dir.path()).await.unwrap().desktop_shared_setting(path).await.unwrap(),"whisper-tiny");
     }
 
     #[tokio::test]

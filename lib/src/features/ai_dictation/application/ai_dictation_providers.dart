@@ -23,7 +23,24 @@ AiDictationTargetRegistry aiDictationTargetRegistry(Ref ref) {
 
 @Riverpod(keepAlive: true)
 AiDictationModelStore aiDictationModelStore(Ref ref) {
-  final store = AiDictationModelStore();
+  final client = ref.read(runtimeHostClientProvider);
+  final store = AiDictationModelStore(
+    readSelectedModel: () async {
+      final result = await client.runtimeRequest('desktopSettings.get');
+      if (result is! Map ||
+          result['values'] is! Map ||
+          result['present'] is! Map ||
+          (result['present'] as Map)['aiDictation.localModelId'] != true) {
+        throw StateError(
+          'Refresh the compatible Runtime Host model selection before removal.',
+        );
+      }
+      final selected = (result['values'] as Map)['aiDictation.localModelId'];
+      if (selected is! String)
+        throw StateError('Whisper selection unavailable.');
+      return selected;
+    },
+  );
   ref.onDispose(store.dispose);
   return store;
 }

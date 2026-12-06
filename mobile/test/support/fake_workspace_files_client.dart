@@ -61,6 +61,15 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
 
   @override
   bool get supportsWorkspaceTextCreate => false;
+  @override
+  bool get supportsWorkspaceDirectoryCreate => false;
+
+  @override
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  }) async => throw UnsupportedError('Fake host does not create folders.');
 
   @override
   bool get supportsWorkspaceTextRename => false;

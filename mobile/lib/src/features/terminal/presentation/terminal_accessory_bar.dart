@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 /// Quick-key strip shown above the keyboard in both input modes.
 ///
 /// Every key is equal: order and visibility come from the saved layout and
-/// nothing is pinned, so the strip gets the full width instead of sharing it
-/// with a fixed rail. Repeatable keys auto-repeat while long-pressed.
+/// the saved ordering remains intact. A caller may expose a one-shot key
+/// palette beside the strip. Repeatable keys auto-repeat while long-pressed.
 /// Presentational: actions flow out via callbacks and configuration lives with
 /// the caller.
 class const TerminalAccessoryBar({
@@ -16,6 +16,10 @@ class const TerminalAccessoryBar({
   required final List<TerminalAccessoryKey> keys,
   required final ValueChanged<List<int>> onKey,
   required final Future<void> Function(TerminalAccessoryAction action) onAction,
+  final bool enabled = true,
+  final VoidCallback? onMoreKeys,
+  final bool showExpandComposer = false,
+  final VoidCallback? onExpandComposer,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -23,7 +27,41 @@ class const TerminalAccessoryBar({
       color: AleraTokens.surface,
       child: SizedBox(
         height: AleraTokens.accessoryBarHeight,
-        child: _AccessoryKeyStrip(keys: keys, onKey: onKey, onAction: onAction),
+        child: Row(
+          children: [
+            Expanded(
+              child: _AccessoryKeyStrip(
+                keys: keys,
+                onKey: onKey,
+                onAction: onAction,
+                enabled: enabled,
+              ),
+            ),
+            if (showExpandComposer)
+              SizedBox.square(
+                dimension: AleraTokens.minTapTarget,
+                child: IconButton(
+                  tooltip: 'Expand composer',
+                  icon: const Icon(Icons.open_in_full),
+                  onPressed: onExpandComposer,
+                ),
+              ),
+            if (onMoreKeys != null)
+              Padding(
+                padding: const EdgeInsets.only(
+                  right: AleraTokens.terminalInputInset,
+                ),
+                child: SizedBox.square(
+                  dimension: AleraTokens.minTapTarget,
+                  child: IconButton(
+                    tooltip: 'More terminal keys',
+                    icon: const Icon(Icons.keyboard_command_key),
+                    onPressed: enabled ? onMoreKeys : null,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -36,6 +74,7 @@ class const _AccessoryKeyStrip({
   required final List<TerminalAccessoryKey> keys,
   required final ValueChanged<List<int>> onKey,
   required final Future<void> Function(TerminalAccessoryAction action) onAction,
+  required final bool enabled,
 }) extends StatefulWidget {
   @override
   State<_AccessoryKeyStrip> createState() => _AccessoryKeyStripState();
@@ -97,7 +136,9 @@ class _AccessoryKeyStripState extends State<_AccessoryKeyStrip> {
           separatorBuilder: (_, _) =>
               const SizedBox(width: AleraTokens.terminalInputInset),
           itemBuilder: (context, index) => _AccessoryKeyButton(
+            key: ValueKey(widget.keys[index].id),
             accessoryKey: widget.keys[index],
+            enabled: widget.enabled,
             onKey: widget.onKey,
             onAction: widget.onAction,
           ),
@@ -149,9 +190,11 @@ class const _EdgeFade({
 }
 
 class const _AccessoryKeyButton({
+  super.key,
   required final TerminalAccessoryKey accessoryKey,
   required final ValueChanged<List<int>> onKey,
   required final Future<void> Function(TerminalAccessoryAction action) onAction,
+  required final bool enabled,
 }) extends StatefulWidget {
   @override
   State<_AccessoryKeyButton> createState() => _AccessoryKeyButtonState();
@@ -168,6 +211,7 @@ class _AccessoryKeyButtonState extends State<_AccessoryKeyButton> {
   }
 
   void _activate() {
+    if (!widget.enabled) return;
     switch (widget.accessoryKey) {
       case TerminalAccessoryBytesKey(:final bytes):
         widget.onKey(bytes);
@@ -177,11 +221,22 @@ class _AccessoryKeyButtonState extends State<_AccessoryKeyButton> {
   }
 
   void _startRepeat() {
+    if (!widget.enabled) return;
+    _repeatTimer?.cancel();
     _setPressed(true);
     _activate();
     _repeatTimer = Timer.periodic(AleraTokens.keyRepeatInterval, (_) {
       _activate();
     });
+  }
+
+  @override
+  void didUpdateWidget(_AccessoryKeyButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled ||
+        oldWidget.accessoryKey.id != widget.accessoryKey.id) {
+      _stopRepeat();
+    }
   }
 
   void _stopRepeat() {
@@ -232,26 +287,30 @@ class _AccessoryKeyButtonState extends State<_AccessoryKeyButton> {
     return Semantics(
       key: ValueKey<String>('terminal-accessory-${key.id}'),
       button: true,
+      enabled: widget.enabled,
       label: key.accessibilityLabel,
-      child: repeatable
-          ? GestureDetector(
-              onTap: _activate,
-              onTapDown: (_) => _setPressed(true),
-              onTapUp: (_) => _setPressed(false),
-              onTapCancel: () => _setPressed(false),
-              onLongPressStart: (_) => _startRepeat(),
-              onLongPressEnd: (_) => _stopRepeat(),
-              onLongPressCancel: _stopRepeat,
-              child: child,
-            )
-          : Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: .circular(AleraTokens.radiusSm),
-                onTap: _activate,
+      child: Opacity(
+        opacity: widget.enabled ? 1 : .45,
+        child: repeatable
+            ? GestureDetector(
+                onTap: widget.enabled ? _activate : null,
+                onTapDown: widget.enabled ? (_) => _setPressed(true) : null,
+                onTapUp: (_) => _setPressed(false),
+                onTapCancel: () => _setPressed(false),
+                onLongPressStart: widget.enabled ? (_) => _startRepeat() : null,
+                onLongPressEnd: (_) => _stopRepeat(),
+                onLongPressCancel: _stopRepeat,
                 child: child,
+              )
+            : Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: .circular(AleraTokens.radiusSm),
+                  onTap: widget.enabled ? _activate : null,
+                  child: child,
+                ),
               ),
-            ),
+      ),
     );
   }
 }

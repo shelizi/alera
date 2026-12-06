@@ -195,7 +195,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["F12"],
         mac: &["F12"],
         allow_in_terminal: false,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "goToImplementation",
@@ -206,7 +206,7 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+F12"],
         mac: &["Mod+F12"],
         allow_in_terminal: false,
-        connected: false,
+        connected: true,
     },
     ClassicShortcut {
         id: "findReferences",

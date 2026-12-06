@@ -20,9 +20,10 @@ extension TerminalSessionInput on TerminalSessionController {
     );
   });
 
-  /// Compose send separates prompt bytes from Enter when the host supports it.
+  /// Explicit compose submissions must be acknowledged by the exact live
+  /// attachment. Unlike raw key/resize recovery, never replay a full prompt.
   Future<void> sendComposedText(String text, {required bool withEnter}) =>
-      _runAttachedOperation((client, id) {
+      _writeToObservedAttachment(inputAttachmentRevision, (client, id) {
         final delivery = TerminalComposeDelivery.forText(
           text,
           withEnter: withEnter,
@@ -35,6 +36,41 @@ extension TerminalSessionInput on TerminalSessionController {
           deferredEnter: delivery.deferredEnter,
         );
       });
+
+  /// Local proof for a one-shot shortcut chosen while a sheet is open.
+  int? get inputAttachmentRevision {
+    if (_disposed || _recovering || _initialAttaching || _desktopReclaimed)
+      return null;
+    final session = state.value;
+    if (state is! AsyncData<TerminalTabSession> ||
+        session == null ||
+        !session.running ||
+        session.sessionId != _sessionId)
+      return null;
+    final current = ref.read(terminalClientProvider(hostId));
+    if (current is! AsyncData<MobileTerminalClient> ||
+        !identical(current.value, _client))
+      return null;
+    return _attachmentRevision;
+  }
+
+  Future<void> writeShortcut(List<int> bytes, {required int revision}) =>
+      _writeToObservedAttachment(
+        revision,
+        (client, id) => client.writeTerminal(id, bytes),
+      );
+
+  Future<void> _writeToObservedAttachment(
+    int? revision,
+    Future<void> Function(MobileTerminalClient, String) operation,
+  ) async {
+    if (revision == null || revision != inputAttachmentRevision) {
+      throw StateError('Terminal input attachment is not ready.');
+    }
+    // Do not await a new attachment before sending. The observed client and
+    // session are captured synchronously and an unknown outcome is not retried.
+    await operation(_client!, _sessionId!);
+  }
 
   Future<void> resize(int cols, int rows) async {
     if (cols <= 0 || rows <= 0) {

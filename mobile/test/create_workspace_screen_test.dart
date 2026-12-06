@@ -13,6 +13,76 @@ import 'support/fake_ai_dictation_settings.dart';
 import 'support/fake_terminal_client.dart';
 
 void main() {
+  testWidgets('320dp phone keeps both creation actions above the keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    final client = FakeTerminalClient()..projectBranches = ['main'];
+    addTearDown(client.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(1.25)),
+            child: child!,
+          ),
+          home: const CreateWorkspaceScreen(
+            hostId: 'host-1',
+            projects: [
+              ProjectSummary(
+                id: 'project-1',
+                name: 'Alera',
+                repoPath: '/repo/alera',
+              ),
+            ],
+            workspaces: [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Initial Prompt'),
+      'Build offline support',
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    expect(find.text('Create And Start Agent').hitTestable(), findsOneWidget);
+    expect(find.text('Create Another').hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomRight(find.text('Create And Start Agent')).dy,
+      lessThan(400),
+    );
+    expect(tester.takeException(), isNull);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manual'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Branch Name'),
+      'feature/mobile',
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    expect(find.text('Create Workspace').hitTestable(), findsOneWidget);
+    expect(find.text('Create Another').hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomRight(find.text('Create Workspace')).dy,
+      lessThan(400),
+    );
+    expect(find.text('Agent Profile'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Create Another keeps the mobile form open and resets it', (
     tester,
   ) async {
@@ -60,7 +130,6 @@ void main() {
           .value,
       isTrue,
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -240));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Create Workspace'));
     await tester.pump();
@@ -120,23 +189,9 @@ void main() {
       find.widgetWithText(TextField, 'Initial Prompt'),
       'Build offline support',
     );
-    await tester.ensureVisible(find.text('Create Another'));
     await tester.tap(find.text('Create Another'));
-    final scrollState = tester.state<ScrollableState>(
-      find.byType(Scrollable).first,
-    );
-    scrollState.position.jumpTo(scrollState.position.maxScrollExtent);
-    await tester.pump();
-    final targetElement = tester.element(find.text('Create And Start Agent'));
-    final targetScrollState = targetElement
-        .findAncestorStateOfType<ScrollableState>();
-    if (targetScrollState != null) {
-      targetScrollState.position.jumpTo(
-        targetScrollState.position.maxScrollExtent,
-      );
-    }
-    await tester.pump();
-    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create And Start Agent'));
     for (var attempt = 0; attempt < 100; attempt += 1) {
       if (client.calls.any((call) => call.startsWith('launchAgentProfile'))) {
         break;

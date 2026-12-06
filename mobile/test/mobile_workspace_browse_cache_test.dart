@@ -1,0 +1,563 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_preview_reader.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_browser_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+MobileWorkspaceDirectoryEntry _entry(String path, {bool folder = false}) =>
+    MobileWorkspaceDirectoryEntry(
+      name: path.split('/').last,
+      relativePath: path,
+      isDirectory: folder,
+      sizeBytes: folder ? 0 : 10,
+    );
+
+MobileWorkspaceDirectoryPage _page(
+  List<MobileWorkspaceDirectoryEntry> entries, {
+  int offset = 0,
+  bool more = false,
+}) => MobileWorkspaceDirectoryPage(
+  items: entries,
+  nextOffset: offset + entries.length,
+  hasMore: more,
+);
+
+class _Client implements MobileRuntimeClient {
+  final folderReads = <(String, int, bool)>[];
+  final fileReads = <String>[];
+  Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
+  Completer<MobileWorkspaceDirectoryPage>? pendingNext;
+  bool delayNext = false;
+  bool failNext = false;
+  Completer<MobileWorkspaceFileRange>? pendingFile;
+  bool delayRoot = false;
+  bool delayFile = false;
+  String body = 'original file contents';
+  final entries = <MobileWorkspaceDirectoryEntry>[
+    for (var i = 0; i < 100; i++)
+      if (i == 12) _entry('src', folder: true) else _entry('file-$i.txt'),
+  ];
+
+  @override
+  bool get supportsWorkspaceContentSearch => false;
+  @override
+  bool get supportsWorkspaceTextCreate => false;
+  bool createEnabled = false;
+  final createdFolders = <String>[];
+
+  @override
+  bool get supportsWorkspaceDirectoryCreate => createEnabled;
+
+  @override
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  }) async {
+    if (name == 'existing') throw StateError('A folder already exists');
+    final path = relativeDirectory.isEmpty ? name : '$relativeDirectory/$name';
+    createdFolders.add(path);
+    entries[0] = _entry(path, folder: true);
+    return path;
+  }
+
+  @override
+  bool get supportsWorkspaceTextEdit => true;
+  @override
+  bool get supportsWorkspaceTextRename => true;
+  @override
+  bool get supportsWorkspaceTextMove => true;
+  @override
+  bool get supportsWorkspaceTextTrash => false;
+  @override
+  bool get supportsWorkspaceFileDiff => false;
+
+  @override
+  Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
+    required String workspaceId,
+    String relativePath = '',
+    int offset = 0,
+    int limit = 100,
+    bool showHidden = false,
+  }) async {
+    folderReads.add((relativePath, offset, showHidden));
+    if (relativePath.isEmpty && offset == 100) {
+      if (delayNext) {
+        return (pendingNext = Completer<MobileWorkspaceDirectoryPage>()).future;
+      }
+      if (failNext) throw StateError('Next page failed');
+      return _page([
+        for (var i = 100; i < 130; i++) _entry('file-$i.txt'),
+      ], offset: 100);
+    }
+    if (relativePath.isEmpty && delayRoot) {
+      return (pendingRoot = Completer<MobileWorkspaceDirectoryPage>()).future;
+    }
+    return switch (relativePath) {
+      '' => _page(entries, more: true),
+      'src' => _page([
+        _entry('src/deep', folder: true),
+        _entry('src/readme.txt'),
+      ]),
+      'src/deep' => _page([_entry('src/deep/nested.txt')]),
+      _ => _page([]),
+    };
+  }
+
+  MobileWorkspaceFileRange range(String path) {
+    final bytes = utf8.encode(body);
+    return MobileWorkspaceFileRange(
+      relativePath: path,
+      offset: 0,
+      nextOffset: bytes.length,
+      totalBytes: bytes.length,
+      mimeType: 'text/plain',
+      isText: true,
+      bytes: bytes,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceFileRange> readWorkspaceFile({
+    required String workspaceId,
+    required String relativePath,
+    String? cwd,
+    int offset = 0,
+    int length = maxMobileWorkspaceFileRangeBytes,
+  }) async {
+    fileReads.add(relativePath);
+    if (delayFile) {
+      return (pendingFile = Completer<MobileWorkspaceFileRange>()).future;
+    }
+    return range(relativePath);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Connection extends HostConnectionController {
+  _Connection(this.client);
+  final _Client client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
+}
+
+void main() {
+  test(
+    'browse cache is bounded, isolated by source and contains no edit SHA',
+    () {
+      final cache = MobileWorkspaceBrowseCache();
+      final source = Object(), other = Object();
+      const scope = ('host', 'workspace', 'dir', false);
+      cache.recordDirectory(scope, source, [_entry('dir/a')], 650);
+      expect(cache.directory(scope, other), isNull);
+      expect(
+        cache.directory(('host', 'workspace', 'dir', true), source),
+        isNull,
+      );
+      expect(cache.directory(scope, source)?.offset, 650);
+      cache.saveOffset(scope, source, 820);
+      expect(cache.directory(scope, source)?.offset, 820);
+      for (var i = 0; i < 20; i++) {
+        cache.recordDirectory(
+          ('host', 'workspace', '$i', false),
+          source,
+          [_entry('a')],
+          0,
+        );
+      }
+      expect(cache.directoryCount, MobileWorkspaceBrowseCache.maxDirectories);
+      expect(cache.directory(scope, source), isNull);
+      const file = ('host', 'workspace', 'a');
+      cache.recordText(
+        file,
+        source,
+        const MobileWorkspaceTextPreview(
+          relativePath: 'a',
+          text: 'text',
+          isText: true,
+          totalBytes: 4,
+          truncated: false,
+          mimeType: 'text/plain',
+          originalSha256: 'verified',
+        ),
+      );
+      expect(cache.text(file, source)?.text, 'text');
+      expect(cache.text(file, source)?.originalSha256, isNull);
+      expect(cache.text(file, other), isNull);
+      cache.invalidateWorkspace('host', 'workspace');
+      expect(cache.textCount, 0);
+      expect(cache.directoryCount, 0);
+    },
+  );
+
+  test('image preview downloads the first 256 KiB only once', () async {
+    final bytes = Uint8List(768 * 1024);
+    bytes.setAll(0, [137, 80, 78, 71, 13, 10, 26, 10]);
+    final offsets = <int>[];
+    var received = 0;
+    final reader = MobileWorkspacePreviewReader((offset, length) async {
+      offsets.add(offset);
+      final end = (offset + length).clamp(0, bytes.length);
+      final chunk = Uint8List.sublistView(bytes, offset, end);
+      received += chunk.length;
+      return MobileWorkspaceFileRange(
+        relativePath: 'img.png',
+        offset: offset,
+        nextOffset: end,
+        totalBytes: bytes.length,
+        mimeType: 'image/png',
+        isText: false,
+        bytes: chunk,
+      );
+    }, isCancelled: () => false);
+    expect((await reader.readText()).isText, isFalse);
+    final image = await reader.readImage();
+    expect(image.bytes, bytes);
+    expect(offsets, [0, 256 * 1024, 512 * 1024]);
+    expect(received, bytes.length);
+  });
+
+  test('a cancelled preview does not request further file ranges', () async {
+    var cancelled = false;
+    var reads = 0;
+    final first = Completer<MobileWorkspaceFileRange>();
+    final reader = MobileWorkspacePreviewReader((offset, length) {
+      reads++;
+      return first.future;
+    }, isCancelled: () => cancelled);
+    final loading = reader.readText();
+    final check = expectLater(loading, throwsStateError);
+    cancelled = true;
+    first.complete(
+      MobileWorkspaceFileRange(
+        relativePath: 'large.txt',
+        offset: 0,
+        nextOffset: 10,
+        totalBytes: 1000000,
+        mimeType: 'text/plain',
+        isText: true,
+        bytes: List.filled(10, 65),
+      ),
+    );
+    await check;
+    expect(reads, 1);
+  });
+
+  testWidgets(
+    'folder back restores scroll, cached rows are read-only and pure viewing avoids reload',
+    (tester) async {
+      final client = _Client();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(client.folderReads, [('', 0, false)]);
+      final list = find.byType(ListView);
+      final scroll = tester.widget<ListView>(list).controller!;
+      scroll.jumpTo(650);
+      await tester.pumpAndSettle();
+      expect(find.text('src'), findsOneWidget);
+      await tester.tap(find.text('src'));
+      await tester.pumpAndSettle();
+      expect(client.folderReads.last, ('src', 0, false));
+      expect(find.text('readme.txt'), findsOneWidget);
+      await tester.tap(find.text('readme.txt'));
+      await tester.pumpAndSettle();
+      expect(find.text('original file contents'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(client.folderReads.length, 2);
+      client.delayRoot = true;
+      await tester.tap(find.byTooltip('Parent folder'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(client.folderReads.length, 3);
+      expect(
+        find.byKey(const ValueKey('mobile-folder-cache-verifying')),
+        findsOneWidget,
+      );
+      expect(scroll.offset, closeTo(650, 1));
+      final tile = tester.widget<ListTile>(
+        find.ancestor(of: find.text('src'), matching: find.byType(ListTile)),
+      );
+      expect(tile.onTap, isNull);
+      client.pendingRoot!.complete(_page(client.entries, more: true));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile-folder-cache-verifying')),
+        findsNothing,
+      );
+      expect(scroll.offset, closeTo(650, 1));
+      final verified = tester.widget<ListTile>(
+        find.ancestor(of: find.text('src'), matching: find.byType(ListTile)),
+      );
+      expect(verified.onTap, isNotNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'reopening text displays read-only cache until latest file arrives',
+    (tester) async {
+      final client = _Client();
+      final container = ProviderContainer(
+        overrides: [
+          hostConnectionControllerProvider.overrideWith2(
+            (_) => _Connection(client),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(
+        hostConnectionControllerProvider('host'),
+        (_, _) {},
+      );
+      addTearDown(sub.close);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WorkspaceFileViewerScreen(
+                        hostId: 'host',
+                        workspaceId: 'workspace',
+                        relativePath: 'a.txt',
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Edit text'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      client.delayFile = true;
+      client.body = 'new host contents';
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(
+        find.byKey(const ValueKey('mobile-file-cache-verifying')),
+        findsOneWidget,
+      );
+      expect(find.text('original file contents'), findsOneWidget);
+      expect(find.byTooltip('Edit text'), findsNothing);
+      expect(client.fileReads.length, 2);
+      client.pendingFile!.complete(client.range('a.txt'));
+      await tester.pumpAndSettle();
+      expect(find.text('new host contents'), findsOneWidget);
+      expect(find.byTooltip('Edit text'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('mobile-file-cache-verifying')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('folder breadcrumbs jump directly to root on a narrow phone', (
+    tester,
+  ) async {
+    final client = _Client();
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostConnectionControllerProvider.overrideWith2(
+            (_) => _Connection(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceDirectoryBrowserScreen(
+            hostId: 'host',
+            workspaceId: 'workspace',
+            workspaceName: 'Workspace',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+    scroll.jumpTo(650);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('src')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('src/deep')));
+    await tester.pumpAndSettle();
+    expect(find.text('nested.txt'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mobile-folder-ancestor-src')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('mobile-folder-ancestor-')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('mobile-folder-ancestor-')));
+    await tester.pumpAndSettle();
+    expect(client.folderReads.map((r) => r.$1), ['', 'src', 'src/deep', '']);
+    expect(scroll.offset, closeTo(650, 1));
+    expect(find.byTooltip('Quick Open File'), findsOneWidget);
+    expect(find.byTooltip('Folder actions'), findsOneWidget);
+    await tester.tap(find.byTooltip('Folder actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Refresh Folder'), findsOneWidget);
+    expect(find.text('Show hidden files'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'near-bottom scroll loads one next page and stops on error until retry',
+    (tester) async {
+      final client = _Client()..delayNext = true;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+      expect(client.folderReads, [('', 0, false)]);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(client.folderReads, [('', 0, false), ('', 100, false)]);
+      scroll.jumpTo(scroll.position.maxScrollExtent - 5);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(client.folderReads.length, 2);
+      client.delayNext = false;
+      client.pendingNext!.completeError(StateError('Next page failed'));
+      await tester.pumpAndSettle();
+      scroll.jumpTo(scroll.position.maxScrollExtent - 5);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(client.folderReads.length, 2);
+      expect(find.textContaining('Next page failed'), findsOneWidget);
+      await tester.tap(find.textContaining('Next page failed'));
+      await tester.pumpAndSettle();
+      // Retry only the failed page, preserving the verified first page.
+      expect(client.folderReads.length, 3);
+      expect(client.folderReads.last, ('', 100, false));
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('file-129.txt')),
+        findsOneWidget,
+      );
+      expect(client.folderReads.length, 3);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'create folder validates name, preserves conflict draft and refreshes parent',
+    (tester) async {
+      final client = _Client()..createEnabled = true;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Folder actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New folder'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextFormField);
+      final button = find.widgetWithText(FilledButton, 'Create folder');
+      await tester.enterText(field, '../escape');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(client.createdFolders, isEmpty);
+      await tester.enterText(field, 'existing');
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('A folder already exists'), findsOneWidget);
+      expect(find.text('existing'), findsOneWidget);
+      expect(client.createdFolders, isEmpty);
+      await tester.enterText(field, '新資料夾');
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(client.createdFolders, ['新資料夾']);
+      expect(find.byKey(const ValueKey<String>('新資料夾')), findsOneWidget);
+      expect(client.folderReads, [('', 0, false), ('', 0, false)]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

@@ -83,8 +83,8 @@ class FakeTerminalClient
   final List<String> agentLaunchMutationIds = <String>[];
   int _createdTabs = 0;
 
-  void emitEvent(String name) {
-    _events.add(MobileRuntimeEvent(name, const <String, Object?>{}));
+  void emitEvent(String name, {Map<String, Object?> payload = const {}}) {
+    _events.add(MobileRuntimeEvent(name, payload));
   }
 
   void emitDriverChanged(String sessionId, String driverKind) {
@@ -102,12 +102,16 @@ class FakeTerminalClient
     String sessionId,
     Uint8List data, {
     bool replacesScrollback = false,
+    int? snapshotCols,
+    int? snapshotRows,
   }) {
     _output.add(
       MobileTerminalOutputEvent(
         sessionId,
         data,
         replacesScrollback: replacesScrollback,
+        snapshotCols: snapshotCols,
+        snapshotRows: snapshotRows,
       ),
     );
   }

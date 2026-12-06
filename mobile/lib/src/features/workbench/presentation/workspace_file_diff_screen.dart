@@ -6,13 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-/// Read-only HEAD-to-worktree diff. Git stays on the paired runtime; only a
+/// Read-only scoped or legacy HEAD-to-worktree diff. Git stays on the paired runtime; only a
 /// bounded patch for the requested path is sent over the authenticated socket.
 class const WorkspaceFileDiffScreen({
   super.key,
   required final String hostId,
   required final String workspaceId,
   required final String relativePath,
+  final MobileGitDiffArea? area,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileDiffScreen> createState() =>
@@ -28,7 +29,14 @@ class _WorkspaceFileDiffScreenState
   @override
   void initState() {
     super.initState();
-    _diff = _loadDiff(fullContext: false);
+    _diff = _startDiff(fullContext: false);
+  }
+
+  Future<MobileWorkspaceFileDiff> _startDiff({required bool fullContext}) {
+    final future = _loadDiff(fullContext: fullContext);
+    // Observe immediate failure before FutureBuilder mounts.
+    future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return future;
   }
 
   Future<MobileWorkspaceFileDiff> _loadDiff({required bool fullContext}) async {
@@ -36,7 +44,18 @@ class _WorkspaceFileDiffScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = fullContext
+      final area = widget.area;
+      if (area != null && !client.supportsWorkspaceGitDiffArea) {
+        throw StateError('Update the Host to view this exact change area.');
+      }
+      final result = area != null
+          ? await client.diffWorkspaceFileArea(
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+              area: area,
+              fullContext: fullContext,
+            )
+          : fullContext
           ? await client.diffWorkspaceFileFullContext(
               workspaceId: widget.workspaceId,
               relativePath: widget.relativePath,
@@ -46,7 +65,8 @@ class _WorkspaceFileDiffScreenState
               relativePath: widget.relativePath,
             );
       if (result.relativePath != widget.relativePath ||
-          result.fullContext != fullContext) {
+          result.fullContext != fullContext ||
+          (area != null && result.area != area.name)) {
         throw StateError('Git diff identity or context mode changed.');
       }
       return result;
@@ -59,7 +79,7 @@ class _WorkspaceFileDiffScreenState
   void _selectContext(bool fullContext) {
     setState(() {
       _fullContext = fullContext;
-      _diff = _loadDiff(fullContext: fullContext);
+      _diff = _startDiff(fullContext: fullContext);
     });
   }
 
@@ -67,7 +87,7 @@ class _WorkspaceFileDiffScreenState
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        'Changes: ${workspaceFileBaseName(widget.relativePath)}',
+        '${widget.area?.label ?? 'Changes'}: ${workspaceFileBaseName(widget.relativePath)}',
         overflow: TextOverflow.ellipsis,
       ),
       actions: [
@@ -104,11 +124,30 @@ class _WorkspaceFileDiffScreenState
           if (diff == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          return MobileGitPatchView(
-            patch: diff.patch,
-            truncated: diff.truncated,
-            fullContext: diff.fullContext,
-            emptyMessage: 'No tracked changes from HEAD.',
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Text(
+                  widget.area?.label ?? 'Combined diff · HEAD vs working tree',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+              ),
+              Expanded(
+                child: MobileGitPatchView(
+                  patch: diff.patch,
+                  truncated: diff.truncated,
+                  fullContext: diff.fullContext,
+                  emptyMessage: widget.area == null
+                      ? 'No tracked changes from HEAD.'
+                      : 'No ${widget.area!.name} changes for this file.',
+                ),
+              ),
+            ],
           );
         },
       ),

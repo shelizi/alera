@@ -9,6 +9,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashClient,
         MobileWorkspaceGitStashPreviewClient,
         MobileWorkspaceGitStashManageClient,
+        MobileWorkspaceGitBranchManageClient,
+        MobileWorkspaceGitBranchWorktreeClient,
+        MobileWorkspaceGitBranchRemoteClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -25,6 +28,337 @@ mixin MobileRuntimeCodexWorkspaceRequests
     Map<String, Object?> payload = const <String, Object?>{},
     Duration? timeout,
   ]);
+
+  @override
+  bool get supportsWorkspaceGitBranchManage =>
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchManageCapability);
+
+  bool get supportsWorkspaceGitIntegrate =>
+      runtimeCapabilities.contains(mobileWorkspaceGitIntegrateCapability);
+
+  bool get supportsWorkspaceGitCommitActions =>
+      supportsWorkspaceGitIntegrate &&
+      runtimeCapabilities.contains(mobileWorkspaceGitCommitActionsCapability);
+
+  bool get supportsWorkspaceGitHistoryMutate =>
+      supportsWorkspaceGitCommitActions &&
+      runtimeCapabilities.contains(mobileWorkspaceGitHistoryMutateCapability);
+
+  Future<MobileGitIntegrationState> loadWorkspaceGitTags(
+    String workspaceId,
+  ) async {
+    if (!supportsWorkspaceGitCommitActions) {
+      throw UnsupportedError('Update the paired Host for Git tags.');
+    }
+    final result = MobileGitIntegrationState.fromJson(
+      await requestMap('mobile.workspaceGit.integrateState', {
+        'workspaceId': workspaceId,
+        'includeTags': true,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId ||
+        result.action != null ||
+        result.preview != null ||
+        result.tags == null) {
+      throw StateError('Git tag catalog identity changed.');
+    }
+    return result;
+  }
+
+  Future<MobileGitIntegrationState> loadWorkspaceGitIntegration(
+    String workspaceId, {
+    String? relativePath,
+  }) async {
+    if (!supportsWorkspaceGitIntegrate) {
+      throw UnsupportedError('Update the paired Host for Git integration.');
+    }
+    final result = MobileGitIntegrationState.fromJson(
+      await requestMap('mobile.workspaceGit.integrateState', {
+        'workspaceId': workspaceId,
+        'relativePath': ?relativePath,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId ||
+        result.action != null ||
+        result.preview?.path != relativePath) {
+      throw StateError('Git integration identity changed.');
+    }
+    return result;
+  }
+
+  Future<MobileGitIntegrationState> integrateWorkspaceGit(
+    MobileGitIntegrationState observed,
+    MobileGitIntegrationAction action,
+    Map<String, Object?> extra,
+  ) async {
+    if (!supportsWorkspaceGitIntegrate) {
+      throw UnsupportedError('Update the paired Host for Git integration.');
+    }
+    if (const {
+          MobileGitIntegrationAction.revert,
+          MobileGitIntegrationAction.createBranchAtCommit,
+          MobileGitIntegrationAction.createTag,
+          MobileGitIntegrationAction.deleteTag,
+        }.contains(action) &&
+        !supportsWorkspaceGitCommitActions) {
+      throw UnsupportedError('Update the paired Host for commit actions.');
+    }
+    if (const {
+          MobileGitIntegrationAction.reset,
+          MobileGitIntegrationAction.dropCommit,
+          MobileGitIntegrationAction.mergeCommit,
+          MobileGitIntegrationAction.rebaseCommit,
+          MobileGitIntegrationAction.pushTag,
+          MobileGitIntegrationAction.fetchTags,
+        }.contains(action) &&
+        !supportsWorkspaceGitHistoryMutate) {
+      throw UnsupportedError(
+        'Update the paired Host for extended Git history actions.',
+      );
+    }
+    final result = MobileGitIntegrationState.fromJson(
+      await requestMap(
+        'mobile.workspaceGit.integrate',
+        observed.request(action, extra),
+        const Duration(minutes: 2),
+      ),
+    );
+    if (!observed.sameWorkspace(result) ||
+        result.action != action.name ||
+        result.preview != null) {
+      throw StateError(
+        'Git integration not confirmed. Refresh before retrying.',
+      );
+    }
+    if (const {
+      MobileGitIntegrationAction.createBranchAtCommit,
+      MobileGitIntegrationAction.createTag,
+      MobileGitIntegrationAction.deleteTag,
+    }.contains(action)) {
+      final receipt = result.refReceipt;
+      final deleting = action == MobileGitIntegrationAction.deleteTag;
+      if (result.outcome != 'completed' ||
+          receipt == null ||
+          receipt.name != extra['name'] ||
+          (deleting
+              ? receipt.objectOid != extra['objectOid'] ||
+                    receipt.targetOid != null
+              : receipt.targetOid != extra['targetOid']) ||
+          (action == MobileGitIntegrationAction.createBranchAtCommit &&
+              receipt.objectOid != receipt.targetOid) ||
+          (action != MobileGitIntegrationAction.createBranchAtCommit &&
+              result.tags == null) ||
+          result.snapshot.branch != observed.snapshot.branch ||
+          result.snapshot.headOid != observed.snapshot.headOid ||
+          result.snapshot.indexFingerprint !=
+              observed.snapshot.indexFingerprint ||
+          result.snapshot.state != observed.snapshot.state) {
+        throw StateError(
+          'Git ref mutation not confirmed. Refresh before retrying.',
+        );
+      }
+    }
+    if (action == MobileGitIntegrationAction.reset &&
+        (result.outcome != 'completed' ||
+            result.snapshot.headOid != extra['targetOid'] ||
+            result.snapshot.state != 'clean' ||
+            (extra['resetMode'] == 'soft' &&
+                result.snapshot.indexFingerprint !=
+                    observed.snapshot.indexFingerprint) ||
+            (extra['resetMode'] == 'hard' && !result.snapshot.clean))) {
+      throw StateError('Reset not confirmed. Refresh before retrying.');
+    }
+    if (action == MobileGitIntegrationAction.pushTag ||
+        action == MobileGitIntegrationAction.fetchTags) {
+      if (result.outcome != 'completed' ||
+          result.tags == null ||
+          result.remote != extra['remote'] ||
+          result.tagName != extra['name'] ||
+          result.tagObjectOid != extra['objectOid'] ||
+          result.snapshot.headOid != observed.snapshot.headOid ||
+          result.snapshot.indexFingerprint !=
+              observed.snapshot.indexFingerprint ||
+          result.snapshot.state != observed.snapshot.state) {
+        throw StateError(
+          'Tag transfer not confirmed. Refresh before retrying.',
+        );
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileLocalBranchCatalog> loadWorkspaceGitBranches(
+    String workspaceId,
+  ) async {
+    if (!supportsWorkspaceGitBranchManage) {
+      throw UnsupportedError('Update the paired Host for branch management.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace ID required.');
+    }
+    final result = MobileLocalBranchCatalog.fromJson(
+      await requestMap('mobile.workspaceGit.branchList', {
+        'workspaceId': workspaceId,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId) {
+      throw StateError('Branch catalog workspace changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileLocalBranchCatalog> mutateWorkspaceGitBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranchAction action,
+    MobileLocalBranch source, {
+    String? newBranch,
+  }) async {
+    if (!supportsWorkspaceGitBranchManage) {
+      throw UnsupportedError('Update the paired Host for branch management.');
+    }
+    final payload = observed.requestFor(action, source, newBranch: newBranch);
+    final result = await requestMap(
+      'mobile.workspaceGit.branchMutate',
+      payload,
+      const Duration(minutes: 2),
+    );
+    return observed.verifyReceipt(result, action, source, newBranch: newBranch);
+  }
+
+  Future<MobileGitCheckoutState> loadWorkspaceGitCheckoutState(
+    String workspaceId,
+  ) async {
+    if (!runtimeCapabilities.contains(mobileWorkspaceGitCheckoutCapability)) {
+      throw UnsupportedError('Update the paired Host for detached checkout.');
+    }
+    final result = MobileGitCheckoutState.fromJson(
+      await requestMap('mobile.workspaceGit.checkoutState', {
+        'workspaceId': workspaceId,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId) {
+      throw StateError('Checkout workspace changed.');
+    }
+    return result;
+  }
+
+  Future<MobileGitCheckoutState> applyWorkspaceGitCheckout(
+    MobileGitCheckoutState observed,
+    MobileGitCheckoutAction action,
+    String oid, {
+    String? newBranch,
+  }) async {
+    if (!runtimeCapabilities.contains(mobileWorkspaceGitCheckoutCapability)) {
+      throw UnsupportedError('Update the paired Host for detached checkout.');
+    }
+    final payload = observed.request(action, oid, newBranch: newBranch);
+    final result = await requestMap(
+      'mobile.workspaceGit.checkoutApply',
+      payload,
+      const Duration(minutes: 2),
+    );
+    return observed.verifyReceipt(result, action, oid, newBranch: newBranch);
+  }
+
+  @override
+  bool get supportsWorkspaceGitBranchRemote =>
+      supportsWorkspaceGitBranchManage &&
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchRemoteCapability);
+
+  @override
+  Future<MobileGitBranchRemoteReview> reviewWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  ) async {
+    if (!supportsWorkspaceGitBranchRemote) {
+      throw UnsupportedError(
+        'Update the paired Host for branch remote actions.',
+      );
+    }
+    final payload = MobileGitBranchRemoteReview.request(
+      observed,
+      source,
+      action,
+    );
+    return MobileGitBranchRemoteReview.fromJson(
+      await requestMap(
+        'mobile.workspaceGit.branchRemoteReview',
+        payload,
+        const Duration(minutes: 2),
+      ),
+      observed,
+      source,
+      action,
+    );
+  }
+
+  @override
+  Future<String?> applyWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+    MobileGitBranchRemoteReview review,
+  ) async {
+    if (!supportsWorkspaceGitBranchRemote) {
+      throw UnsupportedError(
+        'Update the paired Host for branch remote actions.',
+      );
+    }
+    final payload = MobileGitBranchRemoteReview.request(
+      observed,
+      source,
+      action,
+    );
+    MobileGitBranchRemoteReview.fromJson(review.plan, observed, source, action);
+    final receipt = await requestMap('mobile.workspaceGit.branchRemoteApply', {
+      ...payload,
+      'plan': review.plan,
+      'confirmed': true,
+    }, const Duration(minutes: 5));
+    return review.verifyReceipt(receipt);
+  }
+
+  @override
+  Future<WorkspaceSummary> resolveWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch branch,
+  ) async {
+    final id = branch.workspaceId;
+    if (!supportsWorkspaceGitBranchManage ||
+        id == null ||
+        id == observed.workspaceId ||
+        branch.remote ||
+        observed.find(branch.name)?.matches(branch) != true) {
+      throw ArgumentError('Select the reviewed registered worktree.');
+    }
+    final result = await requestMap('mobile.workspaceGit.branchWorkspace', {
+      'workspaceId': observed.workspaceId,
+      'expectedProjectId': observed.projectId,
+      'expectedInstanceId': observed.instanceId,
+      'expectedBranch': observed.branch,
+      'expectedHeadOid': observed.headOid,
+      'sourceBranch': branch.name,
+      'sourceOid': branch.oid,
+      'destinationWorkspaceId': id,
+    }, const Duration(minutes: 2));
+    final destination = WorkspaceSummary.fromJson(
+      asJsonMap(result['workspace']),
+    );
+    if (result['sourceWorkspaceId'] != observed.workspaceId ||
+        result['sourceOid'] != branch.oid ||
+        destination.id != id ||
+        destination.projectId != observed.projectId ||
+        destination.branch != branch.name ||
+        destination.isArchived ||
+        destination.status != 'active' ||
+        destination.path.isEmpty) {
+      throw StateError('Host did not confirm the selected worktree.');
+    }
+    return destination;
+  }
 
   bool get supportsCodexWorkspaceFiles =>
       runtimeCapabilities.contains(mobileCodexWorkspaceFilesCapability);
@@ -199,6 +533,34 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceTextCreate =>
       runtimeCapabilities.contains(mobileWorkspaceTextCreateCapability);
 
+  bool get supportsWorkspaceDirectoryCreate =>
+      runtimeCapabilities.contains(mobileWorkspaceDirectoryCreateCapability);
+
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  }) async {
+    if (!supportsWorkspaceDirectoryCreate) {
+      throw UnsupportedError('Update the paired runtime to create folders.');
+    }
+    if (utf8.encode(relativeDirectory).length > 4096 ||
+        name.isEmpty ||
+        utf8.encode(name).length > 255) {
+      throw ArgumentError('Invalid directory path or name length.');
+    }
+    final response = await requestMap(
+      'mobile.workspaceDirectory.create',
+      <String, Object?>{
+        'workspaceId': workspaceId,
+        'relativeDirectory': relativeDirectory,
+        'name': name,
+      },
+      const Duration(seconds: 30),
+    );
+    return response.requiredString('relativePath');
+  }
+
   bool get supportsWorkspaceTextRename =>
       runtimeCapabilities.contains(mobileWorkspaceTextRenameCapability);
 
@@ -371,6 +733,10 @@ mixin MobileRuntimeCodexWorkspaceRequests
 
   bool get supportsWorkspaceFileDiff =>
       runtimeCapabilities.contains(mobileWorkspaceFileDiffCapability);
+
+  bool get supportsWorkspaceGitDiffArea =>
+      supportsWorkspaceFileDiff &&
+      runtimeCapabilities.contains(mobileWorkspaceGitDiffAreaCapability);
 
   bool get supportsWorkspaceGitStatus =>
       runtimeCapabilities.contains(mobileWorkspaceGitStatusCapability);
@@ -846,6 +1212,167 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceGitHistoryPaging =>
       runtimeCapabilities.contains(mobileWorkspaceGitHistoryPagingCapability);
 
+  bool get supportsWorkspaceGitTagHistory =>
+      supportsWorkspaceGitHistoryPaging &&
+      supportsWorkspaceGitBranchHistory &&
+      runtimeCapabilities.contains(mobileWorkspaceGitTagHistoryCapability);
+
+  bool get supportsWorkspaceGitArchive =>
+      runtimeCapabilities.contains(mobileWorkspaceGitArchiveCapability);
+
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitTagHistoryPage(
+    String workspaceId, {
+    required MobileGitSelectedTag tag,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitTagHistory) {
+      throw UnsupportedError('Update the paired Host for tag history.');
+    }
+    if (limit < 1 || limit > 100) throw ArgumentError.value(limit, 'limit');
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': 'all',
+        'paged': true,
+        'selectedTag': tag.toJson(),
+        if (cursor != null) 'cursor': cursor.toJson(),
+      }),
+    );
+    final offset = cursor?.offset ?? 0;
+    final loaded = offset + result.commits.length;
+    if (!result.paged ||
+        result.branchScope != 'all' ||
+        result.selectedBranch != null ||
+        !tag.matches(result.selectedTag) ||
+        result.commits.length > limit ||
+        loaded > 1000 ||
+        result.commits.map((commit) => commit.id).toSet().length !=
+            result.commits.length ||
+        (offset == 0 &&
+            (result.commits.isEmpty ||
+                result.commits.first.id != tag.commitOid)) ||
+        (result.nextCursor != null &&
+            (result.truncated != true ||
+                result.nextCursor!.offset != loaded ||
+                loaded <= offset)) ||
+        (result.truncated == true &&
+            result.nextCursor == null &&
+            loaded < 1000)) {
+      throw StateError('Host did not confirm the selected tag history page.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitTagCommits({
+    required String workspaceId,
+    required MobileGitSelectedTag tag,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    if (!supportsWorkspaceGitTagHistory || !supportsWorkspaceGitCompare) {
+      throw UnsupportedError('Update the paired Host for tag comparisons.');
+    }
+    final result = MobileWorkspaceGitComparison.fromJson(
+      await requestMap('mobile.workspaceGit.compare', {
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'selectedTag': tag.toJson(),
+      }),
+    );
+    if (result.includeBranches || !tag.matches(result.selectedTag)) {
+      throw StateError('Host did not confirm tag comparison.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitTagRevisionPatch({
+    required String workspaceId,
+    required MobileGitSelectedTag tag,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitTagHistory ||
+        !supportsWorkspaceGitCompare ||
+        (fullContext && !supportsWorkspaceGitFullContext)) {
+      throw UnsupportedError('Update the paired Host for tag patches.');
+    }
+    final result = MobileWorkspaceGitRevisionPatch.fromJson(
+      await requestMap('mobile.workspaceGit.revisionPatch', {
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'relativePath': relativePath,
+        'selectedTag': tag.toJson(),
+        if (fullContext) 'fullContext': true,
+      }),
+    );
+    if (result.includeBranches ||
+        !tag.matches(result.selectedTag) ||
+        result.fullContext != fullContext) {
+      throw StateError('Host did not confirm tag patch.');
+    }
+    return result;
+  }
+
+  Future<MobileGitArchiveReceipt> startWorkspaceGitArchive({
+    required String workspaceId,
+    required String targetOid,
+    required MobileGitArchiveFormat format,
+    MobileGitSelectedTag? tag,
+  }) async {
+    if (!supportsWorkspaceGitArchive) {
+      throw UnsupportedError('Update the paired Host for Git archives.');
+    }
+    final result = MobileGitArchiveReceipt.fromJson(
+      await requestMap('mobile.workspaceGit.archiveStart', {
+        'workspaceId': workspaceId,
+        'targetOid': targetOid,
+        'format': format.name,
+        if (tag != null) 'selectedTag': tag.toJson(),
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId ||
+        result.targetOid != targetOid ||
+        result.format != format) {
+      // Do not expose an archive whose target was not the reviewed commit.
+      try {
+        await releaseWorkspaceGitArchive(result);
+      } on Object {
+        /* Host expiry releases it. */
+      }
+      throw StateError('Host returned a different Git archive.');
+    }
+    return result;
+  }
+
+  Future<Uint8List> readWorkspaceGitArchive(
+    MobileGitArchiveReceipt receipt,
+    int offset,
+  ) async {
+    const length = maxMobileGitArchiveChunkBytes;
+    final response = await requestMap('mobile.workspaceGit.archiveRead', {
+      'workspaceId': receipt.workspaceId,
+      'archiveId': receipt.archiveId,
+      'offset': offset,
+      'length': length,
+    }, const Duration(seconds: 30));
+    return decodeMobileGitArchiveChunk(receipt, offset, length, response);
+  }
+
+  Future<void> releaseWorkspaceGitArchive(
+    MobileGitArchiveReceipt receipt,
+  ) async {
+    await requestMap('mobile.workspaceGit.archiveRelease', {
+      'workspaceId': receipt.workspaceId,
+      'archiveId': receipt.archiveId,
+    }, const Duration(seconds: 10));
+  }
+
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
     String workspaceId, {
     required MobileGitBranchScope scope,
@@ -876,6 +1403,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
     final loaded = offset + result.commits.length;
     if (!result.paged ||
         result.branchScope != scope.wireName ||
+        result.selectedTag != null ||
         !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
         result.commits.length > limit ||
         loaded > 1000 ||
@@ -1165,6 +1693,34 @@ mixin MobileRuntimeCodexWorkspaceRequests
       },
     );
     return MobileWorkspaceFileDiff.fromJson(payload);
+  }
+
+  /// Exact HEAD/index/worktree area. Older hosts may silently ignore unknown
+  /// request fields, so both capability and response identity are required.
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFileArea({
+    required String workspaceId,
+    required String relativePath,
+    required MobileGitDiffArea area,
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitDiffArea ||
+        (fullContext && !supportsWorkspaceGitFullContext)) {
+      throw UnsupportedError('Update the Host for scoped Git diffs.');
+    }
+    final result = MobileWorkspaceFileDiff.fromJson(
+      await requestMap('mobile.workspaceFile.diff', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'area': area.name,
+        if (fullContext) 'fullContext': true,
+      }),
+    );
+    if (result.area != area.name ||
+        result.relativePath != relativePath ||
+        result.fullContext != fullContext) {
+      throw StateError('Host did not confirm the exact Git diff area.');
+    }
+    return result;
   }
 
   Future<MobileWorkspaceFileDiff> diffWorkspaceFileFullContext({

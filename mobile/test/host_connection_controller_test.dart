@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/accounts/application/cloud_account_pro
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,6 +88,94 @@ void main() {
     expect(payload['deviceToken'], 'token-1');
     expect(payload['cloudDeviceId'], 'cloud-installation-1');
   });
+
+  test(
+    'host memory pressure discards terminal cache without a terminal route',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final sockets = <WebSocket>[];
+      final proofs = <Map?>[];
+      addTearDown(() async {
+        for (final socket in sockets) {
+          await socket.close();
+        }
+        await server.close(force: true);
+      });
+      final subscription = server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        sockets.add(socket);
+        socket.listen((raw) {
+          if (socket.readyState != WebSocket.open) return;
+          final message = jsonDecode(raw as String) as Map<String, Object?>;
+          final payload = <String, Object?>{};
+          if (message['type'] == 'mobile.hello') {
+            payload['runtimeCapabilities'] = [
+              mobileTerminalSnapshotPrefixCapability,
+            ];
+          } else if (message['type'] == 'terminal.attach') {
+            proofs.add((message['payload'] as Map)['snapshotPrefix'] as Map?);
+            payload['tab'] = {
+              'id': 'tab-1',
+              'workspaceId': 'workspace',
+              'kind': 'terminal',
+              'title': 'Terminal',
+              'payload': {'terminalSessionId': 'session-1'},
+            };
+            payload['attachment'] = {
+              'sessionId': 'session-1',
+              'running': true,
+              'created': false,
+              'delta': false,
+              'snapshotCols': 80,
+              'snapshotRows': 24,
+              'snapshotBase64': base64Encode(utf8.encode('retained history')),
+            };
+          }
+          _replyToGatewayRequest(
+            socket,
+            jsonEncode({'id': message['id'], 'ok': true, 'payload': payload}),
+          );
+        });
+      });
+      addTearDown(subscription.cancel);
+      final repository = MemoryHostRepository();
+      await repository.savePairedHost(
+        PairedHostProfile(
+          id: 'runtime-1',
+          displayName: 'Alera Host',
+          endpoint: 'ws://${server.address.address}:${server.port}',
+          runtimeId: 'runtime-1',
+          deviceId: 'device-1',
+          pairedAt: DateTime.now().toUtc(),
+        ),
+        'token-1',
+      );
+      final container = ProviderContainer(
+        overrides: [
+          hostRepositoryProvider.overrideWithValue(repository),
+          cloudAccountRepositoryProvider.overrideWithValue(
+            MemoryCloudAccountRepository(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final provider = hostConnectionControllerProvider('runtime-1');
+      final connection = container.listen(provider, (_, _) {});
+      addTearDown(connection.close);
+      final client = await container.read(provider.future);
+      await client.attachTerminal('tab-1');
+      await client.attachTerminal('tab-1');
+      expect(proofs, [null, isNotNull]);
+      // No WorkspaceTabsScreen was constructed: only the host connection
+      // observes the memory pressure event.
+      TestWidgetsFlutterBinding.instance.handleMemoryPressure();
+      await client.attachTerminal('tab-1');
+      expect(proofs, [null, isNotNull, null]);
+      expect(client.isConnectionUsable, isTrue);
+      expect(container.read(provider).requireValue, same(client));
+      expect(sockets, hasLength(1));
+    },
+  );
 
   test('A dropped socket reconnects and authenticates automatically', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

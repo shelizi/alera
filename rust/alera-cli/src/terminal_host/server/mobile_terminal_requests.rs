@@ -44,13 +44,18 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         let workspace_id = require_string_key(payload, "workspaceId")?;
-        let terminal = self.create_mobile_terminal_inner(
-            client_id,
-            &json!({"workspaceId": workspace_id, "title": "Terminal 1"}),
-            true,
-        ).await?;
+        let terminal = self
+            .create_mobile_terminal_inner(
+                client_id,
+                &json!({"workspaceId": workspace_id, "title": "Terminal 1"}),
+                true,
+                None,
+            )
+            .await?;
         Ok(match terminal {
-            Some(terminal) => json!({"workspaceId": workspace_id, "created": true, "terminal": terminal}),
+            Some(terminal) => {
+                json!({"workspaceId": workspace_id, "created": true, "terminal": terminal})
+            }
             None => json!({"workspaceId": workspace_id, "created": false}),
         })
     }
@@ -60,9 +65,35 @@ impl ServerActor {
         client_id: u64,
         payload: &Value,
     ) -> HostResult<Value> {
-        self.create_mobile_terminal_inner(client_id, payload, false)
+        self.create_mobile_terminal_inner(client_id, payload, false, None)
             .await?
             .ok_or_else(|| HostError::state("Unconditional terminal create returned no tab"))
+    }
+
+    /// Distinct local-only route prevents an old Host from silently
+    /// ignoring the requested shell and creating a different PTY.
+    pub(super) async fn create_desktop_shell_terminal(&mut self, client_id:u64, payload:&Value)->HostResult<Value> {
+        if self.is_mobile_client(client_id) || !cfg!(windows) {
+            return Err(HostError::state("Desktop Windows shell selection is local-only"));
+        }
+        let workspace_id=require_string_key(payload,"workspaceId")?;
+        let shell=require_string_key(payload,"desktopShell")?;
+        let initial_only=payload.get("ifEmpty").and_then(Value::as_bool)
+            .ok_or_else(||HostError::format("ifEmpty must be a boolean"))?;
+        if shell!="auto" && !alera_core::windows_terminal_shell::valid_pwsh_shape(&shell) {
+            return Err(HostError::format("Invalid PowerShell 7 executable"));
+        }
+        let terminal=self.create_mobile_terminal_inner(client_id,
+            &json!({"workspaceId":workspace_id,"title":if initial_only {"Terminal 1"}else{"Terminal"}}),
+            initial_only,Some(&shell)).await?;
+        if initial_only {
+            Ok(match terminal {
+                Some(terminal)=>json!({"workspaceId":workspace_id,"created":true,"terminal":terminal}),
+                None=>json!({"workspaceId":workspace_id,"created":false}),
+            })
+        } else {
+            terminal.ok_or_else(||HostError::state("Desktop terminal create returned no tab"))
+        }
     }
 
     async fn create_mobile_terminal_inner(
@@ -70,6 +101,7 @@ impl ServerActor {
         client_id: u64,
         payload: &Value,
         initial_only: bool,
+        desktop_shell: Option<&str>,
     ) -> HostResult<Option<Value>> {
         let workspace_id = require_string_key(payload, "workspaceId")?;
         let workspace = self
@@ -78,6 +110,21 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state(format!("Workspace not found: {workspace_id}")))?;
+        // Resolve before reserving a tab: invalid explicit override cannot
+        // leave a phantom persisted terminal or silently fall back.
+        let desktop_launch=if let Some(shell)=desktop_shell {
+            let path=workspace.path.clone();
+            let configured=(shell!="auto").then(||shell.to_owned());
+            let selected=tokio::task::spawn_blocking(move ||
+                alera_core::windows_terminal_shell::resolve_windows_terminal_shell(configured.as_deref(),std::path::Path::new(&path)))
+                .await.map_err(|error|HostError::state(error.to_string()))?
+                .map_err(|error|HostError::state(error.to_string()))?;
+            Some(crate::terminal_host::protocol::TerminalHostLaunch {
+                label:"shell".into(),shell:selected.executable.to_string_lossy().into_owned(),
+                arguments:selected.arguments,
+                environment:super::terminal_launch_defaults::terminal_environment().await,
+            })
+        }else{None};
         let tab_id = Uuid::new_v4().to_string();
         let session_id = Uuid::new_v4().to_string();
         let title =
@@ -89,6 +136,10 @@ impl ServerActor {
             "terminalSessionId": session_id,
             "source": "mobile",
         });
+        if let Some(launch)=desktop_launch.as_ref() {
+            // Exact executable only; never persist inherited environment or argv.
+            tab_payload[alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY]=json!(&launch.shell);
+        }
         if auto_close_on_success {
             tab_payload["autoCloseOnSuccess"] = Value::Bool(true);
         }
@@ -103,7 +154,8 @@ impl ServerActor {
         };
         super::agent_title_state::initialize(&mut tab, "");
         let tab = if initial_only {
-            if !self.runtime_store
+            if !self
+                .runtime_store
                 .insert_initial_terminal_if_empty(&tab)
                 .await
                 .map_err(|error| HostError::state(error.to_string()))?
@@ -117,7 +169,7 @@ impl ServerActor {
                 .await
                 .map_err(|error| HostError::state(error.to_string()))?
         };
-        let attachment_payload = mobile_terminal_attachment_payload(
+        let mut attachment_payload = mobile_terminal_attachment_payload(
             &workspace,
             &tab.id,
             &session_id,
@@ -125,6 +177,9 @@ impl ServerActor {
             self.config.login_shell,
         )
         .await;
+        if let Some(launch)=desktop_launch {
+            attachment_payload["launch"]=launch.to_json();
+        }
         match self.create_or_attach(client_id, &attachment_payload).await {
             Ok(mut attachment) => {
                 self.broadcast_workspace_tabs_changed(Some(&workspace.id));
@@ -134,7 +189,9 @@ impl ServerActor {
                     payload,
                     &mut attachment,
                 );
-                Ok(Some(self.terminal_tab_response_for_client(client_id, tab, attachment)))
+                Ok(Some(self.terminal_tab_response_for_client(
+                    client_id, tab, attachment,
+                )))
             }
             Err(error) => {
                 let _ = self.runtime_store.remove_workspace_tab(&tab.id).await;
@@ -203,7 +260,7 @@ impl ServerActor {
         let session_id = optional_string_key(payload, "sessionId")
             .or_else(|| terminal_session_id_from_tab(&tab))
             .unwrap_or_else(|| tab.id.clone());
-        let attachment_payload = mobile_terminal_attachment_payload(
+        let mut attachment_payload = mobile_terminal_attachment_payload(
             &workspace,
             &tab.id,
             &session_id,
@@ -211,6 +268,15 @@ impl ServerActor {
             self.config.login_shell,
         )
         .await;
+        // This optional proof changes only the wire representation of the
+        // full snapshot. It never grants attachment ownership or resumes a
+        // cursor. Restart/create keep their existing full-snapshot contract.
+        if let Some(proof) = payload
+            .get("snapshotPrefix")
+            .filter(|value| value.is_object())
+        {
+            attachment_payload["snapshotPrefix"] = proof.clone();
+        }
         let mut attachment = self
             .create_or_attach(client_id, &attachment_payload)
             .await?;

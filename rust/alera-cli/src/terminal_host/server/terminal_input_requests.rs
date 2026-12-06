@@ -109,6 +109,56 @@ impl ServerActor {
         self.queue_verified_agent_interrupt(client_id, request_id, payload)
     }
 
+    /// Explicit phone instruction to one verified, idle Agent. Never reuse the
+    /// local raw-input verb, claim its desktop driver, or answer a waiting
+    /// approval prompt. The Host owns bracketed paste and delayed submission.
+    pub(super) fn queue_mobile_verified_agent_prompt(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<bool> {
+        let session_id = self.require_session(payload)?;
+        let provider = self.verify_global_agent_control_target(&session_id, payload)?;
+        let presence = self.agent_presence.get(&session_id).ok_or_else(|| {
+            HostError::state("Agent presence changed. Refresh before sending.")
+        })?;
+        let revision = payload.get("expectedStateStartedAt")
+            .and_then(Value::as_str)
+            .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+            .map(|value| value.with_timezone(&chrono::Utc));
+        let conversation = payload.get("expectedConversationId").and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty());
+        if !self.agent_presence.mobile_steer_available(&session_id)
+            || payload.get("expectedAgentType").and_then(Value::as_str) != Some(provider)
+            || payload.get("expectedState").and_then(Value::as_str) != Some("done")
+            || revision != Some(presence.state_started_at)
+            || conversation.is_none()
+            || conversation != presence.conversation_id.as_deref()
+        {
+            return Err(HostError::state("Agent is no longer the selected idle conversation, or an instruction was already submitted. Refresh before sending."));
+        }
+        let prompt = payload.get("prompt").and_then(Value::as_str).filter(|value| {
+            !value.trim().is_empty() && value.len() <= 4096
+                && !value.chars().any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+        }).ok_or_else(|| HostError::format("Enter a text instruction up to 4 KiB without terminal control characters."))?;
+        let at = presence.state_started_at;
+        let conversation = conversation.expect("verified conversation").to_string();
+        let bytes = crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(prompt);
+        let session = self.sessions.get_mut(&session_id).ok_or_else(|| HostError::state("Agent Session closed before send."))?;
+        session.queue_write_deferred(
+            PtyWriteCompletion::ClientRequest { client_id, request_id },
+            &bytes,
+            Duration::from_millis(crate::terminal_host::orchestration::message_delivery::DEFERRED_ENTER_DELAY_MS),
+            crate::terminal_host::orchestration::agent_prompt_injection::AGENT_PROMPT_SUBMIT,
+        )?;
+        // Mark only after queue admission. Even an unconfirmed write must not
+        // automatically submit a second instruction to this idle epoch.
+        self.agent_presence.record_mobile_steer(&session_id, conversation, at);
+        self.broadcast_agent_presence_changed();
+        Ok(true)
+    }
+
     /// Native stream operations are bound to the original live view lease,
     /// including when the tab has moved between worktrees.
     pub(super) fn require_observed_terminal_owner(

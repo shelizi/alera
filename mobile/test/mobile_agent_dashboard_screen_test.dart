@@ -19,8 +19,55 @@ class _DashboardClient extends FakeTerminalClient
         MobileObservedTerminalTermination,
         MobileObservedTabRemoval,
         MobileVerifiedAgentInterruptClient,
+        MobileVerifiedAgentSteerClient,
+        MobileObservedTabPinClient,
         MobileAgentContextClient {
   bool contextSupported = false;
+  @override
+  bool supportsVerifiedAgentSteer = false;
+  @override
+  bool supportsTabPin = false;
+  bool steerAvailable = true;
+  bool steerFailed = false;
+  String activation = 'activation';
+  final sentInstructions = <(String, String, String)>[];
+
+  @override
+  Future<void> steerObservedAgent(
+    AgentPresenceSummary presence,
+    String prompt,
+  ) async {
+    sentInstructions.add((
+      presence.tabId,
+      presence.contextOwner!.conversationId,
+      prompt,
+    ));
+    steerAvailable = false;
+    if (steerFailed) throw StateError('Acknowledgement lost');
+  }
+
+  @override
+  Future<void> setObservedTabPinned(
+    WorkspaceTabSummary tab,
+    bool pinned,
+  ) async {
+    calls.add('pin ${tab.id} $pinned');
+    tabs = [
+      for (final existing in tabs)
+        if (existing.id == tab.id)
+          fakeTab(
+            id: tab.id,
+            title: tab.title,
+            workspaceId: tab.workspaceId,
+            pinned: pinned,
+            updatedAtRevision: '2026-12-06T00:00:01Z',
+          )
+        else
+          existing,
+    ];
+    emitEvent('workspaceTabsChanged');
+  }
+
   bool contextReplaced = false;
   bool summarySaved = false;
   static const reportAt = '2026-12-04T01:00:00Z';
@@ -80,6 +127,8 @@ class _DashboardClient extends FakeTerminalClient
   }
 
   String agentState = 'done';
+  String revision = '2026-12-04T01:02:03.123456789Z';
+  List<AgentPresenceSummary> extraAgents = const [];
   @override
   bool supportsVerifiedAgentInterrupt = true;
 
@@ -109,6 +158,17 @@ class _DashboardClient extends FakeTerminalClient
       activity: const {},
       viewPrefs: const MobileViewPrefs(),
       confirmWorkspaceRemoval: true,
+      pinnedTerminalTabs: supportsTabPin
+          ? {
+              for (final tab in tabs)
+                if (tab.isPinned && tab.isTerminal)
+                  (
+                    workspaceId: tab.workspaceId,
+                    tabId: tab.id,
+                    sessionId: tab.terminalSessionId,
+                  ),
+            }
+          : null,
       agentPresence: [
         if (!closed)
           AgentPresenceSummary(
@@ -117,11 +177,21 @@ class _DashboardClient extends FakeTerminalClient
             tabId: 'tab-1',
             agentType: 'codex',
             state: agentState,
-            stateStartedAtRevision: '2026-12-04T01:02:03.123456789Z',
-            contextOverview: contextSupported
-                ? const MobileAgentContextOverview(
-                    conversationId: 'activation',
+            stateStartedAtRevision: revision,
+            steerAvailable: supportsVerifiedAgentSteer && steerAvailable,
+            contextOverview: contextSupported || supportsVerifiedAgentSteer
+                ? MobileAgentContextOverview(
+                    conversationId: activation,
                     goal: 'Original goal',
+                    reportSummary: 'Latest compact report',
+                    timeline: [
+                      MobileAgentContextMilestone(
+                        kind: 'report',
+                        text: 'Original report text',
+                        at: reportAt,
+                        summary: 'Expanded timeline report',
+                      ),
+                    ],
                   )
                 : null,
             prompt: 'Inspect runtime',
@@ -129,6 +199,7 @@ class _DashboardClient extends FakeTerminalClient
             toolInput: 'main.rs',
             lastAssistantMessage: 'Completed analysis',
           ),
+        ...extraAgents,
       ],
     );
   }
@@ -145,7 +216,12 @@ class _DashboardClient extends FakeTerminalClient
   }
 }
 
-Future<void> _mount(WidgetTester tester, _DashboardClient client) async {
+Future<void> _mount(
+  WidgetTester tester,
+  _DashboardClient client, {
+  bool animated = false,
+  double textScale = 1,
+}) async {
   addTearDown(client.dispose);
   await tester.pumpWidget(
     ProviderScope(
@@ -153,15 +229,59 @@ Future<void> _mount(WidgetTester tester, _DashboardClient client) async {
         terminalClientProvider('host-1').overrideWith((ref) async => client),
         workspaceClientProvider('host-1').overrideWith((ref) async => client),
       ],
-      child: const MaterialApp(
-        home: MobileAgentDashboardScreen(hostId: 'host-1'),
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const MobileAgentDashboardScreen(hostId: 'host-1'),
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (animated) {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+  } else {
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
+  testWidgets(
+    '320dp dashboard keeps direct actions and context available with larger text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = _DashboardClient()
+        ..contextSupported = true
+        ..supportsVerifiedAgentSteer = true
+        ..supportsTabPin = true
+        ..tabs = [
+          fakeTab(
+            id: 'tab-1',
+            title: 'Codex',
+            updatedAtRevision: '2026-12-06T00:00:00Z',
+          ),
+        ];
+      await _mount(tester, client, textScale: 1.25);
+      expect(find.text('Context').hitTestable(), findsOneWidget);
+      expect(find.text('Steer').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Pin Agent to top').hitTestable(), findsOneWidget);
+      expect(
+        tester.getSize(find.byTooltip('Pin Agent to top')).width,
+        greaterThanOrEqualTo(48),
+      );
+      await tester.tap(find.text('Context'));
+      await tester.pumpAndSettle();
+      expect(find.text('Original goal'), findsOneWidget);
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'scoped Context summarizes only after confirmation and hides rebound conversation',
     (tester) async {
@@ -273,6 +393,261 @@ void main() {
     );
     expect(find.text('No running agents'), findsOneWidget);
   });
+
+  testWidgets(
+    'review queue includes hidden waiting agents and card restore never stops a terminal',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = _DashboardClient()
+        ..agentState = 'waiting'
+        ..extraAgents = [
+          const AgentPresenceSummary(
+            terminalSessionId: 'session-tab-2',
+            workspaceId: 'workspace-1',
+            tabId: 'tab-2',
+            agentType: 'claude',
+            state: 'working',
+            prompt: 'Other work',
+          ),
+        ];
+      await _mount(tester, client, animated: true);
+      Future<void> advance() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+      }
+
+      Finder card(String goal) =>
+          find.ancestor(of: find.text(goal), matching: find.byType(Card));
+      Future<void> menu(String goal, String action) async {
+        await tester.tap(
+          find.descendant(
+            of: card(goal),
+            matching: find.byTooltip('Agent actions'),
+          ),
+        );
+        await advance();
+        await tester.tap(find.text(action));
+        await advance();
+      }
+
+      await menu('Inspect runtime', 'Hide card (keeps running)');
+      expect(find.text('Inspect runtime'), findsNothing);
+      expect(find.text('Other work'), findsOneWidget);
+      expect(find.text('Needs You (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dashboard-needs-you')));
+      await advance();
+      expect(find.text('Inspect runtime'), findsOneWidget);
+      expect(find.text('Other work'), findsNothing);
+      await menu('Inspect runtime', 'Show card');
+      expect(find.text('Hidden (1)'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('dashboard-needs-you')));
+      await advance();
+      expect(find.text('Other work'), findsOneWidget);
+      await tester.tap(find.byTooltip('Status board'));
+      await advance();
+      expect(find.byKey(const ValueKey('agent-board-status')), findsOneWidget);
+      expect(find.text('Inspect runtime'), findsOneWidget);
+      expect(find.text('Other work'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('agent-board-status')));
+      await advance();
+      await tester.tap(find.text('Working · 1').last);
+      await advance();
+      expect(find.text('Other work'), findsOneWidget);
+      expect(find.text('Inspect runtime'), findsNothing);
+      await tester.tap(find.byTooltip('Grouped list'));
+      await advance();
+      await tester.tap(find.byTooltip('Collapse Working'));
+      await advance();
+      expect(find.text('Other work'), findsNothing);
+      await tester.tap(find.byTooltip('Expand Working'));
+      await advance();
+      expect(find.text('Other work'), findsOneWidget);
+      expect(client.closed, isFalse);
+      expect(client.attachments, isEmpty);
+      expect(
+        client.calls.where(
+          (call) =>
+              call.startsWith('terminate-observed') ||
+              call.startsWith('remove-observed') ||
+              call.startsWith('interrupt-observed'),
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'done cards expand summaries and mark only the observed completion read',
+    (tester) async {
+      final client = _DashboardClient()..contextSupported = true;
+      await _mount(tester, client);
+      expect(find.text('Unread'), findsOneWidget);
+      expect(find.text('Latest compact report'), findsOneWidget);
+      expect(find.text('Expanded timeline report'), findsNothing);
+      await tester.tap(find.text('Details · Timeline (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expanded timeline report'), findsOneWidget);
+      await tester.tap(find.text('Collapse details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expanded timeline report'), findsNothing);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as read'));
+      await tester.pumpAndSettle();
+      expect(find.text('Read'), findsOneWidget);
+      expect(find.text('Unread'), findsNothing);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as unread'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unread'), findsOneWidget);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as read'));
+      await tester.pumpAndSettle();
+      client.revision = '2026-12-04T01:02:03.123456790Z';
+      await tester.tap(find.byTooltip('Refresh agents'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unread'), findsOneWidget);
+      expect(find.text('Read'), findsNothing);
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'direct Steer sends only after confirmation to the observed idle activation',
+    (tester) async {
+      final client = _DashboardClient()
+        ..supportsVerifiedAgentSteer = true
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Codex')];
+      await _mount(tester, client);
+      await tester.tap(find.text('Steer'));
+      await tester.pumpAndSettle();
+      final send = find.widgetWithText(FilledButton, 'Send instruction');
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      await tester.enterText(
+        find.byKey(const ValueKey('dashboard-steer-prompt')),
+        'Fix the tests\nThen report',
+      );
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, isEmpty);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, [
+        ('tab-1', 'activation', 'Fix the tests\nThen report'),
+      ]);
+      expect(client.writes, isEmpty);
+      expect(client.attachments, isEmpty);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Steer'))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        find.text('Host acknowledged instruction. Check the Agent status.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Steer refuses a replaced conversation while dialog is open and does not retry lost acknowledgement',
+    (tester) async {
+      final client = _DashboardClient()
+        ..supportsVerifiedAgentSteer = true
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Codex')];
+      await _mount(tester, client);
+      await tester.tap(find.text('Steer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('dashboard-steer-prompt')),
+        'Do work',
+      );
+      client.activation = 'replacement';
+      client.emitEvent('agentPresenceChanged');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send instruction'));
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, isEmpty);
+      await tester.tap(find.text('Steer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('dashboard-steer-prompt')),
+        'Do other work',
+      );
+      client.steerFailed = true;
+      await tester.pump();
+      await tester.tap(find.text('Send instruction'));
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, [
+        ('tab-1', 'replacement', 'Do other work'),
+      ]);
+      expect(
+        find.text(
+          'Instruction not confirmed. Inspect the Agent before sending again.',
+        ),
+        findsOneWidget,
+      );
+      expect(client.attachments, isEmpty);
+      expect(client.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'shared pin updates Host metadata, reflects desktop unpin, and rejects stale pin',
+    (tester) async {
+      final client = _DashboardClient()
+        ..supportsTabPin = true
+        ..tabs = [
+          fakeTab(
+            id: 'tab-1',
+            title: 'Codex',
+            updatedAtRevision: '2026-12-06T00:00:00Z',
+          ),
+        ];
+      await _mount(tester, client);
+      await tester.tap(find.byTooltip('Pin Agent to top'));
+      await tester.pumpAndSettle();
+      expect(client.tabs.single.isPinned, isTrue);
+      expect(client.calls, contains('pin tab-1 true'));
+      expect(find.byTooltip('Unpin Agent'), findsOneWidget);
+      client.tabs = [
+        fakeTab(
+          id: 'tab-1',
+          title: 'Codex',
+          updatedAtRevision: '2026-12-06T00:00:02Z',
+        ),
+      ];
+      client.emitEvent('workspaceTabsChanged');
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Pin Agent to top'), findsOneWidget);
+      // Another desktop pin arrives before the phone has observed it.
+      client.tabs = [
+        fakeTab(
+          id: 'tab-1',
+          title: 'Codex',
+          pinned: true,
+          updatedAtRevision: '2026-12-06T00:00:03Z',
+        ),
+      ];
+      await tester.tap(find.byTooltip('Pin Agent to top'));
+      await tester.pumpAndSettle();
+      expect(client.calls.where((call) => call.startsWith('pin ')), [
+        'pin tab-1 true',
+      ]);
+      expect(find.byTooltip('Unpin Agent'), findsOneWidget);
+      expect(client.attachments, isEmpty);
+      expect(client.writes, isEmpty);
+    },
+  );
 
   testWidgets('New Agent dialog launches and retries the same request', (
     tester,

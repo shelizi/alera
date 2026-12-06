@@ -20,8 +20,10 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
     required this.targetCommit,
     required this.relativePath,
     this.includeBranches = false,
+    this.selectedTag,
     this.changedFiles = const [],
     this.changedFilesTruncated = false,
+    this.embedded = false,
   });
 
   final String hostId;
@@ -30,8 +32,10 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
   final String targetCommit;
   final String relativePath;
   final bool includeBranches;
+  final MobileGitSelectedTag? selectedTag;
   final List<MobileWorkspaceGitChangedFile> changedFiles;
   final bool changedFilesTruncated;
+  final bool embedded;
 
   @override
   ConsumerState<WorkspaceGitRevisionPatchScreen> createState() =>
@@ -77,7 +81,17 @@ class _WorkspaceGitRevisionPatchScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = widget.includeBranches
+      final tag = widget.selectedTag;
+      final result = tag != null
+          ? await client.loadWorkspaceGitTagRevisionPatch(
+              workspaceId: widget.workspaceId,
+              tag: tag,
+              baseCommit: widget.baseCommit,
+              targetCommit: widget.targetCommit,
+              relativePath: path,
+              fullContext: fullContext,
+            )
+          : widget.includeBranches
           ? await client.loadWorkspaceGitBranchRevisionPatch(
               workspaceId: widget.workspaceId,
               baseCommit: widget.baseCommit,
@@ -99,6 +113,7 @@ class _WorkspaceGitRevisionPatchScreenState
               relativePath: path,
             );
       if (result.includeBranches != widget.includeBranches ||
+          !sameMobileGitTag(widget.selectedTag, result.selectedTag) ||
           result.fullContext != fullContext ||
           result.relativePath != path ||
           result.baseCommit != widget.baseCommit ||
@@ -150,7 +165,10 @@ class _WorkspaceGitRevisionPatchScreenState
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    primary: !widget.embedded,
     appBar: AppBar(
+      primary: !widget.embedded,
+      automaticallyImplyLeading: !widget.embedded,
       title: Text(
         'Diff: ${workspaceFileBaseName(_path)}',
         overflow: TextOverflow.ellipsis,

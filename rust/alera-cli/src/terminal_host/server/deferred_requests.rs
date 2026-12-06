@@ -186,6 +186,10 @@ impl ServerActor {
                         self.start_ai_assist_speech_message(client_id, request_id, payload)?;
                         true
                     }
+                    AiTextOperation::NativeSpeechMessage => {
+                        self.start_native_speech_message(client_id,request_id,payload)?;
+                        true
+                    }
                     AiTextOperation::DiscoverModels => {
                         self.start_ai_assist_model_diagnostic(client_id, request_id, payload, false)?;
                         true
@@ -199,6 +203,10 @@ impl ServerActor {
                     AiDictationOperation::LocalTranscribe => {
                         self.start_ai_dictation(client_id, request_id, payload)
                             .await?;
+                        true
+                    }
+                    AiDictationOperation::NativeRemoteTranscribe => {
+                        self.start_native_remote_dictation(client_id,request_id,payload).await?;
                         true
                     }
                     AiDictationOperation::MobileTranscribe => {
@@ -259,6 +267,9 @@ impl ServerActor {
                     }
                     TerminalDeferredOperation::MobileInterruptVerified => {
                         self.queue_mobile_verified_agent_interrupt(client_id, request_id, payload)?
+                    }
+                    TerminalDeferredOperation::MobileSteerVerified => {
+                        self.queue_mobile_verified_agent_prompt(client_id, request_id, payload)?
                     }
                     TerminalDeferredOperation::WriteObserved => {
                         self.queue_observed_terminal_input(client_id, request_id, payload)?

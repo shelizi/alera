@@ -374,6 +374,92 @@ async fn create_or_attach_rejects_stale_owner_then_reuses_original_live_pty() {
 }
 
 #[tokio::test]
+async fn mobile_snapshot_prefix_attach_preserves_existing_process_and_named_view() {
+    use alera_core::runtime::{Project, ProjectKind, Workspace};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _receiver) = ClientHandle::test_channels();
+    let mut session = Session::driver_test_stub("s1", 120, 40);
+    session.append_output(b"original");
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, mobile_client(handle, "phone"))]),
+        HashMap::from([("s1".to_string(), session)]),
+    )
+    .await;
+    let now = Utc::now();
+    actor
+        .runtime_store
+        .upsert_project(Project {
+            id: "project-a".into(),
+            name: "Project".into(),
+            repo_path: dir.path().to_string_lossy().into_owned(),
+            created_at: now,
+            updated_at: now,
+            kind: ProjectKind::Folder,
+        })
+        .await
+        .unwrap();
+    let workspace: Workspace = serde_json::from_value(json!({
+        "id":"workspace","projectId":"project-a",
+        "instanceId":"instance-a","hostId":"local",
+        "name":"Workspace","path":dir.path().to_string_lossy(),
+        "createdAt":now,"updatedAt":now,"kind":"main","status":"active",
+        "reusesExistingBranch":false
+    }))
+    .unwrap();
+    actor
+        .runtime_store
+        .upsert_workspace(workspace)
+        .await
+        .unwrap();
+    actor
+        .runtime_store
+        .upsert_workspace_tab(terminal_tab("tab-s1", "workspace"))
+        .await
+        .unwrap();
+    let instance = actor.sessions["s1"].instance_id();
+    let first = actor
+        .attach_mobile_terminal(
+            1,
+            &json!({
+                "tabId":"tab-s1", "viewLeaseId":"phone-view"
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        decode_bytes(first["attachment"].get("snapshotBase64")).unwrap(),
+        b"original"
+    );
+    actor.sessions.get_mut("s1").unwrap().append_output(b" new");
+    let proof = json!({
+        "sessionId":"s1", "bytes":8, "cols":120, "rows":40,
+        "sha256":hex::encode(Sha256::digest(b"original"))
+    });
+    let reused = actor
+        .attach_mobile_terminal(
+            1,
+            &json!({
+                "tabId":"tab-s1", "viewLeaseId":"phone-view", "snapshotPrefix":proof
+            }),
+        )
+        .await
+        .unwrap();
+    let attachment = &reused["attachment"];
+    assert_eq!(attachment["created"], false);
+    assert_eq!(attachment["delta"], false);
+    assert_eq!(attachment["snapshotReusedBytes"], 8);
+    assert_eq!(
+        decode_bytes(attachment.get("snapshotBase64")).unwrap(),
+        b" new"
+    );
+    assert_eq!(actor.sessions["s1"].instance_id(), instance);
+    assert!(actor.sessions["s1"].has_view_lease(1, "phone-view"));
+    assert_eq!(actor.sessions.len(), 1);
+}
+
+#[tokio::test]
 async fn observe_existing_terminal_never_mints_a_pty_and_checks_owner_before_subscribing() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, _receiver) = ClientHandle::test_channels();
@@ -1415,6 +1501,10 @@ async fn mobile_pin_preserves_other_payload_and_refuses_stale_identity() {
         &mut receiver, &mut inbox_receiver).await;
     assert_eq!(response["ok"], true, "{response}");
     assert_eq!(response["payload"]["payload"]["pinned"], true);
+    let snapshot = actor.workspace_sidebar_snapshot(1).await.unwrap();
+    assert_eq!(snapshot["pinnedTerminalTabs"], json!([{
+        "workspaceId": "workspace", "tabId": "tab-s1", "sessionId": "s1"
+    }]));
     let pinned = actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
     assert_eq!(pinned.payload["custom"], "keep");
     assert!(pinned.payload.get("preview").is_none());
@@ -1435,6 +1525,72 @@ async fn mobile_pin_preserves_other_payload_and_refuses_stale_identity() {
     assert_eq!(unpin["ok"], true, "{unpin}");
     assert!(actor.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap()
         .payload.get("pinned").is_none());
+}
+
+#[tokio::test]
+async fn mobile_steer_queues_one_exact_idle_conversation_without_claiming_driver() {
+    use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+    use crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes;
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, _receiver) = ClientHandle::test_channels();
+    let mut session = Session::driver_test_stub("s1", 120, 40);
+    let mut capture = session.capture_test_input();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, mobile_client(handle, "phone"))]),
+        HashMap::from([("s1".to_string(), session)]),
+    ).await;
+    actor.agent_presence.update("s1", "codex".into(), AgentPresenceState::Done);
+    let mut presence = actor.agent_presence.get("s1").unwrap().clone();
+    presence.conversation_id = Some("activation-1".into());
+    actor.agent_presence.update_full("s1", presence.clone());
+    let prompt = "Review this\nthen fix it";
+    let payload = json!({
+        "sessionId": "s1", "expectedWorkspaceId": "workspace", "expectedTabId": "tab-s1",
+        "expectedAgentType": "codex", "expectedState": "done",
+        "expectedStateStartedAt": presence.state_started_at,
+        "expectedConversationId": "activation-1", "prompt": prompt
+    });
+    for (field, value) in [
+        ("expectedWorkspaceId", json!("other")),
+        ("expectedTabId", json!("other")),
+        ("expectedConversationId", json!("replaced")),
+        ("expectedAgentType", json!("claude")),
+        ("expectedState", json!("waiting")),
+        ("expectedStateStartedAt", json!("2020-01-01T00:00:00Z")),
+        ("prompt", json!("\u{001b}[201~")),
+        ("prompt", json!("x".repeat(4097))),
+    ] {
+        let mut invalid = payload.clone();
+        invalid[field] = value;
+        assert!(actor.queue_mobile_verified_agent_prompt(1, 100, &invalid).is_err(), "{field}");
+        assert!(capture().is_none());
+    }
+    for state in [AgentPresenceState::Working, AgentPresenceState::Waiting, AgentPresenceState::Blocked] {
+        let mut active = presence.clone();
+        active.state = state;
+        actor.agent_presence.update_full("s1", active);
+        assert!(actor.queue_mobile_verified_agent_prompt(1, 101, &payload).is_err());
+        assert!(capture().is_none());
+    }
+    actor.agent_presence.update_full("s1", presence.clone());
+    assert_eq!(actor.agent_presence_items()[0]["canSteer"], true);
+    assert!(actor.queue_mobile_verified_agent_prompt(1, 102, &payload).unwrap());
+    assert_eq!(capture().unwrap(), (build_agent_prompt_paste_bytes(prompt), b"\r".to_vec()));
+    assert!(matches!(actor.sessions["s1"].driver, SessionDriver::Idle));
+    assert_eq!(actor.agent_presence_items()[0]["canSteer"], false);
+    assert!(actor.queue_mobile_verified_agent_prompt(1, 103, &payload).is_err());
+    assert!(capture().is_none());
+    presence.state_started_at += chrono::Duration::seconds(1);
+    actor.agent_presence.update_full("s1", presence.clone());
+    let mut fresh = payload.clone();
+    fresh["expectedStateStartedAt"] = json!(presence.state_started_at);
+    actor.sessions.get_mut("s1").unwrap().moved_workspace_fence.insert("workspace".into());
+    assert!(actor.queue_mobile_verified_agent_prompt(1, 104, &fresh).is_err());
+    assert!(capture().is_none());
+    actor.sessions.get_mut("s1").unwrap().moved_workspace_fence.clear();
+    assert!(actor.queue_mobile_verified_agent_prompt(1, 105, &fresh).unwrap());
+    assert!(capture().is_some());
 }
 
 #[tokio::test]

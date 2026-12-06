@@ -75,6 +75,7 @@ async fn create_managed_workspace_rejects_existing_id_before_worktree_create() {
             name: Some("feature/collide".to_string()),
             branch: "feature/collide".to_string(),
             source_branch: Some("main".to_string()),
+            source_commit_oid: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -125,6 +126,7 @@ async fn create_managed_workspace_rejects_missing_parent_before_worktree_create(
             name: Some("feature/child".to_string()),
             branch: "feature/child".to_string(),
             source_branch: Some("main".to_string()),
+            source_commit_oid: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -201,6 +203,7 @@ async fn create_managed_workspace_returns_the_linked_parent() {
             name: Some("feature/child".to_string()),
             branch: "feature/child".to_string(),
             source_branch: Some("main".to_string()),
+            source_commit_oid: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -268,6 +271,7 @@ async fn create_managed_workspace_succeeds_when_source_branch_refresh_fails() {
             name: Some("feature/diverged".to_string()),
             branch: "feature/diverged".to_string(),
             source_branch: Some("main".to_string()),
+            source_commit_oid: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -301,6 +305,7 @@ async fn switch_managed_workspace_branch_updates_checkout_and_runtime_metadata()
             name: Some("feature/current".to_string()),
             branch: "feature/current".to_string(),
             source_branch: Some("main".to_string()),
+            source_commit_oid: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -410,4 +415,47 @@ fn run_git(repo: &Path, args: &[&str]) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[tokio::test]
+async fn create_managed_workspace_at_exact_commit_does_not_move_main() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo_path = dir.path().join("repo");
+    std::fs::create_dir(&repo_path).unwrap();
+    init_git_repo(&repo_path);
+    let repo = git2::Repository::open(&repo_path).unwrap();
+    let earlier = repo.head().unwrap().target().unwrap();
+    std::fs::write(repo_path.join("new.txt"), "later").unwrap();
+    run_git(&repo_path, &["add", "new.txt"]);
+    run_git(&repo_path, &["commit", "-m", "later"]);
+    let latest = repo.head().unwrap().target().unwrap();
+    let store = seed_project(dir.path(), &repo_path).await;
+    let worktree = dir.path().join("workspaces").join("exact");
+    let request = |commit: String, branch: &str, path: &std::path::Path| ManagedWorkspaceCreateRequest {
+        id: None,
+        project_id: "project-1".into(),
+        name: None,
+        branch: branch.into(),
+        source_branch: None,
+        source_commit_oid: Some(commit),
+        reuse_existing_branch: false,
+        workspace_root: None,
+        path: Some(path.to_string_lossy().into_owned()),
+        parent_workspace_id: None,
+        defer_setup: true,
+        skip_setup: true,
+        setup_script_directory: None,
+    };
+    let invalid_path = dir.path().join("invalid");
+    assert!(create_managed_workspace(&store, request("HEAD".into(), "bad", &invalid_path)).await.is_err());
+    assert!(!invalid_path.exists());
+    let result = create_managed_workspace(&store, request(earlier.to_string(), "from/exact", &worktree)).await.unwrap();
+    assert_eq!(result.workspace.branch.as_deref(), Some("from/exact"));
+    assert!(!result.workspace.reuses_existing_branch);
+    let linked = git2::Repository::open(&worktree).unwrap();
+    assert_eq!(linked.head().unwrap().target(), Some(earlier));
+    assert_eq!(repo.head().unwrap().target(), Some(latest));
+    assert!(!worktree.join("new.txt").exists());
+    assert!(repo_path.join("new.txt").exists());
+    assert!(create_managed_workspace(&store, request(earlier.to_string(), "from/exact", &dir.path().join("duplicate"))).await.is_err());
 }

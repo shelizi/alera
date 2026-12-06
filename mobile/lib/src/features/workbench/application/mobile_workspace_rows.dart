@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_sort.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_manual_sidebar_order.dart';
 
 part 'mobile_section_listing.dart';
 
@@ -125,12 +126,17 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
 }) {
   final normalizedQuery = searchQuery.trim().toLowerCase();
   final clock = (now ?? DateTime.now()).toUtc();
-  final workspacesWithAgentPresence = <String>{
-    for (final status in agentPresence) status.workspaceId,
+  final presenceByWorkspace = <String, List<AgentPresenceSummary>>{};
+  for (final status in agentPresence) {
+    presenceByWorkspace.putIfAbsent(status.workspaceId, () => []).add(status);
+  }
+  final matchingSectionIds = <String>{
+    for (final section in sections)
+      if (section.name.toLowerCase().contains(normalizedQuery)) section.id,
   };
   bool hasActivity(WorkspaceSummary workspace) {
     return (terminalTabCountByWorkspaceId[workspace.id] ?? 0) > 0 ||
-        workspacesWithAgentPresence.contains(workspace.id);
+        presenceByWorkspace.containsKey(workspace.id);
   }
 
   final visibleWorkspaces = <WorkspaceSummary>[
@@ -144,11 +150,7 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
           _matchesSearch(
             workspace,
             projectById[workspace.projectId],
-            sections.any(
-                  (section) =>
-                      section.id == workspace.sectionId &&
-                      section.name.toLowerCase().contains(normalizedQuery),
-                )
+            matchingSectionIds.contains(workspace.sectionId)
                 ? ''
                 : normalizedQuery,
           ))
@@ -160,7 +162,7 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
           ? mobileAgentActivityRank(
               attention: mobileWorkspaceAttention(
                 workspaceId: workspace.id,
-                statuses: agentPresence,
+                statuses: presenceByWorkspace[workspace.id] ?? const [],
                 now: clock,
               ),
               fallback:
@@ -174,9 +176,15 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
     ),
     directActivityByWorkspaceId: directActivityByWorkspaceId,
   );
+  final positions = manualSidebarPositions(prefs.workspaceOrder);
   visibleWorkspaces.sort(
-    (left, right) =>
-        _compareWorkspaces(left, right, prefs, subtreeActivityByWorkspaceId),
+    (left, right) => _compareWorkspaces(
+      left,
+      right,
+      prefs,
+      subtreeActivityByWorkspaceId,
+      positions,
+    ),
   );
 
   return _PreparedWorkspaceListing(
@@ -224,6 +232,7 @@ void _appendProjectSections({
         .putIfAbsent(workspace.projectId, () => <WorkspaceSummary>[])
         .add(workspace);
   }
+  final positions = manualSidebarPositions(prefs.projectOrder);
   final orderedProjectIds =
       <String>[
         for (final project in projects)
@@ -231,14 +240,22 @@ void _appendProjectSections({
         for (final projectId in byProject.keys)
           if (!projectById.containsKey(projectId)) projectId,
       ]..sort(
-        (left, right) => _compareProjects(
-          projectById[left],
-          projectById[right],
-          byProject[left] ?? const <WorkspaceSummary>[],
-          byProject[right] ?? const <WorkspaceSummary>[],
-          prefs,
-          directActivityByWorkspaceId,
-        ),
+        (left, right) => prefs.projectSort == MobileWorkbenchSortBy.manual
+            ? compareManualSidebarItems(
+                left,
+                right,
+                projectById[left]?.name ?? left,
+                projectById[right]?.name ?? right,
+                positions,
+              )
+            : _compareProjects(
+                projectById[left],
+                projectById[right],
+                byProject[left] ?? const <WorkspaceSummary>[],
+                byProject[right] ?? const <WorkspaceSummary>[],
+                prefs,
+                directActivityByWorkspaceId,
+              ),
       );
   for (final projectId in orderedProjectIds) {
     final group = byProject[projectId]!;
@@ -345,6 +362,7 @@ int _compareWorkspaces(
   WorkspaceSummary right,
   MobileViewPrefs prefs,
   Map<String, MobileAgentActivityRank?> activityByWorkspaceId,
+  Map<String, int> manualPositions,
 ) {
   if (prefs.workspaceSort == MobileWorkbenchSortBy.name &&
       left.isMain != right.isMain) {
@@ -356,6 +374,13 @@ int _compareWorkspaces(
     return left.isMain ? -1 : 1;
   }
   final order = switch (prefs.workspaceSort) {
+    MobileWorkbenchSortBy.manual => compareManualSidebarItems(
+      left.id,
+      right.id,
+      left.name,
+      right.name,
+      manualPositions,
+    ),
     MobileWorkbenchSortBy.name => left.name.toLowerCase().compareTo(
       right.name.toLowerCase(),
     ),
@@ -382,6 +407,13 @@ int _compareProjects(
   Map<String, MobileAgentActivityRank?> activityByWorkspaceId,
 ) {
   final order = switch (prefs.projectSort) {
+    MobileWorkbenchSortBy.manual => compareManualSidebarItems(
+      left?.id ?? '',
+      right?.id ?? '',
+      left?.name ?? '',
+      right?.name ?? '',
+      const {},
+    ),
     MobileWorkbenchSortBy.name => (left?.name ?? '').toLowerCase().compareTo(
       (right?.name ?? '').toLowerCase(),
     ),

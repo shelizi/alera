@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const VERSION: u32 = 1;
-const MAX_BYTES: u64 = 16 * 1024;
+const MAX_BYTES: u64 = 64 * 1024;
 pub const SETTINGS_FILENAME: &str = "native-settings-v1.json";
 
 /// Distinguish an explicit Clear action from accidentally saving an empty
@@ -35,6 +35,10 @@ pub fn agent_executable_form_value(clear: bool, raw: &str) -> Result<Option<Stri
 const fn default_explorer_show_hidden() -> bool {
     !cfg!(windows)
 }
+
+// Existing GPUI installs always left the Host running when quitting.
+const fn legacy_keep_runtime_open() -> bool { true }
+const fn default_show_pr_status() -> bool { true }
 
 const fn default_terminal_scrollback_lines() -> u64 {
     10_000
@@ -102,6 +106,16 @@ impl NativeSidebarLayout {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosticsLogLevel {
+    Error,
+    Warning,
+    #[default]
+    Info,
+    Debug,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeSettings {
@@ -113,6 +127,20 @@ pub struct NativeSettings {
     /// is not shared, and Runtime Host retains PTY output by *bytes*.
     #[serde(default = "default_terminal_scrollback_lines")]
     pub terminal_scrollback_lines: u64,
+    /// Device-local Windows shell override. Never exposed as MCP/portable scalar.
+    #[serde(default)]
+    pub powershell7_executable_path: Option<String>,
+    /// Process-local sleep prevention; matches the Classic device-local setting.
+    #[serde(default)]
+    pub keep_alive_enabled: bool,
+    #[serde(default = "legacy_keep_runtime_open")]
+    pub keep_runtime_open_on_quit: bool,
+    #[serde(default)]
+    pub diagnostics_log_level: DiagnosticsLogLevel,
+    #[serde(default = "default_show_pr_status")]
+    pub show_pull_request_status: bool,
+    #[serde(default)]
+    pub pull_request_failure_notifications: bool,
     pub editor_autosave_enabled: bool,
     pub editor_tab_size: u64,
     /// Legacy Native JSON fallback. When Host is available, Rust Core's
@@ -141,6 +169,12 @@ pub struct NativeSettings {
     /// Never overwrite/read Classic's private Flutter preferences.
     #[serde(default)]
     pub agent_executable_paths: BTreeMap<String, String>,
+    /// Explicitly approved, device-local language servers; never exported
+    /// to Classic portable configuration or exposed as an Agent setting.
+    #[serde(default)]
+    pub language_servers: BTreeMap<String, crate::native_language_providers::LocalLanguageServer>,
+    #[serde(default)]
+    pub external_editor_local: crate::git_external_open::LocalExternalEditorSettings,
 }
 
 impl Default for NativeSettings {
@@ -153,6 +187,12 @@ impl Default for NativeSettings {
             auto_git_fetch_interval_minutes: 5,
             terminal_font_size: 13.0,
             terminal_scrollback_lines: default_terminal_scrollback_lines(),
+            powershell7_executable_path: None,
+            keep_alive_enabled: false,
+            keep_runtime_open_on_quit: false,
+            diagnostics_log_level: DiagnosticsLogLevel::Info,
+            show_pull_request_status: true,
+            pull_request_failure_notifications: false,
             editor_autosave_enabled: false,
             editor_tab_size: 4,
             editor_two_row_tabs: false,
@@ -164,6 +204,8 @@ impl Default for NativeSettings {
             auto_archive_workspaces_after_days: 0,
             default_agent_profile_id: None,
             agent_executable_paths: BTreeMap::new(),
+            language_servers: BTreeMap::new(),
+            external_editor_local: crate::git_external_open::LocalExternalEditorSettings::default(),
         }
     }
 }
@@ -185,7 +227,7 @@ impl NativeSettings {
         let mut required = Vec::new();
         for path in alera_core::desktop_settings_contract::SHARED_DESKTOP_PATHS {
             let Some(value) = values.get(path) else {
-                if matches!(
+                if path==alera_core::whisper_models::LOCAL_MODEL_PATH || alera_core::desktop_settings_contract::shared_dictation_preference(path) || matches!(
                     path,
                     "agents.quotaUnpinnedKeys"
                         | "editor.externalEditor"
@@ -238,6 +280,10 @@ impl NativeSettings {
                         io::ErrorKind::InvalidData,
                         "Invalid shared quota pins",
                     ));
+                }
+            } else if path==alera_core::whisper_models::LOCAL_MODEL_PATH {
+                if !alera_core::whisper_models::valid_model_selection(value) {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData,"Invalid local Whisper model selection"));
                 }
             } else if alera_core::desktop_settings_contract::extended_portable(path) {
                 if !alera_core::desktop_settings_contract::valid_extended_portable(path, value) {
@@ -430,6 +476,16 @@ impl NativeSettings {
                 "Invalid Native Agent executable override map",
             ));
         }
+        if self.powershell7_executable_path.as_deref().is_some_and(|path| !alera_core::windows_terminal_shell::valid_pwsh_shape(path)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid local PowerShell 7 setting"));
+        }
+        if !self.external_editor_local.valid_shape() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData,"Invalid local external editor settings"));
+        }
+        if self.language_servers.len() > crate::native_language_providers::LANGUAGES.len()
+            || self.language_servers.iter().any(|(language, server)| !server.valid_shape(language)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid local language server settings"));
+        }
         Ok(())
     }
 
@@ -559,6 +615,61 @@ impl NativeSettingsStore {
     /// get/update allowlist and shared Classic DesktopSettings contract.
     /// CAS and disk readback prevent multiple Native windows from clobbering
     /// each other's chosen scrollback limits.
+    pub fn compare_and_set_keep_alive(&self, expected: bool, next: bool) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let mut settings = self.read()?;
+        if settings.keep_alive_enabled != expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Keep-awake preference changed in another window"));
+        }
+        settings.keep_alive_enabled = next;
+        self.persist(&settings)?;
+        if self.read()?.keep_alive_enabled != next {
+            return Err(io::Error::other("Keep-awake setting readback mismatch"));
+        }
+        Ok(())
+    }
+
+    pub fn compare_and_set_keep_runtime_open(&self, expected: bool, next: bool) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let mut settings = self.read()?;
+        if settings.keep_runtime_open_on_quit != expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Runtime quit preference changed in another window"));
+        }
+        settings.keep_runtime_open_on_quit = next;
+        self.persist(&settings)?;
+        if self.read()?.keep_runtime_open_on_quit != next {
+            return Err(io::Error::other("Runtime quit setting readback mismatch"));
+        }
+        Ok(())
+    }
+
+    pub fn compare_and_set_diagnostics_log_level(&self, expected: DiagnosticsLogLevel, next: DiagnosticsLogLevel) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let mut settings = self.read()?;
+        if settings.diagnostics_log_level != expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Diagnostics preference changed in another window"));
+        }
+        settings.diagnostics_log_level = next;
+        self.persist(&settings)?;
+        if self.read()?.diagnostics_log_level != next {
+            return Err(io::Error::other("Diagnostics setting readback mismatch"));
+        }
+        Ok(())
+    }
+
+    pub fn compare_and_set_pr_setting(&self, notifications: bool, expected: bool, next: bool) -> io::Result<()> {
+        let _lock = self.lock()?;
+        let mut settings = self.read()?;
+        let value = if notifications { &mut settings.pull_request_failure_notifications } else { &mut settings.show_pull_request_status };
+        if *value != expected { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Pull Request preference changed")); }
+        *value = next;
+        self.persist(&settings)?;
+        let check = self.read()?;
+        let actual = if notifications { check.pull_request_failure_notifications } else { check.show_pull_request_status };
+        if actual != next { return Err(io::Error::other("Pull Request preference readback mismatch")); }
+        Ok(())
+    }
+
     pub fn compare_and_set_terminal_scrollback_lines(
         &self,
         expected: u64,
@@ -698,6 +809,88 @@ impl NativeSettingsStore {
         let readback = self.read()?;
         if readback.agent_executable_paths != settings.agent_executable_paths {
             return Err(io::Error::other("Agent executable path readback mismatch"));
+        }
+        Ok(readback)
+    }
+
+    /// Device-local PowerShell path CAS, not a Host/shared scalar.
+    pub fn compare_and_set_powershell7(&self, expected:Option<&str>, next:Option<&str>, workspace:&Path)->io::Result<NativeSettings>{
+        if let Some(path)=next {
+            let resolved=alera_core::windows_terminal_shell::checked_pwsh(path,workspace)?;
+            if resolved!=Path::new(path) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput,"Review the canonical PowerShell 7 path"));
+            }
+        }
+        let _lock=self.lock()?;
+        let mut settings=self.read()?;
+        if settings.powershell7_executable_path.as_deref()!=expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists,"PowerShell 7 setting changed in another window; reopen settings"));
+        }
+        settings.powershell7_executable_path=next.map(str::to_owned);
+        settings.validate()?;
+        self.persist(&settings)?;
+        let saved=self.read()?;
+        if saved.powershell7_executable_path.as_deref()!=next {return Err(io::Error::other("PowerShell 7 readback mismatch"));}
+        Ok(saved)
+    }
+
+    /// Local external editor compare-and-set. Validate new overrides only;
+    /// removed installations must not prevent clearing their saved paths.
+    pub fn compare_and_set_external_editor(
+        &self, expected:&crate::git_external_open::LocalExternalEditorSettings,
+        next:&crate::git_external_open::LocalExternalEditorSettings, workspace:&Path,
+    )->io::Result<NativeSettings>{
+        if !expected.valid_shape() || !next.valid_shape(){
+            return Err(io::Error::new(io::ErrorKind::InvalidInput,"Invalid local external editor settings"));
+        }
+        for (id,path) in &next.executable_paths{
+            if expected.executable_paths.get(id)!=Some(path) {
+                let exact=crate::git_external_open::checked_local_editor_override(path,workspace).map_err(io::Error::other)?;
+                if &exact!=path{return Err(io::Error::new(io::ErrorKind::InvalidInput,"Review the canonical executable path"));}
+            }
+        }
+        let _lock=self.lock()?;
+        let mut settings=self.read()?;
+        if &settings.external_editor_local!=expected{
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists,"External editor settings changed in another window; refresh"));
+        }
+        settings.external_editor_local=next.clone();
+        settings.validate()?;
+        self.persist(&settings)?;
+        let readback=self.read()?;
+        if &readback.external_editor_local!=next{return Err(io::Error::other("External editor setting readback mismatch"));}
+        Ok(readback)
+    }
+
+    /// Local-only per-language CAS; preserve other languages and settings.
+    pub fn compare_and_set_language_server(
+        &self,
+        language: &str,
+        expected: Option<&crate::native_language_providers::LocalLanguageServer>,
+        next: Option<&crate::native_language_providers::LocalLanguageServer>,
+    ) -> io::Result<NativeSettings> {
+        if !crate::native_language_providers::LANGUAGES.iter().any(|item| item.settings_id == language)
+            || expected.is_some_and(|server| !server.valid_shape(language)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown language server"));
+        }
+        if let Some(server) = next {
+            server.launch(language)?;
+        }
+        let _lock = self.lock()?;
+        let mut settings = self.read()?;
+        if settings.language_servers.get(language) != expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Language server changed in another window; refresh"));
+        }
+        if let Some(server) = next {
+            settings.language_servers.insert(language.into(), server.clone());
+        } else {
+            settings.language_servers.remove(language);
+        }
+        settings.validate()?;
+        self.persist(&settings)?;
+        let readback = self.read()?;
+        if readback.language_servers.get(language) != next {
+            return Err(io::Error::other("Language server setting readback mismatch"));
         }
         Ok(readback)
     }
@@ -1006,6 +1199,30 @@ mod tests {
             }}))
             .is_err());
         assert_eq!(state, previous);
+    }
+
+    #[test]
+    fn powershell7_local_setting_cas_is_private_and_reversible() {
+        let temp=tempfile::tempdir().unwrap();
+        let root=dunce::canonicalize(temp.path()).unwrap();
+        let workspace=root.join("workspace");
+        let state=root.join("state");
+        let tools=root.join("tools");
+        for dir in [&workspace,&state,&tools]{std::fs::create_dir(dir).unwrap();}
+        let path=tools.join("pwsh.exe");
+        std::fs::write(&path,"fixture, not executable").unwrap();
+        let exact=dunce::canonicalize(path).unwrap();
+        let value=exact.to_str().unwrap();
+        let store=NativeSettingsStore::new(&state);
+        assert!(store.read().unwrap().powershell7_executable_path.is_none());
+        assert!(!NativeSettings::writable("terminal.powerShell7ExecutablePath"));
+        assert!(!NativeSettings::shared_host_owned("terminal.powerShell7ExecutablePath"));
+        assert_eq!(store.compare_and_set_powershell7(None,Some(value),&workspace).unwrap().powershell7_executable_path.as_deref(),Some(value));
+        assert!(store.compare_and_set_powershell7(None,None,&workspace).is_err());
+        assert!(store.compare_and_set_powershell7(Some(value),Some("pwsh.exe"),&workspace).is_err());
+        assert_eq!(NativeSettingsStore::new(&state).read().unwrap().powershell7_executable_path.as_deref(),Some(value));
+        std::fs::remove_file(&exact).unwrap();
+        assert!(store.compare_and_set_powershell7(Some(value),None,&workspace).unwrap().powershell7_executable_path.is_none());
     }
 
     #[test]

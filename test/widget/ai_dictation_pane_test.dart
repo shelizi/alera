@@ -226,6 +226,12 @@ class _FakeAiDictationCredentialStore implements AiDictationCredentialStore {
 }
 
 class _FakeAiDictationModelStore implements AiDictationModelStore {
+  @override
+  Future<T> withModelAccess<T>(String id, Future<T> Function() action, {bool requireInstalled = true}) async {
+    if (requireInstalled && !await isInstalled(id)) throw StateError('Missing fixture model');
+    return action();
+  }
+
   final Completer<String> _download = Completer<String>();
   final Set<String> _installed = <String>{};
   String? _downloadingId;

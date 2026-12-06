@@ -10,6 +10,7 @@ mod agent_profile_store_helpers;
 mod agent_profile_store_tests;
 mod agent_quota_settings_models;
 mod ai_assist_validation;
+mod native_ai_assist_settings;
 mod alera_account_models;
 mod alera_account_store;
 #[cfg(test)]
@@ -83,6 +84,7 @@ pub use agent_profile_launch_receipt_store::*;
 pub use agent_profile_models::*;
 pub use agent_quota_settings_models::*;
 pub use ai_assist_validation::validate_ai_assist_settings;
+pub use native_ai_assist_settings::{apply_native_ai_assist_edit, NativeAiAssistEdit, NativeAiAssistSnapshot};
 pub use alera_account_models::*;
 #[allow(unused_imports)]
 pub use automation_catalog_store::*;

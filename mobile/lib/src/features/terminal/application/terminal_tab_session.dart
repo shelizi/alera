@@ -12,12 +12,19 @@ class TerminalTabSession({
   required List<int> snapshot,
   required final bool running,
   required this.output,
+  this.replaySource,
+  this.created = false,
   this.snapshotCols,
   final int? snapshotRows,
 }) {
   this : _snapshot = _TerminalSnapshotPayload(snapshot);
 
   final _TerminalSnapshotPayload _snapshot;
+
+  /// Opaque identity of the authenticated connection that supplied this
+  /// snapshot. A cache entry cannot be reused on another connection.
+  final Object? replaySource;
+  final bool created;
 
   /// The size the snapshot was written at, absent on a host that predates the
   /// field. The emulator replays there before taking the phone's own size.

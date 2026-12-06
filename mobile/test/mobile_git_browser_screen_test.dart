@@ -51,6 +51,91 @@ class _GitClient implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitHistoryPaging => pagingSupported;
+  @override
+  bool get supportsWorkspaceGitIntegrate => false;
+  final tagHistoryRequests = <MobileGitSelectedTag>[];
+  final tagCompareRequests = <MobileGitSelectedTag>[];
+  final tagPatchRequests = <MobileGitSelectedTag>[];
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitTagHistoryPage(
+    String workspaceId, {
+    required MobileGitSelectedTag tag,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    tagHistoryRequests.add(tag);
+    return MobileWorkspaceGitHistory(
+      branch: 'main',
+      branchScope: 'all',
+      selectedTag: tag,
+      paged: true,
+      truncated: false,
+      refs: [
+        MobileWorkspaceGitRef(
+          name: 'tag: ${tag.name}',
+          commitId: tag.commitOid,
+          remote: false,
+        ),
+      ],
+      commits: const [
+        MobileWorkspaceGitCommit(
+          id: _target,
+          summary: 'Tagged release',
+          message: 'Release',
+          author: 'Alice',
+          timestamp: 10,
+          parents: [_base],
+        ),
+        MobileWorkspaceGitCommit(
+          id: _base,
+          summary: 'Prior tagged history',
+          message: 'Base',
+          author: 'Bob',
+          timestamp: 1,
+          parents: [],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitTagCommits({
+    required String workspaceId,
+    required MobileGitSelectedTag tag,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    tagCompareRequests.add(tag);
+    return MobileWorkspaceGitComparison(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      items: _files,
+      truncated: false,
+      selectedTag: tag,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitTagRevisionPatch({
+    required String workspaceId,
+    required MobileGitSelectedTag tag,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    tagPatchRequests.add(tag);
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      relativePath: relativePath,
+      patch: '@@ -1 +1 @@\n-old\n+tagged change\n',
+      truncated: false,
+      fullContext: fullContext,
+      selectedTag: tag,
+    );
+  }
 
   MobileWorkspaceGitHistory pagedHistory(
     MobileGitBranchScope scope,
@@ -361,6 +446,44 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets(
+    'tag history keeps the exact selected tag through changed files and diff',
+    (tester) async {
+      final client = _GitClient()
+        ..branchHistorySupported = true
+        ..pagingSupported = true;
+      const tag = MobileGitSelectedTag(
+        name: 'v1',
+        objectOid: '3333333333333333333333333333333333333333',
+        commitOid: _target,
+      );
+      await _mount(
+        tester,
+        client,
+        const WorkspaceGitHistoryScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          workspaceName: 'v1',
+          initialScope: MobileGitBranchScope.all,
+          initialTag: tag,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(client.tagHistoryRequests.single.matches(tag), isTrue);
+      expect(find.text('Tagged release'), findsOneWidget);
+      expect(find.text('Tag: v1 · 1 refs · 2 commits'), findsOneWidget);
+      await tester.tap(find.text('Tagged release'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Changes'));
+      await tester.pumpAndSettle();
+      expect(client.tagCompareRequests.single.matches(tag), isTrue);
+      await tester.tap(find.text('src/a.dart'));
+      await tester.pumpAndSettle();
+      expect(client.tagPatchRequests.single.matches(tag), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'paged history appends rows lazily without replacing current scope',
     (tester) async {

@@ -6,8 +6,293 @@ mixin MobileRuntimeTerminalRequests
     implements
         MobileObservedTerminalTermination,
         MobileVerifiedAgentInterruptClient,
-        MobileScopedTerminalViewLeaseClient {
+        MobileVerifiedAgentSteerClient,
+        MobileScopedTerminalViewLeaseClient,
+        MobileTerminalCacheControl {
+  // Retain up to eight smaller candidates within the old 8 MiB byte budget.
+  // Attach recency determines eviction; unsolicited output does not promote
+  // an inactive tab. Live suffixes count against both byte limits.
+  final _terminalSnapshotCache = <String, _CachedTerminalSnapshot>{};
+  static const _maxTerminalSnapshotBytes = 4 * 1024 * 1024;
+  static const _maxTerminalSnapshots = 8;
+  static const _maxTerminalCacheBytes = 8 * 1024 * 1024;
+  int _terminalSnapshotEpoch = 0;
+  int _terminalSnapshotRetentionEpoch = 0;
+
+  @override
+  void discardTerminalSnapshotCache() {
+    _terminalSnapshotRetentionEpoch++;
+    _terminalSnapshotCache.clear();
+  }
+
+  void _clearTerminalSnapshotCache() {
+    _terminalSnapshotEpoch++;
+    discardTerminalSnapshotCache();
+  }
+
+  void _trimTerminalSnapshotCache() {
+    var bytes = 0;
+    for (final cached in _terminalSnapshotCache.values) {
+      bytes += cached.retainedBytes;
+    }
+    while (_terminalSnapshotCache.length > _maxTerminalSnapshots ||
+        bytes > _maxTerminalCacheBytes) {
+      bytes -= _terminalSnapshotCache
+          .remove(_terminalSnapshotCache.keys.first)!
+          .retainedBytes;
+    }
+  }
+
+  bool get isConnectionUsable;
   Set<String> get runtimeCapabilities;
+
+  /// Track bytes already delivered to this transport, without another output
+  /// listener. A gap, duplicate or stale event can only cause a rejected
+  /// SHA-256 proof, never incorrect reconstruction. Only ordered-attach
+  /// Hosts qualify; older prefix-only Hosts retain the snapshot-only path.
+  void _rememberTerminalOutput(MobileTerminalOutputEvent event) {
+    if (_terminalSnapshotCache.isEmpty ||
+        !isConnectionUsable ||
+        !runtimeCapabilities.contains(mobileTerminalSnapshotPrefixCapability) ||
+        !runtimeCapabilities.contains(mobileTerminalOrderedAttachCapability)) {
+      return;
+    }
+    // The hot output path needs no temporary list of matching entries.
+    if (!event.replacesScrollback) {
+      var grew = false;
+      for (final cached in _terminalSnapshotCache.values) {
+        if (cached.sessionId == event.sessionId &&
+            cached.appendCandidate(event.data, _maxTerminalSnapshotBytes)) {
+          grew = true;
+        }
+      }
+      if (grew) _trimTerminalSnapshotCache();
+      return;
+    }
+    final matching = [
+      for (final entry in _terminalSnapshotCache.entries)
+        if (entry.value.sessionId == event.sessionId) entry.key,
+    ];
+    for (final tabId in matching) {
+      // A replacing resync establishes a new candidate boundary. Missing
+      // dimensions or oversize data cannot be offered as a prefix.
+      final cols = event.snapshotCols;
+      final rows = event.snapshotRows;
+      if (cols == null ||
+          rows == null ||
+          event.data.isEmpty ||
+          event.data.length > _maxTerminalSnapshotBytes) {
+        _terminalSnapshotCache.remove(tabId);
+      } else {
+        _terminalSnapshotCache[tabId] = _CachedTerminalSnapshot(
+          sessionId: event.sessionId,
+          cols: cols,
+          rows: rows,
+          bytes: TerminalSnapshotBytes.copyOf(event.data),
+        );
+      }
+    }
+    _trimTerminalSnapshotCache();
+  }
+
+  Future<Map<String, Object?>> _requestMapAtReply(
+    String type,
+    Map<String, Object?> payload,
+    void Function(Map<String, Object?>) observer,
+  );
+
+  MobileTerminalAttachmentOutput _openTerminalOutputHandoff(String sessionId);
+
+  Future<(Map<String, Object?>, MobileTerminalAttachmentOutput?)>
+  _requestAttachmentAtReply(
+    String type,
+    String tabId,
+    Map<String, Object?> fields,
+  ) async {
+    // Snapshot-prefix support alone does not guarantee the ordering of
+    // relay output and control replies. Negotiate that contract separately.
+    if (!runtimeCapabilities.contains(mobileTerminalOrderedAttachCapability)) {
+      return (await requestMap(type, fields), null);
+    }
+    MobileTerminalAttachmentOutput? handoff;
+    try {
+      final payload = await _requestMapAtReply(type, fields, (reply) {
+        final tab = reply.mapValue('tab');
+        final attachment = reply.mapValue('attachment');
+        final sessionId = attachment['sessionId'];
+        if (tab['id'] != tabId ||
+            sessionId is! String ||
+            sessionId.isEmpty ||
+            attachment['delta'] == true) {
+          throw const FormatException('Invalid ordered terminal attachment.');
+        }
+        handoff = _openTerminalOutputHandoff(sessionId);
+      });
+      return (payload, handoff);
+    } on Object {
+      handoff?.discard();
+      rethrow;
+    }
+  }
+
+  Future<MobileTerminalSession> _attachWithSnapshotPrefix(
+    String tabId,
+    Map<String, Object?> fields,
+  ) async {
+    final supported = runtimeCapabilities.contains(
+      mobileTerminalSnapshotPrefixCapability,
+    );
+    // Capture the exact proof sent by this request; a concurrent attach or
+    // eviction must never substitute a different cache entry on readback.
+    // Remove during the in-flight attach. Freeze a single immutable proof;
+    // intervening old-stream frames cannot modify the bytes it describes.
+    final epoch = _terminalSnapshotEpoch;
+    final retentionEpoch = _terminalSnapshotRetentionEpoch;
+    final cached = supported
+        ? _terminalSnapshotCache.remove(tabId)?.freezeCandidate()
+        : null;
+    final proof = cached == null ? null : await cached.proof();
+    if (!isConnectionUsable || epoch != _terminalSnapshotEpoch) {
+      throw StateError('Terminal attachment scope changed during proof.');
+    }
+    final (payload, handoff) = await _requestAttachmentAtReply(
+      'terminal.attach',
+      tabId,
+      <String, Object?>{...fields, 'snapshotPrefix': ?proof},
+    );
+    final rawAttachment = payload.mapValue('attachment');
+    final reused = rawAttachment['snapshotReusedBytes'];
+    try {
+      if (epoch != _terminalSnapshotEpoch && isConnectionUsable) {
+        throw StateError('Terminal attachment authentication changed.');
+      }
+      final session = _sessionWithHandoff(payload, handoff);
+      if (reused != null) {
+        final attachment = session.attachment;
+        if (cached == null ||
+            reused is! int ||
+            reused != cached.bytes.length ||
+            session.tab.id != tabId ||
+            attachment.sessionId != cached.sessionId ||
+            attachment.snapshotCols != cached.cols ||
+            attachment.snapshotRows != cached.rows ||
+            attachment.created ||
+            rawAttachment['delta'] != false ||
+            rawAttachment['snapshotBase64'] is! String ||
+            reused + attachment.snapshot.length > _maxTerminalSnapshotBytes) {
+          throw const FormatException(
+            'Invalid terminal snapshot prefix response.',
+          );
+        }
+        final bytes = cached.bytes.append(attachment.snapshot);
+        return _rememberTerminalSnapshot(
+          tabId,
+          session,
+          bytes,
+          supported: supported,
+          retentionEpoch: retentionEpoch,
+          prior: attachment.snapshot.isEmpty ? cached : null,
+        );
+      }
+      return _rememberTerminalSnapshot(
+        tabId,
+        session,
+        session.attachment.snapshot,
+        supported: supported,
+        retentionEpoch: retentionEpoch,
+      );
+    } on Object {
+      // A malformed acknowledgement cannot be treated as a complete
+      // snapshot. A later explicit reattach starts from a full snapshot.
+      handoff?.discard();
+      if (epoch == _terminalSnapshotEpoch &&
+          retentionEpoch == _terminalSnapshotRetentionEpoch) {
+        _terminalSnapshotCache.remove(tabId);
+      }
+      rethrow;
+    }
+  }
+
+  MobileTerminalSession _rememberTerminalSnapshot(
+    String tabId,
+    MobileTerminalSession session,
+    List<int> snapshot, {
+    required bool supported,
+    required int retentionEpoch,
+    _CachedTerminalSnapshot? prior,
+  }) {
+    final attachment = session.attachment;
+    // Memory pressure is not an authentication change. Finish the active
+    // attach, but never resurrect discarded candidates from a late reply.
+    if (retentionEpoch != _terminalSnapshotRetentionEpoch) {
+      return identical(snapshot, attachment.snapshot)
+          ? session
+          : _sessionWithSnapshot(session, snapshot);
+    }
+    final cols = attachment.snapshotCols;
+    final rows = attachment.snapshotRows;
+    _terminalSnapshotCache.remove(tabId);
+    if (!supported ||
+        !isConnectionUsable ||
+        session.tab.id != tabId ||
+        snapshot.isEmpty ||
+        snapshot.length > _maxTerminalSnapshotBytes ||
+        cols == null ||
+        rows == null) {
+      // Reconstruction must remain correct even if the connection closed
+      // after the response arrived. Retention is optional, reconstruction isn't.
+      return identical(snapshot, attachment.snapshot)
+          ? session
+          : _sessionWithSnapshot(session, snapshot);
+    }
+    final entry =
+        prior ??
+        _CachedTerminalSnapshot(
+          sessionId: attachment.sessionId,
+          cols: cols,
+          rows: rows,
+          bytes: TerminalSnapshotBytes.copyOf(snapshot),
+        );
+    _terminalSnapshotCache[tabId] = entry;
+    _trimTerminalSnapshotCache();
+    return _sessionWithSnapshot(session, entry.bytes);
+  }
+
+  MobileTerminalSession _sessionWithHandoff(
+    Map<String, Object?> payload,
+    MobileTerminalAttachmentOutput? handoff,
+  ) {
+    try {
+      final parsed = MobileTerminalSession.fromJson(payload);
+      return MobileTerminalSession(
+        tab: parsed.tab,
+        attachment: parsed.attachment,
+        outputHandoff: handoff,
+      );
+    } on Object {
+      handoff?.discard();
+      rethrow;
+    }
+  }
+
+  MobileTerminalSession _sessionWithSnapshot(
+    MobileTerminalSession session,
+    List<int> snapshot,
+  ) {
+    final attachment = session.attachment;
+    return MobileTerminalSession(
+      tab: session.tab,
+      outputHandoff: session.outputHandoff,
+      attachment: MobileTerminalAttachment(
+        sessionId: attachment.sessionId,
+        created: attachment.created,
+        running: attachment.running,
+        snapshot: snapshot,
+        snapshotCols: attachment.snapshotCols,
+        snapshotRows: attachment.snapshotRows,
+      ),
+    );
+  }
 
   @override
   bool get supportsNamedTerminalViewLease =>
@@ -36,6 +321,38 @@ mixin MobileRuntimeTerminalRequests
       'expectedAgentType': presence.agentType,
       'expectedState': presence.state,
       'expectedStateStartedAt': presence.stateStartedAtRevision,
+    });
+  }
+
+  @override
+  bool get supportsVerifiedAgentSteer =>
+      runtimeCapabilities.contains(mobileAgentSteerCapability);
+
+  @override
+  Future<void> steerObservedAgent(
+    AgentPresenceSummary presence,
+    String prompt,
+  ) async {
+    if (!supportsVerifiedAgentSteer) {
+      throw UnsupportedError('Update the Host for direct Agent instructions.');
+    }
+    if (!presence.canSteer) {
+      throw StateError('Refresh and select an idle Agent conversation.');
+    }
+    if (!isValidMobileAgentInstruction(prompt)) {
+      throw ArgumentError(
+        'Enter text up to 4 KiB without terminal control characters.',
+      );
+    }
+    await request('mobile.agent.steerVerified', {
+      'sessionId': presence.terminalSessionId,
+      'expectedWorkspaceId': presence.workspaceId,
+      'expectedTabId': presence.tabId,
+      'expectedAgentType': presence.agentType,
+      'expectedState': presence.state,
+      'expectedStateStartedAt': presence.stateStartedAtRevision,
+      'expectedConversationId': presence.contextOwner!.conversationId,
+      'prompt': prompt,
     });
   }
 
@@ -112,12 +429,11 @@ mixin MobileRuntimeTerminalRequests
     // resize of the live PTY, and a placeholder there is a resize to a size
     // nobody is looking at. An older host still falls back to 80x24 for an
     // absent viewport, so it keeps behaving as it does today.
-    final payload = await requestMap('terminal.attach', <String, Object?>{
+    return _attachWithSnapshotPrefix(tabId, <String, Object?>{
       'tabId': tabId,
       'cols': ?cols,
       'rows': ?rows,
     });
-    return MobileTerminalSession.fromJson(payload);
   }
 
   @override
@@ -135,13 +451,12 @@ mixin MobileRuntimeTerminalRequests
     if (viewLeaseId.trim().isEmpty) {
       throw StateError('A mobile Terminal view lease cannot be empty.');
     }
-    final payload = await requestMap('terminal.attach', <String, Object?>{
+    return _attachWithSnapshotPrefix(tabId, <String, Object?>{
       'tabId': tabId,
       'viewLeaseId': viewLeaseId,
       'cols': ?cols,
       'rows': ?rows,
     });
-    return MobileTerminalSession.fromJson(payload);
   }
 
   Future<MobileTerminalSession> restartTerminal(
@@ -150,13 +465,18 @@ mixin MobileRuntimeTerminalRequests
     int cols = defaultTerminalCols,
     int rows = defaultTerminalRows,
   }) async {
-    final payload = await requestMap('terminal.restart', <String, Object?>{
-      'tabId': tabId,
-      'sessionId': ?sessionId,
-      'cols': cols,
-      'rows': rows,
-    });
-    return MobileTerminalSession.fromJson(payload);
+    _terminalSnapshotCache.remove(tabId);
+    final (payload, handoff) = await _requestAttachmentAtReply(
+      'terminal.restart',
+      tabId,
+      <String, Object?>{
+        'tabId': tabId,
+        'sessionId': ?sessionId,
+        'cols': cols,
+        'rows': rows,
+      },
+    );
+    return _sessionWithHandoff(payload, handoff);
   }
 
   @override
@@ -175,14 +495,19 @@ mixin MobileRuntimeTerminalRequests
     if (viewLeaseId.trim().isEmpty) {
       throw StateError('Restart requires the same named phone Terminal view.');
     }
-    final payload = await requestMap('terminal.restart', <String, Object?>{
-      'tabId': tabId,
-      'sessionId': ?sessionId,
-      'viewLeaseId': viewLeaseId,
-      'cols': cols,
-      'rows': rows,
-    });
-    return MobileTerminalSession.fromJson(payload);
+    _terminalSnapshotCache.remove(tabId);
+    final (payload, handoff) = await _requestAttachmentAtReply(
+      'terminal.restart',
+      tabId,
+      <String, Object?>{
+        'tabId': tabId,
+        'sessionId': ?sessionId,
+        'viewLeaseId': viewLeaseId,
+        'cols': cols,
+        'rows': rows,
+      },
+    );
+    return _sessionWithHandoff(payload, handoff);
   }
 
   Future<void> writeTerminal(
@@ -237,6 +562,9 @@ mixin MobileRuntimeTerminalRequests
   }
 
   Future<void> terminateSession(String sessionId) async {
+    _terminalSnapshotCache.removeWhere(
+      (_, entry) => entry.sessionId == sessionId,
+    );
     final clientMutationId = _pendingTerminateMutationIds.putIfAbsent(
       sessionId,
       _newClientMutationId,
@@ -261,6 +589,9 @@ mixin MobileRuntimeTerminalRequests
       );
     }
     final sessionId = tab.terminalSessionId;
+    _terminalSnapshotCache.removeWhere(
+      (_, entry) => entry.sessionId == sessionId,
+    );
     final mutationId = _pendingTerminateMutationIds.putIfAbsent(
       sessionId,
       _newClientMutationId,
@@ -276,4 +607,53 @@ mixin MobileRuntimeTerminalRequests
     });
     _pendingTerminateMutationIds.remove(sessionId);
   }
+}
+
+class _CachedTerminalSnapshot {
+  _CachedTerminalSnapshot({
+    required this.sessionId,
+    required this.cols,
+    required this.rows,
+    required this.bytes,
+  });
+
+  final String sessionId;
+  final int cols;
+  final int rows;
+  final TerminalSnapshotBytes bytes;
+  final BytesBuilder _suffix = BytesBuilder();
+  bool _sealed = false;
+
+  int get retainedBytes => bytes.length + _suffix.length;
+
+  bool appendCandidate(Uint8List data, int maxBytes) {
+    if (_sealed || data.isEmpty) return false;
+    if (data.length > maxBytes - bytes.length - _suffix.length) {
+      // Stop at a contiguous candidate prefix. Never retain an unbounded
+      // output queue or append later data after an omitted chunk.
+      _sealed = true;
+      return false;
+    }
+    _suffix.add(data);
+    return true;
+  }
+
+  _CachedTerminalSnapshot freezeCandidate() {
+    _sealed = false;
+    if (_suffix.isEmpty) return this;
+    return _CachedTerminalSnapshot(
+      sessionId: sessionId,
+      cols: cols,
+      rows: rows,
+      bytes: bytes.append(_suffix.takeBytes()),
+    );
+  }
+
+  Future<Map<String, Object?>> proof() async => {
+    'sessionId': sessionId,
+    'cols': cols,
+    'rows': rows,
+    'bytes': bytes.length,
+    'sha256': await bytes.digest(),
+  };
 }

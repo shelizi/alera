@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/application/workspace_tab_visit_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -21,19 +22,33 @@ class TabsController extends _$TabsController {
     String hostId,
     String workspaceId,
   ) async {
+    var active = true;
+    ref.onDispose(() => active = false);
+    final visits = ref.read(workspaceTabVisitCacheProvider);
+    final scope = (hostId, workspaceId);
     final client = await ref.watch(terminalClientProvider(hostId).future);
+    if (!active || !ref.mounted) return const [];
     final subscription = client.events.listen((event) {
+      if (!active || !ref.mounted) return;
       if (event.name == 'workspaceTabsChanged') {
+        final changedWorkspace = event.payload['workspaceId'];
+        if (changedWorkspace is String &&
+            changedWorkspace.isNotEmpty &&
+            changedWorkspace != workspaceId) {
+          return;
+        }
         ref.invalidateSelf();
       } else if (client.supportsTerminalTitles &&
           event.name == 'terminalTitleChanged') {
-        _applyRuntimeTitleEvent(event);
+        _applyRuntimeTitleEvent(event, client, visits);
       }
     });
     ref.onDispose(subscription.cancel);
     final tabs = await client.listTabs(workspaceId);
+    if (!active || !ref.mounted) return tabs;
     if (!client.supportsTerminalTitles) {
       _runtimeTitles.clear();
+      visits.recordTabs(scope, client, tabs);
       return tabs;
     }
     final tabIds = <String>{for (final tab in tabs) tab.id};
@@ -44,16 +59,22 @@ class TabsController extends _$TabsController {
         _runtimeTitles[tab.id] = runtimeTitle;
       }
     }
-    return <WorkspaceTabSummary>[
+    final resolved = <WorkspaceTabSummary>[
       for (final tab in tabs)
         if (_runtimeTitles[tab.id] case final String runtimeTitle)
           tab.copyWithRuntimeTitle(runtimeTitle)
         else
           tab,
     ];
+    visits.recordTabs(scope, client, resolved);
+    return resolved;
   }
 
-  void _applyRuntimeTitleEvent(MobileRuntimeEvent event) {
+  void _applyRuntimeTitleEvent(
+    MobileRuntimeEvent event,
+    MobileTerminalClient client,
+    WorkspaceTabVisitCache visits,
+  ) {
     final eventWorkspaceId = event.payload['workspaceId'];
     final tabId = event.payload['tabId'];
     final title = event.payload['title'];
@@ -67,10 +88,14 @@ class TabsController extends _$TabsController {
     if (tabs == null || !tabs.any((tab) => tab.id == tabId)) {
       return;
     }
-    state = AsyncData(<WorkspaceTabSummary>[
+    // Do not promote a previous list to a confirmed result during a refresh.
+    if (state.isLoading || state.hasError) return;
+    final updated = <WorkspaceTabSummary>[
       for (final tab in tabs)
         if (tab.id == tabId) tab.copyWithRuntimeTitle(title) else tab,
-    ]);
+    ];
+    visits.recordTabs((hostId, workspaceId), client, updated);
+    state = AsyncData(updated);
   }
 
   /// Creates a terminal tab titled after the next free "Terminal N" slot and
@@ -107,12 +132,51 @@ class TabsController extends _$TabsController {
             choice: choice,
             clientMutationId: mutationId,
           );
+      if (launch.tabId.isEmpty || launch.agentType != choice.agentType) {
+        throw StateError('Host did not confirm the selected Agent tab.');
+      }
       return launch.tabId;
     } finally {
       // A response can be lost after the Host committed the tab. Refresh the
       // list even on error; the UI retains the exact mutation ID for retry.
       if (ref.mounted) ref.invalidateSelf();
     }
+  }
+
+  /// This never sends an Agent launch request, even when the receipt is gone.
+  Future<String?> findExistingAgentTab(
+    MobileAgentTerminalChoice choice,
+    String mutationId,
+  ) async {
+    final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (!ref.mounted ||
+        client is! MobileAgentTerminalReceiptClient ||
+        !(client as MobileAgentTerminalReceiptClient)
+            .supportsAgentTerminalReceipts) {
+      return null;
+    }
+    final receipt = await (client as MobileAgentTerminalReceiptClient)
+        .findAgentTerminalReceipt(
+          workspaceId: workspaceId,
+          choice: choice,
+          clientMutationId: mutationId,
+        );
+    if (!ref.mounted || receipt == null) return null;
+    if (receipt.tabId.isEmpty || receipt.agentType != choice.agentType) {
+      throw StateError('Host did not confirm the selected Agent receipt.');
+    }
+    final terminals = await ref.read(terminalClientProvider(hostId).future);
+    if (!ref.mounted) return null;
+    final tabs = await terminals.listTabs(workspaceId);
+    if (!ref.mounted) return null;
+    final exists = tabs.any(
+      (tab) =>
+          tab.id == receipt.tabId &&
+          tab.workspaceId == workspaceId &&
+          tab.isTerminal,
+    );
+    if (!exists) return null;
+    return receipt.tabId;
   }
 
   Future<bool> closeTab(WorkspaceTabSummary tab) async {
@@ -162,7 +226,13 @@ class TabsController extends _$TabsController {
       // the process in one guarded serialized operation.
       await (workspaceClient as MobileObservedViewLeaseTabRemoval)
           .removeObservedTabWithViewLease(tab, observedAttachment.viewLeaseId);
-      if (ref.mounted) ref.invalidateSelf();
+      if (ref.mounted) {
+        ref.read(workspaceTabVisitCacheProvider).forgetTab((
+          hostId,
+          workspaceId,
+        ), tab.id);
+        ref.invalidateSelf();
+      }
       return true;
     }
     final client = await ref.read(terminalClientProvider(hostId).future);
@@ -206,6 +276,10 @@ class TabsController extends _$TabsController {
       await workspaceClient.removeTab(tab.id);
     }
     if (ref.mounted) {
+      ref.read(workspaceTabVisitCacheProvider).forgetTab((
+        hostId,
+        workspaceId,
+      ), tab.id);
       ref.invalidateSelf();
     }
     return true;
