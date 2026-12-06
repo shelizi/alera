@@ -1,11 +1,14 @@
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -302,6 +305,41 @@ class _WorkspaceGitRefsScreenState
     }
   }
 
+  MobileGitSelectedTag _selectedTag(MobileGitTag tag) => MobileGitSelectedTag(
+    name: tag.name,
+    objectOid: tag.objectOid,
+    commitOid: tag.commitOid!,
+  );
+
+  Future<void> _browseTag(MobileGitTag tag) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitHistoryScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          workspaceName: tag.name,
+          initialScope: MobileGitBranchScope.all,
+          initialTag: _selectedTag(tag),
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _exportTag(MobileGitTag tag) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitArchiveScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          targetOid: tag.commitOid!,
+          targetLabel: tag.name,
+          tag: _selectedTag(tag),
+        ),
+      ),
+    );
+  }
+
   String? _selectedRemote(MobileGitTagCatalog? catalog) {
     final remotes = catalog?.remotes ?? const <String>[];
     if (remotes.isEmpty) return null;
@@ -388,6 +426,8 @@ class _WorkspaceGitRefsScreenState
     final remote = _selectedRemote(catalog);
     final canTransfer =
         remote != null && client?.supportsWorkspaceGitHistoryMutate == true;
+    final canBrowseTag = client?.supportsWorkspaceGitTagHistory == true;
+    final canArchive = client?.supportsWorkspaceGitArchive == true;
     final target = widget.targetOid ?? state?.snapshot.headOid;
     final query = _search.text.trim().toLowerCase();
     final visible =
@@ -570,6 +610,10 @@ class _WorkspaceGitRefsScreenState
                             await _delete(tag);
                           } else if (value == 'push') {
                             await _transferTags(tag: tag);
+                          } else if (value == 'history') {
+                            await _browseTag(tag);
+                          } else if (value == 'archive') {
+                            await _exportTag(tag);
                           } else {
                             await Clipboard.setData(
                               ClipboardData(
@@ -581,6 +625,16 @@ class _WorkspaceGitRefsScreenState
                           }
                         },
                         itemBuilder: (_) => [
+                          if (tag.commitOid != null && canBrowseTag)
+                            const PopupMenuItem(
+                              value: 'history',
+                              child: Text('Browse tag history'),
+                            ),
+                          if (tag.commitOid != null && canArchive)
+                            const PopupMenuItem(
+                              value: 'archive',
+                              child: Text('Export tag archive'),
+                            ),
                           if (tag.commitOid != null)
                             const PopupMenuItem(
                               value: 'copyCommit',

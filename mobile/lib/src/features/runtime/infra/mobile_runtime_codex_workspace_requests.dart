@@ -1049,6 +1049,167 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceGitHistoryPaging =>
       runtimeCapabilities.contains(mobileWorkspaceGitHistoryPagingCapability);
 
+  bool get supportsWorkspaceGitTagHistory =>
+      supportsWorkspaceGitHistoryPaging &&
+      supportsWorkspaceGitBranchHistory &&
+      runtimeCapabilities.contains(mobileWorkspaceGitTagHistoryCapability);
+
+  bool get supportsWorkspaceGitArchive =>
+      runtimeCapabilities.contains(mobileWorkspaceGitArchiveCapability);
+
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitTagHistoryPage(
+    String workspaceId, {
+    required MobileGitSelectedTag tag,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitTagHistory) {
+      throw UnsupportedError('Update the paired Host for tag history.');
+    }
+    if (limit < 1 || limit > 100) throw ArgumentError.value(limit, 'limit');
+    final result = MobileWorkspaceGitHistory.fromJson(
+      await requestMap('mobile.workspaceGit.history', {
+        'workspaceId': workspaceId,
+        'limit': limit,
+        'branchScope': 'all',
+        'paged': true,
+        'selectedTag': tag.toJson(),
+        if (cursor != null) 'cursor': cursor.toJson(),
+      }),
+    );
+    final offset = cursor?.offset ?? 0;
+    final loaded = offset + result.commits.length;
+    if (!result.paged ||
+        result.branchScope != 'all' ||
+        result.selectedBranch != null ||
+        !tag.matches(result.selectedTag) ||
+        result.commits.length > limit ||
+        loaded > 1000 ||
+        result.commits.map((commit) => commit.id).toSet().length !=
+            result.commits.length ||
+        (offset == 0 &&
+            (result.commits.isEmpty ||
+                result.commits.first.id != tag.commitOid)) ||
+        (result.nextCursor != null &&
+            (result.truncated != true ||
+                result.nextCursor!.offset != loaded ||
+                loaded <= offset)) ||
+        (result.truncated == true &&
+            result.nextCursor == null &&
+            loaded < 1000)) {
+      throw StateError('Host did not confirm the selected tag history page.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitTagCommits({
+    required String workspaceId,
+    required MobileGitSelectedTag tag,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    if (!supportsWorkspaceGitTagHistory || !supportsWorkspaceGitCompare) {
+      throw UnsupportedError('Update the paired Host for tag comparisons.');
+    }
+    final result = MobileWorkspaceGitComparison.fromJson(
+      await requestMap('mobile.workspaceGit.compare', {
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'selectedTag': tag.toJson(),
+      }),
+    );
+    if (result.includeBranches || !tag.matches(result.selectedTag)) {
+      throw StateError('Host did not confirm tag comparison.');
+    }
+    return result;
+  }
+
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitTagRevisionPatch({
+    required String workspaceId,
+    required MobileGitSelectedTag tag,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitTagHistory ||
+        !supportsWorkspaceGitCompare ||
+        (fullContext && !supportsWorkspaceGitFullContext)) {
+      throw UnsupportedError('Update the paired Host for tag patches.');
+    }
+    final result = MobileWorkspaceGitRevisionPatch.fromJson(
+      await requestMap('mobile.workspaceGit.revisionPatch', {
+        'workspaceId': workspaceId,
+        'baseCommit': ?baseCommit,
+        'targetCommit': targetCommit,
+        'relativePath': relativePath,
+        'selectedTag': tag.toJson(),
+        if (fullContext) 'fullContext': true,
+      }),
+    );
+    if (result.includeBranches ||
+        !tag.matches(result.selectedTag) ||
+        result.fullContext != fullContext) {
+      throw StateError('Host did not confirm tag patch.');
+    }
+    return result;
+  }
+
+  Future<MobileGitArchiveReceipt> startWorkspaceGitArchive({
+    required String workspaceId,
+    required String targetOid,
+    required MobileGitArchiveFormat format,
+    MobileGitSelectedTag? tag,
+  }) async {
+    if (!supportsWorkspaceGitArchive) {
+      throw UnsupportedError('Update the paired Host for Git archives.');
+    }
+    final result = MobileGitArchiveReceipt.fromJson(
+      await requestMap('mobile.workspaceGit.archiveStart', {
+        'workspaceId': workspaceId,
+        'targetOid': targetOid,
+        'format': format.name,
+        if (tag != null) 'selectedTag': tag.toJson(),
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId ||
+        result.targetOid != targetOid ||
+        result.format != format) {
+      // Do not expose an archive whose target was not the reviewed commit.
+      try {
+        await releaseWorkspaceGitArchive(result);
+      } on Object {
+        /* Host expiry releases it. */
+      }
+      throw StateError('Host returned a different Git archive.');
+    }
+    return result;
+  }
+
+  Future<Uint8List> readWorkspaceGitArchive(
+    MobileGitArchiveReceipt receipt,
+    int offset,
+  ) async {
+    const length = maxMobileGitArchiveChunkBytes;
+    final response = await requestMap('mobile.workspaceGit.archiveRead', {
+      'workspaceId': receipt.workspaceId,
+      'archiveId': receipt.archiveId,
+      'offset': offset,
+      'length': length,
+    }, const Duration(seconds: 30));
+    return decodeMobileGitArchiveChunk(receipt, offset, length, response);
+  }
+
+  Future<void> releaseWorkspaceGitArchive(
+    MobileGitArchiveReceipt receipt,
+  ) async {
+    await requestMap('mobile.workspaceGit.archiveRelease', {
+      'workspaceId': receipt.workspaceId,
+      'archiveId': receipt.archiveId,
+    }, const Duration(seconds: 10));
+  }
+
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
     String workspaceId, {
     required MobileGitBranchScope scope,
@@ -1079,6 +1240,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
     final loaded = offset + result.commits.length;
     if (!result.paged ||
         result.branchScope != scope.wireName ||
+        result.selectedTag != null ||
         !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
         result.commits.length > limit ||
         loaded > 1000 ||

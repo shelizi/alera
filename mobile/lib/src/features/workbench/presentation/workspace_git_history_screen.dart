@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_refs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ enum _GitHistoryAction {
   reset,
   dropCommit,
   copySubject,
+  archive,
 }
 
 /// Read-only, bounded commit history from HEAD or registered repository branches.
@@ -46,6 +48,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
     this.embedded = false,
     this.initialScope = MobileGitBranchScope.head,
     this.initialBranch,
+    this.initialTag,
     this.scopeNotice,
   });
 
@@ -55,6 +58,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   final bool embedded;
   final MobileGitBranchScope initialScope;
   final MobileGitSelectedBranch? initialBranch;
+  final MobileGitSelectedTag? initialTag;
   final String? scopeNotice;
 
   @override
@@ -69,6 +73,7 @@ class _WorkspaceGitHistoryScreenState
   int _limit = 60;
   late MobileGitBranchScope _scope = widget.initialScope;
   late MobileGitSelectedBranch? _selectedBranch = widget.initialBranch;
+  late MobileGitSelectedTag? _selectedTag = widget.initialTag;
   MobileWorkspaceGitHistory? _extendedHistory;
   int _generation = 0;
   bool _loadingMore = false;
@@ -281,11 +286,18 @@ class _WorkspaceGitHistoryScreenState
     final scope = _scope;
     final limit = _limit;
     final selectedBranch = _selectedBranch;
+    final selectedTag = _selectedTag;
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = client.supportsWorkspaceGitHistoryPaging
+      final result = selectedTag != null
+          ? await client.loadWorkspaceGitTagHistoryPage(
+              widget.workspaceId,
+              tag: selectedTag,
+              limit: limit,
+            )
+          : client.supportsWorkspaceGitHistoryPaging
           ? await client.loadWorkspaceGitHistoryPage(
               widget.workspaceId,
               scope: scope,
@@ -303,7 +315,8 @@ class _WorkspaceGitHistoryScreenState
               limit: limit,
             );
       if (result.branchScope != scope.wireName ||
-          !sameMobileGitBranch(selectedBranch, result.selectedBranch)) {
+          !sameMobileGitBranch(selectedBranch, result.selectedBranch) ||
+          !sameMobileGitTag(selectedTag, result.selectedTag)) {
         throw StateError('Git history scope changed.');
       }
       return result;
@@ -331,11 +344,14 @@ class _WorkspaceGitHistoryScreenState
   }
 
   void _selectScope(MobileGitBranchScope scope) {
-    if (scope == _scope && _selectedBranch == null) return;
+    if (scope == _scope && _selectedBranch == null && _selectedTag == null) {
+      return;
+    }
     setState(() {
       _scope = scope;
       _resetGraph();
       _selectedBranch = null;
+      _selectedTag = null;
       _extendedHistory = null;
       _generation++;
       _loadingMore = false;
@@ -347,7 +363,9 @@ class _WorkspaceGitHistoryScreenState
     });
   }
 
-  String get _scopeLabel => _selectedBranch?.name ?? _scope.label;
+  String get _scopeLabel => _selectedTag != null
+      ? 'Tag: ${_selectedTag!.name}'
+      : _selectedBranch?.name ?? _scope.label;
 
   Future<void> _loadMore(MobileWorkspaceGitHistory history) async {
     final cursor = history.nextCursor;
@@ -355,6 +373,7 @@ class _WorkspaceGitHistoryScreenState
     final generation = _generation;
     final scope = _scope;
     final selectedBranch = _selectedBranch;
+    final selectedTag = _selectedTag;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
@@ -363,13 +382,20 @@ class _WorkspaceGitHistoryScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final page = await client.loadWorkspaceGitHistoryPage(
-        widget.workspaceId,
-        scope: scope,
-        selectedBranch: selectedBranch,
-        cursor: cursor,
-        limit: 100,
-      );
+      final page = selectedTag != null
+          ? await client.loadWorkspaceGitTagHistoryPage(
+              widget.workspaceId,
+              tag: selectedTag,
+              cursor: cursor,
+              limit: 100,
+            )
+          : await client.loadWorkspaceGitHistoryPage(
+              widget.workspaceId,
+              scope: scope,
+              selectedBranch: selectedBranch,
+              cursor: cursor,
+              limit: 100,
+            );
       final combined = appendMobileGitHistoryPage(history, page);
       if (!mounted || _generation != generation) return;
       setState(() => _extendedHistory = combined);
@@ -414,6 +440,7 @@ class _WorkspaceGitHistoryScreenState
         _scope = MobileGitBranchScope.all;
         _resetGraph();
         _selectedBranch = selected;
+        _selectedTag = null;
         _comparisonBase = null;
         _firstLane = 0;
         _limit = 60;
@@ -500,7 +527,9 @@ class _WorkspaceGitHistoryScreenState
           workspaceId: widget.workspaceId,
           baseCommit: base,
           targetCommit: target,
-          includeBranches: _scope != MobileGitBranchScope.head,
+          includeBranches:
+              _selectedTag == null && _scope != MobileGitBranchScope.head,
+          selectedTag: _selectedTag,
         ),
       ),
     );
@@ -570,6 +599,22 @@ class _WorkspaceGitHistoryScreenState
         unawaited(_replay(commit, MobileGitIntegrationAction.dropCommit));
       case _GitHistoryAction.copySubject:
         unawaited(Clipboard.setData(ClipboardData(text: commit.summary)));
+      case _GitHistoryAction.archive:
+        unawaited(
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => WorkspaceGitArchiveScreen(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                targetOid: commit.id,
+                targetLabel: commit.summary.isEmpty
+                    ? commit.id
+                    : commit.summary,
+                tag: _selectedTag,
+              ),
+            ),
+          ),
+        );
       case _GitHistoryAction.details:
         _showDetails(commit);
       case _GitHistoryAction.changes:
@@ -597,6 +642,8 @@ class _WorkspaceGitHistoryScreenState
         canIntegrate && client?.supportsWorkspaceGitCommitActions == true;
     final canHistoryMutate =
         canCommitActions && client?.supportsWorkspaceGitHistoryMutate == true;
+    final canArchive =
+        canCommitActions && client?.supportsWorkspaceGitArchive == true;
     final canCompare =
         client?.supportsWorkspaceGitCompare == true &&
         (_scope == MobileGitBranchScope.head || supportsBranches);
@@ -664,7 +711,9 @@ class _WorkspaceGitHistoryScreenState
                                   MobileGitBranchScope.favorites => 'Favorites',
                                 }),
                                 selected:
-                                    scope == _scope && _selectedBranch == null,
+                                    scope == _scope &&
+                                    _selectedBranch == null &&
+                                    _selectedTag == null,
                                 showCheckmark: false,
                                 onSelected: (_) => _selectScope(scope),
                               ),
@@ -1085,6 +1134,11 @@ class _WorkspaceGitHistoryScreenState
                                           child: Text('Copy commit subject'),
                                         ),
                                       ],
+                                      if (canArchive)
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.archive,
+                                          child: Text('Export archive'),
+                                        ),
                                       if (canCompare)
                                         const PopupMenuItem(
                                           value: _GitHistoryAction.changes,

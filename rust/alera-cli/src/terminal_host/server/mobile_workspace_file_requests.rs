@@ -34,6 +34,8 @@ mod mobile_workspace_git_stash;
 mod mobile_workspace_git_branches;
 #[path = "mobile_workspace_git_integrate.rs"]
 mod mobile_workspace_git_integrate;
+#[path = "mobile_workspace_git_archive.rs"]
+mod mobile_workspace_git_archive;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_discard.rs"]
@@ -132,6 +134,7 @@ impl ServerActor {
 
     pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
         mobile_workspace_content_cursor::disconnect(client_id);
+        mobile_workspace_git_archive::disconnect(client_id);
     }
 }
 
@@ -285,6 +288,11 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitSyncState | MobileWorkspaceFileOperation::WorkspaceGitSync => {
             mobile_workspace_git_sync::handle(&runtime_store, operation, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceGitArchiveStart |
+        MobileWorkspaceFileOperation::WorkspaceGitArchiveRead |
+        MobileWorkspaceFileOperation::WorkspaceGitArchiveRelease => {
+            mobile_workspace_git_archive::handle(client_id, &runtime_store, operation, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceGitHistory => {
             read_mobile_workspace_git_history(&runtime_store, payload).await
         }
@@ -309,6 +317,12 @@ fn cleanup_orphaned_workspace_file_result(
         MobileWorkspaceFileOperation::WorkspaceContentNext) {
         if let Some(id) = result.as_ref().ok().and_then(|value| value.get("sessionId")).and_then(Value::as_str) {
             let _ = mobile_workspace_content_cursor::cancel(client_id, id);
+        }
+        return;
+    }
+    if operation == MobileWorkspaceFileOperation::WorkspaceGitArchiveStart {
+        if let Some(id) = result.as_ref().ok().and_then(|value| value["archiveId"].as_str()) {
+            mobile_workspace_git_archive::release(client_id, id);
         }
         return;
     }
@@ -1249,11 +1263,50 @@ struct MobileGitSelectedBranch {
     remote: bool,
 }
 
+/// A visible tag is bound to both its tag object and peeled commit. Renaming,
+/// deleting or retargeting it invalidates subsequent history pages and diffs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MobileGitSelectedTag {
+    name: String,
+    object_oid: String,
+    commit_oid: String,
+}
+
+fn mobile_git_selected_tag(payload: &Value) -> HostResult<Option<MobileGitSelectedTag>> {
+    let tag: Option<MobileGitSelectedTag> = payload.get("selectedTag")
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose().map_err(|_| HostError::format("Invalid selected Git tag"))?;
+    if let Some(tag) = &tag {
+        if tag.name.is_empty() || tag.name.len() > 255 || tag.name.starts_with('-') ||
+            tag.name.trim() != tag.name ||
+            !git2::Reference::is_valid_name(&format!("refs/tags/{}",tag.name)) ||
+            [&tag.object_oid,&tag.commit_oid].iter().any(|id| id.len() != 40 ||
+                !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+            return Err(HostError::format("Invalid selected Git tag"));
+        }
+    }
+    Ok(tag)
+}
+
+fn resolve_mobile_git_tag(repo: &Repository, tag: &MobileGitSelectedTag) -> HostResult<Oid> {
+    let reference = repo.find_reference(&format!("refs/tags/{}", tag.name))
+        .map_err(|_| HostError::state("Selected tag changed; refresh tags"))?;
+    let object = Oid::from_str(&tag.object_oid).map_err(|_| HostError::format("Invalid tag object"))?;
+    let expected = Oid::from_str(&tag.commit_oid).map_err(|_| HostError::format("Invalid tag commit"))?;
+    if reference.target() != Some(object) ||
+        reference.peel_to_commit().map(|commit| commit.id()).ok() != Some(expected) {
+        return Err(HostError::state("Selected tag changed; refresh tags"));
+    }
+    Ok(expected)
+}
+
 #[derive(Default)]
 struct MobileGitHistoryPage {
     enabled: bool,
     cursor: Option<MobileGitHistoryCursor>,
     selected_branch: Option<MobileGitSelectedBranch>,
+    selected_tag: Option<MobileGitSelectedTag>,
 }
 
 impl MobileGitHistoryPage {
@@ -1298,10 +1351,15 @@ impl MobileGitHistoryPage {
         }) {
             return Err(HostError::format("Invalid selected Git branch."));
         }
+        let selected_tag = mobile_git_selected_tag(payload)?;
+        if selected_tag.is_some() && (!enabled || scope != MobileGitBranchScope::All || selected_branch.is_some()) {
+            return Err(HostError::format("Tag history requires a paged, exclusive tag selection"));
+        }
         Ok(Self {
             enabled,
             cursor,
             selected_branch,
+            selected_tag,
         })
     }
 }
@@ -1446,7 +1504,8 @@ fn workspace_git_history_page(
     let mut walk = repo
         .revwalk()
         .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
-    let refs = if scope == MobileGitBranchScope::Head {
+    let tag_tip = page.selected_tag.as_ref().map(|tag| resolve_mobile_git_tag(&repo, tag)).transpose()?;
+    let refs = if scope == MobileGitBranchScope::Head || tag_tip.is_some() {
         Vec::new()
     } else {
         mobile_git_branch_refs(&repo)?
@@ -1475,7 +1534,7 @@ fn workspace_git_history_page(
             "Selected Git branch no longer exists. Refresh branch selection.",
         ));
     }
-    let include_head = page.selected_branch.is_none()
+    let include_head = page.selected_branch.is_none() && tag_tip.is_none()
         && matches!(
             scope,
             MobileGitBranchScope::Head | MobileGitBranchScope::All
@@ -1498,7 +1557,10 @@ fn workspace_git_history_page(
                 .map_err(|error| HostError::state(format!("Git history failed: {error}")))?;
         }
     }
-    let refs_json = selected
+    if let Some(tip) = tag_tip {
+        walk.push(tip).map_err(|_| HostError::state("Tag history is unavailable"))?;
+    }
+    let mut refs_json = selected
         .iter()
         .map(|reference| {
             json!({
@@ -1508,6 +1570,10 @@ fn workspace_git_history_page(
             })
         })
         .collect::<Vec<_>>();
+    if let Some(tag) = &page.selected_tag {
+        refs_json.push(json!({"name":format!("tag: {}",tag.name),"commitId":tag.commit_oid,
+            "remote":false,"favorite":false}));
+    }
     let mut response = json!({"branch":branch, "branchScope":scope.as_str(), "refs":refs_json,
         "commits":[], "truncated":false});
     let mut fingerprint = Sha256::new();
@@ -1516,15 +1582,17 @@ fn workspace_git_history_page(
         let head = head_oid.map(|oid| oid.to_string());
         let identity = json!({"root":root.to_string_lossy(), "scope":scope.as_str(), "head":head,
             "selectedBranch": page.selected_branch.as_ref().map(|branch| json!({"name":branch.name,"remote":branch.remote})),
+            "selectedTag": page.selected_tag,
             "refs": selected.iter().map(|reference| json!([reference.remote, reference.name, reference.oid.to_string()])).collect::<Vec<_>>()});
         fingerprint.update(
             serde_json::to_vec(&identity).map_err(|error| HostError::state(error.to_string()))?,
         );
         response["paged"] = json!(true);
         response["selectedBranch"] = identity["selectedBranch"].clone();
+        if page.selected_tag.is_some() { response["selectedTag"] = identity["selectedTag"].clone(); }
         response["nextCursor"] = Value::Null;
     }
-    if selected.is_empty() && !include_head {
+    if selected.is_empty() && !include_head && tag_tip.is_none() {
         if page.cursor.is_some() {
             return Err(HostError::state(
                 "Git history changed. Refresh before loading more.",
@@ -1607,14 +1675,13 @@ async fn read_mobile_workspace_git_comparison(
     let target_commit = require_string_key(payload, "targetCommit")?;
     let base_commit = optional_string_key(payload, "baseCommit");
     let include_branches = mobile_git_include_branches(payload)?;
+    let selected_tag = mobile_git_selected_tag(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git commit comparison", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_compare_scoped(
-            root.canonical_path(),
-            base_commit.as_deref(),
-            &target_commit,
-            include_branches,
+        workspace_git_compare_with_tag(
+            root.canonical_path(), base_commit.as_deref(), &target_commit,
+            include_branches, selected_tag.as_ref(),
         )
     })
     .await
@@ -1630,16 +1697,13 @@ async fn read_mobile_workspace_git_revision_patch(
     let relative_path = require_string_key(payload, "relativePath")?;
     let full_context = mobile_git_full_context(payload)?;
     let include_branches = mobile_git_include_branches(payload)?;
+    let selected_tag = mobile_git_selected_tag(payload)?;
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git revision patch", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_revision_patch_scoped(
-            root.canonical_path(),
-            base_commit.as_deref(),
-            &target_commit,
-            &relative_path,
-            full_context,
-            include_branches,
+        workspace_git_revision_patch_with_tag(
+            root.canonical_path(), base_commit.as_deref(), &target_commit,
+            &relative_path, full_context, include_branches, selected_tag.as_ref(),
         )
     })
     .await
@@ -1723,13 +1787,23 @@ fn workspace_git_revision_patch_with_context(
     )
 }
 
+#[cfg(test)]
 fn workspace_git_revision_patch_scoped(
+    root: &Path, base_commit: Option<&str>, target_commit: &str, relative_path: &str,
+    full_context: bool, include_branches: bool,
+) -> HostResult<Value> {
+    workspace_git_revision_patch_with_tag(root, base_commit, target_commit, relative_path,
+        full_context, include_branches, None)
+}
+
+fn workspace_git_revision_patch_with_tag(
     root: &Path,
     base_commit: Option<&str>,
     target_commit: &str,
     relative_path: &str,
     full_context: bool,
     include_branches: bool,
+    selected_tag: Option<&MobileGitSelectedTag>,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
@@ -1741,7 +1815,8 @@ fn workspace_git_revision_patch_scoped(
         return Err(HostError::state("Git revision patch path is invalid."));
     }
     let repo = open_mobile_git_repository(root)?;
-    let branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    let mut branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    if let Some(tag) = selected_tag { branch_tips.push(resolve_mobile_git_tag(&repo, tag)?); }
     let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
@@ -1795,6 +1870,7 @@ fn workspace_git_revision_patch_scoped(
         "truncated": truncated,
         "fullContext": full_context,
         "includeBranches": include_branches,
+        "selectedTag": selected_tag,
     }))
 }
 
@@ -1823,14 +1899,19 @@ fn workspace_git_compare(
     workspace_git_compare_scoped(root, base_commit, target_commit, false)
 }
 
+#[cfg(test)]
 fn workspace_git_compare_scoped(
-    root: &Path,
-    base_commit: Option<&str>,
-    target_commit: &str,
-    include_branches: bool,
+    root: &Path, base_commit: Option<&str>, target_commit: &str, include_branches: bool,
+) -> HostResult<Value> {
+    workspace_git_compare_with_tag(root, base_commit, target_commit, include_branches, None)
+}
+fn workspace_git_compare_with_tag(
+    root: &Path, base_commit: Option<&str>, target_commit: &str,
+    include_branches: bool, selected_tag: Option<&MobileGitSelectedTag>,
 ) -> HostResult<Value> {
     let repo = open_mobile_git_repository(root)?;
-    let branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    let mut branch_tips = mobile_git_authorized_branch_tips(&repo, include_branches)?;
+    if let Some(tag) = selected_tag { branch_tips.push(resolve_mobile_git_tag(&repo, tag)?); }
     let target = checked_mobile_git_commit(&repo, target_commit, &branch_tips)?;
     let base = base_commit
         .map(|sha| checked_mobile_git_commit(&repo, sha, &branch_tips))
@@ -1882,6 +1963,7 @@ fn workspace_git_compare_scoped(
         "items": items,
         "truncated": truncated,
         "includeBranches": include_branches,
+        "selectedTag": selected_tag,
     }))
 }
 
@@ -2410,6 +2492,26 @@ mod tests {
             )
             .is_err()
         );
+        // Only an explicitly reviewed exact tag unlocks tag-only history and
+        // comparisons. The original branch-scoped requests remain unchanged.
+        let tag = json!({"name":"hidden","objectOid":hidden.to_string(),"commitOid":hidden.to_string()});
+        use super::{MobileGitHistoryPage, workspace_git_history_page};
+        let selected = MobileGitHistoryPage::from_payload(
+            &json!({"paged":true,"selectedTag":tag}), MobileGitBranchScope::All
+        ).unwrap();
+        let tag_history = workspace_git_history_page(&root, 1, MobileGitBranchScope::All, &[], &selected).unwrap();
+        assert_eq!(ids(&tag_history), vec![hidden.to_string()]);
+        assert_eq!(tag_history["selectedTag"], tag);
+        assert_eq!(tag_history["refs"][0]["name"], "tag: hidden");
+        let parsed_tag = selected.selected_tag.as_ref().unwrap();
+        let comparison = super::workspace_git_compare_with_tag(&root,None,&hidden.to_string(),false,Some(parsed_tag)).unwrap();
+        assert_eq!(comparison["selectedTag"],tag);
+        let patch = super::workspace_git_revision_patch_with_tag(&root,None,&hidden.to_string(),"notes.txt",false,false,Some(parsed_tag)).unwrap();
+        assert!(patch["patch"].as_str().unwrap().contains("+tag"));
+        assert!(MobileGitHistoryPage::from_payload(&json!({"paged":true,"selectedTag":tag,"selectedBranch":{"name":"main","remote":false}}),MobileGitBranchScope::All).is_err());
+        repo.reference("refs/tags/hidden",base,true,"moved").unwrap();
+        assert!(workspace_git_history_page(&root, 100, MobileGitBranchScope::All, &[], &selected).is_err());
+        assert!(super::workspace_git_compare_with_tag(&root,None,&hidden.to_string(),false,Some(parsed_tag)).is_err());
         assert!(
             MobileGitBranchScope::from_payload(&json!({"branchScope":"refs/heads/main"})).is_err()
         );

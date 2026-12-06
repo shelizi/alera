@@ -60,6 +60,10 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitCommitActions => true;
   @override
   bool get supportsWorkspaceGitHistoryMutate => true;
+  @override
+  bool get supportsWorkspaceGitTagHistory => false;
+  @override
+  bool get supportsWorkspaceGitArchive => false;
   List<String> remotes = [];
 
   final tags = <Map<String, Object?>>[

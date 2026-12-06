@@ -417,7 +417,7 @@ enum MobileGitDiffArea {
   unstaged('Unstaged'),
   staged('Staged');
 
-  const MobileGitDiffArea(this.label);
+  MobileGitDiffArea(this.label);
   final String label;
 }
 
@@ -516,6 +516,42 @@ class const MobileGitSelectedBranch({
   Map<String, Object?> toJson() => {'name': name, 'remote': remote};
 }
 
+class const MobileGitSelectedTag({
+  required final String name,
+  required final String objectOid,
+  required final String commitOid,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final tag = MobileGitSelectedTag(
+      name: json.requiredString('name'),
+      objectOid: json.requiredString('objectOid'),
+      commitOid: json.requiredString('commitOid'),
+    );
+    if (tag.name.isEmpty ||
+        tag.name.length > 255 ||
+        !RegExp(r'^[0-9a-f]{40}$').hasMatch(tag.objectOid) ||
+        !RegExp(r'^[0-9a-f]{40}$').hasMatch(tag.commitOid)) {
+      throw const FormatException('Invalid Git tag selection');
+    }
+    return tag;
+  }
+  bool matches(MobileGitSelectedTag? other) =>
+      other != null &&
+      name == other.name &&
+      objectOid == other.objectOid &&
+      commitOid == other.commitOid;
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'objectOid': objectOid,
+    'commitOid': commitOid,
+  };
+}
+
+bool sameMobileGitTag(
+  MobileGitSelectedTag? left,
+  MobileGitSelectedTag? right,
+) => left == null ? right == null : left.matches(right);
+
 class const MobileGitHistoryCursor({
   required final int offset,
   required final String fingerprint,
@@ -553,6 +589,7 @@ class const MobileWorkspaceGitHistory({
   final bool? truncated,
   final bool paged = false,
   final MobileGitSelectedBranch? selectedBranch,
+  final MobileGitSelectedTag? selectedTag,
   final MobileGitHistoryCursor? nextCursor,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitHistory(
@@ -567,6 +604,9 @@ class const MobileWorkspaceGitHistory({
     selectedBranch: json['selectedBranch'] == null
         ? null
         : MobileGitSelectedBranch.fromJson(asJsonMap(json['selectedBranch'])),
+    selectedTag: json['selectedTag'] == null
+        ? null
+        : MobileGitSelectedTag.fromJson(asJsonMap(json['selectedTag'])),
     nextCursor: json['nextCursor'] == null
         ? null
         : MobileGitHistoryCursor.fromJson(asJsonMap(json['nextCursor'])),
@@ -589,6 +629,7 @@ MobileWorkspaceGitHistory appendMobileGitHistoryPage(
       cursor.offset != previous.commits.length ||
       previous.branchScope != page.branchScope ||
       !sameMobileGitBranch(previous.selectedBranch, page.selectedBranch) ||
+      !sameMobileGitTag(previous.selectedTag, page.selectedTag) ||
       page.commits.isEmpty) {
     throw StateError('Git history page does not match the current view.');
   }
@@ -608,6 +649,7 @@ MobileWorkspaceGitHistory appendMobileGitHistoryPage(
     truncated: page.truncated,
     paged: true,
     selectedBranch: page.selectedBranch,
+    selectedTag: page.selectedTag,
     nextCursor: page.nextCursor,
   );
 }
@@ -632,11 +674,15 @@ class const MobileWorkspaceGitComparison({
   required final List<MobileWorkspaceGitChangedFile> items,
   required final bool truncated,
   final bool includeBranches = false,
+  final MobileGitSelectedTag? selectedTag,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitComparison(
     baseCommit: json.optionalString('baseCommit'),
     targetCommit: json.requiredString('targetCommit'),
     includeBranches: json['includeBranches'] == true,
+    selectedTag: json['selectedTag'] == null
+        ? null
+        : MobileGitSelectedTag.fromJson(asJsonMap(json['selectedTag'])),
     items: <MobileWorkspaceGitChangedFile>[
       for (final item in json['items'] as List<Object?>? ?? const <Object?>[])
         if (item is Map)
@@ -654,6 +700,7 @@ class const MobileWorkspaceGitRevisionPatch({
   required final bool truncated,
   final bool fullContext = false,
   final bool includeBranches = false,
+  final MobileGitSelectedTag? selectedTag,
 }) {
   factory fromJson(Map<String, Object?> json) =>
       MobileWorkspaceGitRevisionPatch(
@@ -664,6 +711,9 @@ class const MobileWorkspaceGitRevisionPatch({
         truncated: json['truncated'] == true,
         fullContext: json['fullContext'] == true,
         includeBranches: json['includeBranches'] == true,
+        selectedTag: json['selectedTag'] == null
+            ? null
+            : MobileGitSelectedTag.fromJson(asJsonMap(json['selectedTag'])),
       );
 }
 
