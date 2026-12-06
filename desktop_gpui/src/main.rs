@@ -45,6 +45,8 @@ mod native_settings_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
+#[cfg(windows)]
+mod native_document_preview_ui;
 mod native_text_references;
 mod native_tab_file_actions;
 mod native_ui_icons;
@@ -985,6 +987,8 @@ struct Workbench {
     /// A read-only Explorer preview can cover an editor viewport without
     /// dropping its existing dirty buffer, tab identity, or undo history.
     explorer_preview_active: bool,
+    #[cfg(windows)]
+    native_document_preview: native_document_preview_ui::SharedSurface,
     explorer_keyboard_focus: gpui::FocusHandle,
     /// Persistent GPUI virtual viewport shared by the filtered/tree/flat
     /// presentations; keyboard movement can reveal an unpainted logical row.
@@ -1643,6 +1647,8 @@ impl Workbench {
             }
             self.persist_session();
         } else if let Some(reason) = self.model.external_open_reason(path) {
+            #[cfg(windows)]
+            if self.try_open_native_document_preview(path, window, cx) { return; }
             self.offer_default_application(path.to_path_buf(), reason, window, cx);
         }
         cx.notify();
@@ -13257,20 +13263,21 @@ impl Render for Workbench {
         // Legacy read-only original tabs occupy the primary content surface.
         // A selected mixed tab remains intact underneath and is revealed
         // again when the original closes.
-        let graph_in_primary = !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
+        let native_doc_in_primary = cfg!(windows) && self.explorer_preview_active && self.model.active_native_document().is_some();
+        let graph_in_primary = !native_doc_in_primary && !git_original_is_active && mixed_primary_active == Some(WorkbenchTabIdentity::GitHistory);
         let graph_in_secondary = mixed_secondary_active == Some(WorkbenchTabIdentity::GitHistory);
         let compare_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active => Some(*instance),
+            Some(WorkbenchTabIdentity::GitFileCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance),
             _ => None,
         };
         let compare_in_secondary = match &mixed_secondary_active {
             Some(WorkbenchTabIdentity::GitFileCompare(instance)) => Some(*instance),
             _ => None,
         };
-        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active => Some(*instance), _ => None };
+        let branch_range_in_primary = match &mixed_primary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance), _ => None };
         let branch_range_in_secondary = match &mixed_secondary_active { Some(WorkbenchTabIdentity::GitBranchCompare(instance)) => Some(*instance), _ => None };
         let conflict_in_primary = match &mixed_primary_active {
-            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active => Some(*instance),
+            Some(WorkbenchTabIdentity::GitConflictCompare(instance)) if !git_original_is_active && !native_doc_in_primary => Some(*instance),
             _ => None,
         };
         let conflict_in_secondary = match &mixed_secondary_active {
@@ -13468,6 +13475,7 @@ impl Render for Workbench {
         let showing_explorer_preview = !git_original_is_active
             && (self.explorer_preview_active || self.mixed_tabs.entries().is_empty())
             && self.model.active_document().is_some();
+        let native_document_selected = cfg!(windows) && showing_explorer_preview && self.model.active_native_document().is_some();
         let center_is_editor = if compare_in_primary.is_some() || branch_range_in_primary.is_some() {
             false
         } else if git_original_is_active {
@@ -13844,6 +13852,10 @@ impl Render for Workbench {
             self.center_git_diff_is_current(),
         );
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
+        #[cfg(windows)]
+        self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized
+            && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none()
+            && conflict_in_primary.is_none() && !show_center_git_diff && !show_center_git_conflict, window, cx);
         let editor_toolbar_visible = show_editor_toolbar && !graph_in_primary
             && compare_in_primary.is_none() && branch_range_in_primary.is_none() && conflict_in_primary.is_none()
             && !show_center_git_diff && !show_center_git_conflict;
@@ -16703,8 +16715,17 @@ impl Render for Workbench {
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.open_editor(cx);
                                                     }))
-                                                    .when(has_native_editor, |button| button.hidden()),
+                                                    .when(has_native_editor || native_document_selected, |button| button.hidden()),
                                             )
+                                            .when(native_document_selected, |toolbar| toolbar.child(
+                                                native_components::compact_action("native-document-open-default",
+                                                    tr(self.settings_menu_locale, "Open with Default Application"), true)
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        if let Some(path) = this.model.active_native_document().map(PathBuf::from) {
+                                                            this.open_default_workspace_file(&path, cx);
+                                                        }
+                                                    }))
+                                            ))
                                             .when(editor.is_some() && !showing_explorer_preview, |toolbar| {
                                                 toolbar
                                                     .child(
@@ -16813,6 +16834,11 @@ impl Render for Workbench {
                                         .into_any_element()
                                 } else if show_center_git_diff {
                                     self.render_center_git_diff(cx)
+                                } else if native_document_selected {
+                                    #[cfg(windows)]
+                                    { self.render_native_document_preview(window, cx) }
+                                    #[cfg(not(windows))]
+                                    { div().into_any_element() }
                                 } else if let Some(editor) = editor.clone().filter(|_| !showing_explorer_preview) {
                                     div()
                                         .flex_1()
@@ -18467,9 +18493,15 @@ fn trace_native_startup(started: Instant, stage: &str) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(code) = alera_native_preview::dispatch_worker(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
     let startup_started = Instant::now();
-    let graph_smoke = cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
-        && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1");
+    let native_preview_smoke = cfg!(all(windows, feature = "workbench-graph-smoke", debug_assertions))
+        && std::env::var("ALERA_GPUI_NATIVE_PREVIEW_SMOKE").as_deref() == Ok("1");
+    let graph_smoke = native_preview_smoke || (cfg!(all(feature = "workbench-graph-smoke", debug_assertions))
+        && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref() == Ok("1"));
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     let graph_fixture = if graph_smoke {
         Some(Arc::new(native_git_graph_workbench_smoke::Fixture::new().expect("create isolated Git fixture")))
@@ -18877,6 +18909,8 @@ fn main() {
                             explorer_selection: None,
                             explorer_multi_selection: ExplorerMultiSelection::new(model.root()),
                             explorer_preview_active: false,
+                            #[cfg(windows)]
+                            native_document_preview: Default::default(),
                             explorer_keyboard_focus: cx.focus_handle(),
                             explorer_scroll: UniformListScrollHandle::new(),
                             explorer_clipboard: None,
@@ -19615,22 +19649,29 @@ fn main() {
                     .expect("resize isolated Graph smoke window");
                 cx.spawn(async move |cx| {
                     let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
+                    #[cfg(windows)]
+                    let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
+                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
                     loop {
                         cx.background_executor().timer(Duration::from_millis(80)).await;
                         match _handle.update(cx, |_, window, cx| {
                             native_components::clear_review_probes();
                             native_git_graph_workbench_smoke::clear_sidebar_badges();
                             window.draw(cx).clear(cx);
+                            #[cfg(windows)]
+                            if native_preview_smoke {
+                                return preview_scenario.tick(&fixture.root, &_view, window, cx);
+                            }
                             scenario.tick(&fixture, &_view, window, cx)
                         }) {
                             Ok(Ok(true)) => {
-                                println!("WORKBENCH_GRAPH_SMOKE PASS");
+                                println!("{label} PASS");
                                 smoke_result.store(0, std::sync::atomic::Ordering::Release);
                                 break;
                             }
                             Ok(Ok(false)) => {}
-                            Ok(Err(error)) => { eprintln!("WORKBENCH_GRAPH_SMOKE FAIL: {error}"); break; }
-                            Err(error) => { eprintln!("WORKBENCH_GRAPH_SMOKE window error: {error}"); break; }
+                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
+                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
                         }
                     }
                     let _ = cx.update(|cx| cx.quit());

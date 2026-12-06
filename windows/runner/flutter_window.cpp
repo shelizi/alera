@@ -90,6 +90,7 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_hwnd);
   flutter_view_hwnd_ = flutter_hwnd;
   flutter_view_ready_ = true;
+  document_preview_.Attach(GetHandle(), flutter_hwnd, shared_engine_, messenger);
 
   app_menu_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
@@ -197,6 +198,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  document_preview_.Destroy();
   tab_drag_preview_.Stop();
   flutter_view_ready_ = false;
   flutter_view_hwnd_ = nullptr;
@@ -219,6 +221,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (document_preview_.HandleMessage(message, wparam)) return 0;
   if (shared_engine_ && message == WM_CLOSE) {
     // The multi-view plugin would otherwise destroy the main engine's HWND
     // (and all Editor windows) before Alera's async quit/save gate runs.

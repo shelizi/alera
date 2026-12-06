@@ -139,6 +139,36 @@ add_custom_target(alera_cli_sidecar ALL
 endif()
 add_dependencies(${BINARY_NAME} alera_cli_sidecar)
 
+# Classic and GPUI share the Rust preview handler/worker. This tiny separate
+# crate keeps Office COM dependencies out of Flutter's mobile and CLI crates.
+set(ALERA_PREVIEW_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../native_preview")
+set(ALERA_PREVIEW_TARGET_DIR "${ALERA_CLI_CARGO_TARGET_DIR}/../native-preview")
+set(ALERA_PREVIEW_TARGET "x86_64-pc-windows-msvc")
+if(CMAKE_GENERATOR_PLATFORM MATCHES "^[Aa][Rr][Mm]64$")
+  set(ALERA_PREVIEW_TARGET "aarch64-pc-windows-msvc")
+endif()
+set(ALERA_PREVIEW_OUTPUT "${ALERA_PREVIEW_TARGET_DIR}/${ALERA_PREVIEW_TARGET}/${ALERA_CLI_PROFILE_DIR}")
+set(ALERA_PREVIEW_STAGED "${CMAKE_CURRENT_BINARY_DIR}/native-preview/$<CONFIG>")
+add_custom_target(alera_native_preview_sidecar ALL
+  COMMAND "${CARGO_EXECUTABLE}" build --locked
+    --manifest-path "${ALERA_PREVIEW_DIR}/Cargo.toml"
+    --target "${ALERA_PREVIEW_TARGET}"
+    --target-dir "${ALERA_PREVIEW_TARGET_DIR}"
+    --profile $<IF:$<CONFIG:Release>,release,dev>
+    --lib --bin alera-native-preview-worker
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${ALERA_PREVIEW_STAGED}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${ALERA_PREVIEW_OUTPUT}/alera_native_preview.dll"
+    "${ALERA_PREVIEW_OUTPUT}/alera-native-preview-worker.exe"
+    "${ALERA_PREVIEW_STAGED}"
+  BYPRODUCTS "${ALERA_PREVIEW_STAGED}/alera_native_preview.dll"
+    "${ALERA_PREVIEW_STAGED}/alera-native-preview-worker.exe"
+  WORKING_DIRECTORY "${ALERA_PREVIEW_DIR}"
+  COMMENT "Building shared native document preview for Classic"
+  VERBATIM
+)
+add_dependencies(${BINARY_NAME} alera_native_preview_sidecar)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
@@ -169,6 +199,11 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 
 install(PROGRAMS "${ALERA_CLI_STAGED}"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/alera"
+  COMPONENT Runtime)
+
+install(FILES "${ALERA_PREVIEW_STAGED}/alera_native_preview.dll"
+              "${ALERA_PREVIEW_STAGED}/alera-native-preview-worker.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/resources/alera-preview"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

@@ -972,13 +972,13 @@ fn session_snapshot(model: &WorkbenchModel) -> SavedSession {
         tabs: model
             .tabs()
             .iter()
-            .filter(|tab| !tab.transient)
+            .filter(|tab| !tab.transient && !tab.native_document)
             .filter_map(|tab| to_relative(&tab.path))
             .take(MAX_RESTORED_TABS)
             .collect(),
         active: model
             .active_document()
-            .filter(|tab| !tab.transient)
+            .filter(|tab| !tab.transient && !tab.native_document)
             .and_then(|tab| to_relative(&tab.path)),
     }
 }

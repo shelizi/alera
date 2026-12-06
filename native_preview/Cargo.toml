@@ -1,0 +1,26 @@
+[package]
+name = "alera-native-preview"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+# Shared, opt-in native backend; do not pull Windows COM into mobile/CLI builds.
+[workspace]
+resolver = "2"
+
+[target.'cfg(windows)'.dependencies]
+dunce = "=1.0.5"
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "=0.62.2"

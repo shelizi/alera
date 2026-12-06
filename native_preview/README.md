@@ -1,0 +1,101 @@
+# Native document preview
+
+Windows backend shared by desktop frontends. Uses the system file association
+resolver, read-only COM preview handlers, and explicit fallback outcomes.
+It never changes Windows handler registration or removes the Mark of the Web.
+
+## Process ownership
+
+- `PreviewWorker` launches a trusted helper or desktop self-dispatch on a
+  supervisor thread; `dispatch_worker` runs before normal app startup.
+- The frontend owns a hidden clipping `PreviewAnchor` on its UI thread.
+  The helper owns a separate STA window and the COM handler. The host must
+  show the anchor only after READY, hide it before changing view/overlay,
+  and retain it until the worker reaches a terminal status.
+- Startup has a 20 s default deadline; resize has a 3 s deadline; close
+  attempts graceful unload then reaps the helper. Rapid viewport changes
+  coalesce to one in-flight resize. A blocked or crashed helper never
+  causes termination of the shared Office application.
+- Missing handlers, marked/invalid files, activation failures and worker
+  failures are returned to the existing platform fallback. Non-Windows
+  does not activate this backend.
+
+## Verification
+
+```powershell
+cargo test --manifest-path native_preview/Cargo.toml
+python native_preview/qa/make_fixtures.py
+cargo run --manifest-path native_preview/Cargo.toml --example preview_smoke -- native_preview/target/native-preview-smoke
+cargo run --manifest-path native_preview/Cargo.toml --example worker_smoke -- native_preview/target/native-preview-smoke
+```
+
+The Windows smoke uses synthetic DOCX and XLSX files. It checks real COM
+handler discovery, DoPreview, child HWND creation in a separate process,
+coalesced resize, unload, cancellation, no residual child, missing handler,
+Mark of the Web rejection, process exit and simulated blocked activation
+and resize. The smoke uses hidden test windows; it does not verify visual
+pixels, focus, actual Workbench dialogs, or DPI changes.
+
+## Frontend status
+
+GPUI Explorer opens a native read-only legacy file tab after the association
+probe succeeds. The existing text editor remains authoritative. The main
+executable self-dispatches the helper; no separate GPUI helper package is
+required. The preview viewport is positioned by a GPUI canvas using physical
+pixels and clipped client bounds. The host hides the anchor on known dialog
+and sheet layers and workbench modal state; a 50 ms status monitor only asks
+for repaint when worker or overlay state changes. Native document tabs are
+not restored automatically across application restarts. The established
+platform-open confirmation remains the fallback for unsupported files.
+
+GPUI cargo check passed. Visible Workbench acceptance, all popup/menu
+occlusion and focus behavior, split-pane/different-DPI tests, Quick Open and
+other file-entry routes, and localization are still pending. Do not merge/release this experimental branch before visible QA.
+
+Classic uses the same Rust supervisor through a versioned C ABI DLL. CMake
+builds and installs the DLL and worker beside the application under
+`resources/alera-preview`. The runner maps Flutter view IDs to the actual
+view HWND and resolves the helper only from its own installation directory.
+The Dart widget is used only for the original unsupported-file error path;
+missing DLL/handler or any worker failure returns the original fallback.
+PDF/image/Markdown viewers retain their existing routes. The 100 ms Dart
+visibility lease pauses the anchor for inactive modal routes, clipped or
+covered viewports; the native timer closes expired leases after 2 seconds.
+Custom non-hit-testing overlays and visible multi-view/DPI/focus behavior
+still require actual Classic Workbench acceptance.
+
+Classic C ABI and Flutter smoke commands:
+
+```powershell
+cargo build --manifest-path native_preview/Cargo.toml --locked --lib --bin alera-native-preview-worker
+python native_preview/qa/classic_bridge_smoke.py
+flutter test test/widget/workspace_native_document_preview_test.dart
+```
+
+The DLL smoke exercises the real installed Word and Excel handlers,
+separate worker PID, resize, visibility, cleanup, missing handler, rejected
+marked/missing file and lease expiration. Flutter tests cover the channel
+routing, modal hiding and disposal, but do not prove native pixels are visible
+inside the complete running Classic application.
+
+## Isolated GPUI Workbench acceptance
+
+Generate the existing synthetic Office fixtures, then build the debug-only
+Workbench smoke feature and run it without loading the real workspace,
+session storage, tray or CLI:
+
+```powershell
+python native_preview/qa/make_fixtures.py
+cargo build --manifest-path desktop_gpui/Cargo.toml --features workbench-graph-smoke --bin alera-gpui-desktop
+$env:ALERA_GPUI_NATIVE_PREVIEW_SMOKE = '1'
+$env:ALERA_GPUI_NATIVE_PREVIEW_FIXTURES = (Resolve-Path native_preview/target/native-preview-smoke).Path
+# Run the built alera-gpui-desktop.exe from the configured Cargo target directory.
+```
+
+This scenario checks real child HWND creation and a separate worker PID,
+modal visibility and resume, replacing DOCX with XLSX, returning to the
+existing text editor, reopening and closing native document tabs, and the
+original platform-open dialog for an unregistered handler or marked file.
+It is not a pixel-by-pixel screenshot test. The smoke switch is inactive in
+release builds. GPUI and Classic both hide a preview during a resize until
+the worker has acknowledged the new size.

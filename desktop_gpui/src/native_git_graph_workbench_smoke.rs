@@ -652,6 +652,10 @@ fn advance_editor_workbench(
             std::fs::write(&file, &raw).map_err(|e| e.to_string())?;
             std::fs::write(&other, "second\n").map_err(|e| e.to_string())?;
             std::fs::write(view.model.root().join("external.docx"), "unsupported fixture").map_err(|e| e.to_string())?;
+            // Preserve the old system-open fallback test even on machines
+            // that have an Office preview handler registered.
+            #[cfg(windows)]
+            std::fs::write(view.model.root().join("external.docx:Zone.Identifier"), "[ZoneTransfer]\nZoneId=3\n").map_err(|e| e.to_string())?;
             entity.update(cx, |view, cx| view.click_explorer_file(&file, false, window, cx));
         }
         1 => {

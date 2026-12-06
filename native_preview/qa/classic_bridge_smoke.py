@@ -1,0 +1,126 @@
+"""Exercise the real Classic C ABI DLL and packaged helper on hidden test HWNDs."""
+import ctypes as c
+from ctypes import wintypes as w
+from pathlib import Path
+import time
+
+target = Path(__file__).resolve().parents[1] / "target"
+root = (target / "native-preview-smoke").resolve()
+binary = target / "debug"
+dll = c.CDLL(str(binary / "alera_native_preview.dll"))
+exe = binary / "alera-native-preview-worker.exe"
+u = c.WinDLL("user32", use_last_error=True)
+
+def bind(lib, name, result, *args):
+    fn = getattr(lib, name)
+    fn.restype = result
+    fn.argtypes = args
+    return fn
+
+HWND, DWORD, BOOL = w.HWND, w.DWORD, w.BOOL
+create = bind(u, "CreateWindowExW", HWND, DWORD, w.LPCWSTR, w.LPCWSTR,
+              DWORD, c.c_int, c.c_int, c.c_int, c.c_int, HWND,
+              w.HMENU, w.HINSTANCE, w.LPVOID)
+destroy = bind(u, "DestroyWindow", BOOL, HWND)
+child = bind(u, "GetWindow", HWND, HWND, c.c_uint)
+style = bind(u, "GetWindowLongW", c.c_long, HWND, c.c_int)
+peek = bind(u, "PeekMessageW", BOOL, c.POINTER(w.MSG), HWND, c.c_uint, c.c_uint, c.c_uint)
+translate = bind(u, "TranslateMessage", BOOL, c.POINTER(w.MSG))
+dispatch = bind(u, "DispatchMessageW", c.c_ssize_t, c.POINTER(w.MSG))
+pid = bind(u, "GetWindowThreadProcessId", DWORD, HWND, c.POINTER(DWORD))
+client = bind(u, "GetClientRect", BOOL, HWND, c.POINTER(w.RECT))
+version = bind(dll, "alera_preview_abi_version", c.c_uint32)
+open_preview = bind(dll, "alera_preview_open", c.c_uint64, c.c_size_t,
+                    w.LPCWSTR, c.c_size_t, w.LPCWSTR, c.c_size_t,
+                    w.LPCWSTR, c.c_size_t, *([c.c_int32] * 4))
+update = bind(dll, "alera_preview_update", c.c_int32, c.c_uint64, *([c.c_int32] * 5))
+close = bind(dll, "alera_preview_close", None, c.c_uint64)
+sweep = bind(dll, "alera_preview_sweep", None)
+close_all = bind(dll, "alera_preview_close_all", None)
+assert version() == 1
+
+dpi = bind(u, "SetProcessDpiAwarenessContext", BOOL, c.c_void_p)
+dpi(c.c_void_p(-4 & ((1 << (c.sizeof(c.c_void_p)*8))-1)))
+parent = create(0, "STATIC", "Classic preview bridge fixture",
+                0x80000000 | 0x02000000, 0, 0, 640, 480,
+                None, None, None, None)
+assert parent
+bounds = (20, 20, 500, 340)
+resized = (20, 20, 340, 260)
+GW_CHILD, GWL_STYLE, WS_VISIBLE = 5, -16, 0x10000000
+
+def pump():
+    msg = w.MSG()
+    while peek(c.byref(msg), None, 0, 0, 1):
+        translate(c.byref(msg))
+        dispatch(c.byref(msg))
+    sweep()
+
+def wait(predicate, timeout=25):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        pump()
+        if predicate():
+            return
+        time.sleep(0.015)
+    raise AssertionError("deadline exceeded")
+
+def units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+def start(name):
+    args = [str(exe), str(root), name]
+    return open_preview(parent, args[0], units(args[0]), args[1],
+                        units(args[1]), args[2], units(args[2]), *bounds)
+
+def finish(token):
+    close(token)
+    wait(lambda: not child(parent, GW_CHILD), 5)
+
+try:
+    for name in ["sample.docx", "sample.xlsx"]:
+        token = start(name)
+        assert token
+        def ready():
+            state = update(token, *bounds, 1)
+            assert state >= 0, name
+            return state == 1
+        wait(ready)
+        anchor = child(parent, GW_CHILD)
+        host = child(anchor, GW_CHILD)
+        assert anchor and host and child(host, GW_CHILD)
+        owner, preview = DWORD(), DWORD()
+        pid(parent, c.byref(owner))
+        pid(host, c.byref(preview))
+        assert owner.value != preview.value
+        assert style(anchor, GWL_STYLE) & WS_VISIBLE
+        assert update(token, *bounds, 0) == 2
+        assert not style(anchor, GWL_STYLE) & WS_VISIBLE
+        assert update(token, *bounds, 1) == 1
+        wait(lambda: update(token, *resized, 1) == 1, 6)
+        rect = w.RECT()
+        assert client(host, c.byref(rect))
+        assert (rect.right, rect.bottom) == (320, 240)
+        finish(token)
+        print(f"{name}: DLL ABI, separate PID, hide/resume, resize, cleanup PASS", flush=True)
+    for name in ["sample.alera-no-preview-20261206", "internet.docx", "missing.docx"]:
+        token = start(name)
+        assert token
+        wait(lambda: update(token, *bounds, 1) == -1)
+        finish(token)
+        print(f"{name}: original fallback PASS", flush=True)
+    token = start("sample.docx")
+    assert token
+    wait(lambda: update(token, *bounds, 1) == 1)
+    # Stop sending heartbeats: the native lease must retire the preview
+    # without Flutter/Dart requesting close.
+    wait(lambda: not child(parent, GW_CHILD), 6)
+    assert update(token, *bounds, 1) == -1
+    print("expired Dart lease: hidden and reclaimed PASS", flush=True)
+    print("PASS: actual Classic DLL and packaged worker smoke", flush=True)
+finally:
+    close_all()
+    try:
+        wait(lambda: not child(parent, GW_CHILD), 5)
+    finally:
+        destroy(parent)

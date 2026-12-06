@@ -181,6 +181,7 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "alera-core",
+ "alera-native-preview",
  "base64",
  "chrono",
  "dunce",
@@ -204,6 +205,15 @@ dependencies = [
  "two-face",
  "unicode-segmentation",
  "uuid",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "alera-native-preview"
+version = "0.1.0"
+dependencies = [
+ "dunce",
  "windows 0.62.2",
  "windows-core 0.62.2",
 ]

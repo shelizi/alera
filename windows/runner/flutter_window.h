@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "win32_desktop_presence.h"
+#include "win32_document_preview.h"
 #include "win32_tab_drag_preview.h"
 #include "win32_window.h"
 
@@ -48,6 +49,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       desktop_presence_channel_;
   Win32DesktopPresence desktop_presence_;
+  Win32DocumentPreview document_preview_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       file_drag_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>

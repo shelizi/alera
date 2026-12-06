@@ -40,6 +40,7 @@ import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_file_compare.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_save_perf.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_native_document_preview.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
@@ -379,9 +380,16 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       content = const Center(child: CircularProgressIndicator());
     } else if (_loadError case final loadError?) {
       content = workspaceEditorIsUnsupportedFileError(loadError)
-          ? WorkspaceEditorUnsupportedFileView(
+          ? WorkspaceNativeDocumentPreview(
+              key: ValueKey((_editorWorkspacePath, filePath)),
+              root: _editorWorkspacePath,
+              relativePath: filePath,
               onOpenWithDefaultApplication: () =>
                   unawaited(_openWithDefaultApplication(filePath)),
+              fallback: WorkspaceEditorUnsupportedFileView(
+                onOpenWithDefaultApplication: () =>
+                    unawaited(_openWithDefaultApplication(filePath)),
+              ),
             )
           : _EditorMessage(message: _messageFor(loadError));
     } else {
@@ -589,17 +597,17 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
           .read(workspaceFolderOpenerProvider)
           .openWithDefaultApplication(
             terminalAbsolutePath(
-              rootPath: widget.workspace.path,
+              rootPath: _editorWorkspacePath,
               relativePath: filePath,
             ),
           );
-      if (!mounted || widget.tab.filePath != filePath || result.ok) return;
+      if (!mounted || _editorRelativePath != filePath || result.ok) return;
       _showToast(
         result.message ?? 'Could not open item with the default application.',
         tone: .error,
       );
     } catch (_) {
-      if (!mounted || widget.tab.filePath != filePath) return;
+      if (!mounted || _editorRelativePath != filePath) return;
       _showToast(
         'Could not open item with the default application.',
         tone: .error,

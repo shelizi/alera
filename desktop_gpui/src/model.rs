@@ -20,6 +20,8 @@ pub struct PreviewTab {
     pub path: PathBuf,
     pub title: String,
     pub content: String,
+    /// Native document previews never become editable text buffers.
+    pub native_document: bool,
     /// A single Explorer click opens a replaceable read-only preview.
     pub transient: bool,
 }
@@ -244,6 +246,7 @@ impl WorkbenchModel {
             path,
             title: title.clone(),
             content,
+            native_document: false,
             transient: true,
         };
         if let Some(index) = self.tabs.iter().position(|tab| tab.transient) {
@@ -289,7 +292,7 @@ impl WorkbenchModel {
                 .unwrap_or_else(|| "Untitled".into());
             let target = path.clone();
             self.open_file(path, title);
-            self.tabs.iter().any(|tab| tab.path == target)
+            self.tabs.iter().any(|tab| tab.path == target && !tab.native_document)
         } else {
             self.status = "Only regular files and folders can be opened".into();
             false
@@ -298,6 +301,7 @@ impl WorkbenchModel {
 
     fn open_file(&mut self, path: PathBuf, title: String) {
         if let Some(index) = self.tabs.iter().position(|tab| tab.path == path) {
+            if self.tabs[index].native_document { return; }
             self.tabs[index].transient = false;
             self.activate_tab(index);
             return;
@@ -312,6 +316,7 @@ impl WorkbenchModel {
                     path,
                     title: title.clone(),
                     content,
+                    native_document: false,
                     transient: false,
                 });
                 self.active_tab = Some(self.tabs.len() - 1);
@@ -319,6 +324,35 @@ impl WorkbenchModel {
             }
             Err(error) => self.status = format!("Cannot preview {title}: {error}"),
         }
+    }
+
+    /// The platform must confirm preview support before adding this tab.
+    /// Never expose an editable text buffer for an unsupported binary.
+    pub fn open_native_document(&mut self, candidate: &Path) -> bool {
+        let Ok(path) = dunce::canonicalize(candidate) else { return false; };
+        if self.external_open_reason(&path).is_none() { return false; }
+        if let Some(index) = self.tabs.iter().position(|tab| tab.path == path) {
+            if !self.tabs[index].native_document { return false; }
+            self.activate_tab(index);
+            return true;
+        }
+        if self.tabs.len() >= MAX_TABS { return false; }
+        let title = path.file_name().map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Untitled".into());
+        self.tabs.push(PreviewTab {
+            path,
+            title: title.clone(),
+            content: String::new(),
+            native_document: true,
+            transient: false,
+        });
+        self.active_tab = Some(self.tabs.len() - 1);
+        self.status = format!("Previewing {title} (read-only)");
+        true
+    }
+
+    pub fn active_native_document(&self) -> Option<&Path> {
+        self.active_document().filter(|tab| tab.native_document).map(|tab| tab.path.as_path())
     }
 
     pub fn activate_tab(&mut self, index: usize) {
@@ -392,6 +426,10 @@ impl WorkbenchModel {
             self.status = "No preview to reload".into();
             return;
         };
+        if self.tabs[index].native_document {
+            self.status = "Native document preview is reloaded by its viewer".into();
+            return;
+        }
         let path = self.tabs[index].path.clone();
         // Revalidate containment after file moves or replacements.
         match dunce::canonicalize(&path) {
@@ -499,6 +537,29 @@ mod tests {
         assert!(model.external_open_reason(&text).is_none());
         assert!(model.external_open_reason(&model.root().join("absent.docx")).is_none());
         assert!(model.tabs().is_empty());
+    }
+
+    #[test]
+    fn native_document_tab_stays_read_only_and_deduplicates() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut model = WorkbenchModel::new(temp.path()).unwrap();
+        let office = model.root().join("report.docx");
+        let text = model.root().join("source.rs");
+        let missing = model.root().join("missing.xlsx");
+        fs::write(&office, "synthetic unsupported document").unwrap();
+        fs::write(&text, "fn main() {}").unwrap();
+        assert!(model.open_path(&text));
+        assert!(!model.open_native_document(&text));
+        assert!(!model.open_native_document(&missing));
+        assert!(model.open_native_document(&office));
+        assert_eq!(model.active_native_document(), Some(office.as_path()));
+        assert_eq!(model.tabs().len(), 2);
+        assert!(!model.open_path(&office), "must never reach the text editor");
+        assert!(model.open_native_document(&office));
+        assert_eq!(model.tabs().len(), 2, "same-path preview is reused");
+        model.close_tab(1);
+        assert_eq!(model.selected_path(), Some(text.as_path()));
+        assert!(model.active_native_document().is_none());
     }
 
     #[test]
