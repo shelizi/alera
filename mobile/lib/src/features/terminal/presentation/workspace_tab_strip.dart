@@ -191,6 +191,8 @@ class const _TabChip({
             ? const Icon(Icons.account_tree_outlined, size: AleraTokens.iconSm)
             : tab.kind == 'gitDiff'
             ? const Icon(Icons.difference_outlined, size: AleraTokens.iconSm)
+            : tab.kind == 'markdownViewer'
+            ? const Icon(Icons.article_outlined, size: AleraTokens.iconSm)
             : null,
         label: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _tabTitleMaxWidth(tab.kind)),

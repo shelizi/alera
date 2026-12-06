@@ -33,6 +33,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_r
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_markdown_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:flutter/material.dart';
@@ -713,9 +714,36 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         files.supportsWorkspaceGitStatus ||
             files.supportsWorkspaceGitCompare ||
             files.supportsCodexWorkspaceFiles,
-      'editor' => files.supportsCodexWorkspaceFiles,
+      'editor' || 'markdownViewer' => files.supportsCodexWorkspaceFiles,
       _ => false,
     };
+  }
+
+  Widget _desktopMarkdownTab(WorkspaceTabSummary tab) {
+    final path = _desktopEditorPath(tab);
+    final fragment = tab.payload['markdownFragment'];
+    if (path == null ||
+        !isMarkdownWorkspaceFile(path) ||
+        (fragment != null && (fragment is! String || fragment.length > 4096))) {
+      return const Center(
+        child: Padding(
+          padding: AleraTokens.contentPadding,
+          child: Text(
+            'Invalid or unsupported Markdown tab.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    return WorkspaceFileViewerScreen(
+      key: ValueKey((_scope, tab.id, path, fragment)),
+      hostId: widget.hostId,
+      workspaceId: tab.workspaceId,
+      relativePath: path,
+      embedded: true,
+      markdownTab: true,
+      markdownFragment: fragment as String?,
+    );
   }
 
   WorkspaceTabSummary? _selectedTab(List<WorkspaceTabSummary> tabs) {
@@ -1001,6 +1029,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     workspaceId: tab.workspaceId,
                     tab: tab,
                   ),
+                final WorkspaceTabSummary tab
+                    when tab.kind == 'markdownViewer' =>
+                  _desktopMarkdownTab(tab),
                 final WorkspaceTabSummary tab when tab.kind == 'editor' =>
                   _DesktopEditorTab(
                     key: ValueKey((scope, tab.id, _desktopEditorPath(tab))),

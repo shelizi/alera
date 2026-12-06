@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -5,6 +7,7 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_markdown_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_markdown_document.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
@@ -27,6 +30,8 @@ class const WorkspaceFileViewerScreen({
   final MobileWorkspaceContentHit? contentHit,
   final bool embedded = false,
   final MobileWorkspaceTextPreview? initialPreview,
+  final bool markdownTab = false,
+  final String? markdownFragment,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileViewerScreen> createState() =>
@@ -48,8 +53,17 @@ class _WorkspaceFileViewerScreenState
   void initState() {
     super.initState();
     _preview = widget.initialPreview == null
-        ? _readPreview()
+        ? _startPreviewRead()
         : Future.value(widget.initialPreview!);
+  }
+
+  Future<MobileWorkspaceTextPreview> _startPreviewRead() {
+    final future = _readPreview();
+    // A fast Host error can arrive between setState and the next frame.
+    // Keep the original failed future for FutureBuilder, but observe its
+    // error immediately so it cannot escape as an uncaught async exception.
+    unawaited(future.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+    return future;
   }
 
   Future<MobileWorkspaceTextPreview> _readPreview() async {
@@ -311,7 +325,7 @@ class _WorkspaceFileViewerScreenState
     if (_mutating) return;
     setState(() {
       _imagePreview = null;
-      _preview = _readPreview();
+      _preview = _startPreviewRead();
     });
   }
 
@@ -336,7 +350,7 @@ class _WorkspaceFileViewerScreenState
       setState(() {
         _showContentLocation = false;
         _imagePreview = null;
-        _preview = _readPreview();
+        _preview = _startPreviewRead();
       });
     }
   }
@@ -542,6 +556,17 @@ class _WorkspaceFileViewerScreenState
                 if (preview == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                if (widget.markdownTab && !preview.isText) {
+                  return const Center(
+                    child: Padding(
+                      padding: AleraTokens.contentPadding,
+                      child: Text(
+                        'The saved Markdown file is not text.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
                 if (_showContentLocation && widget.contentHit != null) {
                   return MobileWorkspaceContentLocationView(
                     preview: preview,
@@ -660,38 +685,52 @@ class _WorkspaceFileViewerScreenState
                           child:
                               _markdownPreview &&
                                   isMarkdownWorkspaceFile(widget.relativePath)
-                              ? SelectableText.rich(
-                                  TextSpan(
-                                    children: <TextSpan>[
-                                      for (final line in parsePassiveMarkdown(
-                                        preview.text,
-                                      ))
+                              ? (widget.markdownTab
+                                    ? MobileMarkdownDocument(
+                                        source: preview.text,
+                                        fragment: widget.markdownFragment,
+                                        truncated: preview.truncated,
+                                      )
+                                    : SelectableText.rich(
                                         TextSpan(
-                                          text: '${line.text}\n',
-                                          style: TextStyle(
-                                            fontWeight: line.kind == .heading
-                                                ? FontWeight.bold
-                                                : FontWeight.normal,
-                                            fontStyle: line.kind == .quote
-                                                ? FontStyle.italic
-                                                : FontStyle.normal,
-                                            fontSize: line.kind == .heading
-                                                ? (line.level <= 2 ? 19 : 15)
-                                                : 13,
-                                            fontFamily: line.kind == .code
-                                                ? AleraTokens.monoFontFamily
-                                                : null,
-                                            color: line.kind == .code
-                                                ? Theme.of(context)
-                                                      .colorScheme
-                                                      .primary
-                                                : null,
-                                          ),
+                                          children: <TextSpan>[
+                                            for (final line
+                                                in parsePassiveMarkdown(
+                                                  preview.text,
+                                                ))
+                                              TextSpan(
+                                                text: '${line.text}\n',
+                                                style: TextStyle(
+                                                  fontWeight:
+                                                      line.kind == .heading
+                                                      ? FontWeight.bold
+                                                      : FontWeight.normal,
+                                                  fontStyle: line.kind == .quote
+                                                      ? FontStyle.italic
+                                                      : FontStyle.normal,
+                                                  fontSize:
+                                                      line.kind == .heading
+                                                      ? (line.level <= 2
+                                                            ? 19
+                                                            : 15)
+                                                      : 13,
+                                                  fontFamily: line.kind == .code
+                                                      ? AleraTokens
+                                                            .monoFontFamily
+                                                      : null,
+                                                  color: line.kind == .code
+                                                      ? Theme.of(context)
+                                                            .colorScheme
+                                                            .primary
+                                                      : null,
+                                                ),
+                                              ),
+                                          ],
                                         ),
-                                    ],
-                                  ),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                )
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ))
                               : SelectableText(
                                   preview.text,
                                   style: Theme.of(context).textTheme.bodySmall
