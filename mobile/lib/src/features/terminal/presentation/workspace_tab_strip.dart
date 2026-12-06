@@ -184,11 +184,31 @@ class const _TabChip({
   @override
   Widget build(BuildContext context) {
     final status = presence;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return GestureDetector(
       onLongPress: readOnly ? null : () => onActions(tab),
       child: InputChip(
-        // The fill already says which tab is active; a checkmark on top of it
-        // spends width that the title needs on a phone.
+        key: ValueKey('workspace-tab-chip-${tab.id}'),
+        // Selection must remain distinct from the Agent's run-state avatar,
+        // including while a read-only preview disables chip interaction.
+        color: WidgetStatePropertyAll(
+          selected
+              ? Color.alphaBlend(
+                  AleraTokens.accentSubtle,
+                  colors.surfaceContainerHigh,
+                )
+              : colors.surface,
+        ),
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+          width: AleraTokens.strokeSm,
+        ),
+        labelStyle: theme.textTheme.labelLarge?.copyWith(
+          color: selected ? colors.onSurface : colors.onSurfaceVariant,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+        ),
+        deleteIconColor: colors.onSurface,
         showCheckmark: false,
         avatar: status != null
             ? AgentRunStateIndicator(status: status)

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_mobile/src/app/theme/alera_theme.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -120,6 +122,81 @@ class _GraphConnection extends HostConnectionController {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('active tab has an explicit outline, fill and title emphasis', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeTerminalClient()
+      ..tabs = [
+        fakeTab(id: 'a', title: 'Agent'),
+        fakeTab(id: 'b', title: 'Terminal'),
+      ];
+    addTearDown(client.dispose);
+    final theme = buildAleraMobileDarkTheme();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+          workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        ],
+        child: MaterialApp(
+          theme: theme,
+          home: const WorkspaceTabsScreen(
+            hostId: 'host-1',
+            initialTabId: 'b',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project-1',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    InputChip chip(String id) => tester.widget<InputChip>(
+      find.byKey(ValueKey('workspace-tab-chip-$id')),
+    );
+    void expectSelection(String activeId, String inactiveId) {
+      final active = chip(activeId);
+      final inactive = chip(inactiveId);
+      final colors = theme.colorScheme;
+      expect(active.selected, isTrue);
+      expect(inactive.selected, isFalse);
+      expect(active.side?.color, colors.primary);
+      expect(inactive.side?.color, colors.outlineVariant);
+      expect(active.side?.width, AleraTokens.strokeSm);
+      expect(
+        active.color?.resolve({WidgetState.selected}),
+        isNot(inactive.color?.resolve({})),
+      );
+      expect(
+        active.color?.resolve({WidgetState.selected, WidgetState.disabled}),
+        active.color?.resolve({WidgetState.selected}),
+      );
+      expect(active.labelStyle?.fontWeight, FontWeight.w600);
+      expect(inactive.labelStyle?.fontWeight, FontWeight.w400);
+      expect(active.labelStyle?.color, colors.onSurface);
+      expect(inactive.labelStyle?.color, colors.onSurfaceVariant);
+      expect(active.onDeleted, isNotNull);
+      expect(inactive.onDeleted, isNull);
+    }
+
+    expectSelection('b', 'a');
+    await tester.tap(find.text('Agent').hitTestable());
+    await tester.pumpAndSettle();
+    expectSelection('a', 'b');
+    expect(
+      tester.widget<TerminalTabView>(find.byType(TerminalTabView)).tabId,
+      'a',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'horizontal swipe follows pinned order, skips unsupported tabs and preserves drafts',
     (tester) async {

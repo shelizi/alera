@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/horizontal_navigation_edges.dart';
+import 'package:alera_mobile/src/app/horizontal_page_transition.dart';
+import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -26,7 +28,8 @@ class AleraEdgeBackNavigation extends StatefulWidget {
       _AleraEdgeBackNavigationState();
 }
 
-class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
+class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation>
+    with SingleTickerProviderStateMixin {
   static const _commitDistance = 72.0;
   static const _flingDistance = 32.0;
   static const _flingVelocity = 650.0;
@@ -35,6 +38,13 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
   double _direction = 0;
   double _distance = 0;
   bool _popInFlight = false;
+  PageRoute<dynamic>? _previewRoute;
+  AleraBackSlide? _preview;
+  late final AnimationController _returnAnimation =
+      AnimationController(vsync: this, duration: AleraTokens.durationMid)
+        ..addListener(() {
+          _preview?.value = _direction * _returnAnimation.value;
+        });
 
   bool _canSwipe(Route<dynamic>? route) =>
       route is PageRoute<dynamic> ||
@@ -63,21 +73,53 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
   }
 
   void _update(DragUpdateDetails details) {
-    if (_route?.isCurrent != true || _direction == 0) return;
-    setState(() {
-      _distance = (_distance + _direction * details.delta.dx).clamp(
-        0.0,
-        double.infinity,
-      );
-    });
+    final route = _route;
+    if (route?.isCurrent != true || _direction == 0) return;
+    _distance = (_distance + _direction * details.delta.dx).clamp(
+      0.0,
+      double.infinity,
+    );
+    // Sheets retain their own dismissal animation. Guarded pages must first
+    // get their normal maybePop confirmation rather than previewing an exit.
+    if (route is! PageRoute<dynamic> ||
+        MediaQuery.viewInsetsOf(context).bottom > 0 ||
+        !route.popGestureEnabled) {
+      return;
+    }
+    if (_preview == null && _distance > 0) {
+      _previewRoute = route;
+      _preview = AleraBackSlide.of(route)..reveal(route);
+    }
+    _returnAnimation.value = (_distance / MediaQuery.sizeOf(context).width)
+        .clamp(0.0, .98);
+  }
+
+  void _clearPreview() {
+    _returnAnimation.stop();
+    final route = _previewRoute;
+    if (route != null) _preview?.reset(route);
+    _preview = null;
+    _previewRoute = null;
   }
 
   void _reset() {
-    if (_distance != 0) {
-      setState(() => _distance = 0);
-    }
+    _clearPreview();
+    _distance = 0;
     _route = null;
     _direction = 0;
+  }
+
+  Future<void> _returnToPage() async {
+    if (_preview != null && _previewRoute?.isCurrent == true) {
+      try {
+        await _returnAnimation
+            .animateTo(0, curve: Curves.easeOutCubic)
+            .orCancel;
+      } on TickerCanceled {
+        return;
+      }
+    }
+    _reset();
   }
 
   Future<void> _end(DragEndDetails details) async {
@@ -87,26 +129,55 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
     final commit =
         _distance >= _commitDistance ||
         (_distance >= _flingDistance && velocity >= _flingVelocity);
-    _reset();
-    if (!commit ||
-        navigator == null ||
+    if (navigator == null ||
         navigator.userGestureInProgress ||
         route?.isCurrent != true ||
         widget.routeObserver.topRoute != route) {
+      _reset();
       return;
     }
-    // Match Android's back ordering: dismiss the keyboard before leaving.
-    if (MediaQuery.viewInsetsOf(context).bottom > 0) {
-      FocusManager.instance.primaryFocus?.unfocus();
-      return;
-    }
-    // Unlike pop(), maybePop respects PopScope and unsaved draft guards.
     _popInFlight = true;
     try {
+      if (!commit) {
+        await _returnToPage();
+        return;
+      }
+      // Match Android's back ordering: dismiss the keyboard before leaving.
+      if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+        await _returnToPage();
+        if (mounted) FocusManager.instance.primaryFocus?.unfocus();
+        return;
+      }
+      // A guard may have changed while the finger was down.
+      if (route is PageRoute<dynamic> && !route.popGestureEnabled) {
+        _clearPreview();
+      }
+      final preview = _preview;
+      if (preview != null) preview.committing = true;
+      // Unlike pop(), maybePop respects PopScope and unsaved draft guards.
       await navigator.maybePop();
+      if (!mounted) return;
+      if (route!.isCurrent ||
+          (route is PageRoute<dynamic> &&
+              route.animation?.isCompleted == true)) {
+        await _returnToPage();
+      } else {
+        // The route's normal reverse animation continues from the drag offset.
+        preview?.releaseToPop();
+        _preview = null;
+        _previewRoute = null;
+        _reset();
+      }
     } finally {
       _popInFlight = false;
     }
+  }
+
+  @override
+  void dispose() {
+    _clearPreview();
+    _returnAnimation.dispose();
+    super.dispose();
   }
 
   @override
@@ -115,8 +186,6 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
     if (Theme.of(context).platform != TargetPlatform.android) {
       return widget.child;
     }
-    final progress = (_distance / _commitDistance).clamp(0.0, 1.0);
-    final colors = Theme.of(context).colorScheme;
     // Hit-test the transparent overlay before the page. It contributes its
     // edge recognizer to the arena first, but does not block the underlying
     // widgets. Vertical scrolling, taps and non-edge drags remain normal.
@@ -150,36 +219,6 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation> {
             child: const SizedBox.expand(),
           ),
         ),
-        if (_distance > 0 && _direction != 0)
-          Align(
-            alignment: _direction > 0
-                ? Alignment.centerLeft
-                : Alignment.centerRight,
-            child: IgnorePointer(
-              child: ExcludeSemantics(
-                child: Opacity(
-                  opacity: (progress * 2).clamp(0.0, 1.0),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 6),
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: progress >= 1
-                          ? colors.primary
-                          : colors.surfaceContainerHigh,
-                    ),
-                    child: Icon(
-                      _direction > 0 ? Icons.chevron_left : Icons.chevron_right,
-                      color: progress >= 1
-                          ? colors.onPrimary
-                          : colors.onSurface,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
