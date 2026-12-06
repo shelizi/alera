@@ -404,6 +404,146 @@ void main() {
     );
   });
 
+  test(
+    'shared workspace cache isolates equal tab IDs and retires client sources',
+    () {
+      final cache = MobileTerminalReplayCache();
+      addTearDown(cache.dispose);
+      final firstSource = Object();
+      final secondSource = Object();
+      const first = ('host-a', 'workspace-a', 'same-tab');
+      const second = ('host-a', 'workspace-b', 'same-tab');
+      const third = ('host-b', 'workspace-a', 'same-tab');
+      MobileTerminalReplayEntry entry(Object source, String text) =>
+          MobileTerminalReplayEntry(
+            source: source,
+            sessionId: 'session',
+            cols: 80,
+            rows: 24,
+            snapshot: MobileTerminalReplayCache.capture(utf8.encode(text))!,
+            terminal: Terminal()..write(text),
+          );
+      final a = entry(firstSource, 'workspace A');
+      final b = entry(firstSource, 'workspace B');
+      final c = entry(secondSource, 'other host');
+      expect(cache.put(first, cache.generation, a), isTrue);
+      expect(cache.put(second, cache.generation, b), isTrue);
+      expect(cache.put(third, cache.generation, c), isTrue);
+      String? preview(Object key, Object source) =>
+          cache.previewText(tabId: key, source: source, sessionId: 'session');
+      expect(preview(first, firstSource), contains('workspace A'));
+      expect(preview(second, firstSource), contains('workspace B'));
+      expect(preview(third, secondSource), contains('other host'));
+      expect(preview(first, secondSource), isNull);
+
+      cache.reconcileWorkspace('host-a', 'workspace-a', {
+        'same-tab': 'replacement',
+      });
+      expect(preview(first, firstSource), isNull);
+      expect(preview(second, firstSource), contains('workspace B'));
+      final stale = entry(firstSource, 'stale output');
+      final generation = cache.generation;
+      cache.invalidateSource(firstSource, retire: true);
+      expect(cache.put(first, generation, stale), isFalse);
+      expect(cache.put(first, cache.generation, stale), isFalse);
+      stale.terminal.dispose();
+      expect(cache.length, 1);
+      expect(preview(third, secondSource), contains('other host'));
+    },
+  );
+
+  testWidgets(
+    'workspace route reopen retains parser and memory pressure clears it off-route',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = FakeTerminalClient();
+      addTearDown(client.dispose);
+      final navigatorKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host').overrideWith((ref) async => client),
+            workspaceClientProvider('host').overrideWith((ref) async => client),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              ref.watch(terminalClientProvider('host'));
+              return MaterialApp(
+                navigatorKey: navigatorKey,
+                home: const Scaffold(body: Text('Workspace list')),
+              );
+            },
+          ),
+        ),
+      );
+      Future<void> open(String id, String text) async {
+        client.tabs = [
+          fakeTab(id: id, title: id, workspaceId: 'workspace-$id'),
+        ];
+        client.attachmentSnapshot = utf8.encode(text);
+        unawaited(
+          navigatorKey.currentState!.push<void>(
+            MaterialPageRoute(
+              builder: (_) => WorkspaceTabsScreen(
+                hostId: 'host',
+                workspace: WorkspaceSummary(
+                  id: 'workspace-$id',
+                  projectId: 'project',
+                  name: id,
+                  path: '/repo/$id',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> leave() async {
+        navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Workspace list'), findsOneWidget);
+      }
+
+      Terminal terminal() =>
+          tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
+
+      // Calibrate the fake Host geometry before capturing replay candidates.
+      await open('a', '');
+      client.attachmentSnapshotCols = terminal().viewWidth;
+      client.attachmentSnapshotRows = terminal().viewHeight;
+      await leave();
+      await open('a', 'workspace A\r\n');
+      final a = terminal();
+      expect(a.buffer.getText(), contains('workspace A'));
+      await leave();
+      await open('b', 'workspace B\r\n');
+      final b = terminal();
+      expect(b, isNot(same(a)));
+      expect(b.buffer.getText(), contains('workspace B'));
+      await leave();
+      await open('a', 'workspace A\r\nnew suffix');
+      expect(terminal(), same(a));
+      expect(terminal().buffer.getText(), contains('new suffix'));
+      await leave();
+      await open('b', 'workspace B\r\n');
+      expect(terminal(), same(b));
+      await leave();
+
+      // The cache's observer still runs when no terminal route is mounted.
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      await open('a', 'workspace A\r\nnew suffix');
+      expect(terminal(), isNot(same(a)));
+      expect(client.writes, isEmpty);
+      await leave();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('preview is bounded to the same session and hides concealed text', () {
     final cache = MobileTerminalReplayCache();
     addTearDown(cache.dispose);

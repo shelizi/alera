@@ -48,6 +48,7 @@ class const TerminalTabView({
   final bool deferAttachment = false,
   final ValueChanged<int>? onSwipeTab,
   final MobileTerminalReplayCache? replayCache,
+  final Object? replayCacheKey,
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
 }) extends ConsumerStatefulWidget {
@@ -104,7 +105,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       AsyncData(value: final tabSession) => _TerminalSurface(
         key: _surfaceKey,
         session: tabSession,
-        tabId: widget.tabId,
+        tabId: widget.replayCacheKey ?? widget.tabId,
         replayCache: widget.replayCache,
         inputMode: inputMode,
         onInput: (data) => notifier.write(utf8.encode(data)),
@@ -228,7 +229,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       listenable: cache,
       builder: (context, _) {
         final preview = cache.previewText(
-          tabId: widget.tabId,
+          tabId: widget.replayCacheKey ?? widget.tabId,
           source: client.value,
           sessionId: widget.expectedSessionId,
         );
@@ -316,7 +317,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 class const _TerminalSurface({
   super.key,
   required final TerminalTabSession session,
-  required final String tabId,
+  required final Object tabId,
   final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
   required final ValueChanged<String> onInput,

@@ -9,6 +9,8 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_cl
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_restart_result.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache_provider.dart';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -31,6 +33,7 @@ const Duration _connectionCleanupTimeout = Duration(seconds: 2);
 class HostConnectionController extends _$HostConnectionController {
   final Logger _logger = Logger('HostConnectionController');
   MobileRuntimeClient? _client;
+  MobileTerminalReplayCache? _terminalReplayCache;
   StreamSubscription<(Object, StackTrace?)>? _closeSub;
   Timer? _retryTimer;
   Timer? _healthyTimer;
@@ -48,6 +51,7 @@ class HostConnectionController extends _$HostConnectionController {
     final buildAttempt = Completer<void>();
     _buildAttempt = buildAttempt;
     _building = true;
+    _terminalReplayCache = ref.read(mobileTerminalReplayCacheProvider);
     _lifecycleState = ref.read(appLifecycleControllerProvider);
     ref.listen(appLifecycleControllerProvider, _handleLifecycleChange);
     ref.listen(hostConnectionHealthControllerProvider(hostId), (_, _) {});
@@ -112,6 +116,7 @@ class HostConnectionController extends _$HostConnectionController {
       await _closeSub?.cancel();
       _closeSub = null;
       _client = null;
+      _terminalReplayCache?.invalidateSource(client, retire: true);
       state = const AsyncLoading<MobileRuntimeClient>();
       unawaited(_recoverAfterRuntimeRestart(client));
       return result;
@@ -167,6 +172,7 @@ class HostConnectionController extends _$HostConnectionController {
     _closeSub = null;
     await _cancelCloseSubscription(previousCloseSub);
     if (previousClient != null && !identical(previousClient, client)) {
+      _terminalReplayCache?.invalidateSource(previousClient, retire: true);
       await previousClient.dispose();
     }
     if (_disposed) {
@@ -213,6 +219,7 @@ class HostConnectionController extends _$HostConnectionController {
       return;
     }
     _client = null;
+    _terminalReplayCache?.invalidateSource(client, retire: true);
     final closeSub = _closeSub;
     _healthyTimer?.cancel();
     _closeSub = null;
@@ -334,6 +341,7 @@ class HostConnectionController extends _$HostConnectionController {
     }
     await _cancelCloseSubscription(previousCloseSub);
     if (previousClient != null) {
+      _terminalReplayCache?.invalidateSource(previousClient, retire: true);
       await previousClient.dispose();
     }
     if (_disposed) {
@@ -386,6 +394,7 @@ class HostConnectionController extends _$HostConnectionController {
       unawaited(closeSub.cancel());
     }
     if (client != null) {
+      _terminalReplayCache?.invalidateSource(client, retire: true);
       unawaited(client.dispose());
     }
   }

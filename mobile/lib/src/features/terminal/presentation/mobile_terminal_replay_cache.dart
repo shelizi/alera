@@ -3,7 +3,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety
 import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:xterm2/xterm.dart';
 
-/// A small, route-owned cache of already parsed *safe history*. No provider,
+/// A small, bounded cache of already parsed *safe history*. No provider,
 /// PTY subscription, controller, focus node or widget is retained here.
 ///
 /// Complete, allowlisted display operations (including alternate screen,
@@ -16,7 +16,8 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   static const maxTotalSnapshotBytes = 1024 * 1024;
   static const maxTotalCellUnits = 400000;
 
-  final _entries = <String, _ReplayCacheSlot>{};
+  final _entries = <Object, _ReplayCacheSlot>{};
+  final _retiredSources = Expando<bool>();
   int _retainedBytes = 0;
   int _retainedCellUnits = 0;
   int _generation = 0;
@@ -27,7 +28,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   int get retainedBytes => _retainedBytes;
   int get retainedCellUnits => _retainedCellUnits;
 
-  MobileTerminalReplayEntry? _remove(String tabId) {
+  MobileTerminalReplayEntry? _remove(Object tabId) {
     final slot = _entries.remove(tabId);
     if (slot == null) return null;
     _retainedBytes -= slot.entry.snapshot.length;
@@ -38,7 +39,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   /// A bounded, non-interactive historical preview. This never lends the
   /// emulator to a view before the authenticated attachment is verified.
   String? previewText({
-    required String tabId,
+    required Object tabId,
     required Object? source,
     required String? sessionId,
   }) {
@@ -46,6 +47,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     if (_disposed ||
         entry == null ||
         source == null ||
+        _retiredSources[source] == true ||
         !identical(entry.source, source) ||
         entry.sessionId != sessionId) {
       return null;
@@ -99,7 +101,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   /// needs another ANSI/UTF-8 safety scan or copy on a hit.
   ({MobileTerminalReplayEntry? retained, MobileTerminalReplayHistory? history})
   prepare({
-    required String tabId,
+    required Object tabId,
     required Object? source,
     required String sessionId,
     required int? cols,
@@ -110,6 +112,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     final entry = _remove(tabId);
     if (_disposed ||
         source == null ||
+        _retiredSources[source] == true ||
         cols == null ||
         rows == null ||
         snapshot.isEmpty ||
@@ -144,10 +147,11 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   }
 
   /// Ownership transfers only on success. An old surface cannot reinsert
-  /// after workspace close, connection invalidation, or route disposal.
-  bool put(String tabId, int generation, MobileTerminalReplayEntry entry) {
+  /// after tab close, connection invalidation, or memory pressure.
+  bool put(Object tabId, int generation, MobileTerminalReplayEntry entry) {
     if (_disposed ||
         generation != _generation ||
+        _retiredSources[entry.source] == true ||
         entry.terminal.viewWidth != entry.cols ||
         entry.terminal.viewHeight != entry.rows ||
         entry.snapshot.length > maxSnapshotBytes) {
@@ -197,7 +201,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   /// Invalidate removed/replaced tabs without discarding other detached
   /// emulators. Bump the generation so an old active surface cannot reinsert
   /// an entry after the tab's ownership changed.
-  void invalidateTabs(Iterable<String> tabIds) {
+  void invalidateTabs(Iterable<Object> tabIds) {
     if (_disposed) return;
     final ids = tabIds.toSet();
     if (ids.isEmpty) return;
@@ -206,6 +210,43 @@ class MobileTerminalReplayCache extends ChangeNotifier {
       _remove(id)?.terminal.dispose();
     }
     notifyListeners();
+  }
+
+  /// A disconnected client can never lend or retain another emulator.
+  /// Retiring a source does not keep a strong reference to it.
+  void invalidateSource(Object source, {bool retire = false}) {
+    if (_disposed) return;
+    if (retire) _retiredSources[source] = true;
+    final ids = _entries.entries
+        .where((item) => identical(item.value.entry.source, source))
+        .map((item) => item.key)
+        .toList();
+    _generation++;
+    for (final id in ids) {
+      _remove(id)?.terminal.dispose();
+    }
+    notifyListeners();
+  }
+
+  /// Reconcile detached entries after reopening a workspace: tabs may have
+  /// been closed or replaced on the Host while its route was absent.
+  void reconcileWorkspace(
+    String hostId,
+    String workspaceId,
+    Map<String, String?> sessions,
+  ) {
+    if (_disposed) return;
+    final stale = <Object>[];
+    for (final item in _entries.entries) {
+      final key = item.key;
+      if (key is (String, String, String) &&
+          key.$1 == hostId &&
+          key.$2 == workspaceId &&
+          sessions[key.$3] != item.value.entry.sessionId) {
+        stale.add(key);
+      }
+    }
+    invalidateTabs(stale);
   }
 
   void _clearEntries() {
