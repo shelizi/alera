@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_directory_breadcrumb.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_create_folder_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
@@ -29,6 +30,7 @@ enum _ExplorerAction {
   createHere,
   edit,
   diff,
+  history,
   rename,
   move,
   duplicate,
@@ -397,6 +399,14 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.difference_outlined,
                       'View Git Changes',
                     ),
+                  if (!entry.isDirectory &&
+                      client.supportsWorkspaceGitFileHistory &&
+                      isMobileGitFileHistoryPath(entry.relativePath))
+                    item(
+                      _ExplorerAction.history,
+                      Icons.history,
+                      'View File History',
+                    ),
                   if (textCandidate && client.supportsWorkspaceTextEdit)
                     item(
                       _ExplorerAction.edit,
@@ -477,6 +487,16 @@ class _WorkspaceDirectoryBrowserScreenState
           await Navigator.of(context).push<void>(
             MaterialPageRoute(
               builder: (_) => WorkspaceFileDiffScreen(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: entry.relativePath,
+              ),
+            ),
+          );
+        case _ExplorerAction.history:
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => WorkspaceGitFileHistoryScreen(
                 hostId: widget.hostId,
                 workspaceId: widget.workspaceId,
                 relativePath: entry.relativePath,

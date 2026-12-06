@@ -12,6 +12,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitBranchManageClient,
         MobileWorkspaceGitBranchWorktreeClient,
         MobileWorkspaceGitBranchRemoteClient,
+        MobileWorkspaceGitFileHistoryClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -1219,6 +1220,71 @@ mixin MobileRuntimeCodexWorkspaceRequests
 
   bool get supportsWorkspaceGitArchive =>
       runtimeCapabilities.contains(mobileWorkspaceGitArchiveCapability);
+
+  @override
+  bool get supportsWorkspaceGitFileHistory =>
+      supportsWorkspaceGitBranchHistory &&
+      supportsWorkspaceGitCompare &&
+      runtimeCapabilities.contains(mobileWorkspaceGitFileHistoryCapability);
+
+  @override
+  Future<MobileGitFileHistoryPage> loadWorkspaceGitFileHistory(
+    String workspaceId, {
+    required String relativePath,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    if (!supportsWorkspaceGitFileHistory) {
+      throw UnsupportedError('Update the paired Host for file history.');
+    }
+    if (limit < 1 || limit > 100 || !isMobileGitFileHistoryPath(relativePath)) {
+      throw ArgumentError('Invalid file history path or limit.');
+    }
+    return MobileGitFileHistoryPage.fromJson(
+      await requestMap('mobile.workspaceGit.fileHistory', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'limit': limit,
+        if (cursor != null) 'cursor': cursor.toJson(),
+      }, const Duration(minutes: 2)),
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      limit: limit,
+      cursor: cursor,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitFileHistoryPatch({
+    required String workspaceId,
+    required String relativePath,
+    required String? baseCommit,
+    required String targetCommit,
+  }) async {
+    if (!supportsWorkspaceGitFileHistory) {
+      throw UnsupportedError('Update the paired Host for file history.');
+    }
+    if (!isMobileGitFileHistoryPath(relativePath) ||
+        !MobileGitCommitPreview.validOid(targetCommit) ||
+        (baseCommit != null && !MobileGitCommitPreview.validOid(baseCommit))) {
+      throw ArgumentError('Invalid file history patch identity.');
+    }
+    final result = await loadWorkspaceGitBranchRevisionPatch(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+    );
+    if (result.relativePath != relativePath ||
+        result.targetCommit != targetCommit ||
+        result.baseCommit != baseCommit ||
+        result.selectedTag != null ||
+        !result.includeBranches ||
+        result.fullContext) {
+      throw StateError('Host did not confirm the requested file patch.');
+    }
+    return result;
+  }
 
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitTagHistoryPage(
     String workspaceId, {

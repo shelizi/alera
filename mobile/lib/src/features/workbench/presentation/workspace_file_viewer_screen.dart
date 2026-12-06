@@ -15,6 +15,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_content_location_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
@@ -29,6 +30,7 @@ enum _FilePreviewAction {
   duplicate,
   recovery,
   diff,
+  history,
   copyPath,
   reload,
 }
@@ -704,6 +706,18 @@ class _WorkspaceFileViewerScreenState
             context,
           ).showSnackBar(const SnackBar(content: Text('Relative path copied')));
         }
+      case _FilePreviewAction.history:
+        final client = _currentSource();
+        if (client == null || !client.supportsWorkspaceGitFileHistory) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => WorkspaceGitFileHistoryScreen(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+            ),
+          ),
+        );
       case _FilePreviewAction.reload:
         _reload();
     }
@@ -791,6 +805,16 @@ class _WorkspaceFileViewerScreenState
                           dense: true,
                           leading: Icon(Icons.difference_outlined),
                           title: Text('View Git Changes'),
+                        ),
+                      ),
+                    if (client?.supportsWorkspaceGitFileHistory == true &&
+                        isMobileGitFileHistoryPath(widget.relativePath))
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.history,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.history),
+                          title: Text('View File History'),
                         ),
                       ),
                     const PopupMenuItem(

@@ -1,6 +1,8 @@
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,6 +93,25 @@ class _WorkspaceFileDiffScreenState
         overflow: TextOverflow.ellipsis,
       ),
       actions: [
+        if (ref
+                    .watch(hostConnectionControllerProvider(widget.hostId))
+                    .value
+                    ?.supportsWorkspaceGitFileHistory ==
+                true &&
+            isMobileGitFileHistoryPath(widget.relativePath))
+          IconButton(
+            tooltip: 'View File History',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => WorkspaceGitFileHistoryScreen(
+                  hostId: widget.hostId,
+                  workspaceId: widget.workspaceId,
+                  relativePath: widget.relativePath,
+                ),
+              ),
+            ),
+          ),
         if (ref
                 .watch(hostConnectionControllerProvider(widget.hostId))
                 .value

@@ -43,6 +43,8 @@ mod mobile_workspace_git_integrate;
 mod mobile_workspace_git_archive;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
+#[path = "mobile_workspace_git_file_history.rs"]
+mod mobile_workspace_git_file_history;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
 #[path = "mobile_workspace_content_search.rs"]
@@ -309,6 +311,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitHistory => {
             read_mobile_workspace_git_history(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitFileHistory => {
+            mobile_workspace_git_file_history::read(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCompare => {
             read_mobile_workspace_git_comparison(&runtime_store, payload).await
@@ -1898,7 +1903,10 @@ fn workspace_git_revision_patch_with_tag(
     }
     let mut patch = Vec::new();
     let mut truncated = false;
-    diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
+    diff.print(DiffFormat::Patch, |delta, _hunk, line| {
+        if delta.old_file().path() != Some(path) && delta.new_file().path() != Some(path) {
+            return true;
+        }
         if patch.len() >= MAX_MOBILE_GIT_DIFF_BYTES {
             truncated = true;
             return true;

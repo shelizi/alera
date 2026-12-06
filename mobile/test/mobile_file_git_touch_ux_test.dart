@@ -49,6 +49,13 @@ class _Host implements MobileRuntimeClient {
   List<MobileWorkspaceGitStatusEntry>? customChanges;
   bool wrongArea = false;
   int combinedReads = 0;
+  bool fileHistory = false;
+  bool staleFileHistory = false;
+  final historyReads = <(String, int?)>[];
+  final historyPatches = <(String, String?, String)>[];
+  bool wrongHistoryPatch = false;
+  @override
+  bool get supportsWorkspaceGitFileHistory => fileHistory;
   @override
   bool get supportsWorkspaceContentSearch => true;
   @override
@@ -87,6 +94,71 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceGitCommit => true;
   @override
   bool get supportsWorkspaceGitHistory => false;
+
+  @override
+  Future<MobileGitFileHistoryPage> loadWorkspaceGitFileHistory(
+    String workspaceId, {
+    required String relativePath,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    expect(workspaceId, 'workspace');
+    historyReads.add((relativePath, cursor?.offset));
+    if (cursor != null && staleFileHistory) throw StateError('refs changed');
+    return MobileGitFileHistoryPage(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      commits: [
+        if (cursor == null)
+          MobileGitFileHistoryEntry(
+            MobileWorkspaceGitCommit(
+              id: 'a' * 40,
+              summary: 'Merge file changes',
+              message: 'Complete merge message',
+              author: 'Test Author',
+              timestamp: 1700000000,
+              parents: ['b' * 40, 'c' * 40],
+            ),
+            ['b' * 40, 'c' * 40],
+          )
+        else
+          MobileGitFileHistoryEntry(
+            MobileWorkspaceGitCommit(
+              id: 'b' * 40,
+              summary: 'Create original file',
+              message: 'Create original file',
+              author: 'Test Author',
+              timestamp: 1690000000,
+              parents: [],
+            ),
+            [null],
+          ),
+      ],
+      nextCursor: cursor == null
+          ? MobileGitHistoryCursor(offset: 1, fingerprint: 'e' * 64)
+          : null,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitFileHistoryPatch({
+    required String workspaceId,
+    required String relativePath,
+    required String? baseCommit,
+    required String targetCommit,
+  }) async {
+    expect(workspaceId, 'workspace');
+    historyPatches.add((relativePath, baseCommit, targetCommit));
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      relativePath: wrongHistoryPatch ? 'other.dart' : relativePath,
+      patch: '@@ -1 +1 @@\n-old\n+new',
+      truncated: false,
+      includeBranches: true,
+    );
+  }
 
   @override
   Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
@@ -471,6 +543,81 @@ Future<void> _openFileActions(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'file history opens from Explorer, pages and compares exact merge parent',
+    (tester) async {
+      final host = _Host()..fileHistory = true;
+      final navigator = await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('View File History'));
+      expect(host.historyReads, [('src/nested/leaf.dart', null)]);
+      expect(find.text('Merge file changes'), findsOneWidget);
+      await _tap(tester, find.text('Merge file changes'));
+      expect(host.historyPatches, [
+        ('src/nested/leaf.dart', 'b' * 40, 'a' * 40),
+      ]);
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      await _tap(tester, find.byType(DropdownButton<String>));
+      await _tap(tester, find.textContaining('Compare parent 2').last);
+      expect(host.historyPatches.last, (
+        'src/nested/leaf.dart',
+        'c' * 40,
+        'a' * 40,
+      ));
+      await _tap(tester, find.byTooltip('Copy commit SHA').first);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Load more history'));
+      expect(host.historyReads.last, ('src/nested/leaf.dart', 1));
+      expect(find.text('Merge file changes'), findsOneWidget);
+      await _tap(tester, find.text('Create original file'));
+      expect(host.historyPatches.last, (
+        'src/nested/leaf.dart',
+        null,
+        'b' * 40,
+      ));
+      expect(find.text('Root commit · new file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('viewer history rejects stale paging and wrong patch identity', (
+    tester,
+  ) async {
+    final host = _Host()
+      ..fileHistory = true
+      ..staleFileHistory = true
+      ..wrongHistoryPatch = true;
+    final navigator = await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+    await _tap(tester, find.byTooltip('File actions'));
+    await _tap(tester, find.text('View File History'));
+    await _tap(tester, find.text('Load more history'));
+    expect(
+      find.textContaining('History changed or the next page'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Merge file changes'))
+          .enabled,
+      isFalse,
+    );
+    await _tap(tester, find.byTooltip('Refresh file history'));
+    await _tap(tester, find.text('Merge file changes'));
+    expect(find.text('Unable to load this file revision.'), findsOneWidget);
+    expect(find.byType(MobileGitPatchView), findsNothing);
+    host.wrongHistoryPatch = false;
+    await _tap(tester, find.text('Retry'));
+    expect(find.byType(MobileGitPatchView), findsOneWidget);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Merge file changes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Explorer folder shortcuts copy path and create in the selected folder',
     (tester) async {
@@ -895,6 +1042,7 @@ void main() {
     final host = _Host()..createEnabled = false;
     await _mount(tester, host, _browser);
     await _openFileActions(tester);
+    expect(find.text('View File History'), findsNothing);
     expect(find.text('Copy text file'), findsNothing);
     expect(find.text('Paste here'), findsNothing);
     expect(find.text('Duplicate text file'), findsNothing);

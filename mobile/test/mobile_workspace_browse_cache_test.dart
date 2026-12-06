@@ -81,6 +81,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceTextTrash => false;
   @override
   bool get supportsWorkspaceFileDiff => false;
+  @override
+  bool get supportsWorkspaceGitFileHistory => false;
 
   @override
   Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({

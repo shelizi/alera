@@ -26,6 +26,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_manag
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_checkout.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_archive.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_restart_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -43,6 +44,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:web_socket_channel/io.dart';
 
 export 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
 
 part 'mobile_runtime_client_host_tools.dart';
 part 'mobile_runtime_client_lifecycle.dart';
