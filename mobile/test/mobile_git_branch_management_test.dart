@@ -170,6 +170,8 @@ class _BrowserClient extends _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitHistoryPaging => historyPaging;
   @override
+  bool get supportsWorkspaceGitIntegrate => false;
+  @override
   bool get supportsWorkspaceGitCompare => true;
 
   @override

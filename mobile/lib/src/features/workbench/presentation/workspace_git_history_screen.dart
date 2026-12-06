@@ -7,6 +7,8 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_git_brows
 import 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +17,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-enum _GitHistoryAction { details, changes, selectBase, compareWithBase }
+enum _GitHistoryAction {
+  details,
+  changes,
+  selectBase,
+  compareWithBase,
+  cherryPick,
+}
 
 /// Read-only, bounded commit history from HEAD or registered repository branches.
 /// History never exposes arbitrary Git ref lookups or shell commands.
@@ -488,11 +496,31 @@ class _WorkspaceGitHistoryScreenState
     );
   }
 
+  Future<void> _cherryPick(MobileWorkspaceGitCommit commit) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitIntegrationScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          target: MobileGitIntegrationTarget(
+            action: MobileGitIntegrationAction.cherryPick,
+            oid: commit.id,
+            label: commit.summary.isEmpty ? commit.id : commit.summary,
+            parents: commit.parents,
+          ),
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
   void _handleHistoryAction(
     _GitHistoryAction action,
     MobileWorkspaceGitCommit commit,
   ) {
     switch (action) {
+      case _GitHistoryAction.cherryPick:
+        unawaited(_cherryPick(commit));
       case _GitHistoryAction.details:
         _showDetails(commit);
       case _GitHistoryAction.changes:
@@ -515,6 +543,7 @@ class _WorkspaceGitHistoryScreenState
         .value;
     final supportsBranches = client?.supportsWorkspaceGitBranchHistory == true;
     final supportsPaging = client?.supportsWorkspaceGitHistoryPaging == true;
+    final canIntegrate = client?.supportsWorkspaceGitIntegrate == true;
     final canCompare =
         client?.supportsWorkspaceGitCompare == true &&
         (_scope == MobileGitBranchScope.head || supportsBranches);
@@ -931,7 +960,7 @@ class _WorkspaceGitHistoryScreenState
                           '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
                         ),
                         isThreeLine: true,
-                        trailing: canCompare
+                        trailing: canCompare || canIntegrate
                             ? PopupMenuButton<_GitHistoryAction>(
                                 tooltip: 'Git commit actions',
                                 onSelected: (action) =>
@@ -942,17 +971,27 @@ class _WorkspaceGitHistoryScreenState
                                         value: _GitHistoryAction.details,
                                         child: Text('Commit details'),
                                       ),
-                                      const PopupMenuItem(
-                                        value: _GitHistoryAction.changes,
-                                        child: Text('Changes in this commit'),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: _GitHistoryAction.selectBase,
-                                        child: Text(
-                                          'Select as comparison base',
+                                      if (canIntegrate)
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.cherryPick,
+                                          child: Text(
+                                            'Cherry-pick into current branch',
+                                          ),
                                         ),
-                                      ),
-                                      if (_comparisonBase != null &&
+                                      if (canCompare)
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.changes,
+                                          child: Text('Changes in this commit'),
+                                        ),
+                                      if (canCompare)
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.selectBase,
+                                          child: Text(
+                                            'Select as comparison base',
+                                          ),
+                                        ),
+                                      if (canCompare &&
+                                          _comparisonBase != null &&
                                           _comparisonBase != commit.id)
                                         const PopupMenuItem(
                                           value:

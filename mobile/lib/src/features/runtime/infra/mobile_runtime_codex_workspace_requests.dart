@@ -31,6 +31,55 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceGitBranchManage =>
       runtimeCapabilities.contains(mobileWorkspaceGitBranchManageCapability);
 
+  bool get supportsWorkspaceGitIntegrate =>
+      runtimeCapabilities.contains(mobileWorkspaceGitIntegrateCapability);
+
+  Future<MobileGitIntegrationState> loadWorkspaceGitIntegration(
+    String workspaceId, {
+    String? relativePath,
+  }) async {
+    if (!supportsWorkspaceGitIntegrate) {
+      throw UnsupportedError('Update the paired Host for Git integration.');
+    }
+    final result = MobileGitIntegrationState.fromJson(
+      await requestMap('mobile.workspaceGit.integrateState', {
+        'workspaceId': workspaceId,
+        'relativePath': ?relativePath,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId ||
+        result.action != null ||
+        result.preview?.path != relativePath) {
+      throw StateError('Git integration identity changed.');
+    }
+    return result;
+  }
+
+  Future<MobileGitIntegrationState> integrateWorkspaceGit(
+    MobileGitIntegrationState observed,
+    MobileGitIntegrationAction action,
+    Map<String, Object?> extra,
+  ) async {
+    if (!supportsWorkspaceGitIntegrate) {
+      throw UnsupportedError('Update the paired Host for Git integration.');
+    }
+    final result = MobileGitIntegrationState.fromJson(
+      await requestMap(
+        'mobile.workspaceGit.integrate',
+        observed.request(action, extra),
+        const Duration(minutes: 2),
+      ),
+    );
+    if (!observed.sameWorkspace(result) ||
+        result.action != action.name ||
+        result.preview != null) {
+      throw StateError(
+        'Git integration not confirmed. Refresh before retrying.',
+      );
+    }
+    return result;
+  }
+
   @override
   Future<MobileLocalBranchCatalog> loadWorkspaceGitBranches(
     String workspaceId,
@@ -64,7 +113,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
     }
     final payload = observed.requestFor(action, source, newBranch: newBranch);
     final result = await requestMap(
-      'mobile.workspaceGit.branchMutate', payload, const Duration(minutes: 2),
+      'mobile.workspaceGit.branchMutate',
+      payload,
+      const Duration(minutes: 2),
     );
     return observed.verifyReceipt(result, action, source, newBranch: newBranch);
   }

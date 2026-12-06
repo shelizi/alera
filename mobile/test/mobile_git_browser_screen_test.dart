@@ -51,6 +51,8 @@ class _GitClient implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitHistoryPaging => pagingSupported;
+  @override
+  bool get supportsWorkspaceGitIntegrate => false;
 
   MobileWorkspaceGitHistory pagedHistory(
     MobileGitBranchScope scope,

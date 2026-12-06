@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_c
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -639,6 +640,24 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _openIntegration() async {
+    if (_busy) return;
+    setState(() => _mutating = true);
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceGitIntegrationScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+          ),
+        ),
+      );
+      if (mounted) await _refresh();
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
   Future<void> _switchBranch(WorkspaceSummary workspace) async {
     if (_mutating) return;
     setState(() => _mutating = true);
@@ -688,6 +707,12 @@ class _WorkspaceGitStatusScreenState
             .watch(hostConnectionControllerProvider(widget.hostId))
             .value
             ?.supportsWorkspaceGitBatch ==
+        true;
+    final canIntegrate =
+        ref
+            .watch(hostConnectionControllerProvider(widget.hostId))
+            .value
+            ?.supportsWorkspaceGitIntegrate ==
         true;
     final canManageBranches =
         ref
@@ -764,15 +789,20 @@ class _WorkspaceGitStatusScreenState
               IconButton(
                 tooltip: 'Commit History',
                 icon: const Icon(Icons.history),
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => WorkspaceGitHistoryScreen(
-                      hostId: widget.hostId,
-                      workspaceId: widget.workspaceId,
-                      workspaceName: widget.workspaceName,
-                    ),
-                  ),
-                ),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => WorkspaceGitHistoryScreen(
+                              hostId: widget.hostId,
+                              workspaceId: widget.workspaceId,
+                              workspaceName: widget.workspaceName,
+                            ),
+                          ),
+                        );
+                        if (mounted && canIntegrate) await _refresh();
+                      },
               ),
             IconButton(
               tooltip: 'Refresh Changes',
@@ -855,7 +885,10 @@ class _WorkspaceGitStatusScreenState
                                     )
                                   : null,
                             ),
-                          if (canSync || canStash || canManageBranches)
+                          if (canSync ||
+                              canStash ||
+                              canManageBranches ||
+                              canIntegrate)
                             Padding(
                               padding: AleraTokens.contentPadding,
                               child: Wrap(
@@ -871,6 +904,14 @@ class _WorkspaceGitStatusScreenState
                                         Icons.account_tree_outlined,
                                       ),
                                       label: const Text('Manage branches'),
+                                    ),
+                                  if (canIntegrate)
+                                    OutlinedButton.icon(
+                                      onPressed: _mutating
+                                          ? null
+                                          : _openIntegration,
+                                      icon: const Icon(Icons.merge_type),
+                                      label: const Text('Merge / conflicts'),
                                     ),
                                   if (canSync)
                                     OutlinedButton.icon(

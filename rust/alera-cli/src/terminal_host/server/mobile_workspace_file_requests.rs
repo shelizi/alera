@@ -32,6 +32,8 @@ mod mobile_workspace_git_sync;
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_branches.rs"]
 mod mobile_workspace_git_branches;
+#[path = "mobile_workspace_git_integrate.rs"]
+mod mobile_workspace_git_integrate;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_discard.rs"]
@@ -145,7 +147,7 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
         MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard |
         MobileWorkspaceFileOperation::WorkspaceGitStashDrop | MobileWorkspaceFileOperation::WorkspaceGitStashPop |
-        MobileWorkspaceFileOperation::WorkspaceGitBranchMutate) {
+        MobileWorkspaceFileOperation::WorkspaceGitBranchMutate | MobileWorkspaceFileOperation::WorkspaceGitIntegrate) {
         Some(MOBILE_GIT_WRITE_LOCK.try_lock().map_err(|_| HostError::state("Another mobile Git operation is in progress; refresh before retrying"))?)
     } else { None };
     match operation {
@@ -269,6 +271,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitBranchList | MobileWorkspaceFileOperation::WorkspaceGitBranchMutate => {
             mobile_workspace_git_branches::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitIntegrateState | MobileWorkspaceFileOperation::WorkspaceGitIntegrate => {
+            mobile_workspace_git_integrate::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitStashList | MobileWorkspaceFileOperation::WorkspaceGitStashPreview | MobileWorkspaceFileOperation::WorkspaceGitStashSave | MobileWorkspaceFileOperation::WorkspaceGitStashApply |
         MobileWorkspaceFileOperation::WorkspaceGitStashDrop | MobileWorkspaceFileOperation::WorkspaceGitStashPop => {

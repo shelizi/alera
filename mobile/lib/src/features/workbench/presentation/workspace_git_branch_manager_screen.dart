@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
@@ -216,6 +218,37 @@ class _WorkspaceGitBranchManagerScreenState
     }
   }
 
+  Future<void> _integrate(
+    MobileLocalBranch source,
+    MobileGitIntegrationAction action,
+  ) async {
+    final connection = _connection;
+    if (_busy ||
+        connection is! MobileRuntimeClient ||
+        !connection.supportsWorkspaceGitIntegrate ||
+        !_current(connection) ||
+        _catalog?.find(source.name, remote: source.remote)?.matches(source) !=
+            true) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitIntegrationScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          target: MobileGitIntegrationTarget(
+            action: action,
+            oid: source.oid,
+            label: source.name,
+            branchName: source.name,
+            remote: source.remote,
+          ),
+        ),
+      ),
+    );
+    if (mounted) await _reload();
+  }
+
   bool _canBrowseHistory(MobileWorkspaceClient? connection) =>
       connection is MobileRuntimeClient &&
       connection.supportsWorkspaceGitHistory &&
@@ -283,6 +316,12 @@ class _WorkspaceGitBranchManagerScreenState
                 ),
         ),
       );
+      if (mounted &&
+          history &&
+          connection is MobileRuntimeClient &&
+          connection.supportsWorkspaceGitIntegrate) {
+        await _reload();
+      }
     } on Object {
       if (mounted) {
         setState(() {
@@ -726,6 +765,16 @@ class _WorkspaceGitBranchManagerScreenState
                                 unawaited(_copy(item));
                               } else if (value == 'copyCommit') {
                                 unawaited(_copy(item, commitId: true));
+                              } else if (value == 'merge' ||
+                                  value == 'rebase') {
+                                unawaited(
+                                  _integrate(
+                                    item,
+                                    value == 'merge'
+                                        ? MobileGitIntegrationAction.merge
+                                        : MobileGitIntegrationAction.rebase,
+                                  ),
+                                );
                               } else if (value == 'history' ||
                                   value == 'compare') {
                                 unawaited(
@@ -756,6 +805,21 @@ class _WorkspaceGitBranchManagerScreenState
                                     'Compare with current HEAD',
                                   ),
                                 ),
+                              if (connection is MobileRuntimeClient &&
+                                  connection.supportsWorkspaceGitIntegrate &&
+                                  !selected &&
+                                  !catalog.operationInProgress) ...[
+                                const PopupMenuItem(
+                                  value: 'merge',
+                                  child: Text('Merge into current branch'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'rebase',
+                                  child: Text(
+                                    'Rebase current branch onto this',
+                                  ),
+                                ),
+                              ],
                               const PopupMenuItem(
                                 value: 'copy',
                                 child: Text('Copy branch name'),

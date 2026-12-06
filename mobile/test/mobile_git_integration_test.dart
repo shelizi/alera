@@ -1,0 +1,266 @@
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final _head = 'a' * 40;
+final _target = 'b' * 40;
+final _newHead = 'c' * 40;
+
+Map<String, Object?> _wire({
+  bool merging = false,
+  bool conflict = false,
+  bool dirty = false,
+  String? head,
+  String? action,
+  String? outcome,
+  bool preview = false,
+}) => {
+  'workspaceId': 'ws',
+  'projectId': 'p',
+  'instanceId': 'i',
+  'snapshot': {
+    'branch': 'main',
+    'headOid': head ?? _head,
+    'state': merging ? 'merge' : 'clean',
+    'indexFingerprint': 'd' * 64,
+    'mergeHeads': merging ? [_target] : <String>[],
+    'conflicts': conflict ? ['src/file.txt'] : <String>[],
+    'truncated': false,
+    'clean': !merging && !dirty,
+    'canFinish': merging && !conflict,
+  },
+  'action': ?action,
+  'outcome': ?outcome,
+  if (preview)
+    'preview': {
+      'path': 'src/file.txt',
+      'workingDigest': 'e' * 64,
+      'base': 'base',
+      'ours': 'local content',
+      'theirs': 'incoming content',
+      'working': 'conflict markers',
+    },
+};
+
+class _Client implements MobileRuntimeClient {
+  Map<String, Object?> wire = _wire();
+  bool fail = false;
+  final requests = <Map<String, Object?>>[];
+
+  @override
+  bool get supportsWorkspaceGitIntegrate => true;
+
+  @override
+  Future<MobileGitIntegrationState> loadWorkspaceGitIntegration(
+    String workspaceId, {
+    String? relativePath,
+  }) async {
+    expect(workspaceId, 'ws');
+    return MobileGitIntegrationState.fromJson(
+      relativePath == null
+          ? wire
+          : _wire(merging: true, conflict: true, preview: true),
+    );
+  }
+
+  @override
+  Future<MobileGitIntegrationState> integrateWorkspaceGit(
+    MobileGitIntegrationState observed,
+    MobileGitIntegrationAction action,
+    Map<String, Object?> extra,
+  ) async {
+    requests.add(observed.request(action, extra));
+    if (fail) throw StateError('lost response');
+    wire = switch (action) {
+      MobileGitIntegrationAction.merge => _wire(merging: true, conflict: true),
+      MobileGitIntegrationAction.resolve => _wire(merging: true),
+      MobileGitIntegrationAction.abortMerge => _wire(),
+      _ => _wire(head: _newHead),
+    };
+    return MobileGitIntegrationState.fromJson({
+      ...wire,
+      'action': action.name,
+      'outcome': action == MobileGitIntegrationAction.merge
+          ? 'conflict'
+          : 'completed',
+    });
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Connection extends HostConnectionController {
+  _Connection(this.client);
+  final _Client client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
+}
+
+Future<void> _mount(
+  WidgetTester tester,
+  _Client client, {
+  MobileGitIntegrationTarget? target,
+}) async {
+  tester.view.physicalSize = const Size(320, 740);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        hostConnectionControllerProvider.overrideWith2(
+          (_) => _Connection(client),
+        ),
+      ],
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.25)),
+          child: child!,
+        ),
+        home: WorkspaceGitIntegrationScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          target: target,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder _filled(String title) => find.widgetWithText(FilledButton, title);
+
+MobileGitIntegrationTarget _branch(MobileGitIntegrationAction action) =>
+    MobileGitIntegrationTarget(
+      action: action,
+      oid: _target,
+      label: 'topic',
+      branchName: 'topic',
+    );
+
+void main() {
+  test(
+    'snapshot rejects malformed merge state and binds full reviewed identity',
+    () {
+      final observed = MobileGitIntegrationState.fromJson(_wire());
+      final request = observed.request(
+        MobileGitIntegrationAction.merge,
+        _branch(MobileGitIntegrationAction.merge).payload(),
+      );
+      expect(request['expected'], observed.snapshot.toJson());
+      expect(request['expectedProjectId'], 'p');
+      expect(request['expectedInstanceId'], 'i');
+      expect(request['targetOid'], _target);
+      expect(request['confirmed'], true);
+      final broken = _wire(merging: true);
+      (broken['snapshot'] as Map)['mergeHeads'] = [];
+      expect(
+        () => MobileGitIntegrationState.fromJson(broken),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets('mobile merge review, conflict preview, resolve and finish', (
+    tester,
+  ) async {
+    final client = _Client();
+    await _mount(
+      tester,
+      client,
+      target: _branch(MobileGitIntegrationAction.merge),
+    );
+    await _tap(tester, _filled('Merge'));
+    expect(find.text('Merge into main?'), findsOneWidget);
+    expect(client.requests, isEmpty);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Merge').last);
+    expect(client.requests.single['action'], 'merge');
+    expect(find.text('Merge in progress'), findsOneWidget);
+    await _tap(tester, find.text('src/file.txt'));
+    await _tap(tester, find.text('Incoming'));
+    expect(find.text('incoming content'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Use incoming'));
+    expect(client.requests, hasLength(1));
+    await _tap(tester, _filled('Use incoming'));
+    expect(client.requests.last['workingDigest'], 'e' * 64);
+    expect(client.requests.last['choice'], 'theirs');
+    await tester.enterText(find.byType(TextField), 'Merge topic');
+    await tester.pumpAndSettle();
+    await _tap(tester, _filled('Finish merge'));
+    await _tap(tester, _filled('Finish merge').last);
+    expect(client.requests.last['action'], 'finishMerge');
+    expect(client.requests.last['message'], 'Merge topic');
+    expect(find.text('Merge commit created.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dirty worktree cannot rebase and lost receipt never retries', (
+    tester,
+  ) async {
+    final client = _Client()..wire = _wire(dirty: true);
+    await _mount(
+      tester,
+      client,
+      target: _branch(MobileGitIntegrationAction.rebase),
+    );
+    expect(tester.widget<FilledButton>(_filled('Rebase')).onPressed, isNull);
+    client.wire = _wire();
+    await _tap(tester, find.byTooltip('Refresh Git integration'));
+    client.fail = true;
+    await _tap(tester, _filled('Rebase'));
+    await _tap(tester, _filled('Rebase').last);
+    expect(client.requests, hasLength(1));
+    expect(find.textContaining('not confirmed'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Refresh Git integration'));
+    expect(_filled('Rebase'), findsNothing);
+    expect(client.requests, hasLength(1));
+  });
+
+  testWidgets('cherry-picking a merge commit requires an explicit mainline', (
+    tester,
+  ) async {
+    final client = _Client();
+    final target = MobileGitIntegrationTarget(
+      action: MobileGitIntegrationAction.cherryPick,
+      oid: _target,
+      label: 'Merge commit',
+      parents: [_head, _newHead],
+    );
+    await _mount(tester, client, target: target);
+    expect(
+      tester.widget<FilledButton>(_filled('Cherry-pick')).onPressed,
+      isNull,
+    );
+    await _tap(tester, find.text('Parent 2: $_newHead'));
+    await _tap(tester, _filled('Cherry-pick'));
+    await _tap(tester, _filled('Cherry-pick').last);
+    expect(client.requests.single['mainline'], 2);
+    expect(client.requests.single['targetOid'], _target);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('existing merge can be safely aborted after confirmation', (
+    tester,
+  ) async {
+    final client = _Client()..wire = _wire(merging: true, conflict: true);
+    await _mount(tester, client);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Abort merge'));
+    expect(client.requests, isEmpty);
+    await _tap(tester, _filled('Abort merge'));
+    expect(client.requests.single['action'], 'abortMerge');
+    expect(find.text('Merge aborted.'), findsOneWidget);
+  });
+}
