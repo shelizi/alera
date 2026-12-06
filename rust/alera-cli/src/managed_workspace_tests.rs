@@ -76,6 +76,7 @@ async fn create_managed_workspace_rejects_existing_id_before_worktree_create() {
             branch: "feature/collide".to_string(),
             source_branch: Some("main".to_string()),
             source_commit_oid: None,
+            reviewed_existing_branch: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -127,6 +128,7 @@ async fn create_managed_workspace_rejects_missing_parent_before_worktree_create(
             branch: "feature/child".to_string(),
             source_branch: Some("main".to_string()),
             source_commit_oid: None,
+            reviewed_existing_branch: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -204,6 +206,7 @@ async fn create_managed_workspace_returns_the_linked_parent() {
             branch: "feature/child".to_string(),
             source_branch: Some("main".to_string()),
             source_commit_oid: None,
+            reviewed_existing_branch: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -272,6 +275,7 @@ async fn create_managed_workspace_succeeds_when_source_branch_refresh_fails() {
             branch: "feature/diverged".to_string(),
             source_branch: Some("main".to_string()),
             source_commit_oid: None,
+            reviewed_existing_branch: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -306,6 +310,7 @@ async fn switch_managed_workspace_branch_updates_checkout_and_runtime_metadata()
             branch: "feature/current".to_string(),
             source_branch: Some("main".to_string()),
             source_commit_oid: None,
+            reviewed_existing_branch: None,
             reuse_existing_branch: false,
             workspace_root: None,
             path: Some(worktree_path.to_string_lossy().into_owned()),
@@ -438,6 +443,7 @@ async fn create_managed_workspace_at_exact_commit_does_not_move_main() {
         branch: branch.into(),
         source_branch: None,
         source_commit_oid: Some(commit),
+        reviewed_existing_branch: None,
         reuse_existing_branch: false,
         workspace_root: None,
         path: Some(path.to_string_lossy().into_owned()),
@@ -458,4 +464,96 @@ async fn create_managed_workspace_at_exact_commit_does_not_move_main() {
     assert!(!worktree.join("new.txt").exists());
     assert!(repo_path.join("new.txt").exists());
     assert!(create_managed_workspace(&store, request(earlier.to_string(), "from/exact", &dir.path().join("duplicate"))).await.is_err());
+}
+
+#[tokio::test]
+async fn reviewed_existing_branch_worktree_preserves_current_checkout() {
+    use crate::managed_workspace::ReviewedExistingBranch;
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo_path = dir.path().join("repo");
+    std::fs::create_dir(&repo_path).unwrap();
+    init_git_repo(&repo_path);
+    let repo = git2::Repository::open(&repo_path).unwrap();
+    let target = repo.head().unwrap().target().unwrap();
+    run_git(&repo_path, &["branch", "topic"]);
+    std::fs::write(repo_path.join("main.txt"), "main only").unwrap();
+    run_git(&repo_path, &["add", "main.txt"]);
+    run_git(&repo_path, &["commit", "-m", "main advances"]);
+    let head = repo.head().unwrap().target().unwrap();
+    let store = seed_project(dir.path(), &repo_path).await;
+    let now = Utc::now();
+    store.upsert_workspace(Workspace {
+        id: "review-source".into(),
+        instance_id: "review-instance".into(),
+        host_id: LOCAL_HOST_ID.into(),
+        project_id: "project-1".into(),
+        name: "Main".into(),
+        branch: Some("main".into()),
+        path: repo_path.to_string_lossy().into_owned(),
+        created_at: now,
+        updated_at: now,
+        kind: WorkspaceKind::Main,
+        status: WorkspaceStatus::Active,
+        source_branch: None,
+        reuses_existing_branch: false,
+        is_pinned: false,
+        tag_ids: Vec::new(),
+        tag_names: Vec::new(),
+        parent_workspace_id: None,
+        section_id: None,
+        child_count: 0,
+        archived_at: None,
+    }).await.unwrap();
+
+    let worktree = dir.path().join("workspaces").join("topic");
+    let request = |instance: &str, reviewed_head: git2::Oid, reviewed_target: git2::Oid| ManagedWorkspaceCreateRequest {
+        id: None,
+        project_id: "project-1".into(),
+        name: None,
+        branch: "topic".into(),
+        source_branch: None,
+        source_commit_oid: None,
+        reviewed_existing_branch: Some(ReviewedExistingBranch {
+            workspace_id: "review-source".into(),
+            instance_id: instance.into(),
+            current_branch: "main".into(),
+            head_oid: reviewed_head.to_string(),
+            target_oid: reviewed_target.to_string(),
+        }),
+        reuse_existing_branch: true,
+        workspace_root: None,
+        path: Some(worktree.to_string_lossy().into_owned()),
+        parent_workspace_id: None,
+        defer_setup: true,
+        skip_setup: true,
+        setup_script_directory: None,
+    };
+    for invalid in [
+        request("replaced", head, target),
+        request("review-instance", target, target),
+        request("review-instance", head, head),
+    ] {
+        assert!(create_managed_workspace(&store, invalid).await.is_err());
+        assert!(!worktree.exists());
+    }
+    let external = dir.path().join("external");
+    run_git(&repo_path, &["worktree", "add", external.to_str().unwrap(), "topic"]);
+    assert!(create_managed_workspace(&store, request("review-instance", head, target)).await.is_err());
+    assert!(!worktree.exists());
+    run_git(&repo_path, &["worktree", "remove", external.to_str().unwrap()]);
+
+    std::fs::write(repo_path.join("pending.txt"), "keep this").unwrap();
+    let result = create_managed_workspace(&store, request("review-instance", head, target)).await.unwrap();
+    assert_eq!(result.workspace.branch.as_deref(), Some("topic"));
+    assert!(result.workspace.reuses_existing_branch);
+    assert!(result.workspace.source_branch.is_none());
+    let linked = git2::Repository::open(&worktree).unwrap();
+    assert_eq!(linked.head().unwrap().name().ok(), Some("refs/heads/topic"));
+    assert_eq!(linked.head().unwrap().target(), Some(target));
+    assert_eq!(repo.head().unwrap().name().ok(), Some("refs/heads/main"));
+    assert_eq!(repo.head().unwrap().target(), Some(head));
+    assert_eq!(std::fs::read_to_string(repo_path.join("pending.txt")).unwrap(), "keep this");
+    assert!(!worktree.join("main.txt").exists());
+    assert!(create_managed_workspace(&store, request("review-instance", head, target)).await.is_err());
 }

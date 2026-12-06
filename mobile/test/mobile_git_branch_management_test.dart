@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -292,6 +293,37 @@ class _WorktreeClient extends _Client
   }
 }
 
+class _CreateWorktreeClient extends _Client
+    implements MobileWorkspaceGitBranchCreateWorktreeClient {
+  bool supportedWorktree = true;
+  bool stale = false;
+  bool wrongReceipt = false;
+  final creations = <Map<String, Object?>>[];
+
+  @override
+  bool get supportsWorkspaceGitBranchWorktree => supportedWorktree;
+
+  @override
+  Future<WorkspaceCreationResult> createWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+  ) async {
+    creations.add(observed.reviewNewWorktree(source));
+    if (stale) throw StateError('Branch moved');
+    return WorkspaceCreationResult(
+      workspace: WorkspaceSummary(
+        id: 'new-worktree',
+        projectId: 'p',
+        name: source.name,
+        path: '/fixture/new',
+        branch: wrongReceipt ? 'foreign' : source.name,
+        reusesExistingBranch: true,
+      ),
+      steps: [],
+    );
+  }
+}
+
 class _CheckoutClient extends _Client
     implements MobileWorkspaceGitRemoteCheckoutClient {
   _CheckoutClient() {
@@ -378,6 +410,8 @@ class _BrowserClient extends _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitCompare => true;
   @override
   bool get supportsWorkspaceGitRemoteCheckout => false;
+  @override
+  bool get supportsWorkspaceGitBranchWorktree => false;
 
   @override
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
@@ -866,6 +900,91 @@ void main() {
     },
   );
 
+  testWidgets('reviewed local worktree cancels, then opens a new workspace', (
+    tester,
+  ) async {
+    final client = _CreateWorktreeClient()
+      ..tabs = [fakeTab(id: 'new-tab', title: 'New terminal')];
+    await _mount(tester, client);
+    await _filter(tester, 'feature/old');
+    await _tap(tester, find.byTooltip('Actions for feature/old'));
+    await _tap(tester, find.text('Open in new worktree'));
+    expect(find.text('Open in new worktree?'), findsOneWidget);
+    expect(find.text('Branch: feature/old'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(client.creations, isEmpty);
+    await _tap(tester, find.byTooltip('Actions for feature/old'));
+    await _tap(tester, find.text('Open in new worktree'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create worktree'));
+    final screen = tester.widget<WorkspaceTabsScreen>(
+      find.byType(WorkspaceTabsScreen),
+    );
+    expect(screen.workspace.id, 'new-worktree');
+    expect(screen.workspace.branch, 'feature/old');
+    expect(client.creations.single, {
+      'workspaceId': 'ws',
+      'instanceId': 'instance',
+      'currentBranch': 'main',
+      'headOid': _head,
+      'targetOid': _older,
+    });
+    expect(client.mutations, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('worktree entry is unavailable for held branches or older hosts', (
+    tester,
+  ) async {
+    final client = _CreateWorktreeClient();
+    await _mount(tester, client);
+    await _filter(tester, 'feature/held');
+    await _tap(tester, find.byTooltip('Actions for feature/held'));
+    expect(find.text('Open in new worktree'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    client.supportedWorktree = false;
+    await _filter(tester, 'feature/old');
+    await _tap(tester, find.byTooltip('Actions for feature/old'));
+    expect(find.text('Open in new worktree'), findsNothing);
+    expect(client.creations, isEmpty);
+  });
+
+  testWidgets('unconfirmed worktree creation requires refresh without retry', (
+    tester,
+  ) async {
+    final client = _CreateWorktreeClient()..wrongReceipt = true;
+    await _mount(tester, client);
+    await _filter(tester, 'feature/old');
+    await _tap(tester, find.byTooltip('Actions for feature/old'));
+    await _tap(tester, find.text('Open in new worktree'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create worktree'));
+    expect(find.byType(WorkspaceTabsScreen), findsNothing);
+    expect(
+      find.text('Worktree creation not confirmed. Refresh before retrying.'),
+      findsOneWidget,
+    );
+    expect(client.creations, hasLength(1));
+  });
+
+  test('new worktree review requires an exact eligible local branch', () {
+    final catalog = MobileLocalBranchCatalog.fromJson(_wire());
+    expect(catalog.canOpenNewWorktree(catalog.find('feature/old')!), isTrue);
+    expect(catalog.canOpenNewWorktree(catalog.find('feature/unmerged')!), isTrue);
+    expect(catalog.canOpenNewWorktree(catalog.find('feature/held')!), isFalse);
+    expect(catalog.canOpenNewWorktree(catalog.find('main')!), isFalse);
+    final stale = MobileLocalBranchCatalog.fromJson(_wire(
+      items: [
+        _row('main', _head, held: true),
+        _row('feature/old', _unmerged),
+      ],
+    ));
+    expect(stale.canOpenNewWorktree(catalog.find('feature/old')!), isFalse);
+    final busy = MobileLocalBranchCatalog.fromJson(_wire(busy: true));
+    expect(busy.canOpenNewWorktree(busy.find('feature/old')!), isFalse);
+    final truncated = MobileLocalBranchCatalog.fromJson(_wire(truncated: true));
+    expect(truncated.canOpenNewWorktree(truncated.find('feature/old')!), isFalse);
+  });
+
   test('worktree hints are only accepted on protected local branches', () {
     final invalid = _wire(
       items: [
@@ -1337,6 +1456,81 @@ void main() {
         'remoteItems': [remoteRow, remoteRow],
       }),
       throwsFormatException,
+    );
+  });
+
+  test('authenticated reviewed worktree RPC verifies the Host receipt', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <WebSocket>[];
+    final requests = <Map<String, Object?>>[];
+    var wrong = false;
+    addTearDown(() async {
+      for (final socket in sockets) {
+        await socket.close();
+      }
+      await server.close(force: true);
+    });
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      sockets.add(socket);
+      socket.listen((raw) {
+        final req = jsonDecode(raw as String) as Map<String, Object?>;
+        requests.add(req);
+        final payload = Map<String, Object?>.from(req['payload'] as Map);
+        final reply = switch (req['type']) {
+          'mobile.hello' => {
+            'runtimeCapabilities': [
+              mobileWorkspaceGitBranchManageCapability,
+              mobileWorkspaceGitBranchWorktreeCapability,
+            ],
+          },
+          'workspace.createManaged' => {
+            'reviewedExistingBranch': {
+              ...Map<String, Object?>.from(payload['reviewedExistingBranch'] as Map),
+              if (wrong) 'targetOid': _unmerged,
+            },
+            'workspace': {
+              'id': 'new-worktree',
+              'projectId': 'p',
+              'name': 'feature/old',
+              'path': '/fixture/old',
+              'branch': 'feature/old',
+              'reusesExistingBranch': true,
+            },
+            'setupReport': {'steps': []},
+          },
+          _ => _wire(),
+        };
+        socket.add(jsonEncode({'id': req['id'], 'ok': true, 'payload': reply}));
+      });
+    });
+    final client = await MobileRuntimeClient.connect(
+      'ws://${server.address.address}:${server.port}',
+    );
+    addTearDown(client.dispose);
+    final observed = MobileLocalBranchCatalog.fromJson(_wire());
+    final branch = observed.find('feature/old')!;
+    expect(client.supportsWorkspaceGitBranchWorktree, isFalse);
+    await expectLater(
+      client.createWorkspaceGitBranchWorktree(observed, branch),
+      throwsUnsupportedError,
+    );
+    await client.authenticate(deviceId: 'phone', deviceToken: 'token');
+    expect(client.supportsWorkspaceGitBranchWorktree, isTrue);
+    final result = await client.createWorkspaceGitBranchWorktree(observed, branch);
+    expect(result.workspace.id, 'new-worktree');
+    expect(requests.last['type'], 'workspace.createManaged');
+    expect(requests.last['payload'], {
+      'projectId': 'p',
+      'branch': 'feature/old',
+      'reuseExistingBranch': true,
+      'reviewedExistingBranch': observed.reviewNewWorktree(branch),
+      'deferSetup': true,
+    });
+    wrong = true;
+    await expectLater(
+      client.createWorkspaceGitBranchWorktree(observed, branch),
+      throwsStateError,
     );
   });
 

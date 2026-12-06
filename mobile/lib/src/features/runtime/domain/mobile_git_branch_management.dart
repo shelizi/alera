@@ -15,6 +15,9 @@ const mobileWorkspaceGitBranchRemoteCapability =
 const mobileWorkspaceGitRemoteCheckoutCapability =
     'mobileWorkspaceGitRemoteCheckoutV1';
 
+const mobileWorkspaceGitBranchWorktreeCapability =
+    'mobileWorkspaceGitBranchWorktreeV1';
+
 class MobileGitRemoteCheckoutReview {
   MobileGitRemoteCheckoutReview._(this.plan);
   final Map<String, Object?> plan;
@@ -417,6 +420,43 @@ class MobileLocalBranchCatalog {
   }
 
   bool get canMutate => !truncated && !operationInProgress && items.isNotEmpty;
+
+  bool canOpenNewWorktree(MobileLocalBranch source) =>
+      canMutate &&
+      !source.remote &&
+      !source.protected &&
+      source.workspaceId == null &&
+      source.name != branch &&
+      validMobileLocalBranchName(source.name) &&
+      _oid(source.oid) &&
+      find(source.name)?.matches(source) == true;
+
+  Map<String, Object?> reviewNewWorktree(MobileLocalBranch source) {
+    if (!canOpenNewWorktree(source)) {
+      throw ArgumentError('Review an available local branch first.');
+    }
+    return {
+      'workspaceId': workspaceId,
+      'instanceId': instanceId,
+      'currentBranch': branch,
+      'headOid': headOid,
+      'targetOid': source.oid,
+    };
+  }
+
+  bool matchesNewWorktree(
+    MobileLocalBranch source,
+    WorkspaceSummary workspace,
+  ) =>
+      workspace.id.isNotEmpty &&
+      workspace.id != workspaceId &&
+      workspace.projectId == projectId &&
+      workspace.branch == source.name &&
+      workspace.kind == 'linked' &&
+      workspace.status == 'active' &&
+      !workspace.isArchived &&
+      workspace.reusesExistingBranch &&
+      workspace.sourceBranch == null;
 
   MobileLocalBranch? currentUpstreamPullSource(MobileLocalBranch remote) {
     if (!remoteActions ||

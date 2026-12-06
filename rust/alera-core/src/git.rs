@@ -178,6 +178,17 @@ pub fn create_worktree_at_commit(
     create_worktree_impl(repo_path, target_branch, path, "", false, Some(oid))
 }
 
+/// Open an existing local branch at a reviewed tip without moving that branch.
+pub fn create_worktree_at_existing_branch(
+    repo_path: &str, target_branch: &str, path: &str, commit_id: &str,
+) -> Result<(), GitError> {
+    if commit_id.len() != 40 || !commit_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(GitError::new(GitErrorKind::InvalidBranchName, "A full commit ID is required"));
+    }
+    let oid = git2::Oid::from_str(commit_id).map_err(GitError::from_git2)?;
+    create_worktree_impl(repo_path, target_branch, path, "", true, Some(oid))
+}
+
 fn create_worktree_impl(
     repo_path: &str, target_branch: &str, path: &str, source_branch: &str,
     reuse_existing_branch: bool, exact_commit: Option<git2::Oid>,
@@ -189,6 +200,18 @@ fn create_worktree_impl(
     }
 
     if reuse_existing_branch {
+        // Hold the selected branch ref stable until the linked checkout exists.
+        // The ordinary unreviewed desktop path keeps its existing behavior.
+        let mut reviewed_lock = None;
+        if exact_commit.is_some() {
+            let mut tx = repo.transaction().map_err(GitError::from_git2)?;
+            tx.lock_ref(&format!("refs/heads/{target_branch}"))
+                .map_err(GitError::from_git2)?;
+            if checkout_path_for_branch(&repo, target_branch)?.is_some() {
+                return Err(GitError::new(GitErrorKind::Conflict, "Branch is already checked out"));
+            }
+            reviewed_lock = Some(tx);
+        }
         let branch =
             repo.find_branch(target_branch, BranchType::Local)
                 .map_err(|error| match error.code() {
@@ -197,6 +220,11 @@ fn create_worktree_impl(
                     }
                     _ => GitError::from_git2(error),
                 })?;
+        if let Some(expected) = exact_commit {
+            if branch.get().target() != Some(expected) {
+                return Err(GitError::new(GitErrorKind::Conflict, "Reviewed branch tip changed"));
+            }
+        }
         let worktree_result = {
             let reference = branch.into_reference();
             let mut options = WorktreeAddOptions::new();
@@ -204,6 +232,7 @@ fn create_worktree_impl(
             let admin_name = unique_worktree_admin_name(&repo, path);
             repo.worktree(&admin_name, Path::new(path), Some(&options))
         };
+        drop(reviewed_lock);
         return worktree_result
             .map(|_| ())
             .map_err(|error| match error.code() {

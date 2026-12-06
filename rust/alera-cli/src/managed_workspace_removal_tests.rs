@@ -331,6 +331,7 @@ impl RemovalFixture {
                 branch: branch.clone(),
                 source_branch: Some("main".to_string()),
                 source_commit_oid: None,
+                reviewed_existing_branch: None,
                 reuse_existing_branch: false,
                 workspace_root: None,
                 path: Some(worktree_path.to_string_lossy().into_owned()),

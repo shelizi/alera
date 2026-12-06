@@ -7,6 +7,8 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_i
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
@@ -310,6 +312,137 @@ class _WorkspaceGitBranchManagerScreenState
       }
     } finally {
       if (mounted) setState(() => _reviewing = false);
+    }
+  }
+
+  MobileWorkspaceGitBranchCreateWorktreeClient? _newWorktreeClient(
+    MobileWorkspaceClient? connection,
+  ) {
+    if (connection is! MobileWorkspaceGitBranchCreateWorktreeClient) return null;
+    final client = connection as MobileWorkspaceGitBranchCreateWorktreeClient;
+    return client.supportsWorkspaceGitBranchWorktree ? client : null;
+  }
+
+  Future<void> _createWorktree(MobileLocalBranch item) async {
+    final connection = _connection;
+    final observed = _catalog;
+    final client = _newWorktreeClient(connection);
+    if (_busy ||
+        connection == null ||
+        observed == null ||
+        client == null ||
+        !_current(connection) ||
+        !observed.canOpenNewWorktree(item)) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _reviewing = true;
+      _notice = null;
+    });
+    var requested = false;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Open in new worktree?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Branch: ${item.name}'),
+              const SizedBox(height: 8),
+              SelectableText('Commit: ${item.oid}'),
+              const SizedBox(height: 8),
+              const Text(
+                'Create a separate workspace using this existing branch. Your current workspace and terminals stay open. No branch is reset, fetched or pushed.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Create worktree'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          !_current(connection) ||
+          !identical(_catalog, observed) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      setState(() {
+        _reviewing = false;
+        _mutating = true;
+      });
+      requested = true;
+      final creation = await client.createWorkspaceGitBranchWorktree(
+        observed,
+        item,
+      );
+      if (!_current(connection) ||
+          !identical(_catalog, observed) ||
+          !observed.matchesNewWorktree(item, creation.workspace)) {
+        throw StateError('Worktree creation not confirmed');
+      }
+      if (!mounted) return;
+      ref.invalidate(workspaceListControllerProvider(widget.hostId));
+      var setup = creation;
+      if (creation.hasDeferredSetup) {
+        final terminal = await ref.read(
+          terminalClientProvider(widget.hostId).future,
+        );
+        if (!mounted ||
+            !_current(connection) ||
+            !identical(terminal, connection)) {
+          return;
+        }
+        setup = await launchDeferredWorkspaceSetup(terminal, creation);
+      }
+      if (!mounted ||
+          !_current(connection) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      if (setup.hasSetupWarnings) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Worktree created with setup warnings.')),
+        );
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceTabsScreen(
+            hostId: widget.hostId,
+            workspace: creation.workspace,
+          ),
+        ),
+      );
+      if (mounted) await _reload();
+    } on Object {
+      if (mounted) {
+        setState(() {
+          if (requested) _catalog = null;
+          _notice = 'Worktree creation not confirmed. Refresh before retrying.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        if (requested) {
+          ref.invalidate(workspaceListControllerProvider(widget.hostId));
+        }
+        setState(() {
+          _reviewing = false;
+          _mutating = false;
+        });
+      }
     }
   }
 
@@ -1250,6 +1383,8 @@ class _WorkspaceGitBranchManagerScreenState
                                 unawaited(_copy(item, commitId: true));
                               } else if (value == 'worktree') {
                                 unawaited(_openWorktree(item));
+                              } else if (value == 'newWorktree') {
+                                unawaited(_createWorktree(item));
                               } else if (value == 'archive') {
                                 unawaited(_archiveBranch(item));
                               } else if (value == 'checkoutRemote') {
@@ -1321,6 +1456,12 @@ class _WorkspaceGitBranchManagerScreenState
                                 const PopupMenuItem(
                                   value: 'worktree',
                                   child: Text('Open existing worktree'),
+                                ),
+                              if (_newWorktreeClient(connection) != null &&
+                                  catalog.canOpenNewWorktree(item))
+                                const PopupMenuItem(
+                                  value: 'newWorktree',
+                                  child: Text('Open in new worktree'),
                                 ),
                               if (_canArchive(connection))
                                 const PopupMenuItem(

@@ -295,6 +295,7 @@ impl ServerActor {
                     branch,
                     source_branch: Some(source_branch.clone()),
                     source_commit_oid: None,
+                    reviewed_existing_branch: None,
                     reuse_existing_branch: false,
                     workspace_root: None,
                     path: None,
