@@ -65,6 +65,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_MUTATIONS_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_ARCHIVE_CAPABILITY,
     RUNTIME_HOST_MOBILE_WORKSPACE_BRANCH_SWITCH_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_REMOTE_CHECKOUT_CAPABILITY,
     RUNTIME_HOST_MOBILE_PROJECT_MANAGEMENT_CAPABILITY,
     RUNTIME_HOST_WORKSPACE_SECTIONS_CAPABILITY,
     RUNTIME_HOST_MOBILE_SIDEBAR_PARITY_CAPABILITY,
@@ -298,6 +299,9 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.gitFavorites.compareAndSet"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_WORKSPACE_BRANCH_SWITCH_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspace.switchBranch"));
+        assert!(mobile_request_allowed("mobile.workspace.checkoutRemoteBranch"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.remoteCheckoutReview"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_REMOTE_CHECKOUT_CAPABILITY));
         for local in [
             "gitFavorites.get",
             "gitFavorites.forWorkspace",

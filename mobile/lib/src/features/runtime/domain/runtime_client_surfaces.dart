@@ -309,6 +309,19 @@ abstract interface class MobileWorkspaceGitBranchWorktreeClient {
   );
 }
 
+abstract interface class MobileWorkspaceGitRemoteCheckoutClient {
+  bool get supportsWorkspaceGitRemoteCheckout;
+  Future<MobileGitRemoteCheckoutReview> reviewWorkspaceGitRemoteCheckout(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+  );
+  Future<WorkspaceSummary> checkoutWorkspaceGitRemoteBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitRemoteCheckoutReview review,
+  );
+}
+
 abstract interface class MobileWorkspaceGitStashManageClient {
   bool get supportsWorkspaceGitStashManage;
   Future<MobileGitStashState> dropWorkspaceGitStash(

@@ -266,6 +266,75 @@ class _WorktreeClient extends _Client
   }
 }
 
+class _CheckoutClient extends _Client
+    implements MobileWorkspaceGitRemoteCheckoutClient {
+  _CheckoutClient() {
+    wire = _wire(
+      remoteItems: [
+        {..._row('origin/topic', _older, held: true), 'remote': true},
+      ],
+    );
+  }
+  bool wrongReceipt = false;
+  bool reviewUnavailable = false;
+  int reviews = 0;
+  final checkouts = <Map<String, Object?>>[];
+
+  @override
+  bool get supportsWorkspaceGitRemoteCheckout => true;
+
+  @override
+  Future<MobileGitRemoteCheckoutReview> reviewWorkspaceGitRemoteCheckout(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+  ) async {
+    reviews++;
+    if (reviewUnavailable) throw StateError('Dirty working tree');
+    return MobileGitRemoteCheckoutReview.fromJson(
+      {
+        ...MobileGitRemoteCheckoutReview.request(observed, source),
+        'remote': 'origin',
+        'localBranch': 'topic',
+      },
+      observed,
+      source,
+    );
+  }
+
+  @override
+  Future<WorkspaceSummary> checkoutWorkspaceGitRemoteBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitRemoteCheckoutReview review,
+  ) async {
+    checkouts.add(review.plan);
+    final result = review.verifyReceipt({
+      'plan': review.plan,
+      'headOid': wrongReceipt ? _unmerged : _older,
+      'upstream': 'origin/topic',
+      'workspace': {
+        'id': 'ws',
+        'projectId': 'p',
+        'instanceId': 'instance',
+        'name': 'Example worktree',
+        'path': '/repo/worktree',
+        'branch': 'topic',
+        'status': 'active',
+      },
+    });
+    wire = {
+      ...wire,
+      'branch': 'topic',
+      'headOid': _older,
+      'items': [
+        _row('main', _head),
+        {..._row('topic', _older, held: true), 'upstream': 'origin/topic'},
+      ],
+    };
+    return result;
+  }
+}
+
 class _BrowserClient extends _Client implements MobileRuntimeClient {
   bool historyPaging = true;
   final historyRequests = <MobileGitSelectedBranch?>[];
@@ -281,6 +350,8 @@ class _BrowserClient extends _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitIntegrate => false;
   @override
   bool get supportsWorkspaceGitCompare => true;
+  @override
+  bool get supportsWorkspaceGitRemoteCheckout => false;
 
   @override
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
@@ -384,6 +455,115 @@ Future<void> _filter(WidgetTester tester, String value) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets(
+    'remote checkout reviews exact branch, cancel does not switch, success refreshes local branch',
+    (tester) async {
+      final client = _CheckoutClient();
+      await _mount(tester, client);
+      await _tap(tester, find.text('Remote'));
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Checkout Remote Branch'));
+      expect(find.text('New local branch: topic'), findsOneWidget);
+      expect(find.text('Commit: $_older'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(client.checkouts, isEmpty);
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Checkout Remote Branch'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Checkout'));
+      expect(client.reviews, 2);
+      expect(client.checkouts.single['sourceOid'], _older);
+      expect(client.checkouts.single['expectedHeadOid'], _head);
+      expect(
+        find.text('Checked out topic tracking origin/topic.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('local-branch-topic')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'remote checkout refuses unavailable review and wrong receipt without retry',
+    (tester) async {
+      final client = _CheckoutClient()..reviewUnavailable = true;
+      await _mount(tester, client);
+      await _tap(tester, find.text('Remote'));
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Checkout Remote Branch'));
+      expect(
+        find.textContaining('Remote checkout unavailable'),
+        findsOneWidget,
+      );
+      expect(client.checkouts, isEmpty);
+      client.reviewUnavailable = false;
+      client.wrongReceipt = true;
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Checkout Remote Branch'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Checkout'));
+      expect(client.checkouts, hasLength(1));
+      expect(find.textContaining('Checkout not confirmed'), findsOneWidget);
+      expect(find.byTooltip('Actions for remote origin/topic'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'remote checkout plan validates source, destination and workspace instance',
+    () {
+      final catalog = MobileLocalBranchCatalog.fromJson(
+        _wire(
+          remoteItems: [
+            {..._row('origin/topic', _older, held: true), 'remote': true},
+          ],
+        ),
+      );
+      final source = catalog.find('origin/topic', remote: true)!;
+      final plan = {
+        ...MobileGitRemoteCheckoutReview.request(catalog, source),
+        'remote': 'origin',
+        'localBranch': 'topic',
+      };
+      final review = MobileGitRemoteCheckoutReview.fromJson(
+        plan,
+        catalog,
+        source,
+      );
+      expect(review.localBranch, 'topic');
+      expect(
+        () => MobileGitRemoteCheckoutReview.fromJson(
+          {...plan, 'sourceOid': _unmerged},
+          catalog,
+          source,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => MobileGitRemoteCheckoutReview.fromJson(
+          {...plan, 'localBranch': 'other'},
+          catalog,
+          source,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => review.verifyReceipt({
+          'plan': plan,
+          'headOid': _older,
+          'upstream': 'origin/topic',
+          'workspace': {
+            'id': 'ws',
+            'projectId': 'p',
+            'instanceId': 'wrong',
+            'name': 'Test',
+            'path': '/repo',
+            'branch': 'topic',
+          },
+        }),
+        throwsStateError,
+      );
+    },
+  );
 
   testWidgets('review selected branch push and pull independently of HEAD', (
     tester,
@@ -888,6 +1068,7 @@ void main() {
     expect(client.favorites, ['desktop-only', 'origin/topic']);
     await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
     expect(find.text('Delete merged branch'), findsNothing);
+    expect(find.text('Checkout Remote Branch'), findsNothing);
     await _tap(tester, find.text('View branch history'));
     expect(client.historyRequests.single?.name, 'origin/topic');
     expect(client.historyRequests.single?.remote, true);

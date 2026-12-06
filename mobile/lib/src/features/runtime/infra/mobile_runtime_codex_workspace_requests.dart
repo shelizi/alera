@@ -12,6 +12,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitBranchManageClient,
         MobileWorkspaceGitBranchWorktreeClient,
         MobileWorkspaceGitBranchRemoteClient,
+        MobileWorkspaceGitRemoteCheckoutClient,
         MobileWorkspaceGitFileHistoryClient,
         MobileWorkspaceGitFileCompareClient,
         MobileWorkspaceGitFileLatestClient,
@@ -270,6 +271,48 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceGitBranchRemote =>
       supportsWorkspaceGitBranchManage &&
       runtimeCapabilities.contains(mobileWorkspaceGitBranchRemoteCapability);
+
+  @override
+  bool get supportsWorkspaceGitRemoteCheckout =>
+      supportsWorkspaceGitBranchManage &&
+      runtimeCapabilities.contains(mobileWorkspaceGitRemoteCheckoutCapability);
+
+  @override
+  Future<MobileGitRemoteCheckoutReview> reviewWorkspaceGitRemoteCheckout(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+  ) async {
+    if (!supportsWorkspaceGitRemoteCheckout) {
+      throw UnsupportedError('Update the paired Host for remote checkout.');
+    }
+    return MobileGitRemoteCheckoutReview.fromJson(
+      await requestMap(
+        'mobile.workspaceGit.remoteCheckoutReview',
+        MobileGitRemoteCheckoutReview.request(observed, source),
+        const Duration(minutes: 2),
+      ),
+      observed,
+      source,
+    );
+  }
+
+  @override
+  Future<WorkspaceSummary> checkoutWorkspaceGitRemoteBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitRemoteCheckoutReview review,
+  ) async {
+    if (!supportsWorkspaceGitRemoteCheckout) {
+      throw UnsupportedError('Update the paired Host for remote checkout.');
+    }
+    MobileGitRemoteCheckoutReview.fromJson(review.plan, observed, source);
+    return review.verifyReceipt(
+      await requestMap('mobile.workspace.checkoutRemoteBranch', {
+        'plan': review.plan,
+        'confirmed': true,
+      }, const Duration(minutes: 5)),
+    );
+  }
 
   @override
   Future<MobileGitBranchRemoteReview> reviewWorkspaceGitBranchRemote(

@@ -23,7 +23,7 @@ fn active(workspace: &Workspace) -> bool {
     workspace.status == WorkspaceStatus::Active && workspace.archived_at.is_none()
 }
 
-fn configured_remotes(repo: &Repository) -> HostResult<Vec<String>> {
+pub(super) fn configured_remotes(repo: &Repository) -> HostResult<Vec<String>> {
     Ok(repo
         .remotes()
         .map_err(git_error)?
@@ -34,7 +34,7 @@ fn configured_remotes(repo: &Repository) -> HostResult<Vec<String>> {
         .collect())
 }
 
-fn direct_ref(repo: &Repository, name: &str) -> HostResult<Oid> {
+pub(super) fn direct_ref(repo: &Repository, name: &str) -> HostResult<Oid> {
     let reference = repo.find_reference(name).map_err(git_error)?;
     if reference.symbolic_target().map_err(git_error)?.is_some() {
         return Err(unavailable());
@@ -46,7 +46,7 @@ fn direct_ref(repo: &Repository, name: &str) -> HostResult<Oid> {
 
 // Only ordinary named tracking mappings. Custom or negative refspecs are
 // intentionally not guessed from a displayed remote-tracking branch name.
-fn standard_tracking(repo: &Repository, remote: &str, branch: &str) -> HostResult<()> {
+pub(super) fn standard_tracking(repo: &Repository, remote: &str, branch: &str) -> HostResult<()> {
     branches::valid_name(remote)?;
     branches::valid_name(branch)?;
     let handle = repo.find_remote(remote).map_err(git_error)?;

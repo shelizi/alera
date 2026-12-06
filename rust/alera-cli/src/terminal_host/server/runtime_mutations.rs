@@ -34,6 +34,9 @@ pub(crate) enum RuntimeMutationRequest {
         request: ManagedWorkspaceSwitchBranchRequest,
         observed: Option<ObservedWorkspaceBranch>,
     },
+    CheckoutRemoteBranch {
+        payload: Value,
+    },
     RemoveTab {
         tab_id: String,
         expected_workspace_id: Option<String>,
@@ -213,6 +216,17 @@ pub(super) async fn run_runtime_mutation(
                         project_id,
                         workspace_id,
                     },
+                    closed_tab_ids: Vec::new(),
+                })
+            }
+            RuntimeMutationRequest::CheckoutRemoteBranch { payload } => {
+                let (workspace, mut receipt) = super::mobile_workspace_file_requests::apply_remote_checkout(&runtime_store, &payload).await?;
+                let project_id = workspace.project_id.clone();
+                let workspace_id = workspace.id.clone();
+                receipt["workspace"] = serde_json::to_value(workspace).map_err(runtime_store_error)?;
+                Ok(RuntimeMutationCompletion {
+                    response: receipt,
+                    effect: RuntimeMutationEffect::WorkspaceBranchSwitched { project_id, workspace_id },
                     closed_tab_ids: Vec::new(),
                 })
             }

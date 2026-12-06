@@ -35,6 +35,9 @@ mod mobile_workspace_git_stash;
 mod mobile_workspace_git_branches;
 #[path = "mobile_workspace_git_branch_remote.rs"]
 mod mobile_workspace_git_branch_remote;
+#[path = "mobile_workspace_git_remote_checkout.rs"]
+mod mobile_workspace_git_remote_checkout;
+pub(super) use mobile_workspace_git_remote_checkout::apply as apply_remote_checkout;
 #[path = "mobile_workspace_git_checkout.rs"]
 mod mobile_workspace_git_checkout;
 #[path = "mobile_workspace_git_integrate.rs"]
@@ -291,6 +294,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview | MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply => {
             mobile_workspace_git_branch_remote::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitRemoteCheckoutReview => {
+            mobile_workspace_git_remote_checkout::review(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCheckoutState | MobileWorkspaceFileOperation::WorkspaceGitCheckoutApply => {
             mobile_workspace_git_checkout::handle(&runtime_store, operation, payload).await

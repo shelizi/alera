@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 
 const mobileWorkspaceGitBranchManageCapability =
     'mobileWorkspaceGitBranchManageV1';
@@ -10,6 +11,90 @@ enum MobileLocalBranchAction { create, rename, delete, track }
 
 const mobileWorkspaceGitBranchRemoteCapability =
     'mobileWorkspaceGitBranchRemoteV1';
+
+const mobileWorkspaceGitRemoteCheckoutCapability =
+    'mobileWorkspaceGitRemoteCheckoutV1';
+
+class MobileGitRemoteCheckoutReview {
+  MobileGitRemoteCheckoutReview._(this.plan);
+  final Map<String, Object?> plan;
+  String get sourceBranch => plan['sourceBranch'] as String;
+  String get sourceOid => plan['sourceOid'] as String;
+  String get localBranch => plan['localBranch'] as String;
+  String get previousBranch => plan['expectedBranch'] as String;
+
+  static bool permits(
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch source,
+  ) =>
+      catalog.canMutate &&
+      !catalog.remoteTruncated &&
+      source.remote &&
+      validMobileLocalBranchName(source.name) &&
+      source.name.contains('/') &&
+      _oid(source.oid) &&
+      catalog.find(source.name, remote: true)?.matches(source) == true;
+
+  static Map<String, Object?> request(
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch source,
+  ) {
+    if (!permits(catalog, source)) {
+      throw ArgumentError('Select a reviewed remote branch.');
+    }
+    return {
+      'workspaceId': catalog.workspaceId,
+      'expectedProjectId': catalog.projectId,
+      'expectedInstanceId': catalog.instanceId,
+      'expectedBranch': catalog.branch,
+      'expectedHeadOid': catalog.headOid,
+      'sourceBranch': source.name,
+      'sourceOid': source.oid,
+    };
+  }
+
+  factory MobileGitRemoteCheckoutReview.fromJson(
+    Map<String, Object?> json,
+    MobileLocalBranchCatalog catalog,
+    MobileLocalBranch source,
+  ) {
+    final expected = request(catalog, source);
+    final remote = json['remote'];
+    final local = json['localBranch'];
+    if (json.length != expected.length + 2 ||
+        !expected.entries.every((entry) => json[entry.key] == entry.value) ||
+        remote is! String ||
+        local is! String ||
+        !validMobileLocalBranchName(remote) ||
+        !validMobileLocalBranchName(local) ||
+        '$remote/$local' != source.name ||
+        catalog.find(local) != null) {
+      throw const FormatException('Invalid remote checkout review.');
+    }
+    return MobileGitRemoteCheckoutReview._(Map.unmodifiable(json));
+  }
+
+  WorkspaceSummary verifyReceipt(Map<String, Object?> json) {
+    final returned = asJsonMap(json['plan']);
+    final raw = asJsonMap(json['workspace']);
+    final workspace = WorkspaceSummary.fromJson(raw);
+    if (returned.length != plan.length ||
+        !plan.entries.every((entry) => returned[entry.key] == entry.value) ||
+        json['headOid'] != sourceOid ||
+        json['upstream'] != sourceBranch ||
+        workspace.id != plan['workspaceId'] ||
+        workspace.projectId != plan['expectedProjectId'] ||
+        raw['instanceId'] != plan['expectedInstanceId'] ||
+        workspace.branch != localBranch ||
+        workspace.path.isEmpty ||
+        workspace.status != 'active' ||
+        workspace.isArchived ||
+        workspace.sourceBranch != null) {
+      throw StateError('Host did not confirm the reviewed checkout.');
+    }
+    return workspace;
+  }
+}
 
 enum MobileGitBranchRemoteAction { pull, push, deleteRemote }
 
