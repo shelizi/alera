@@ -65,11 +65,36 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   bool _hadSession = false;
   // Preserve the latest draft even if switching to Direct Input temporarily
   // unmounts the composer before the workspace itself rebuilds.
-  late TextEditingValue? _latestDraft = widget.initialDraft;
+  TextEditingValue? _latestDraft;
+  TerminalTabSession? _draftAttachment;
+  String? _draftSessionId;
+  int _draftEpoch = 0;
+
+  void _bindDraft(TerminalTabSession attachment) {
+    if (identical(_draftAttachment, attachment)) return;
+    final sameSession = _draftSessionId == attachment.sessionId;
+    final matchesExpected =
+        widget.expectedSessionId == null ||
+        widget.expectedSessionId == attachment.sessionId;
+    if (!sameSession || attachment.created) {
+      _latestDraft = matchesExpected && !attachment.created
+          ? widget.initialDraft
+          : null;
+      _draftEpoch++;
+    }
+    _draftAttachment = attachment;
+    _draftSessionId = attachment.sessionId;
+    if (matchesExpected) {
+      widget.onDraftChanged?.call(_latestDraft ?? TextEditingValue.empty);
+    }
+  }
 
   void _draftChanged(TextEditingValue value) {
     _latestDraft = value;
-    widget.onDraftChanged?.call(value);
+    if (widget.expectedSessionId == null ||
+        widget.expectedSessionId == _draftSessionId) {
+      widget.onDraftChanged?.call(value);
+    }
   }
 
   @override
@@ -96,6 +121,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     );
     if (session is AsyncData<TerminalTabSession>) {
       _hadSession = true;
+      _bindDraft(session.requireValue);
     }
     // Only the emulator swaps with the session state. The input bars below it
     // stay mounted across a reconnect or a restore, because rebuilding them
@@ -139,6 +165,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
           ),
           if (inputMode == TerminalInputMode.compose)
             TerminalComposeBar(
+              key: ValueKey(_draftEpoch),
               hostId: widget.hostId,
               tabId: widget.tabId,
               initialDraft: _latestDraft,
@@ -333,7 +360,59 @@ class const _TerminalSurface({
 class _TerminalSurfaceState extends State<_TerminalSurface> {
   late Terminal _terminal;
   final TerminalController _controller = TerminalController();
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController = ScrollController(
+    keepScrollOffset: false,
+    onAttach: _onScrollAttach,
+    onDetach: _onScrollDetach,
+  );
+  Terminal? _scrollOwner;
+  MobileTerminalScrollAnchor? _detachedScrollAnchor;
+  MobileTerminalScrollAnchor? _pendingScrollAnchor;
+
+  void _onScrollAttach(ScrollPosition position) {
+    final owner = _terminal;
+    _scrollOwner = owner;
+    final anchor = _pendingScrollAnchor;
+    _pendingScrollAnchor = null;
+    if (anchor == null || widget.inputMode == TerminalInputMode.direct) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(owner, _terminal) ||
+          !_scrollController.positions.contains(position) ||
+          !position.hasContentDimensions ||
+          position.isScrollingNotifier.value) {
+        return;
+      }
+      final offset = anchor.resolve(
+        owner,
+        position.maxScrollExtent,
+        position.viewportDimension,
+      );
+      if (offset != null) position.jumpTo(offset);
+    });
+  }
+
+  MobileTerminalScrollAnchor? _captureScroll(ScrollPosition position) {
+    if (!identical(_scrollOwner, _terminal) ||
+        !position.hasContentDimensions ||
+        _batcher?.debugRestoring == true) {
+      return null;
+    }
+    return MobileTerminalScrollAnchor.capture(
+      _terminal,
+      position.pixels,
+      position.maxScrollExtent,
+      position.viewportDimension,
+    );
+  }
+
+  void _onScrollDetach(ScrollPosition position) {
+    if (identical(_scrollOwner, _terminal)) {
+      _detachedScrollAnchor = _captureScroll(position);
+      _scrollOwner = null;
+    }
+  }
+
   final FocusNode _focusNode = FocusNode(debugLabel: 'MobileTerminal');
   final ValueNotifier<TerminalRestoreProgress?> _restoreProgress =
       ValueNotifier<TerminalRestoreProgress?>(null);
@@ -386,9 +465,16 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         _batcher?.pendingChars == 0 &&
         _batcher?.droppedLiveOutput == false &&
         _batcher?.debugRestoring == false;
+    final scrollAnchor = _scrollController.hasClients
+        ? _captureScroll(_scrollController.position)
+        : _detachedScrollAnchor;
     _batcher?.dispose();
     if (!retain ||
-        !cache.put(widget.tabId, generation, _withLivePrefix(candidate))) {
+        !cache.put(
+          widget.tabId,
+          generation,
+          _withLivePrefix(candidate, scrollAnchor),
+        )) {
       _terminal.dispose();
     }
     _invalidateReplayCandidate();
@@ -420,6 +506,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     );
     final reused = prepared?.retained;
     _replaceEmulator(notify: notify, retained: reused?.terminal);
+    _pendingScrollAnchor = reused?.scrollAnchor;
     _setReplayCandidate(prepared?.history, cols, rows, session);
     if (reused != null) {
       // A reused emulator has already consumed the start of the UTF-8 stream.
@@ -458,6 +545,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   /// one, so alt-buffer, mouse reporting, and cursor modes reset too.
   void _replaceEmulator({required bool notify, Terminal? retained}) {
     final previous = _batcher == null ? null : _terminal;
+    _pendingScrollAnchor = null;
+    _detachedScrollAnchor = null;
+    _scrollOwner = null;
     _batcher?.dispose();
     // A replacement snapshot is an independent byte stream. Never append an
     // incomplete UTF-8 prefix from the previous connection to its first byte.
@@ -577,11 +667,13 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _liveReplayBytes.clear();
   }
 
-  MobileTerminalReplayEntry _withLivePrefix(MobileTerminalReplayEntry entry) {
-    if (_liveReplayBytes.isEmpty) return entry;
-    final snapshot = entry.snapshot.appendVerifiedLive(
-      _liveReplayBytes.takeBytes(),
-    );
+  MobileTerminalReplayEntry _withLivePrefix(
+    MobileTerminalReplayEntry entry,
+    MobileTerminalScrollAnchor? scrollAnchor,
+  ) {
+    final snapshot = _liveReplayBytes.isEmpty
+        ? entry.snapshot
+        : entry.snapshot.appendVerifiedLive(_liveReplayBytes.takeBytes());
     return MobileTerminalReplayEntry(
       source: entry.source,
       sessionId: entry.sessionId,
@@ -589,6 +681,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       rows: entry.rows,
       snapshot: snapshot,
       terminal: entry.terminal,
+      scrollAnchor: scrollAnchor,
     );
   }
 
@@ -761,6 +854,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       return;
     }
     final restoreFocus = _focusNode.hasFocus;
+    _pendingScrollAnchor = _scrollController.hasClients
+        ? _captureScroll(_scrollController.position)
+        : null;
     _suppressedViewportSize = (_terminal.viewWidth, _terminal.viewHeight);
     setState(() => _viewGeneration += 1);
     await WidgetsBinding.instance.endOfFrame;
@@ -807,7 +903,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
                   : _withTabSwipe(
                       TerminalView(
                         _terminal,
-                        key: ValueKey<int>(_viewGeneration),
+                        key: ValueKey((_terminal, _viewGeneration)),
                         shortcuts: clipboardTerminalShortcuts,
                         shiftOverridesMouseReporting: true,
                         controller: _controller,

@@ -70,7 +70,6 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
 
   (MobileAgentTerminalChoice, String)? _pendingAgentOpen;
   bool _pinning = false;
-  final _drafts = <String, TextEditingValue>{};
   late final MobileTerminalReplayCache _replayCache;
   late final WorkspaceTabVisitCache _visits;
   WorkspaceTabSelection? _rememberedSelection;
@@ -178,7 +177,6 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       _choosingTab = false;
       _pinning = false;
       _pendingAgentOpen = null;
-      _drafts.clear();
     }
   }
 
@@ -761,14 +759,31 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                 onSwipeTab: onSwipe,
                 replayCache: _replayCache,
                 replayCacheKey: (scope.$1, tab.workspaceId, tab.id),
-                initialDraft: _drafts[tab.id],
+                initialDraft: client == null
+                    ? null
+                    : _visits.draftFor(scope, tab, client),
                 onDraftChanged: (draft) {
                   if (!_sameScope(scope, epoch)) return;
-                  if (draft.text.isEmpty) {
-                    _drafts.remove(tab.id);
-                  } else {
-                    _drafts[tab.id] = draft;
+                  final current = ref.read(terminalClientProvider(scope.$1));
+                  final confirmed = ref.read(tabsProvider);
+                  if (current is! AsyncData ||
+                      current.isLoading ||
+                      confirmed is! AsyncData ||
+                      confirmed.isLoading) {
+                    return;
                   }
+                  final source = current.value;
+                  if (source == null ||
+                      !confirmed.requireValue.any(
+                        (item) =>
+                            item.workspaceId == scope.$2 &&
+                            item.isTerminal &&
+                            item.id == tab.id &&
+                            item.terminalSessionId == tab.terminalSessionId,
+                      )) {
+                    return;
+                  }
+                  _visits.rememberDraft(scope, tab, source, draft);
                 },
               ),
               null => _EmptyTabs(

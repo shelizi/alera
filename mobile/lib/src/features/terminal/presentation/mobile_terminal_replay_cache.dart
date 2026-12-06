@@ -287,6 +287,7 @@ class MobileTerminalReplayEntry {
     required this.rows,
     required this.snapshot,
     required this.terminal,
+    this.scrollAnchor,
   });
 
   final Object source;
@@ -295,6 +296,82 @@ class MobileTerminalReplayEntry {
   final int rows;
   final MobileTerminalReplayHistory snapshot;
   final Terminal terminal;
+  final MobileTerminalScrollAnchor? scrollAnchor;
+}
+
+/// A weak anchor into the exact retained main buffer, not a guessed offset
+/// into a different snapshot. The line may move as new output appends or the
+/// bounded ring drops older lines. If it no longer exists, follow the tail.
+class MobileTerminalScrollAnchor {
+  MobileTerminalScrollAnchor._(
+    this._line,
+    this._fraction,
+    this._cols,
+    this._rows,
+    this._scrollGeneration,
+  );
+
+  final WeakReference<BufferLine> _line;
+  final double _fraction;
+  final int _cols;
+  final int _rows;
+  final int _scrollGeneration;
+
+  static MobileTerminalScrollAnchor? capture(
+    Terminal terminal,
+    double pixels,
+    double maxExtent,
+    double viewport,
+  ) {
+    if (terminal.isUsingAltBuffer ||
+        !pixels.isFinite ||
+        !maxExtent.isFinite ||
+        !viewport.isFinite ||
+        maxExtent <= 1 ||
+        pixels >= maxExtent - 1 ||
+        pixels < 0) {
+      return null;
+    }
+    final lines = terminal.mainBuffer.lines;
+    if (lines.length == 0) return null;
+    final lineHeight = (maxExtent + viewport) / lines.length;
+    if (!lineHeight.isFinite || lineHeight <= 0) return null;
+    final row = pixels / lineHeight;
+    final index = row.floor();
+    if (index < 0 || index >= lines.length) return null;
+    return MobileTerminalScrollAnchor._(
+      WeakReference(lines[index]),
+      row - index,
+      terminal.viewWidth,
+      terminal.viewHeight,
+      terminal.mainBuffer.forceScrollToBottomGeneration,
+    );
+  }
+
+  double? resolve(Terminal terminal, double maxExtent, double viewport) {
+    if (terminal.isUsingAltBuffer ||
+        terminal.viewWidth != _cols ||
+        terminal.viewHeight != _rows ||
+        terminal.mainBuffer.forceScrollToBottomGeneration !=
+            _scrollGeneration ||
+        !maxExtent.isFinite ||
+        !viewport.isFinite ||
+        maxExtent <= 0) {
+      return null;
+    }
+    final line = _line.target;
+    final lines = terminal.mainBuffer.lines;
+    if (line == null ||
+        !line.attached ||
+        line.index < 0 ||
+        line.index >= lines.length ||
+        !identical(lines[line.index], line)) {
+      return null;
+    }
+    final lineHeight = (maxExtent + viewport) / lines.length;
+    if (!lineHeight.isFinite || lineHeight <= 0) return null;
+    return ((line.index + _fraction) * lineHeight).clamp(0.0, maxExtent);
+  }
 }
 
 /// An immutable byte-exact proof stored as bounded independent chunks.
