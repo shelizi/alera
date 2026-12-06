@@ -4,13 +4,26 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_create_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_trash_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
+
+enum _ExplorerAction {
+  open,
+  copyPath,
+  createHere,
+  edit,
+  diff,
+  rename,
+  move,
+  recovery,
+}
 
 /// Runtime-backed directory navigation. The server scans a single directory,
 /// pages at 100 entries and never follows symlinks into another worktree.
@@ -41,6 +54,7 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _showHidden = false;
   bool _hasMore = false;
   bool _loading = false;
+  bool _showingActions = false;
   String? _error;
 
   @override
@@ -66,6 +80,7 @@ class _WorkspaceDirectoryBrowserScreenState
   Future<void> _openFile(
     String relativePath, {
     MobileWorkspaceContentHit? contentHit,
+    WorkspaceFileShortcut? shortcut,
   }) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -74,6 +89,7 @@ class _WorkspaceDirectoryBrowserScreenState
           workspaceId: widget.workspaceId,
           relativePath: relativePath,
           contentHit: contentHit,
+          initialShortcut: shortcut,
         ),
       ),
     );
@@ -139,23 +155,205 @@ class _WorkspaceDirectoryBrowserScreenState
               caseSensitive: caseSensitive,
             ),
             openHit: (hit) => _openFile(hit.relativePath, contentHit: hit),
+            resultViewer: (hit, index, navigation, loadingMore) =>
+                WorkspaceFileViewerScreen(
+                  key: ValueKey(index),
+                  hostId: widget.hostId,
+                  workspaceId: widget.workspaceId,
+                  relativePath: hit.relativePath,
+                  contentHit: hit,
+                  searchNavigation: navigation,
+                  searchNavigationBusy: loadingMore,
+                ),
             quickOpen: _quickOpen,
           ),
         ),
       );
+      if (mounted) await _load(reset: true);
     } on Object catch (error, trace) {
       _logger.warning('Content search unavailable', error, trace);
       if (mounted) setState(() => _error = 'Workspace search unavailable.');
     }
   }
 
-  Future<void> _createTextFile() async {
+  Future<void> _entryActions(MobileWorkspaceDirectoryEntry entry) async {
+    if (_showingActions || _loading || !_items.contains(entry)) return;
+    final client = ref
+        .read(hostConnectionControllerProvider(widget.hostId))
+        .value;
+    final generation = _generation;
+    if (client == null) return;
+    // Directories have no text mutation RPC; file operations are verified
+    // against a fresh complete UTF-8 preview before opening a write dialog.
+    final textCandidate =
+        !entry.isDirectory &&
+        entry.sizeBytes <= maxMobileWorkspaceTextEditBytes;
+    _showingActions = true;
+    _ExplorerAction? action;
+    try {
+      action = await showModalBottomSheet<_ExplorerAction>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheetContext) {
+          Widget item(_ExplorerAction action, IconData icon, String label) =>
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () => Navigator.of(sheetContext).pop(action),
+              );
+          return SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheetContext).height * .78,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ListTile(
+                    title: Text(
+                      entry.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(sheetContext).textTheme.titleMedium,
+                    ),
+                    subtitle: Text(
+                      entry.relativePath,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  item(
+                    _ExplorerAction.open,
+                    entry.isDirectory
+                        ? Icons.folder_open
+                        : Icons.description_outlined,
+                    entry.isDirectory ? 'Open folder' : 'Open file',
+                  ),
+                  item(
+                    _ExplorerAction.copyPath,
+                    Icons.copy,
+                    'Copy relative path',
+                  ),
+                  if (entry.isDirectory && client.supportsWorkspaceTextCreate)
+                    item(
+                      _ExplorerAction.createHere,
+                      Icons.note_add_outlined,
+                      'New text file here',
+                    ),
+                  if (!entry.isDirectory && client.supportsWorkspaceFileDiff)
+                    item(
+                      _ExplorerAction.diff,
+                      Icons.difference_outlined,
+                      'View Git Changes',
+                    ),
+                  if (textCandidate && client.supportsWorkspaceTextEdit)
+                    item(
+                      _ExplorerAction.edit,
+                      Icons.edit_outlined,
+                      'Edit text',
+                    ),
+                  if (textCandidate && client.supportsWorkspaceTextRename)
+                    item(
+                      _ExplorerAction.rename,
+                      Icons.drive_file_rename_outline,
+                      'Rename text file',
+                    ),
+                  if (textCandidate && client.supportsWorkspaceTextMove)
+                    item(
+                      _ExplorerAction.move,
+                      Icons.drive_file_move_outline,
+                      'Move text file',
+                    ),
+                  if (textCandidate && client.supportsWorkspaceTextTrash)
+                    item(
+                      _ExplorerAction.recovery,
+                      Icons.delete_outline,
+                      'Move text file to recovery',
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+      if (!mounted ||
+          action == null ||
+          generation != _generation ||
+          !_items.contains(entry)) {
+        return;
+      }
+      switch (action) {
+        case _ExplorerAction.open:
+          if (entry.isDirectory) {
+            _navigate(entry.relativePath);
+          } else {
+            await _openFile(entry.relativePath);
+          }
+        case _ExplorerAction.copyPath:
+          await Clipboard.setData(ClipboardData(text: entry.relativePath));
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Relative path copied')),
+            );
+          }
+        case _ExplorerAction.createHere:
+          await _createTextFile(directory: entry.relativePath);
+        case _ExplorerAction.diff:
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => WorkspaceFileDiffScreen(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: entry.relativePath,
+              ),
+            ),
+          );
+        case _ExplorerAction.edit:
+          await _openFile(
+            entry.relativePath,
+            shortcut: WorkspaceFileShortcut.edit,
+          );
+        case _ExplorerAction.rename:
+          await _openFile(
+            entry.relativePath,
+            shortcut: WorkspaceFileShortcut.rename,
+          );
+        case _ExplorerAction.move:
+          await _openFile(
+            entry.relativePath,
+            shortcut: WorkspaceFileShortcut.move,
+          );
+        case _ExplorerAction.recovery:
+          await _openFile(
+            entry.relativePath,
+            shortcut: WorkspaceFileShortcut.recovery,
+          );
+      }
+    } on Object catch (error, trace) {
+      _logger.warning('Explorer shortcut unavailable', error, trace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('File action unavailable. Refresh and try again.'),
+          ),
+        );
+      }
+    } finally {
+      _showingActions = false;
+    }
+  }
+
+  Future<void> _createTextFile({String? directory}) async {
     final path = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
         builder: (_) => WorkspaceTextCreateScreen(
           hostId: widget.hostId,
           workspaceId: widget.workspaceId,
-          directory: _directory,
+          directory: directory ?? _directory,
         ),
       ),
     );
@@ -388,7 +586,16 @@ class _WorkspaceDirectoryBrowserScreenState
                           subtitle: entry.isDirectory
                               ? null
                               : Text('${entry.sizeBytes} bytes'),
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: IconButton(
+                            tooltip: 'Actions for ${entry.name}',
+                            icon: const Icon(Icons.more_vert),
+                            onPressed: _loading
+                                ? null
+                                : () => _entryActions(entry),
+                          ),
+                          onLongPress: _loading
+                              ? null
+                              : () => _entryActions(entry),
                           onTap: () {
                             if (entry.isDirectory) {
                               _navigate(entry.relativePath);

@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_replace_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_replace_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_search_history_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_search_result_browser.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
     show MobileRuntimeConflictException;
@@ -43,6 +44,7 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
     this.readForReplace,
     this.writeForReplace,
     this.historyRepository,
+    this.resultViewer,
   }) : assert(cursorClient == null || workspaceId != null);
 
   final String? workspaceId;
@@ -53,6 +55,7 @@ class WorkspaceContentSearchScreen extends StatefulWidget {
   final MobileContentSearch search;
   final Future<void> Function(MobileWorkspaceContentHit hit) openHit;
   final Future<void> Function() quickOpen;
+  final WorkspaceSearchResultViewerBuilder? resultViewer;
 
   @override
   State<WorkspaceContentSearchScreen> createState() =>
@@ -601,8 +604,36 @@ class _WorkspaceContentSearchScreenState
     final hit = _hits[index];
     setState(() => _selectedHit = index);
     _focus.unfocus();
-    // Use the same verified file-location callback as tapping a result.
-    await _open(() => widget.openHit(hit));
+    final viewer = widget.resultViewer;
+    if (viewer == null) {
+      await _open(() => widget.openHit(hit));
+      return;
+    }
+    final generation = _generation;
+    final hits = _hitView;
+    await _open(
+      () => Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => WorkspaceSearchResultBrowser(
+            hits: hits,
+            initialIndex: index,
+            canLoadMore: () => _current(generation) && _session != null,
+            loadMore: () async {
+              if (!_current(generation)) throw StateError('Search changed');
+              if (_loading) throw StateError('Search page already loading');
+              await _more();
+              if (!_current(generation) || _error != null) {
+                throw StateError('Search page unavailable');
+              }
+            },
+            onSelected: (selected) {
+              if (_current(generation)) setState(() => _selectedHit = selected);
+            },
+            viewer: viewer,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _nextMatch() async {

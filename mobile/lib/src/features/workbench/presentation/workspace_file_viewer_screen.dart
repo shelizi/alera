@@ -22,6 +22,9 @@ import 'package:logging/logging.dart';
 
 enum _FilePreviewAction { rename, move, recovery, diff, copyPath, reload }
 
+/// Explorer shortcuts enter the same verified viewer workflows as its menu.
+enum WorkspaceFileShortcut { edit, rename, move, recovery }
+
 class const WorkspaceFileViewerScreen({
   super.key,
   required final String hostId,
@@ -32,6 +35,9 @@ class const WorkspaceFileViewerScreen({
   final MobileWorkspaceTextPreview? initialPreview,
   final bool markdownTab = false,
   final String? markdownFragment,
+  final WorkspaceFileShortcut? initialShortcut,
+  final Widget Function(bool enabled)? searchNavigation,
+  final bool searchNavigationBusy = false,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileViewerScreen> createState() =>
@@ -47,6 +53,8 @@ class _WorkspaceFileViewerScreenState
   bool _renaming = false;
   bool _trashing = false;
   bool _moving = false;
+  late bool _shortcutPending =
+      widget.initialShortcut != null && !widget.embedded;
   late bool _showContentLocation = widget.contentHit != null;
 
   @override
@@ -55,6 +63,66 @@ class _WorkspaceFileViewerScreenState
     _preview = widget.initialPreview == null
         ? _startPreviewRead()
         : Future.value(widget.initialPreview!);
+    if (widget.initialShortcut != null && !widget.embedded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_runInitialShortcut());
+      });
+    }
+  }
+
+  Future<void> _runInitialShortcut() async {
+    final shortcut = widget.initialShortcut;
+    try {
+      final pending = _preview;
+      final preview = await pending;
+      if (!mounted ||
+          !identical(_preview, pending) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final supported = switch (shortcut) {
+        WorkspaceFileShortcut.edit => client.supportsWorkspaceTextEdit,
+        WorkspaceFileShortcut.rename => client.supportsWorkspaceTextRename,
+        WorkspaceFileShortcut.move => client.supportsWorkspaceTextMove,
+        WorkspaceFileShortcut.recovery => client.supportsWorkspaceTextTrash,
+        null => false,
+      };
+      final hash = preview.originalSha256;
+      setState(() => _shortcutPending = false);
+      if (!supported ||
+          !preview.isText ||
+          hash == null ||
+          preview.relativePath != widget.relativePath) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This shortcut requires a complete supported UTF-8 text file.',
+            ),
+          ),
+        );
+        return;
+      }
+      switch (shortcut) {
+        case WorkspaceFileShortcut.edit:
+          await _edit(preview);
+        case WorkspaceFileShortcut.rename:
+          await _renameText(hash);
+        case WorkspaceFileShortcut.move:
+          await _moveText(hash);
+        case WorkspaceFileShortcut.recovery:
+          await _moveToTrash(hash);
+        case null:
+          break;
+      }
+    } on Object {
+      // Read errors remain visible in FutureBuilder; never retry a mutation.
+    } finally {
+      if (mounted && _shortcutPending) setState(() => _shortcutPending = false);
+    }
   }
 
   Future<MobileWorkspaceTextPreview> _startPreviewRead() {
@@ -79,7 +147,7 @@ class _WorkspaceFileViewerScreenState
           length: length,
         ),
       );
-      if (widget.embedded && preview.relativePath != widget.relativePath) {
+      if (preview.relativePath != widget.relativePath) {
         throw const FormatException('Host returned another file.');
       }
       return preview;
@@ -119,6 +187,7 @@ class _WorkspaceFileViewerScreenState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Rename text file on host?'),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -320,9 +389,11 @@ class _WorkspaceFileViewerScreenState
   }
 
   bool get _mutating => _renaming || _trashing || _moving;
+  bool get _actionsDisabled =>
+      _mutating || _shortcutPending || widget.searchNavigationBusy;
 
   void _reload() {
-    if (_mutating) return;
+    if (_actionsDisabled) return;
     setState(() {
       _imagePreview = null;
       _preview = _startPreviewRead();
@@ -371,7 +442,7 @@ class _WorkspaceFileViewerScreenState
     _FilePreviewAction action,
     MobileWorkspaceTextPreview? preview,
   ) async {
-    if (_mutating) return;
+    if (_actionsDisabled) return;
     final sha = preview?.originalSha256;
     switch (action) {
       case _FilePreviewAction.rename:
@@ -448,302 +519,312 @@ class _WorkspaceFileViewerScreenState
             preview?.isText == true &&
             isMarkdownWorkspaceFile(widget.relativePath);
         final title = workspaceFileBaseName(widget.relativePath);
-        return Scaffold(
-          primary: !widget.embedded,
-          appBar: AppBar(
+        return PopScope(
+          canPop: !_mutating,
+          child: Scaffold(
             primary: !widget.embedded,
-            automaticallyImplyLeading: !widget.embedded,
-            title: Tooltip(
-              message: widget.relativePath,
-              child: Text(title, overflow: TextOverflow.ellipsis),
-            ),
-            actions: [
-              if (preview?.isText == true)
-                IconButton(
-                  tooltip: 'Find in file',
-                  icon: const Icon(Icons.search),
-                  onPressed: _mutating ? null : () => _find(preview!),
-                ),
-              if (!widget.embedded && canEdit && writable)
-                IconButton(
-                  tooltip: 'Edit text',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: _mutating ? null : () => _edit(preview!),
-                ),
-              PopupMenuButton<_FilePreviewAction>(
-                tooltip: 'File actions',
-                enabled: !_mutating,
-                onSelected: (action) => _fileAction(action, preview),
-                itemBuilder: (_) => [
-                  if (canDiff)
-                    const PopupMenuItem(
-                      value: _FilePreviewAction.diff,
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.difference_outlined),
-                        title: Text('View Git Changes'),
-                      ),
-                    ),
-                  const PopupMenuItem(
-                    value: _FilePreviewAction.copyPath,
-                    child: ListTile(
-                      dense: true,
-                      leading: Icon(Icons.copy),
-                      title: Text('Copy relative path'),
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: _FilePreviewAction.reload,
-                    child: ListTile(
-                      dense: true,
-                      leading: Icon(Icons.refresh),
-                      title: Text('Reload file'),
-                    ),
-                  ),
-                  if (!widget.embedded && canRename && writable)
-                    const PopupMenuItem(
-                      value: _FilePreviewAction.rename,
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.drive_file_rename_outline),
-                        title: Text('Rename file'),
-                      ),
-                    ),
-                  if (!widget.embedded && canMove && writable)
-                    const PopupMenuItem(
-                      value: _FilePreviewAction.move,
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.drive_file_move_outline),
-                        title: Text('Move to folder'),
-                      ),
-                    ),
-                  if (!widget.embedded && canTrash && writable)
-                    const PopupMenuItem(
-                      value: _FilePreviewAction.recovery,
-                      child: ListTile(
-                        dense: true,
-                        leading: Icon(Icons.delete_outline),
-                        title: Text('Move to recovery'),
-                      ),
-                    ),
-                ],
+            bottomNavigationBar: widget.searchNavigation?.call(!_mutating),
+            appBar: AppBar(
+              primary: !widget.embedded,
+              automaticallyImplyLeading: !widget.embedded,
+              title: Tooltip(
+                message: widget.relativePath,
+                child: Text(title, overflow: TextOverflow.ellipsis),
               ),
-            ],
-          ),
-          body: SafeArea(
-            child: Builder(
-              builder: (context) {
-                if (snapshot.hasError &&
-                    snapshot.connectionState == ConnectionState.done) {
-                  return Center(
-                    child: Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('Unable to read file: ${snapshot.error}'),
-                          TextButton.icon(
-                            onPressed: _reload,
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Retry'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-                if (preview == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (widget.markdownTab && !preview.isText) {
-                  return const Center(
-                    child: Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        'The saved Markdown file is not text.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  );
-                }
-                if (_showContentLocation && widget.contentHit != null) {
-                  return MobileWorkspaceContentLocationView(
-                    preview: preview,
-                    hit: widget.contentHit!,
-                    openFile: () =>
-                        setState(() => _showContentLocation = false),
-                    editSelection: canEdit && writable && !_mutating
-                        ? (selection) => _edit(preview, selection: selection)
-                        : null,
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: .stretch,
-                  children: <Widget>[
-                    if (_mutating) const LinearProgressIndicator(minHeight: 2),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AleraTokens.space12,
-                        vertical: AleraTokens.space4,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Tooltip(
-                              message: preview.relativePath,
-                              child: Text(
-                                '${preview.relativePath} · ${_fileSize(preview.totalBytes)}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: AleraTokens.foregroundMuted,
-                                    ),
-                              ),
-                            ),
-                          ),
-                          if (markdown)
-                            TextButton.icon(
-                              icon: Icon(
-                                _markdownPreview
-                                    ? Icons.code
-                                    : Icons.article_outlined,
-                                size: 18,
-                              ),
-                              label: Text(
-                                _markdownPreview ? 'Source' : 'Preview',
-                              ),
-                              onPressed: () => setState(
-                                () => _markdownPreview = !_markdownPreview,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    if (!preview.isText)
-                      Expanded(
-                        child:
-                            isSupportedMobileWorkspaceImageMime(
-                                  preview.mimeType,
-                                ) &&
-                                preview.totalBytes <=
-                                    maxMobileWorkspaceImagePreviewBytes
-                            ? FutureBuilder<MobileWorkspaceImagePreview>(
-                                future: _imagePreview ??= _readImage(),
-                                builder: (context, imageSnapshot) {
-                                  if (imageSnapshot.hasError) {
-                                    return Center(
-                                      child: Text(
-                                        'Unable to preview image: ${imageSnapshot.error}',
-                                      ),
-                                    );
-                                  }
-                                  final image = imageSnapshot.data;
-                                  if (image == null) {
-                                    return const Center(
-                                      child: CircularProgressIndicator(),
-                                    );
-                                  }
-                                  return InteractiveViewer(
-                                    minScale: 0.5,
-                                    maxScale: 5,
-                                    child: Center(
-                                      child: Image.memory(
-                                        image.bytes,
-                                        fit: BoxFit.contain,
-                                        cacheWidth: 2048,
-                                        cacheHeight: 2048,
-                                        errorBuilder: (_, _, _) => const Text(
-                                          'This image cannot be decoded.',
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              )
-                            : Center(
-                                child: Text(
-                                  isSupportedMobileWorkspaceImageMime(
-                                        preview.mimeType,
-                                      )
-                                      ? 'Image preview is limited to 4 MiB.'
-                                      : 'This binary file type cannot be previewed.',
-                                ),
-                              ),
-                      )
-                    else ...<Widget>[
-                      if (preview.truncated)
-                        const Padding(
-                          padding: AleraTokens.contentPadding,
-                          child: Text('Showing the first 512 KiB (read-only).'),
+              actions: [
+                if (preview?.isText == true)
+                  IconButton(
+                    tooltip: 'Find in file',
+                    icon: const Icon(Icons.search),
+                    onPressed: _actionsDisabled ? null : () => _find(preview!),
+                  ),
+                if (!widget.embedded && canEdit && writable)
+                  IconButton(
+                    tooltip: 'Edit text',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: _actionsDisabled ? null : () => _edit(preview!),
+                  ),
+                PopupMenuButton<_FilePreviewAction>(
+                  tooltip: 'File actions',
+                  enabled: !_actionsDisabled,
+                  onSelected: (action) => _fileAction(action, preview),
+                  itemBuilder: (_) => [
+                    if (canDiff)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.diff,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.difference_outlined),
+                          title: Text('View Git Changes'),
                         ),
-                      Expanded(
-                        child: SingleChildScrollView(
-                          padding: AleraTokens.contentPadding,
-                          child:
-                              _markdownPreview &&
-                                  isMarkdownWorkspaceFile(widget.relativePath)
-                              ? (widget.markdownTab
-                                    ? MobileMarkdownDocument(
-                                        source: preview.text,
-                                        fragment: widget.markdownFragment,
-                                        truncated: preview.truncated,
-                                      )
-                                    : SelectableText.rich(
-                                        TextSpan(
-                                          children: <TextSpan>[
-                                            for (final line
-                                                in parsePassiveMarkdown(
-                                                  preview.text,
-                                                ))
-                                              TextSpan(
-                                                text: '${line.text}\n',
-                                                style: TextStyle(
-                                                  fontWeight:
-                                                      line.kind == .heading
-                                                      ? FontWeight.bold
-                                                      : FontWeight.normal,
-                                                  fontStyle: line.kind == .quote
-                                                      ? FontStyle.italic
-                                                      : FontStyle.normal,
-                                                  fontSize:
-                                                      line.kind == .heading
-                                                      ? (line.level <= 2
-                                                            ? 19
-                                                            : 15)
-                                                      : 13,
-                                                  fontFamily: line.kind == .code
-                                                      ? AleraTokens
-                                                            .monoFontFamily
-                                                      : null,
-                                                  color: line.kind == .code
-                                                      ? Theme.of(context)
-                                                            .colorScheme
-                                                            .primary
-                                                      : null,
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ))
-                              : SelectableText(
-                                  preview.text,
+                      ),
+                    const PopupMenuItem(
+                      value: _FilePreviewAction.copyPath,
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.copy),
+                        title: Text('Copy relative path'),
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: _FilePreviewAction.reload,
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(Icons.refresh),
+                        title: Text('Reload file'),
+                      ),
+                    ),
+                    if (!widget.embedded && canRename && writable)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.rename,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.drive_file_rename_outline),
+                          title: Text('Rename file'),
+                        ),
+                      ),
+                    if (!widget.embedded && canMove && writable)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.move,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.drive_file_move_outline),
+                          title: Text('Move to folder'),
+                        ),
+                      ),
+                    if (!widget.embedded && canTrash && writable)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.recovery,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.delete_outline),
+                          title: Text('Move to recovery'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            body: SafeArea(
+              child: Builder(
+                builder: (context) {
+                  if (snapshot.hasError &&
+                      snapshot.connectionState == ConnectionState.done) {
+                    return Center(
+                      child: Padding(
+                        padding: AleraTokens.contentPadding,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Unable to read file: ${snapshot.error}'),
+                            TextButton.icon(
+                              onPressed: _reload,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  if (preview == null) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (widget.markdownTab && !preview.isText) {
+                    return const Center(
+                      child: Padding(
+                        padding: AleraTokens.contentPadding,
+                        child: Text(
+                          'The saved Markdown file is not text.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    );
+                  }
+                  if (_showContentLocation && widget.contentHit != null) {
+                    return MobileWorkspaceContentLocationView(
+                      preview: preview,
+                      hit: widget.contentHit!,
+                      openFile: () =>
+                          setState(() => _showContentLocation = false),
+                      editSelection: canEdit && writable && !_actionsDisabled
+                          ? (selection) => _edit(preview, selection: selection)
+                          : null,
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: .stretch,
+                    children: <Widget>[
+                      if (_mutating)
+                        const LinearProgressIndicator(minHeight: 2),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AleraTokens.space12,
+                          vertical: AleraTokens.space4,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Tooltip(
+                                message: preview.relativePath,
+                                child: Text(
+                                  '${preview.relativePath} · ${_fileSize(preview.totalBytes)}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
-                                        fontFamily: AleraTokens.monoFontFamily,
+                                        color: AleraTokens.foregroundMuted,
                                       ),
                                 ),
+                              ),
+                            ),
+                            if (markdown)
+                              TextButton.icon(
+                                icon: Icon(
+                                  _markdownPreview
+                                      ? Icons.code
+                                      : Icons.article_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  _markdownPreview ? 'Source' : 'Preview',
+                                ),
+                                onPressed: () => setState(
+                                  () => _markdownPreview = !_markdownPreview,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                      const Divider(height: 1),
+                      if (!preview.isText)
+                        Expanded(
+                          child:
+                              isSupportedMobileWorkspaceImageMime(
+                                    preview.mimeType,
+                                  ) &&
+                                  preview.totalBytes <=
+                                      maxMobileWorkspaceImagePreviewBytes
+                              ? FutureBuilder<MobileWorkspaceImagePreview>(
+                                  future: _imagePreview ??= _readImage(),
+                                  builder: (context, imageSnapshot) {
+                                    if (imageSnapshot.hasError) {
+                                      return Center(
+                                        child: Text(
+                                          'Unable to preview image: ${imageSnapshot.error}',
+                                        ),
+                                      );
+                                    }
+                                    final image = imageSnapshot.data;
+                                    if (image == null) {
+                                      return const Center(
+                                        child: CircularProgressIndicator(),
+                                      );
+                                    }
+                                    return InteractiveViewer(
+                                      minScale: 0.5,
+                                      maxScale: 5,
+                                      child: Center(
+                                        child: Image.memory(
+                                          image.bytes,
+                                          fit: BoxFit.contain,
+                                          cacheWidth: 2048,
+                                          cacheHeight: 2048,
+                                          errorBuilder: (_, _, _) => const Text(
+                                            'This image cannot be decoded.',
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                )
+                              : Center(
+                                  child: Text(
+                                    isSupportedMobileWorkspaceImageMime(
+                                          preview.mimeType,
+                                        )
+                                        ? 'Image preview is limited to 4 MiB.'
+                                        : 'This binary file type cannot be previewed.',
+                                  ),
+                                ),
+                        )
+                      else ...<Widget>[
+                        if (preview.truncated)
+                          const Padding(
+                            padding: AleraTokens.contentPadding,
+                            child: Text(
+                              'Showing the first 512 KiB (read-only).',
+                            ),
+                          ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: AleraTokens.contentPadding,
+                            child:
+                                _markdownPreview &&
+                                    isMarkdownWorkspaceFile(widget.relativePath)
+                                ? (widget.markdownTab
+                                      ? MobileMarkdownDocument(
+                                          source: preview.text,
+                                          fragment: widget.markdownFragment,
+                                          truncated: preview.truncated,
+                                        )
+                                      : SelectableText.rich(
+                                          TextSpan(
+                                            children: <TextSpan>[
+                                              for (final line
+                                                  in parsePassiveMarkdown(
+                                                    preview.text,
+                                                  ))
+                                                TextSpan(
+                                                  text: '${line.text}\n',
+                                                  style: TextStyle(
+                                                    fontWeight:
+                                                        line.kind == .heading
+                                                        ? FontWeight.bold
+                                                        : FontWeight.normal,
+                                                    fontStyle:
+                                                        line.kind == .quote
+                                                        ? FontStyle.italic
+                                                        : FontStyle.normal,
+                                                    fontSize:
+                                                        line.kind == .heading
+                                                        ? (line.level <= 2
+                                                              ? 19
+                                                              : 15)
+                                                        : 13,
+                                                    fontFamily:
+                                                        line.kind == .code
+                                                        ? AleraTokens
+                                                              .monoFontFamily
+                                                        : null,
+                                                    color: line.kind == .code
+                                                        ? Theme.of(context)
+                                                              .colorScheme
+                                                              .primary
+                                                        : null,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ))
+                                : SelectableText(
+                                    preview.text,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          fontFamily:
+                                              AleraTokens.monoFontFamily,
+                                        ),
+                                  ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         );

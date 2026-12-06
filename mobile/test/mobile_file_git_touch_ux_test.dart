@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_create_screen.dart';
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/services.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
@@ -23,6 +28,12 @@ class _Host implements MobileRuntimeClient {
   final areas = <(String, MobileGitDiffArea, bool)>[];
   final stages = <(String, bool)>[];
   bool scoped = true;
+  bool textMutations = true;
+  bool binaryFile = false;
+  bool wrongReadPath = false;
+  final renames = <(String, String, String)>[];
+  final fileReads = <String>[];
+  static const content = 'needle\nneedle again\n';
   bool batchSupported = true;
   bool batchFailed = false;
   Completer<void>? batchGate;
@@ -35,7 +46,15 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextCreate => true;
   @override
-  bool get supportsWorkspaceTextTrash => true;
+  bool get supportsWorkspaceTextTrash => textMutations;
+  @override
+  bool get supportsWorkspaceTextEdit => textMutations;
+  @override
+  bool get supportsWorkspaceTextRename => textMutations;
+  @override
+  bool get supportsWorkspaceTextMove => textMutations;
+  @override
+  bool get supportsWorkspaceFileDiff => true;
   @override
   bool get supportsWorkspaceGitDiffArea => scoped;
   @override
@@ -68,7 +87,7 @@ class _Host implements MobileRuntimeClient {
     final name = switch (relativePath) {
       '' => 'src',
       'src' => 'nested',
-      _ => 'leaf.dart',
+      _ => renames.isEmpty ? 'leaf.dart' : renames.last.$2,
     };
     return MobileWorkspaceDirectoryPage(
       items: [
@@ -82,6 +101,41 @@ class _Host implements MobileRuntimeClient {
       nextOffset: 1,
       hasMore: false,
     );
+  }
+
+  @override
+  Future<MobileWorkspaceFileRange> readWorkspaceFile({
+    required String workspaceId,
+    required String relativePath,
+    String? cwd,
+    int offset = 0,
+    int length = maxMobileWorkspaceFileRangeBytes,
+  }) async {
+    expect(workspaceId, 'workspace');
+    fileReads.add(relativePath);
+    final bytes = utf8.encode(content);
+    return MobileWorkspaceFileRange(
+      relativePath: wrongReadPath ? 'another.dart' : relativePath,
+      offset: offset,
+      nextOffset: bytes.length,
+      totalBytes: bytes.length,
+      mimeType: binaryFile ? 'application/octet-stream' : 'text/plain',
+      isText: !binaryFile,
+      bytes: bytes,
+    );
+  }
+
+  @override
+  Future<String> renameWorkspaceText({
+    required String workspaceId,
+    required String relativePath,
+    required String newName,
+    required String expectedSha256,
+  }) async {
+    expect(workspaceId, 'workspace');
+    renames.add((relativePath, newName, expectedSha256));
+    return relativePath.substring(0, relativePath.lastIndexOf('/') + 1) +
+        newName;
   }
 
   @override
@@ -266,7 +320,291 @@ const _status = WorkspaceGitStatusScreen(
   workspaceName: 'Alera project',
 );
 
+class _ResultCursor implements MobileWorkspaceContentCursorClient {
+  final requests = <int>[];
+  final pages = <Completer<MobileWorkspaceContentCursorPage>>[];
+  int cancelled = 0;
+  static const session = MobileWorkspaceContentCursorSession(
+    id: '12345678-1234-1234-1234-123456789abc',
+    workspaceId: 'workspace',
+  );
+  @override
+  bool get supportsWorkspaceContentCursor => true;
+  @override
+  Future<MobileWorkspaceContentCursorSession> startWorkspaceContentCursor({
+    required String workspaceId,
+    required String query,
+    bool caseSensitive = false,
+  }) async => session;
+
+  @override
+  Future<MobileWorkspaceContentCursorPage> nextWorkspaceContentCursor(
+    MobileWorkspaceContentCursorSession session,
+    int page,
+  ) {
+    requests.add(page);
+    final pending = Completer<MobileWorkspaceContentCursorPage>();
+    pages.add(pending);
+    return pending.future;
+  }
+
+  @override
+  Future<void> cancelWorkspaceContentCursor(
+    MobileWorkspaceContentCursorSession session,
+  ) async {
+    cancelled++;
+  }
+}
+
+MobileWorkspaceContentHit _hit(String path, int line, {bool stale = false}) =>
+    MobileWorkspaceContentHit(
+      relativePath: path,
+      line: line,
+      column: 1,
+      matched: 'needle',
+      before: '',
+      after: line == 2 ? ' again' : '',
+      textSha256: stale
+          ? 'a' * 64
+          : crypto.sha256.convert(utf8.encode(_Host.content)).toString(),
+    );
+
+MobileWorkspaceContentCursorPage _page(
+  List<MobileWorkspaceContentHit> hits,
+  int total, {
+  bool done = false,
+}) => MobileWorkspaceContentCursorPage(
+  result: MobileWorkspaceContentSearchResult(
+    items: hits,
+    scannedFiles: total,
+    skippedFiles: 0,
+    limited: false,
+  ),
+  totalMatches: total,
+  done: done,
+);
+
+Future<void> _openFileActions(WidgetTester tester) async {
+  await _tap(tester, find.byKey(const ValueKey('src')));
+  await _tap(tester, find.byKey(const ValueKey('src/nested')));
+  await tester.longPress(find.byKey(const ValueKey('src/nested/leaf.dart')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets(
+    'Explorer folder shortcuts copy path and create in the selected folder',
+    (tester) async {
+      final host = _Host();
+      final navigator = await _mount(tester, host, _browser);
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.longPress(find.byKey(const ValueKey('src')));
+      await tester.pumpAndSettle();
+      expect(find.text('Open folder'), findsOneWidget);
+      expect(find.text('Rename text file'), findsNothing);
+      await _tap(tester, find.text('Copy relative path'));
+      expect(copied, 'src');
+      await _tap(tester, find.byTooltip('Actions for src'));
+      await _tap(tester, find.text('New text file here'));
+      expect(
+        tester
+            .widget<WorkspaceTextCreateScreen>(
+              find.byType(WorkspaceTextCreateScreen),
+            )
+            .directory,
+        'src',
+      );
+      expect(host.directories.last, ('', false));
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(WorkspaceDirectoryBrowserScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'file rename shortcut uses fresh verified text and explicit confirmation',
+    (tester) async {
+      final host = _Host();
+      final navigator = await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Rename text file'));
+      expect(find.text('Rename text file on host?'), findsOneWidget);
+      expect(host.fileReads, ['src/nested/leaf.dart']);
+      expect(host.renames, isEmpty);
+      await _tap(tester, find.text('Cancel'));
+      expect(host.renames, isEmpty);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+      await _tap(tester, find.text('Rename text file'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'New filename'),
+        'renamed.dart',
+      );
+      await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+      expect(host.renames, [
+        (
+          'src/nested/leaf.dart',
+          'renamed.dart',
+          crypto.sha256.convert(utf8.encode(_Host.content)).toString(),
+        ),
+      ]);
+      expect(
+        find.byKey(const ValueKey('src/nested/renamed.dart')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'binary and mismatched replies cannot start text mutation shortcuts',
+    (tester) async {
+      final host = _Host()..binaryFile = true;
+      final navigator = await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Rename text file'));
+      expect(find.text('Rename text file on host?'), findsNothing);
+      expect(
+        find.textContaining('requires a complete supported UTF-8 text file'),
+        findsOneWidget,
+      );
+      expect(host.renames, isEmpty);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      host.binaryFile = false;
+      host.wrongReadPath = true;
+      await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+      await _tap(tester, find.text('Rename text file'));
+      expect(find.textContaining('Host returned another file'), findsOneWidget);
+      expect(find.text('Rename text file on host?'), findsNothing);
+      expect(host.renames, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('read-only Host omits text shortcuts', (tester) async {
+    final host = _Host()..textMutations = false;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Open file'), findsOneWidget);
+    expect(find.text('View Git Changes'), findsOneWidget);
+    expect(find.text('Edit text'), findsNothing);
+    expect(find.text('Rename text file'), findsNothing);
+    expect(find.text('Move text file'), findsNothing);
+    expect(find.text('Move text file to recovery'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'search result viewer navigates within and across files, paging at boundary and rejecting stale matches',
+    (tester) async {
+      final host = _Host();
+      final cursor = _ResultCursor();
+      final navigator = await _mount(
+        tester,
+        host,
+        WorkspaceContentSearchScreen(
+          workspaceId: 'workspace',
+          cursorClient: cursor,
+          search: (_, _) async =>
+              throw StateError('Legacy search must not run'),
+          openHit: (_) async => throw StateError('Use result navigator'),
+          quickOpen: () async {},
+          resultViewer: (hit, index, navigation, loading) =>
+              WorkspaceFileViewerScreen(
+                key: ValueKey(index),
+                hostId: 'host',
+                workspaceId: 'workspace',
+                relativePath: hit.relativePath,
+                contentHit: hit,
+                searchNavigation: navigation,
+                searchNavigationBusy: loading,
+              ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Search workspace'));
+      await tester.pump();
+      expect(cursor.requests, [0]);
+      cursor.pages[0].complete(
+        _page([_hit('src/a.dart', 1), _hit('src/a.dart', 2)], 2),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Next match'));
+      expect(find.text('Match 1 / 2 loaded'), findsOneWidget);
+      expect(find.text('Line 1 · Column 1'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('workspace-search-located-line')),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byTooltip('Next search result'));
+      expect(find.text('Match 2 / 2 loaded'), findsOneWidget);
+      expect(find.text('Line 2 · Column 1'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next search result'));
+      await tester.pump();
+      expect(cursor.requests, [0, 1]);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      cursor.pages[1].complete(
+        _page(
+          [_hit('src/b.dart', 1, stale: true), _hit('src/c.dart', 2)],
+          4,
+          done: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Match 3 / 4 loaded'), findsOneWidget);
+      expect(find.text('b.dart'), findsOneWidget);
+      expect(
+        find.textContaining('search result no longer matches'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('workspace-search-located-line')),
+        findsNothing,
+      );
+      await _tap(tester, find.byTooltip('Next search result'));
+      expect(find.text('c.dart'), findsOneWidget);
+      expect(find.text('Line 2 · Column 1'), findsOneWidget);
+      expect(find.text('Match 4 / 4 loaded'), findsOneWidget);
+      final next = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == 'Next search result',
+      );
+      expect(tester.widget<IconButton>(next).onPressed, isNull);
+      await _tap(tester, find.byTooltip('Previous search result'));
+      expect(find.text('Match 3 / 4 loaded'), findsOneWidget);
+      expect(find.text('b.dart'), findsOneWidget);
+      expect(host.fileReads, [
+        'src/a.dart',
+        'src/a.dart',
+        'src/b.dart',
+        'src/c.dart',
+        'src/b.dart',
+      ]);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('workspace-content-match-position')),
+        findsOneWidget,
+      );
+      expect(find.text('Match 3 / 4 loaded'), findsOneWidget);
+      expect(cursor.cancelled, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'narrow Explorer exposes actions, breadcrumbs and both edge back gestures',
     (tester) async {
