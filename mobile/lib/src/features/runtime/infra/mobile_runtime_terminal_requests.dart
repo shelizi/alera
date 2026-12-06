@@ -7,15 +7,60 @@ mixin MobileRuntimeTerminalRequests
         MobileObservedTerminalTermination,
         MobileVerifiedAgentInterruptClient,
         MobileScopedTerminalViewLeaseClient {
-  // Retain only two raw, authenticated attachment snapshots (maximum
-  // 4 MiB each), never hidden PTYs or live emulator state. The map belongs
-  // to this one authenticated transport and is cleared on disconnect.
+  // Retain two raw history candidates (4 MiB each, including live suffix).
+  // No hidden subscription or emulator is retained. Only a Host-verified
+  // prefix is reused; live frames are speculative until the next attach.
   final _terminalSnapshotCache = <String, _CachedTerminalSnapshot>{};
   static const _maxTerminalSnapshotBytes = 4 * 1024 * 1024;
   static const _maxTerminalSnapshots = 2;
 
   bool get isConnectionUsable;
   Set<String> get runtimeCapabilities;
+
+  /// Track bytes already delivered to this transport, without another output
+  /// listener. A gap, duplicate or stale event can only cause a rejected
+  /// SHA-256 proof, never incorrect reconstruction. Only ordered-attach
+  /// Hosts qualify; older prefix-only Hosts retain the snapshot-only path.
+  void _rememberTerminalOutput(MobileTerminalOutputEvent event) {
+    if (_terminalSnapshotCache.isEmpty ||
+        !isConnectionUsable ||
+        !runtimeCapabilities.contains(mobileTerminalSnapshotPrefixCapability) ||
+        !runtimeCapabilities.contains(mobileTerminalOrderedAttachCapability)) {
+      return;
+    }
+    // The hot output path needs no temporary list of matching entries.
+    if (!event.replacesScrollback) {
+      for (final cached in _terminalSnapshotCache.values) {
+        if (cached.sessionId == event.sessionId) {
+          cached.appendCandidate(event.data, _maxTerminalSnapshotBytes);
+        }
+      }
+      return;
+    }
+    final matching = [
+      for (final entry in _terminalSnapshotCache.entries)
+        if (entry.value.sessionId == event.sessionId) entry.key,
+    ];
+    for (final tabId in matching) {
+      // A replacing resync establishes a new candidate boundary. Missing
+      // dimensions or oversize data cannot be offered as a prefix.
+      final cols = event.snapshotCols;
+      final rows = event.snapshotRows;
+      if (cols == null ||
+          rows == null ||
+          event.data.isEmpty ||
+          event.data.length > _maxTerminalSnapshotBytes) {
+        _terminalSnapshotCache.remove(tabId);
+      } else {
+        _terminalSnapshotCache[tabId] = _CachedTerminalSnapshot(
+          sessionId: event.sessionId,
+          cols: cols,
+          rows: rows,
+          bytes: Uint8List.fromList(event.data).asUnmodifiableView(),
+        );
+      }
+    }
+  }
 
   Future<Map<String, Object?>> _requestMapAtReply(
     String type,
@@ -66,8 +111,11 @@ mixin MobileRuntimeTerminalRequests
     );
     // Capture the exact proof sent by this request; a concurrent attach or
     // eviction must never substitute a different cache entry on readback.
-    final cached = supported ? _terminalSnapshotCache.remove(tabId) : null;
-    if (cached != null) _terminalSnapshotCache[tabId] = cached;
+    // Remove during the in-flight attach. Freeze a single immutable proof;
+    // intervening old-stream frames cannot modify the bytes it describes.
+    final cached = supported
+        ? _terminalSnapshotCache.remove(tabId)?.freezeCandidate()
+        : null;
     final (payload, handoff) = await _requestAttachmentAtReply(
       'terminal.attach',
       tabId,
@@ -466,6 +514,9 @@ mixin MobileRuntimeTerminalRequests
       );
     }
     final sessionId = tab.terminalSessionId;
+    _terminalSnapshotCache.removeWhere(
+      (_, entry) => entry.sessionId == sessionId,
+    );
     final mutationId = _pendingTerminateMutationIds.putIfAbsent(
       sessionId,
       _newClientMutationId,
@@ -489,13 +540,42 @@ class _CachedTerminalSnapshot {
     required this.cols,
     required this.rows,
     required this.bytes,
-  }) : digest = sha256.convert(bytes).toString();
+  });
 
   final String sessionId;
   final int cols;
   final int rows;
   final Uint8List bytes;
-  final String digest;
+  // Digest once, only when a candidate is actually offered.
+  late final String digest = sha256.convert(bytes).toString();
+  final BytesBuilder _suffix = BytesBuilder();
+  bool _sealed = false;
+
+  void appendCandidate(Uint8List data, int maxBytes) {
+    if (_sealed || data.isEmpty) return;
+    if (data.length > maxBytes - bytes.length - _suffix.length) {
+      // Stop at a contiguous candidate prefix. Never retain an unbounded
+      // output queue or append later data after an omitted chunk.
+      _sealed = true;
+      return;
+    }
+    _suffix.add(data);
+  }
+
+  _CachedTerminalSnapshot freezeCandidate() {
+    _sealed = false;
+    if (_suffix.isEmpty) return this;
+    final extra = _suffix.takeBytes();
+    final combined = Uint8List(bytes.length + extra.length)
+      ..setAll(0, bytes)
+      ..setAll(bytes.length, extra);
+    return _CachedTerminalSnapshot(
+      sessionId: sessionId,
+      cols: cols,
+      rows: rows,
+      bytes: combined.asUnmodifiableView(),
+    );
+  }
 
   Map<String, Object?> get proof => {
     'sessionId': sessionId,
