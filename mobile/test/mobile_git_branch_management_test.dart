@@ -5,6 +5,10 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
@@ -158,6 +162,40 @@ class _Client extends FakeTerminalClient
   }
 }
 
+class _WorktreeClient extends _Client
+    implements MobileWorkspaceGitBranchWorktreeClient {
+  _WorktreeClient() {
+    wire = _wire(
+      items: [
+        _row('main', _head, held: true),
+        {
+          ..._row('feature/held', _older, held: true),
+          'workspaceId': 'workspace-1',
+          'workspaceName': 'Linked worktree',
+        },
+      ],
+    );
+  }
+  bool stale = false;
+  final resolved = <(String, String, String)>[];
+
+  @override
+  Future<WorkspaceSummary> resolveWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch branch,
+  ) async {
+    resolved.add((observed.workspaceId, branch.name, branch.oid));
+    if (stale) throw StateError('Worktree moved');
+    return WorkspaceSummary(
+      id: 'workspace-1',
+      projectId: 'p',
+      name: 'Linked worktree',
+      branch: 'feature/held',
+      path: '/fixture/held',
+    );
+  }
+}
+
 class _BrowserClient extends _Client implements MobileRuntimeClient {
   bool historyPaging = true;
   final historyRequests = <MobileGitSelectedBranch?>[];
@@ -234,6 +272,7 @@ Future<void> _mount(WidgetTester tester, _Client client) async {
     ProviderScope(
       overrides: [
         workspaceClientProvider('host').overrideWith((_) async => client),
+        terminalClientProvider('host').overrideWith((_) async => client),
         if (client is _BrowserClient)
           hostConnectionControllerProvider.overrideWith2(
             (_) => _BrowserConnection(client),
@@ -274,6 +313,70 @@ Future<void> _filter(WidgetTester tester, String value) async {
 }
 
 void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets(
+    'open matching worktree from branch menu without mutating the current branch',
+    (tester) async {
+      final client = _WorktreeClient()
+        ..tabs = [fakeTab(id: 'linked-tab', title: 'Linked terminal')];
+      await _mount(tester, client);
+      await _filter(tester, 'held');
+      await _tap(tester, find.byTooltip('Actions for feature/held'));
+      await _tap(tester, find.text('Open existing worktree'));
+      final screen = tester.widget<WorkspaceTabsScreen>(
+        find.byType(WorkspaceTabsScreen),
+      );
+      expect(screen.workspace.id, 'workspace-1');
+      expect(screen.workspace.branch, 'feature/held');
+      expect(client.resolved.single, ('ws', 'feature/held', _older));
+      expect(client.mutations, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'changed destination remains on branch list with a refresh notice',
+    (tester) async {
+      final client = _WorktreeClient()..stale = true;
+      await _mount(tester, client);
+      await _filter(tester, 'held');
+      await _tap(tester, find.byTooltip('Actions for feature/held'));
+      await _tap(tester, find.text('Open existing worktree'));
+      expect(find.byType(WorkspaceTabsScreen), findsNothing);
+      expect(
+        find.text('Worktree changed or is unavailable. Refresh branches.'),
+        findsOneWidget,
+      );
+      expect(client.resolved.single, ('ws', 'feature/held', _older));
+      expect(client.mutations, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('worktree hints are only accepted on protected local branches', () {
+    final invalid = _wire(
+      items: [
+        _row('main', _head, held: true),
+        {
+          ..._row('topic', _older),
+          'workspaceId': 'wrong',
+          'workspaceName': 'Wrong',
+        },
+      ],
+    );
+    expect(
+      () => MobileLocalBranchCatalog.fromJson(invalid),
+      throwsFormatException,
+    );
+    final client = _WorktreeClient();
+    addTearDown(client.dispose);
+    final branch = MobileLocalBranchCatalog.fromJson(client.wire)
+        .find('feature/held')!;
+    expect(branch.workspaceId, 'workspace-1');
+    expect(branch.workspaceName, 'Linked worktree');
+  });
+
   test('exact local names, protected and merged eligibility, and malformed catalog', () {
     final catalog = MobileLocalBranchCatalog.fromJson(_wire());
     for (final name in [

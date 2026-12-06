@@ -272,7 +272,7 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitDiscardReview | MobileWorkspaceFileOperation::WorkspaceGitDiscard => {
             mobile_workspace_git_discard::handle(&runtime_store, operation, payload).await
         }
-        MobileWorkspaceFileOperation::WorkspaceGitBranchList | MobileWorkspaceFileOperation::WorkspaceGitBranchMutate => {
+        MobileWorkspaceFileOperation::WorkspaceGitBranchList | MobileWorkspaceFileOperation::WorkspaceGitBranchMutate | MobileWorkspaceFileOperation::WorkspaceGitBranchWorkspace => {
             mobile_workspace_git_branches::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitIntegrateState | MobileWorkspaceFileOperation::WorkspaceGitIntegrate => {

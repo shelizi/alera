@@ -3,7 +3,7 @@ use super::{
     require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request, HostError,
     HostResult, MobileWorkspaceFileOperation,
 };
-use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
+use alera_core::runtime::{RuntimeStore, Workspace, WorkspaceStatus};
 use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -326,6 +326,55 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
     Ok(state)
 }
 
+// Catalog associations are hints from the active project registry. The open
+// request independently proves the branch, destination and common Git dir.
+fn append_workspace_targets(result: &mut Value, workspaces: &[Workspace]) {
+    if let Some(rows) = result["items"].as_array_mut() {
+        for row in rows {
+            let Some(name) = row["name"].as_str() else {
+                continue;
+            };
+            let mut matches = workspaces.iter().filter(|item| {
+                item.status == WorkspaceStatus::Active
+                    && item.archived_at.is_none()
+                    && item.branch.as_deref() == Some(name)
+            });
+            if let Some(workspace) = matches.next() {
+                if matches.next().is_none() {
+                    row["workspaceId"] = json!(workspace.id);
+                    row["workspaceName"] = json!(workspace.name);
+                }
+            }
+        }
+    }
+}
+
+fn verify_destination(
+    source: &Repository,
+    destination: &Repository,
+    branch: &str,
+    oid: Oid,
+) -> HostResult<()> {
+    let a = dunce::canonicalize(source.commondir())
+        .map_err(|_| HostError::state("Source Git directory unavailable"))?;
+    let b = dunce::canonicalize(destination.commondir())
+        .map_err(|_| HostError::state("Destination Git directory unavailable"))?;
+    let (name, head) = current_head(destination)?;
+    let selected = source
+        .find_branch(branch, BranchType::Local)
+        .map_err(git_error)?
+        .get()
+        .peel_to_commit()
+        .map_err(git_error)?
+        .id();
+    if a != b || selected != oid || name != branch || head != oid {
+        return Err(HostError::state(
+            "Destination worktree changed; refresh the branch list",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) async fn handle(
     store: &RuntimeStore,
     operation: MobileWorkspaceFileOperation,
@@ -336,7 +385,8 @@ pub(super) async fn handle(
         return Err(HostError::state("Select an active workspace"));
     }
     let write = operation == MobileWorkspaceFileOperation::WorkspaceGitBranchMutate;
-    if write
+    let open = operation == MobileWorkspaceFileOperation::WorkspaceGitBranchWorkspace;
+    if (write || open)
         && (payload.get("expectedProjectId").and_then(Value::as_str)
             != Some(workspace.project_id.as_str())
             || payload.get("expectedInstanceId").and_then(Value::as_str)
@@ -344,12 +394,13 @@ pub(super) async fn handle(
     {
         return Err(HostError::state("Workspace identity changed"));
     }
-    let registered = store
+    let workspaces = store
         .list_workspaces(&workspace.project_id)
         .await
-        .map_err(|_| HostError::state("Workspace registry unavailable"))?
-        .into_iter()
-        .flat_map(|item| [item.branch, item.source_branch])
+        .map_err(|_| HostError::state("Workspace registry unavailable"))?;
+    let registered = workspaces
+        .iter()
+        .flat_map(|item| [item.branch.clone(), item.source_branch.clone()])
         .flatten()
         .collect::<HashSet<_>>();
     let roots = known_workspace_paths(store).await?;
@@ -367,15 +418,49 @@ pub(super) async fn handle(
     {
         return Err(HostError::state("Workspace changed; refresh first"));
     }
+    let destination = if open {
+        let id = require_string_key(payload, "destinationWorkspaceId")?;
+        let name = require_string_key(payload, "sourceBranch")?;
+        valid_name(&name)?;
+        let mut candidates = workspaces.iter().filter(|item| {
+            item.status == WorkspaceStatus::Active
+                && item.archived_at.is_none()
+                && item.branch.as_deref() == Some(name.as_str())
+        });
+        let dest = candidates
+            .next()
+            .filter(|item| item.id == id && item.id != workspace.id)
+            .ok_or_else(|| HostError::state("Matching active worktree is unavailable"))?;
+        if candidates.next().is_some() {
+            return Err(HostError::state(
+                "Multiple registered worktrees match this branch",
+            ));
+        }
+        Some(dest.clone())
+    } else {
+        None
+    };
     let payload = payload.clone();
-    spawn_blocking_workspace("Local branch management", move || {
-        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+    let result = spawn_blocking_workspace("Local branch management", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
         let repo = open_mobile_git_repository(root.canonical_path())?;
-        let (head, _) = current_head(&repo)?;
+        let (head, head_oid) = current_head(&repo)?;
         if workspace.branch.as_deref() != Some(head.as_str()) {
             return Err(HostError::state(
                 "Registered branch differs from Git HEAD; refresh workspace",
             ));
+        }
+        if let Some(dest) = destination {
+            let name = require_string_key(&payload, "sourceBranch")?;
+            let oid = exact_oid(&require_string_key(&payload, "sourceOid")?)?;
+            if require_string_key(&payload, "expectedBranch")? != head ||
+                exact_oid(&require_string_key(&payload, "expectedHeadOid")?)? != head_oid {
+                return Err(HostError::state("Source workspace changed; refresh the branch list"));
+            }
+            let destination_root = open_validated_mobile_workspace_root(&dest.path, roots)?;
+            let destination_repo = open_mobile_git_repository(destination_root.canonical_path())?;
+            verify_destination(&repo, &destination_repo, &name, oid)?;
+            return Ok(json!({"sourceWorkspaceId":workspace.id,"sourceOid":oid.to_string(),"workspace":dest}));
         }
         let mut result = if write {
             mutate(&repo, &registered, &payload)?
@@ -385,9 +470,30 @@ pub(super) async fn handle(
         result["workspaceId"] = json!(workspace.id);
         result["projectId"] = json!(workspace.project_id);
         result["instanceId"] = json!(workspace.instance_id);
+        append_workspace_targets(&mut result, &workspaces);
         Ok(result)
-    })
-    .await
+    }).await?;
+    if open {
+        let expected: Workspace = serde_json::from_value(result["workspace"].clone())
+            .map_err(|_| HostError::state("Invalid workspace receipt"))?;
+        let fresh = store
+            .find_workspace(&expected.id)
+            .await
+            .map_err(|_| HostError::state("Workspace registry unavailable"))?
+            .ok_or_else(|| HostError::state("Destination workspace removed"))?;
+        if fresh.instance_id != expected.instance_id
+            || fresh.project_id != expected.project_id
+            || fresh.path != expected.path
+            || fresh.branch != expected.branch
+            || fresh.status != WorkspaceStatus::Active
+            || fresh.archived_at.is_some()
+        {
+            return Err(HostError::state(
+                "Destination workspace changed; refresh branches",
+            ));
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -521,6 +627,29 @@ mod tests {
     }
 
     #[test]
+    fn mobile_branch_destination_requires_same_repository_and_exact_checkout() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, head) = fixture(&dir.path().join("repo"));
+        let base = repo.find_commit(head).unwrap();
+        repo.branch("feature/open", &base, false).unwrap();
+        let linked = dir.path().join("linked");
+        let reference = repo.find_reference("refs/heads/feature/open").unwrap();
+        let mut options = git2::WorktreeAddOptions::new();
+        options.reference(Some(&reference));
+        repo.worktree("open", &linked, Some(&options)).unwrap();
+        let destination = Repository::open(&linked).unwrap();
+        verify_destination(&repo, &destination, "feature/open", head).unwrap();
+        assert!(verify_destination(&repo, &destination, "main", head).is_err());
+        let (foreign, _) = fixture(&dir.path().join("foreign"));
+        assert!(verify_destination(&repo, &foreign, "feature/open", head).is_err());
+        let moved = commit(&destination, "changed destination\n");
+        assert_ne!(moved, head);
+        assert!(verify_destination(&repo, &destination, "feature/open", head).is_err());
+        verify_destination(&repo, &destination, "feature/open", moved).unwrap();
+        assert_eq!(current_head(&repo).unwrap(), ("main".to_owned(), head));
+    }
+
+    #[test]
     fn mobile_remote_tracking_preserves_checkout_and_rejects_symbolic_or_stale_refs() {
         let dir = tempfile::tempdir().unwrap();
         let (repo, head) = fixture(dir.path());
@@ -550,7 +679,7 @@ mod tests {
         assert!(mutate(
             &repo,
             &registered,
-            &request("track", "origin/topic", Oid::zero(), head, Some("stale"))
+            &request("track", "origin/topic", Oid::ZERO_SHA1, head, Some("stale"))
         )
         .is_err());
         fs::write(dir.path().join("file.txt"), "unsaved").unwrap();

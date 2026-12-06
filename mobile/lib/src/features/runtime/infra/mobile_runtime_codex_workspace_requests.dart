@@ -10,6 +10,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashPreviewClient,
         MobileWorkspaceGitStashManageClient,
         MobileWorkspaceGitBranchManageClient,
+        MobileWorkspaceGitBranchWorktreeClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -223,6 +224,45 @@ mixin MobileRuntimeCodexWorkspaceRequests
       const Duration(minutes: 2),
     );
     return observed.verifyReceipt(result, action, source, newBranch: newBranch);
+  }
+
+  @override
+  Future<WorkspaceSummary> resolveWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch branch,
+  ) async {
+    final id = branch.workspaceId;
+    if (!supportsWorkspaceGitBranchManage ||
+        id == null ||
+        id == observed.workspaceId ||
+        branch.remote ||
+        observed.find(branch.name)?.matches(branch) != true) {
+      throw ArgumentError('Select the reviewed registered worktree.');
+    }
+    final result = await requestMap('mobile.workspaceGit.branchWorkspace', {
+      'workspaceId': observed.workspaceId,
+      'expectedProjectId': observed.projectId,
+      'expectedInstanceId': observed.instanceId,
+      'expectedBranch': observed.branch,
+      'expectedHeadOid': observed.headOid,
+      'sourceBranch': branch.name,
+      'sourceOid': branch.oid,
+      'destinationWorkspaceId': id,
+    }, const Duration(minutes: 2));
+    final destination = WorkspaceSummary.fromJson(
+      asJsonMap(result['workspace']),
+    );
+    if (result['sourceWorkspaceId'] != observed.workspaceId ||
+        result['sourceOid'] != branch.oid ||
+        destination.id != id ||
+        destination.projectId != observed.projectId ||
+        destination.branch != branch.name ||
+        destination.isArchived ||
+        destination.status != 'active' ||
+        destination.path.isEmpty) {
+      throw StateError('Host did not confirm the selected worktree.');
+    }
+    return destination;
   }
 
   bool get supportsCodexWorkspaceFiles =>

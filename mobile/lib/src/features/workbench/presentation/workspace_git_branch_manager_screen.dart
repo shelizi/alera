@@ -8,6 +8,8 @@ import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -247,6 +249,120 @@ class _WorkspaceGitBranchManagerScreenState
       ),
     );
     if (mounted) await _reload();
+  }
+
+  bool _canOpenWorktree(
+    MobileWorkspaceClient? connection,
+    MobileLocalBranch item,
+  ) =>
+      connection is MobileWorkspaceGitBranchWorktreeClient &&
+      !item.remote &&
+      item.workspaceId != null &&
+      item.workspaceId != widget.workspaceId;
+
+  Future<void> _openWorktree(MobileLocalBranch item) async {
+    final connection = _connection;
+    final observed = _catalog;
+    if (_busy ||
+        observed == null ||
+        connection == null ||
+        !_current(connection) ||
+        !_canOpenWorktree(connection, item) ||
+        observed.find(item.name)?.matches(item) != true) {
+      return;
+    }
+    setState(() {
+      _reviewing = true;
+      _notice = null;
+    });
+    try {
+      final destination =
+          await (connection as MobileWorkspaceGitBranchWorktreeClient)
+              .resolveWorkspaceGitBranchWorktree(observed, item);
+      if (!mounted) return;
+      if (!_current(connection) ||
+          !identical(_catalog, observed) ||
+          destination.id != item.workspaceId ||
+          destination.projectId != observed.projectId ||
+          destination.branch != item.name ||
+          destination.isArchived ||
+          destination.status != 'active' ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw StateError('Worktree changed');
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceTabsScreen(
+            hostId: widget.hostId,
+            workspace: destination,
+          ),
+        ),
+      );
+      if (mounted) await _reload();
+    } on Object {
+      if (mounted) {
+        setState(
+          () =>
+              _notice = 'Worktree changed or is unavailable. Refresh branches.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
+    }
+  }
+
+  bool _canArchive(MobileWorkspaceClient? connection) =>
+      connection is MobileRuntimeClient &&
+      connection.supportsWorkspaceGitIntegrate &&
+      connection.supportsWorkspaceGitArchive;
+
+  Future<void> _archiveBranch(MobileLocalBranch source) async {
+    final observed = _catalog;
+    final connection = _connection;
+    if (_busy ||
+        observed == null ||
+        connection == null ||
+        !_current(connection) ||
+        !_canArchive(connection) ||
+        observed.find(source.name, remote: source.remote)?.matches(source) !=
+            true) {
+      return;
+    }
+    setState(() {
+      _reviewing = true;
+      _notice = null;
+    });
+    try {
+      final fresh = await (connection as MobileWorkspaceGitBranchManageClient)
+          .loadWorkspaceGitBranches(widget.workspaceId);
+      if (!mounted) return;
+      if (!_current(connection) ||
+          !identical(_catalog, observed) ||
+          !observed.sameHead(fresh) ||
+          fresh.find(source.name, remote: source.remote)?.oid != source.oid ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        throw StateError('Branch changed');
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceGitArchiveScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+            targetOid: source.oid,
+            targetLabel: source.name,
+          ),
+        ),
+      );
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _notice =
+              'Branch changed or could not be verified. Refresh branches.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
+    }
   }
 
   bool _canBrowseHistory(MobileWorkspaceClient? connection) =>
@@ -736,10 +852,15 @@ class _WorkspaceGitBranchManagerScreenState
                             'Current'
                           else if (item.protected && !item.remote)
                             'In use / protected',
+                          if (item.workspaceName != null && !selected)
+                            'Worktree: ${item.workspaceName}',
                           if (item.upstream != null) 'Tracks ${item.upstream}',
                           if (item.merged) 'Merged into HEAD' else 'Unmerged',
                         ].join(' · '),
                       ),
+                      onTap: !_busy && _canOpenWorktree(connection, item)
+                          ? () => _openWorktree(item)
+                          : null,
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -765,6 +886,10 @@ class _WorkspaceGitBranchManagerScreenState
                                 unawaited(_copy(item));
                               } else if (value == 'copyCommit') {
                                 unawaited(_copy(item, commitId: true));
+                              } else if (value == 'worktree') {
+                                unawaited(_openWorktree(item));
+                              } else if (value == 'archive') {
+                                unawaited(_archiveBranch(item));
                               } else if (value == 'merge' ||
                                   value == 'rebase') {
                                 unawaited(
@@ -792,6 +917,16 @@ class _WorkspaceGitBranchManagerScreenState
                               }
                             },
                             itemBuilder: (_) => [
+                              if (_canOpenWorktree(connection, item))
+                                const PopupMenuItem(
+                                  value: 'worktree',
+                                  child: Text('Open existing worktree'),
+                                ),
+                              if (_canArchive(connection))
+                                const PopupMenuItem(
+                                  value: 'archive',
+                                  child: Text('Export branch archive'),
+                                ),
                               if (_canBrowseHistory(connection))
                                 const PopupMenuItem(
                                   value: 'history',

@@ -466,7 +466,13 @@ impl ServerActor {
         if recoverable && !self.sessions.contains_key(&session_id)
             && stored_tab.as_ref().is_some_and(|tab|tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY).is_some()) {
             self.recover_only_existing_worker_for_observation(&session_id,&workspace_id,&tab_id).await?;
-            return self.attach_running_terminal(client_id,&session_id,view_lease_id,resume_cursor);
+            return self.attach_running_terminal(
+                client_id,
+                &session_id,
+                view_lease_id,
+                resume_cursor,
+                payload.get("snapshotPrefix"),
+            );
         }
         let mut launch = TerminalHostLaunch::from_json(&Value::Object(
             require_object(payload.get("launch"), "launch")?.clone(),

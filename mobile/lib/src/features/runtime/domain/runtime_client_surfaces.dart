@@ -286,6 +286,14 @@ abstract interface class MobileWorkspaceGitBranchManageClient {
   });
 }
 
+/// Available when the paired Host supplies active registered worktree hints.
+abstract interface class MobileWorkspaceGitBranchWorktreeClient {
+  Future<WorkspaceSummary> resolveWorkspaceGitBranchWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch branch,
+  );
+}
+
 abstract interface class MobileWorkspaceGitStashManageClient {
   bool get supportsWorkspaceGitStashManage;
   Future<MobileGitStashState> dropWorkspaceGitStash(

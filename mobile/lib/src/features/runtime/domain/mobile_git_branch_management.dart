@@ -39,6 +39,8 @@ class MobileLocalBranch {
     required this.merged,
     this.remote = false,
     this.upstream,
+    this.workspaceId,
+    this.workspaceName,
   });
 
   final String name;
@@ -47,6 +49,8 @@ class MobileLocalBranch {
   final bool merged;
   final bool remote;
   final String? upstream;
+  final String? workspaceId;
+  final String? workspaceName;
 
   factory MobileLocalBranch.fromJson(Map<String, Object?> json) {
     final name = json.requiredString('name');
@@ -56,7 +60,14 @@ class MobileLocalBranch {
         json['protected'] is! bool ||
         json['merged'] is! bool ||
         (json.containsKey('remote') && json['remote'] is! bool) ||
-        (json['upstream'] != null && json['upstream'] is! String)) {
+        (json['upstream'] != null && json['upstream'] is! String) ||
+        (json['workspaceId'] == null) != (json['workspaceName'] == null) ||
+        (json['workspaceId'] != null &&
+            (json['workspaceId'] is! String ||
+                (json['workspaceId'] as String).isEmpty ||
+                json['workspaceName'] is! String ||
+                json['remote'] == true ||
+                json['protected'] != true))) {
       throw const FormatException('Invalid local branch');
     }
     return MobileLocalBranch(
@@ -66,6 +77,8 @@ class MobileLocalBranch {
       merged: json['merged'] as bool,
       remote: json['remote'] == true,
       upstream: json['upstream'] as String?,
+      workspaceId: json['workspaceId'] as String?,
+      workspaceName: json['workspaceName'] as String?,
     );
   }
 
@@ -75,7 +88,9 @@ class MobileLocalBranch {
       protected == other.protected &&
       merged == other.merged &&
       remote == other.remote &&
-      upstream == other.upstream;
+      upstream == other.upstream &&
+      workspaceId == other.workspaceId &&
+      workspaceName == other.workspaceName;
 }
 
 class MobileLocalBranchCatalog {
