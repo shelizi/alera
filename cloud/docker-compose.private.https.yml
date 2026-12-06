@@ -10,10 +10,4 @@ services:
     environment:
       ALERA_PRIVATE_DOMAIN: "${ALERA_PRIVATE_DOMAIN:?set ALERA_PRIVATE_DOMAIN}"
       ALERA_PRIVATE_ALLOWED_CIDRS: "${ALERA_PRIVATE_ALLOWED_CIDRS:?set trusted client CIDRs}"
-    volumes:
-      - type: bind
-        source: ./deploy/private/Caddyfile.https
-        target: /etc/caddy/Caddyfile
-        read_only: true
-        bind:
-          create_host_path: false
+    command: ["run", "--config", "/etc/caddy/Caddyfile.https", "--adapter", "caddyfile"]

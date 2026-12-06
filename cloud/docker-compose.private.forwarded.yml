@@ -4,10 +4,4 @@ services:
   proxy:
     environment:
       ALERA_PRIVATE_TRUSTED_PROXY_IP: "${ALERA_PRIVATE_TRUSTED_PROXY_IP:?set the exact immediate proxy IP}"
-    volumes:
-      - type: bind
-        source: ./deploy/private/Caddyfile.forwarded
-        target: /etc/caddy/Caddyfile
-        read_only: true
-        bind:
-          create_host_path: false
+    command: ["run", "--config", "/etc/caddy/Caddyfile.forwarded", "--adapter", "caddyfile"]

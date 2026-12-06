@@ -3,7 +3,6 @@
 # published port, image tag, or real OAuth account.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
-root=$PWD
 context=$(docker context show)
 endpoint=$(docker context inspect "$context" --format '{{.Endpoints.docker.Host}}')
 case "$endpoint" in unix://*) ;; *) echo "Use a local Linux Docker context." >&2; exit 1;; esac
@@ -33,15 +32,6 @@ services:
           create_host_path: false
   proxy:
     image: $project-proxy:test
-    volumes:
-      - type: bind
-        source: $root/deploy/private/Caddyfile.forwarded
-        target: /etc/caddy/Caddyfile.forwarded
-        read_only: true
-      - type: bind
-        source: $root/deploy/private/Caddyfile.https
-        target: /etc/caddy/Caddyfile.https
-        read_only: true
 EOF
 export ALERA_PRIVATE_DOMAIN=alera-smoke.invalid
 export ALERA_PRIVATE_PROXY_PORT=0
@@ -81,11 +71,14 @@ for model in (base, https, forwarded):
         assert service["user"] == "65532:65532" and service["read_only"]
         assert "ALL" in service["cap_drop"]
     assert not any(m["target"].startswith("/run/secrets") for m in proxy["volumes"])
+    assert not any(m["target"].startswith("/etc/caddy") for m in proxy["volumes"])
     assert all(p["host_ip"] == "127.0.0.1" for p in cloud["ports"])
 assert [p["target"] for p in base["services"]["cloud"]["ports"]] == [8080]
 assert sorted((int(p["published"]),p["target"]) for p in https["services"]["cloud"]["ports"]) == [(80,8080),(443,8443)]
 assert [p["target"] for p in forwarded["services"]["cloud"]["ports"]] == [8080]
 assert forwarded["services"]["proxy"]["environment"]["ALERA_PRIVATE_TRUSTED_PROXY_IP"] == "192.0.2.1"
+for model, config in ((base, "Caddyfile"), (https, "Caddyfile.https"), (forwarded, "Caddyfile.forwarded")):
+    assert model["services"]["proxy"]["command"] == ["run", "--config", "/etc/caddy/" + config, "--adapter", "caddyfile"]
 print("Compose isolation, HTTPS replacement and explicit forwarded mode validated")
 PY
 
@@ -114,6 +107,11 @@ test "$(dc exec -T cloud id -u)" = 65532
 test "$(dc exec -T proxy id -u)" = 65532
 dc exec -T cloud test -r /run/secrets/alera/signing-seed
 dc exec -T proxy test ! -e /run/secrets/alera/signing-seed
+for cfg in Caddyfile Caddyfile.https Caddyfile.forwarded alera-api.caddy; do
+  test "$(dc exec -T proxy stat -c '%a' "/etc/caddy/$cfg")" = 444
+  dc exec -T proxy test -r "/etc/caddy/$cfg"
+  dc exec -T proxy test ! -w "/etc/caddy/$cfg"
+done
 dc exec -T proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 # Adapt/validate only; do not obtain certificates or open public ports.
 dc exec -T -e "ALERA_PRIVATE_DOMAIN=$ALERA_PRIVATE_DOMAIN" -e "ALERA_PRIVATE_ALLOWED_CIDRS=$ALERA_PRIVATE_ALLOWED_CIDRS" proxy caddy validate --config /etc/caddy/Caddyfile.https --adapter caddyfile

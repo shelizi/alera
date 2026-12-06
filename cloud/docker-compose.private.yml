@@ -84,18 +84,6 @@ services:
     volumes:
       - private-caddy-data:/data
       - private-caddy-config:/config
-      - type: bind
-        source: ./deploy/private/Caddyfile
-        target: /etc/caddy/Caddyfile
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./deploy/private/alera-api.caddy
-        target: /etc/caddy/alera-api.caddy
-        read_only: true
-        bind:
-          create_host_path: false
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
     healthcheck:

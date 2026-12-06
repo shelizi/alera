@@ -18,6 +18,10 @@ physical phone acceptance are complete.
 - The proxy does not mount SQLite or secret files. Certificate/config
   directories have separate named volumes. Only the Rust container mounts
   `private-secrets/`, read-only.
+- The four non-secret Caddy files are baked into the proxy image with
+  fixed mode `0444`, not bind-mounted from the host. A source archive
+  extracted under `umask 077` remains usable by UID 65532. Rebuild the
+  proxy image after changing configuration; never add secrets to these files.
 
 Use a current Linux Docker Engine (28+ for localhost port publication
 isolation) and Compose v2.24.4+. Do not use an untrusted shared Docker network;
@@ -318,6 +322,8 @@ Docker-enabled Linux test host, run `bash deploy/private/smoke.sh` from
 disposable DB and key, unique image tags and a randomly allocated loopback
 port, checks both Compose models and Caddy configurations, and verifies
 nonroot execution, secret mount isolation, route rejection, and persistence
-after recreating both containers. It cleans up only its own fixture.
+after recreating both containers. It checks all packaged Caddy files are
+readable but not writable by UID 65532, and no Compose mode bind-mounts
+host Caddy files. It cleans up only its own fixture.
 No real OAuth identity, external TLS certificate
 or physical phone is used by the smoke test.
