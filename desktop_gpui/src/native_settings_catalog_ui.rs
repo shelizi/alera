@@ -1157,6 +1157,30 @@ impl Workbench {
         section: &'static str,
         row: &PreviewRow,
     ) -> Option<gpui::AnyElement> {
+        // The confirmation preference is owner-controlled, but the current
+        // Native remove flows always require an explicit impact review.
+        // Classic also always confirms workspace removal, even for legacy false.
+        if section == "application" && matches!(row.title, "Confirm Project Removal" | "Confirm Workspace Removal") {
+            let project = row.title == "Confirm Project Removal";
+            let classic = if project && self.shared_catalog_state() == CatalogHostState::Ready {
+                self.native_settings.get("general.confirmProjectRemoval").and_then(|v|v.as_bool())
+            } else { None };
+            let detail = if project {
+                match classic {
+                    Some(true) => "Classic preference: On. GPUI requires impact preview and confirmation.",
+                    Some(false) => "Classic preference: Off. GPUI still requires impact preview and confirmation.",
+                    None => "Classic preference unavailable. GPUI requires impact preview and confirmation.",
+                }
+            } else {
+                "Classic and GPUI always confirm workspace removal, including when a legacy saved preference is off."
+            };
+            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+                .child(div().flex().justify_between().gap_2()
+                    .child(div().text_sm().child(tr(self.settings_menu_locale,row.title)))
+                    .child(div().text_xs().child("Always required")))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(detail))
+                .into_any_element());
+        }
         if self.shared_catalog_state() != CatalogHostState::Ready {
             return match (section, row.title) {
                 (
@@ -1771,6 +1795,12 @@ impl Workbench {
         row_index: usize,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
+        if section == "configurationSync" {
+            return Some(self.render_configuration_policy(row.title, cx));
+        }
+        if section == "application" && row.title == "Send Crash Reports" {
+            return Some(self.render_crash_report_policy(cx));
+        }
         if matches!(section, "account" | "mobileDevices") {
             return Some(self.render_account_mobile_row(row.title, cx));
         }
@@ -1802,6 +1832,18 @@ impl Workbench {
             return Some(self.render_external_editor_local_row(row.title, cx));
         }
         match settings_operational_action(section, row.title) {
+            Some(SettingsOperationalAction::StarAlera) => {
+                return Some(self.render_github_star(cx));
+            }
+            Some(SettingsOperationalAction::InstallAleraSkills) => {
+                return Some(self.render_native_skill_install(row.title,cx));
+            }
+            Some(SettingsOperationalAction::ManageQuotaSettings) => {
+                return Some(self.render_quota_settings_row(row.title == "Credential Environment", cx));
+            }
+            Some(SettingsOperationalAction::ManageRemoteHosts) => {
+                return Some(self.render_remote_hosts(cx));
+            }
             Some(SettingsOperationalAction::ReadLocalAccount | SettingsOperationalAction::ManageLocalMobile) => {
                 return Some(self.render_account_mobile_row(row.title, cx));
             }

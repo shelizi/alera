@@ -121,6 +121,7 @@ pub(crate) async fn install_cli_registration(runtime_dir: &Path) -> Result<CliRe
 pub(crate) enum SkillKind {
     Cli,
     Orchestration,
+    AgentProfiles,
 }
 
 impl SkillKind {
@@ -128,6 +129,7 @@ impl SkillKind {
         match value {
             "cli" => Some(Self::Cli),
             "orchestration" => Some(Self::Orchestration),
+            "agentProfiles" => Some(Self::AgentProfiles),
             _ => None,
         }
     }
@@ -136,6 +138,7 @@ impl SkillKind {
         match self {
             Self::Cli => "alera-cli",
             Self::Orchestration => "alera-orchestration",
+            Self::AgentProfiles => "alera-agent-profiles",
         }
     }
 }
@@ -215,6 +218,10 @@ pub(crate) async fn install_skill(kind: SkillKind, runner: SkillRunner) -> Skill
     }
 }
 
+fn skill_install_arguments(kind: SkillKind) -> [&'static str; 9] {
+    ["skills", "add", SKILL_REPOSITORY, "--skill", kind.package_name(), "--agent", "codex", "--global", "--yes"]
+}
+
 async fn run_skill_install(
     kind: SkillKind,
     runner: SkillRunner,
@@ -226,18 +233,13 @@ async fn run_skill_install(
         (_, SkillRunner::Bunx) => "bunx",
         (_, SkillRunner::Auto) => unreachable!(),
     };
-    let result = windowless_async_command(executable)
-        .args([
-            "skills",
-            "add",
-            SKILL_REPOSITORY,
-            "--skill",
-            kind.package_name(),
-            "--global",
-        ])
-        .envs(environment.iter().cloned())
-        .output()
-        .await;
+    let mut command = windowless_async_command(executable);
+    command.args(skill_install_arguments(kind)).envs(environment.iter().cloned())
+        .stdin(std::process::Stdio::null());
+    if let Some(home) = dirs::home_dir().filter(|path| path.is_dir()) {
+        command.current_dir(home);
+    }
+    let result = command.output().await;
     match result {
         Ok(output) => {
             let combined = format!(
@@ -396,6 +398,14 @@ mod tests {
         assert!(wrapper.contains(WRAPPER_MARKER));
         assert!(wrapper.contains("ALERA_RUNTIME_DIR"));
         assert!(wrapper.contains("/opt/alera"));
+    }
+
+    #[test]
+    fn skills_use_classic_explicit_codex_scope_and_no_prompts() {
+        for (id, package) in [("cli","alera-cli"),("orchestration","alera-orchestration"),("agentProfiles","alera-agent-profiles")] {
+            assert_eq!(skill_install_arguments(SkillKind::parse(id).unwrap()), ["skills","add",SKILL_REPOSITORY,"--skill",package,"--agent","codex","--global","--yes"]);
+        }
+        assert!(SkillKind::parse("arbitrary").is_none());
     }
 
     #[test]

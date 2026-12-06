@@ -195,12 +195,21 @@ impl ServerActor {
         let value = payload.get("automation").unwrap_or(payload);
         let definition: AutomationDefinition = serde_json::from_value(value.clone())
             .map_err(|error| HostError::format(format!("invalid automation: {error}")))?;
-        let editing_active = self
-            .runtime_store
-            .find_automation(&definition.id)
-            .await
-            .map_err(|error| HostError::state(error.to_string()))?
-            .is_some_and(|existing| existing.state == AutomationState::Active);
+        let existing = self.runtime_store.find_automation(&definition.id).await
+            .map_err(|error| HostError::state(error.to_string()))?;
+        if payload.get("expectedRevision").is_some() || payload.get("expectedUpdatedAt").is_some() || payload.get("expectedState").is_some() {
+            match existing.as_ref() {
+                None if payload["expectedRevision"].is_null() && payload["expectedUpdatedAt"].is_null()
+                    && payload["expectedState"].is_null() && definition.state==AutomationState::Draft => {},
+                Some(old) if old.state.is_editable()
+                    && payload["expectedRevision"].as_i64()==Some(old.revision)
+                    && payload["expectedState"].as_str()==Some(old.state.as_str())
+                    && payload["expectedUpdatedAt"].as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok())
+                        .is_some_and(|t|t.with_timezone(&Utc)==old.updated_at) => {},
+                _ => return Err(HostError::state("Automation changed; review again.")),
+            }
+        }
+        let editing_active=existing.is_some_and(|existing|existing.state==AutomationState::Active);
         if definition.state == AutomationState::Active || editing_active {
             self.ensure_agent_policy(&definition, &actor, false).await?;
         }
@@ -244,6 +253,14 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state(format!("automation not found: {id}")))?;
+        // Native and other reviewed clients may bind a state change to the
+        // exact definition they displayed. Legacy clients retain their route.
+        if payload.get("expectedRevision").is_some() || payload.get("expectedUpdatedAt").is_some() || payload.get("expectedState").is_some() {
+            let revision_matches=payload["expectedRevision"].as_i64()==Some(definition.revision);
+            let timestamp_matches=payload["expectedUpdatedAt"].as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).is_some_and(|t|t.with_timezone(&Utc)==definition.updated_at);
+            let state_matches=payload["expectedState"].as_str()==Some(definition.state.as_str());
+            if !revision_matches||!timestamp_matches||!state_matches {return Err(HostError::state("Automation changed; review again."));}
+        }
         if matches!(
             state,
             AutomationState::Active
@@ -342,6 +359,16 @@ impl ServerActor {
             .await
             .map_err(|error| HostError::state(error.to_string()))?
             .ok_or_else(|| HostError::state(format!("automation not found: {id}")))?;
+        if payload.get("expectedRevision").is_some() || payload.get("expectedUpdatedAt").is_some() || payload.get("expectedState").is_some() {
+            if payload["expectedRevision"].as_i64()!=Some(definition.revision)
+                || payload["expectedState"].as_str()!=Some(definition.state.as_str())
+                || !matches!(definition.state,AutomationState::Draft|AutomationState::Paused|AutomationState::Blocked)
+                || definition.circuit_opened
+                || !payload["expectedUpdatedAt"].as_str().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok())
+                    .is_some_and(|t|t.with_timezone(&Utc)==definition.updated_at) {
+                return Err(HostError::state("Automation changed; review again."));
+            }
+        }
         self.ensure_agent_policy(&definition, &actor, false).await?;
         let saved = self
             .runtime_store

@@ -763,6 +763,61 @@ impl RuntimeCliBridge {
         self.desktop_settings_command(&args)
     }
 
+    pub fn install_skill(&self,skill:&str,runner:&str)->io::Result<Value>{
+        if crate::skill_install::package(skill).is_none() || !matches!(runner,"auto"|"npx"|"bunx") {return Err(io::Error::other("Invalid skill or runner"));}
+        let value=self.desktop_settings_command(&[OsString::from("skill-install"),OsString::from("--skill"),OsString::from(skill),OsString::from("--runner"),OsString::from(runner)])?;
+        if value["skill"]!=skill{return Err(io::Error::other("Skill installation result did not match request"));}
+        Ok(value)
+    }
+
+    pub fn automations(&self,operation:&str,id:Option<&str>,review:Option<&Value>,include_trashed:bool)->io::Result<Value>{
+        if !matches!(operation,"list"|"show"|"pause"|"resume"|"approve"|"trash"|"restore"){return Err(io::Error::other("Invalid Automation operation"));}
+        let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)];
+        if let Some(id)=id{validate_catalog_identifier(id)?;args.push(OsString::from(format!("--id={id}")));}
+        if let Some(review)=review{
+            let revision=review["revision"].as_i64().filter(|v|*v>=0).ok_or_else(||io::Error::other("Invalid reviewed revision"))?;
+            let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid reviewed timestamp"))?;
+            args.push(OsString::from(format!("--revision={revision}")));args.push(OsString::from(format!("--updated={updated}")));
+        }
+        if include_trashed{args.push(OsString::from("--include-trashed"));}
+        self.desktop_settings_command(&args)
+    }
+
+    pub fn run_automation_now(&self,id:&str,review:&Value,options:&Value)->io::Result<Value>{
+        validate_catalog_identifier(id)?;
+        let revision=review["revision"].as_i64().ok_or_else(||io::Error::other("Invalid automation revision"))?;
+        let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid automation revision time"))?;
+        let bytes=serde_json::to_vec(options)?;
+        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from("runNow"),
+            OsString::from(format!("--id={id}")),OsString::from(format!("--revision={revision}")),OsString::from(format!("--updated={updated}"))],Some(&bytes))
+    }
+
+    pub fn save_automation(&self,id:Option<&str>,review:Option<&Value>,document:&Value)->io::Result<Value>{
+        let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from("save")];
+        if let Some(id)=id{
+            validate_catalog_identifier(id)?;
+            let review=review.ok_or_else(||io::Error::other("Missing automation revision"))?;
+            let revision=review["revision"].as_i64().ok_or_else(||io::Error::other("Invalid automation revision"))?;
+            let updated=review["updatedAt"].as_str().ok_or_else(||io::Error::other("Invalid automation revision time"))?;
+            args.extend([OsString::from(format!("--id={id}")),OsString::from(format!("--revision={revision}")),OsString::from(format!("--updated={updated}"))]);
+        }
+        let bytes=serde_json::to_vec(document)?;
+        self.desktop_settings_command_with_input(&args,Some(&bytes))
+    }
+
+    pub fn quota_settings(&self,edit:Option<&Value>)->io::Result<Value>{
+        let mut args=vec![OsString::from("quota-settings")];
+        let bytes=edit.map(serde_json::to_vec).transpose()?;
+        if edit.is_some(){args.push(OsString::from("--edit"));}
+        self.desktop_settings_command_with_input(&args,bytes.as_deref())
+    }
+
+    pub fn remote_hosts(&self,operation:&str,request:Option<&Value>)->io::Result<Value>{
+        if !matches!(operation,"list"|"save"|"remove"|"plan"|"bootstrap"|"cancel"){return Err(io::Error::other("Invalid Remote Hosts operation"));}
+        let input=request.map(serde_json::to_vec).transpose()?;
+        self.desktop_settings_command_with_input(&[OsString::from("remote-hosts"),OsString::from("--operation"),OsString::from(operation)],input.as_deref())
+    }
+
     pub fn local_mobile_device_action(&self, action: &str, id: &str, name: Option<&str>) -> io::Result<Value> {
         validate_catalog_identifier(id)?;
         if !matches!(action,"cancel"|"revoke"|"delete"|"rename") { return Err(io::Error::other("Invalid mobile action")); }
@@ -1169,7 +1224,7 @@ impl RuntimeCliBridge {
                 return Err(error);
             }
         }
-        let limit = if args.iter().any(|arg| arg == "--include-titles") { 512 * 1024 } else { MAX_RESPONSE_BYTES };
+        let limit = if args.first().and_then(|arg|arg.to_str())==Some("automations") { 1024 * 1024 } else if args.iter().any(|arg| arg == "--include-titles") { 512 * 1024 } else { MAX_RESPONSE_BYTES };
         let stdout = child
             .stdout
             .take()
@@ -1181,7 +1236,8 @@ impl RuntimeCliBridge {
                 .read_to_end(&mut bytes)?;
             Ok(bytes)
         });
-        let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
+        let timeout=if args.first().and_then(|arg|arg.to_str())==Some("skill-install"){Duration::from_secs(190)}else{PROBE_TIMEOUT};
+        let status = match wait_with_timeout(&mut child, timeout) {
             Ok(status) => status,
             Err(error) => {
                 let _ = reader.join();
@@ -2066,6 +2122,18 @@ impl RuntimeCliBridge {
         parse_status(&bytes)
     }
 
+    /// Read only policy bits from the authenticated, no-start Host probe.
+    /// Older Hosts omit configurationCloudSyncEnabled; absence is unknown,
+    /// never proof that cloud operations are enabled.
+    pub fn privacy_policy_snapshot(&self) -> io::Result<(Option<bool>,Option<bool>)> {
+        let payload: Value = serde_json::from_slice(&self.runtime_status_bytes()?).map_err(io::Error::other)?;
+        if payload["running"] != true || !payload["host"].is_object() {
+            return Err(io::Error::other("Runtime Host unavailable"));
+        }
+        Ok((payload["host"]["configurationCloudSyncEnabled"].as_bool(),
+            payload["host"]["crashReportingEnabled"].as_bool()))
+    }
+
     /// Export only version facts, never the complete Host status document.
     pub fn diagnostics_metadata(&self) -> Value {
         let payload: Value = self.runtime_status_bytes().ok()
@@ -2527,6 +2595,31 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
             && response["cloudEnabled"] == false && response["signInPending"].is_boolean()
             && response.get("identity").is_some_and(|v| v.is_null() || (v["email"].is_string() && v["runtimeId"].is_string() && v["providers"].is_array()))
             && response["push"]["enabled"] == false && ["attention","done","terminalExit"].iter().all(|k| response["push"][*k].is_boolean()),
+        Some("automations") => {
+            let row=|v:&Value| v["id"].as_str().is_some_and(|s|validate_catalog_identifier(s).is_ok())
+                && v["name"].is_string() && v["revision"].as_i64().is_some_and(|r|r>=0)
+                && v["updatedAt"].is_string() && v["approved"].is_boolean() && v["circuitOpened"].is_boolean()
+                && matches!(v["state"].as_str(),Some("draft"|"active"|"paused"|"blocked"|"archived"|"trashed"));
+            (response["items"].as_array().is_some_and(|a|a.len()<=200&&a.iter().all(row)&&response["total"].as_u64().is_some_and(|t|t>=a.len() as u64)))
+                || (row(&response["automation"])&&response["runs"].as_array().is_some_and(|a|a.len()<=100)
+                    &&response["audit"].as_array().is_some_and(|a|a.len()<=100)&&response["occurrences"].as_array().is_some_and(|a|a.len()<=6))
+        },
+        Some("quota-settings") => response.as_object().is_some_and(|o|o.len()==5)
+            && response["revision"].as_i64().is_some_and(|n|n>=0)
+            && response["claudeDefaultEnabled"].is_boolean() && response["claudeDefaultShowInUsage"].is_boolean()
+            && response["claudeProfiles"].as_array().is_some_and(|rows|rows.len()<=128&&rows.iter().all(|r|r["alias"].is_string()&&r["profile"].is_string()&&r["showInUsage"].is_boolean()&&(r["usageDisplayName"].is_null()||r["usageDisplayName"].is_string())))
+            && response["environment"].as_object().is_some_and(|v|v.len()==5&&["kimiApiKey","zaiApiKey","zaiBaseUrl","minimaxApiKey","minimaxApiHost"].iter().all(|k|v.get(*k).is_some_and(Value::is_string))),
+        Some("skill-install") => response.as_object().is_some_and(|o|o.len()==4)
+            && response["skill"].as_str().is_some_and(|s|crate::skill_install::package(s).is_some())
+            && response["succeeded"].is_boolean()
+            && (response["hookWarningCount"].is_null()||response["hookWarningCount"].as_u64().is_some_and(|n|n<=128))
+            && response["attempts"].as_array().is_some_and(|rows|(1..=2).contains(&rows.len())
+                &&rows.iter().all(|a|matches!(a["runner"].as_str(),Some("npx"|"bunx"))&&a["exitCode"].as_i64().is_some()&&a["runnerMissing"].is_boolean()&&a["output"].as_str().is_some_and(|s|s.len()<=4096))
+                &&(rows.last().and_then(|a|a["exitCode"].as_i64())==Some(0))==(response["succeeded"]==true)),
+        Some("remote-hosts") => response.as_object().is_some_and(|o|o.len()==3)
+            && response["targets"].as_array().is_some_and(|rows|rows.len()<=256&&rows.iter().all(|r|r["id"].as_str().is_some_and(|s|validate_catalog_identifier(s).is_ok())&&r["alias"].is_string()&&r["host"].is_string()&&r["updatedAt"].is_string()&&r["port"].as_u64().is_some_and(|p|(1..=65535).contains(&p))))
+            && (response["plan"].is_null()||response["plan"].is_object())
+            && (response["selectedId"].is_null()||response["selectedId"].is_string()),
         Some("mobile-pairing-create") => crate::mobile_pairing::valid_grant(response),
         Some("mobile-status" | "mobile-gateway-set" | "mobile-device-action" | "mobile-gateway-configure") => response.as_object().is_some_and(|o| o.len() == 5)
             && response["lanAddresses"].as_array().is_some_and(|rows|rows.len()<=256&&rows.iter().all(|v|v.as_str().and_then(|s|s.parse::<std::net::Ipv4Addr>().ok()).is_some_and(|ip|ip.is_private())))

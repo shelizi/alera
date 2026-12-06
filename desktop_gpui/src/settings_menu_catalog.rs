@@ -257,7 +257,7 @@ pub const SECTIONS: &[SettingsSection] = &[
         groups: &[
             group!("Providers" => [row!("Provider Quotas", "Usage and availability by provider.", Action)]),
             group!("Claude" => [row!("Claude Profiles", "Configure quota profile display.", Action)]),
-            group!("Credentials" => [row!("Credential Environment", "Read-only credential environment status.", Action)]),
+            group!("Credentials" => [row!("Credential Environment", "Configure variable names and check availability without displaying secret values.", Action)]),
         ],
     },
     SettingsSection {
@@ -453,6 +453,11 @@ mod shared_row_tests {
         // Assert the exact connected action contract, not merely a lower
         // bound: adding an unsupported clickable row must still fail.
         let expected_actions = [
+            ("application", "Star Alera on GitHub", SettingsOperationalAction::StarAlera),
+            ("agents", "All Alera Skills", SettingsOperationalAction::InstallAleraSkills),
+            ("agents", "Alera CLI Skill", SettingsOperationalAction::InstallAleraSkills),
+            ("agents", "Agent Profiles Skill", SettingsOperationalAction::InstallAleraSkills),
+            ("remoteHosts", "Remote Hosts", SettingsOperationalAction::ManageRemoteHosts),
             ("account", "Account", SettingsOperationalAction::ReadLocalAccount),
             ("mobileDevices", "Mobile Gateway", SettingsOperationalAction::ManageLocalMobile),
             ("mobileDevices", "Link A Device", SettingsOperationalAction::ManageLocalMobile),
@@ -465,6 +470,8 @@ mod shared_row_tests {
             ("projects", "Projects", SettingsOperationalAction::ManageProjects),
             ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
             ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
+            ("quotas", "Claude Profiles", SettingsOperationalAction::ManageQuotaSettings),
+            ("quotas", "Credential Environment", SettingsOperationalAction::ManageQuotaSettings),
             ("keyboard", "Search shortcuts", SettingsOperationalAction::SearchNativeKeyboardShortcuts),
             ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
             ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
@@ -482,10 +489,10 @@ mod shared_row_tests {
             assert_eq!(settings_row_support(section, title), SettingsRowSupport::OperationalAction);
         }
         assert_eq!(
-            totals.read_only, 4,
+            totals.read_only, 7,
             "safety and disabled cloud rows must not gain write controls"
         );
-        assert!(totals.unavailable > 0, "Classic-only rows must be honest");
+        assert_eq!(totals.unavailable, 0, "Every catalog row has a real control or an explicit read-only policy");
         assert_eq!(
             settings_support_counts(section("editor").unwrap()).editable,
             11,
@@ -493,8 +500,8 @@ mod shared_row_tests {
         );
         assert_eq!(
             settings_support_counts(section("quotas").unwrap()).actions,
-            1,
-            "Provider Quotas must open the working overview"
+            3,
+            "Quota overview, Claude accounts and environment settings must be wired"
         );
     }
     #[test]
@@ -665,7 +672,9 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
     match (section, title) {
         ("application", "Confirm Project Removal")
         | ("application", "Confirm Workspace Removal")
-        | ("account", "Mobile Push") | ("account", "Runtime Ownership") => SettingsRowSupport::ReadOnly,
+        | ("account", "Mobile Push") | ("account", "Runtime Ownership")
+        | ("configurationSync", "Configuration Sync" | "Upload configuration")
+        | ("application", "Send Crash Reports") => SettingsRowSupport::ReadOnly,
         _ => SettingsRowSupport::Unavailable,
     }
 }
@@ -673,6 +682,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
 /// Only actions with actual Native UI handlers may claim operational support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsOperationalAction {
+    ManageRemoteHosts,
     ReadLocalAccount,
     ManageLocalMobile,
     SweepIdleWorkspaces,
@@ -682,6 +692,9 @@ pub enum SettingsOperationalAction {
     ManageProjects,
     ViewHostProjectSettings,
     OpenQuotaOverview,
+    ManageQuotaSettings,
+    InstallAleraSkills,
+    StarAlera,
     SearchNativeKeyboardShortcuts,
     ResetNativeKeyboardShortcuts,
     RefreshHostAgentProfiles,
@@ -699,10 +712,12 @@ pub fn settings_operational_action(
     title: &str,
 ) -> Option<SettingsOperationalAction> {
     match (section, title) {
+        ("remoteHosts", "Remote Hosts") => Some(SettingsOperationalAction::ManageRemoteHosts),
         ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
         ("mobileDevices", "Mobile Gateway" | "Link A Device" | "Active Pairing Offers" | "Paired Devices") => Some(SettingsOperationalAction::ManageLocalMobile),
         ("application", "Auto-Archive After Inactivity") => Some(SettingsOperationalAction::SweepIdleWorkspaces),
         ("application", "Updates") => Some(SettingsOperationalAction::CheckNativeUpdates),
+        ("application", "Star Alera on GitHub") => Some(SettingsOperationalAction::StarAlera),
         ("application", "Open Logs Folder") => Some(SettingsOperationalAction::OpenLogsFolder),
         ("application", "Export Diagnostics") => Some(SettingsOperationalAction::ExportDiagnostics),
         ("projects", "Projects") => Some(SettingsOperationalAction::ManageProjects),
@@ -710,6 +725,8 @@ pub fn settings_operational_action(
             Some(SettingsOperationalAction::ViewHostProjectSettings)
         }
         ("quotas", "Provider Quotas") => Some(SettingsOperationalAction::OpenQuotaOverview),
+        ("quotas", "Claude Profiles" | "Credential Environment") => Some(SettingsOperationalAction::ManageQuotaSettings),
+        ("agents", "All Alera Skills" | "Alera CLI Skill" | "Agent Profiles Skill") => Some(SettingsOperationalAction::InstallAleraSkills),
         ("keyboard", "Search shortcuts") => {
             Some(SettingsOperationalAction::SearchNativeKeyboardShortcuts)
         }

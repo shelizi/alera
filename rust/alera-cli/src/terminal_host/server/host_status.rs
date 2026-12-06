@@ -123,6 +123,7 @@ impl ServerActor {
             "logDirectory": crate::terminal_host::diagnostics::log_directory()
                 .map(|path| path.to_string_lossy().to_string()),
             "crashReportingEnabled": crate::terminal_host::diagnostics::sentry_reporting::is_enabled(),
+            "configurationCloudSyncEnabled": super::configuration_requests::CLOUD_CONFIGURATION_SYNC_ENABLED,
             "authenticated": true,
             "persistent": self.config.persistent,
             "appQuitInstance": app_quit_instance(),

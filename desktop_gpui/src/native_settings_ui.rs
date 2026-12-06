@@ -1171,9 +1171,12 @@ impl Workbench {
             .map_or(0, |index| index + 1);
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
         match section {
-            "application" => self.refresh_workspace_directory(cx),
+            "application" => { self.refresh_workspace_directory(cx); self.refresh_privacy_policy(cx); }
+            "configurationSync" => self.refresh_privacy_policy(cx),
             "account" => self.refresh_account_mobile(true, cx),
             "mobileDevices" => self.refresh_account_mobile(false, cx),
+            "remoteHosts" => self.refresh_remote_hosts(cx),
+            "quotas" => self.refresh_quota_settings(cx),
             "agents" => self.refresh_terminals(cx),
             "historySync" => self.refresh_shared_history_sync(cx),
             "agentProfiles" => self.refresh_agent_profiles(cx),

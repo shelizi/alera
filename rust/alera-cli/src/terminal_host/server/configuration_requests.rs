@@ -11,7 +11,7 @@ use crate::terminal_host::{
 use alera_core::runtime::RuntimeStore;
 use serde_json::{json, Value};
 
-const CLOUD_CONFIGURATION_SYNC_ENABLED: bool = false;
+pub(super) const CLOUD_CONFIGURATION_SYNC_ENABLED: bool = false;
 
 pub(super) struct ConfigurationStoreRequestHandler<'a> {
     runtime_store: &'a RuntimeStore,
