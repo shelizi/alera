@@ -142,6 +142,7 @@ void main() {
       final subject = TerminalOutputBatcher(
         write: writes.add,
         maxCharsPerFrame: 64 * 1024,
+        adaptiveRestoreBudget: false,
         minFlushInterval: const Duration(seconds: 30),
         scheduleFrame: frames.add,
       );
@@ -163,6 +164,58 @@ void main() {
       expect(subject.debugFlushDeferred, isTrue);
       subject.flushFrame();
       expect(writes.last, 'live');
+      expect(subject.pendingChars, 0);
+    },
+  );
+
+  test(
+    'adaptive replay reacts to measured cost without changing live writes',
+    () {
+      final frames = Queue<void Function()>();
+      final costs = Queue<Duration>.of([
+        const Duration(milliseconds: 16), // slow: 8 Ki -> 2 Ki
+        const Duration(milliseconds: 1), // cheap: 2 Ki -> 3 Ki
+        const Duration(milliseconds: 5), // slow: 3 Ki -> 2.25 Ki
+        const Duration(milliseconds: 3), // stable
+      ]);
+      late final TerminalOutputBatcher subject;
+      final replayPhases = <bool>[];
+      subject = TerminalOutputBatcher(
+        write: (text) {
+          writes.add(text);
+          replayPhases.add(subject.debugRestoring);
+        },
+        scheduleFrame: frames.add,
+        minFlushInterval: Duration.zero,
+        measureRestoreWrite: (write) {
+          write();
+          return costs.isEmpty
+              ? const Duration(milliseconds: 3)
+              : costs.removeFirst();
+        },
+      );
+      addTearDown(subject.dispose);
+      final history = ('x' * 8191 + '😀') * 4;
+      subject.addSnapshot(history);
+      subject.add('l' * 20000);
+      expect(subject.debugRestoreFrameBudget, 8192);
+      frames.removeFirst()();
+      expect(writes.single.length, 8191); // preserve the surrogate boundary
+      expect(subject.debugRestoreFrameBudget, 1792);
+      frames.removeFirst()();
+      expect(subject.debugRestoreFrameBudget, 2688);
+      frames.removeFirst()();
+      expect(subject.debugRestoreFrameBudget, 2048);
+      while (subject.debugRestoring) {
+        expect(frames, hasLength(1));
+        frames.removeFirst()();
+      }
+      expect(writes.join(), history);
+      expect(replayPhases.every((restoring) => restoring), isTrue);
+      expect(subject.pendingChars, 20000);
+      frames.removeFirst()();
+      expect(writes.last, 'l' * 20000);
+      expect(replayPhases.last, isFalse);
       expect(subject.pendingChars, 0);
     },
   );
