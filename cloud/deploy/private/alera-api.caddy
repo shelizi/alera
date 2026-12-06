@@ -1,0 +1,16 @@
+# Only the implemented private API. No public MCP, admin, or hosted routes.
+(alera_private_api) {
+	@api path /health /.well-known/jwks.json /v1/auth/transactions /v1/auth/exchange /v1/auth/refresh /v1/auth/revoke /v1/account /v1/relay/identity /v1/relay/grants /v1/mobile/runtimes /v1/mobile/enrollments /v1/mobile/enrollments/redeem /v1/relay/*
+	handle @api {
+		header -Server
+		reverse_proxy 127.0.0.1:6769 {
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 30s
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

@@ -3,7 +3,7 @@
 use crate::{
     api_models::ProviderKind,
     auth::TokenService,
-    config::{github_config, google_config},
+    config::{github_config_with_credentials, google_config_with_credentials},
     mcp_relay::McpAccess,
     mobile_relay::Role,
     oauth::{HttpOAuthProvider, OAuthProvider, OAuthProviderRegistry},
@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
 use std::{
     env,
+    io::Read,
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
@@ -37,7 +38,8 @@ alera-cloud private account-revoke <account-uuid>
 
 All commands except help require ALERA_SQLITE_PATH.
 serve also requires ALERA_PUBLIC_BASE_URL, ALERA_SIGNING_KEY_ID,
-ALERA_SIGNING_SEED_B64URL and one configured OAuth provider.
+ALERA_SIGNING_SEED_B64URL (or ALERA_SIGNING_SEED_B64URL_FILE) and
+one configured OAuth provider. OAuth secrets also accept a _FILE variable.
 ALERA_BIND defaults to 127.0.0.1:6769 (loopback only).";
 
 fn required(name: &str) -> anyhow::Result<String> {
@@ -50,6 +52,57 @@ fn database_path() -> anyhow::Result<PathBuf> {
     ensure!(!path.is_empty(), "ALERA_SQLITE_PATH must not be empty");
     Ok(PathBuf::from(path))
 }
+// Keep secret values out of Compose interpolation, process arguments and
+// configuration errors. A file is read only if explicitly configured.
+fn secret_from_sources(
+    name: &str,
+    value: Option<String>,
+    path: Option<&Path>,
+) -> anyhow::Result<Option<String>> {
+    let value = value.filter(|value| !value.is_empty());
+    let path = path.filter(|path| !path.as_os_str().is_empty());
+    ensure!(
+        value.is_none() || path.is_none(),
+        "set either {name} or {name}_FILE, not both"
+    );
+    let secret = match (value, path) {
+        (Some(value), None) => value,
+        (None, Some(path)) => {
+            let file = std::fs::File::open(path).with_context(|| format!("read {name}_FILE"))?;
+            ensure!(
+                file.metadata()?.is_file(),
+                "{name}_FILE must be a regular file"
+            );
+            let mut bytes = Vec::new();
+            file.take(8193).read_to_end(&mut bytes)?;
+            ensure!(bytes.len() <= 8192, "{name}_FILE is too large");
+            let value =
+                String::from_utf8(bytes).with_context(|| format!("{name}_FILE must be UTF-8"))?;
+            value.trim_end_matches(['\r', '\n']).to_owned()
+        }
+        (None, None) => return Ok(None),
+        _ => unreachable!(),
+    };
+    ensure!(
+        !secret.trim().is_empty() && secret.len() <= 8192 && !secret.chars().any(char::is_control),
+        "{name} must be a nonempty single-line secret"
+    );
+    Ok(Some(secret))
+}
+
+fn optional_value(name: &str) -> anyhow::Result<Option<String>> {
+    match env::var(name) {
+        Ok(value) => Ok(Some(value).filter(|value| !value.is_empty())),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(_) => bail!("{name} must be valid UTF-8"),
+    }
+}
+
+fn configured_secret(name: &str) -> anyhow::Result<Option<String>> {
+    let file = env::var_os(format!("{name}_FILE")).map(PathBuf::from);
+    secret_from_sources(name, optional_value(name)?, file.as_deref())
+}
+
 fn valid(value: &str, max: usize) -> bool {
     !value.is_empty()
         && value.len() <= max
@@ -171,7 +224,8 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
     ensure!(valid(&kid, 128), "invalid signing key ID");
     let signer = Arc::new(LocalEd25519Signer::from_seed_b64url(
         kid,
-        &required("ALERA_SIGNING_SEED_B64URL")?,
+        &configured_secret("ALERA_SIGNING_SEED_B64URL")?
+            .context("ALERA_SIGNING_SEED_B64URL or its _FILE is required")?,
     )?);
     let tokens = TokenService::new(signer, issuer, "alera-cloud".into());
     let mut providers: Vec<Arc<dyn OAuthProvider>> = Vec::new();
@@ -187,12 +241,16 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
             "ALERA_GITHUB_CLIENT_SECRET",
         ),
     ] {
-        if env::var_os(id).is_some() || env::var_os(secret).is_some() {
-            required(id)?;
-            required(secret)?;
+        let client_id = optional_value(id)?;
+        let client_secret = configured_secret(secret)?;
+        if client_id.is_some() || client_secret.is_some() {
+            let client_id = client_id.context(format!("{id} is required for this provider"))?;
+            ensure!(valid(&client_id, 2048), "invalid {id}");
+            let client_secret =
+                client_secret.context(format!("{secret} or its _FILE is required"))?;
             let cfg = match kind {
-                ProviderKind::Google => google_config()?,
-                ProviderKind::Github => github_config()?,
+                ProviderKind::Google => google_config_with_credentials(client_id, client_secret)?,
+                ProviderKind::Github => github_config_with_credentials(client_id, client_secret)?,
             };
             providers.push(Arc::new(HttpOAuthProvider::new(
                 kind,
@@ -216,11 +274,25 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
         .with_context(|| format!("bind {bind}"))?;
     tracing::info!(address=%listener.local_addr()?, "Alera private SQLite server listening");
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        if let Ok(mut terminate) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 async fn add_account(

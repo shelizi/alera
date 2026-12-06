@@ -1,0 +1,19 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		protocols h1
+		max_header_size 32KiB
+		timeouts {
+			read_header 10s
+			idle 60s
+		}
+	}
+}
+import /etc/caddy/alera-api.caddy
+
+# Plain HTTP is an internal hop only. TLS terminates at your existing proxy.
+http://:8080 {
+	import alera_private_api
+}

@@ -1,0 +1,226 @@
+# Private SQLite deployment
+
+This is an **opt-in single-instance** private server. It does not require
+PostgreSQL, Cloudflare, Firebase, or an external queue. It is not the hosted
+cloud's Compose project. Keep the server behind a trusted VPN or narrow source
+IP allowlist until the remaining public-service admission/rate-limit work and
+physical phone acceptance are complete.
+
+## Layout
+
+- `cloud`: Rust private API, UID/GID 65532, read-only root filesystem, SQLite
+  and WAL in the named `private-db` volume. The API listens only at
+  `127.0.0.1:6769` **inside** its network namespace.
+- `proxy`: Caddy, the same network namespace, UID/GID 65532, no Linux
+  capabilities, admin API disabled. In the default configuration it listens
+  at :8080, published only on host 127.0.0.1:16769. It forwards the private API
+  and upgrades WebSockets; no public MCP or remote admin endpoint is added.
+- The proxy does not mount SQLite or secret files. Certificate/config
+  directories have separate named volumes. Only the Rust container mounts
+  `private-secrets/`, read-only.
+
+Use a current Linux Docker Engine (28+ for localhost port publication
+isolation) and Compose v2.24.4+. Do not use an untrusted shared Docker network;
+Docker administrators can inspect or alter containers, mounted secrets,
+and volumes. Keep this directory on local storage, not a live SQLite file
+on a network or sync drive. The images use upstream Rust/Debian and Caddy
+base tags; pin reviewed image digests when promoting to production.
+
+## Prepare the server (first install)
+
+Run from `cloud/`. Copy the example configuration, replace the domain
+with a DNS hostname you control (no scheme, path, or port), and configure
+at least one OAuth client ID and matching secret-file path.
+
+```sh
+cp .env.private.example .env.private
+chmod 600 .env.private
+mkdir -m 700 private-secrets
+```
+
+Generate a 32-byte random signing seed exactly once. Do not replace the seed
+on every restart; it is the private Ed25519 signing key. This command fails
+if the file already exists rather than truncating it.
+
+```sh
+(
+  umask 077
+  set -C
+  openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\r\n' > private-secrets/signing-seed
+)
+```
+
+Use a local protected editor to create `private-secrets/google-client-secret`
+or `private-secrets/github-client-secret` with the provider's secret, on one
+line, and set the corresponding `ALERA_*_CLIENT_SECRET_FILE` in .env.private
+to `/run/secrets/alera/google-client-secret` or
+`/run/secrets/alera/github-client-secret`. Leave both settings empty for an
+unused provider. Do not put signing seeds, OAuth secrets or SQLite backups
+in Git, image build contexts or shell command arguments.
+
+On ordinary Linux Docker (no UID remapping), the files must be readable only
+by the container's UID. For rootless/user-namespace remapping use the mapped
+host UID/GID instead. If a deployment uses a different ownership mapping,
+verify access with the nonroot container rather than opening the files to all
+users.
+
+```sh
+sudo chown -R 65532:65532 private-secrets
+sudo chmod 700 private-secrets
+sudo chmod 600 private-secrets/*
+```
+
+The provider must support the existing exact HTTP loopback callback/PKCE
+flow. Google desktop clients and GitHub OAuth application setup have
+provider-specific callback requirements; confirm the actual desktop and
+phone browser sign-in before exposing the service. The private server does
+not auto-create accounts from any verified email. Pre-link the immutable
+provider subject after verifying ownership.
+
+## Option A — existing HTTPS reverse proxy (recommended)
+
+The base Compose file does not publish port 6769, 80 or 443. It publishes
+only the local Caddy hop. It is suitable when Caddy already runs on the host,
+or when an existing trusted containerized reverse proxy joins this
+dedicated network. Use the explicit file and environment on every command:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml config -q
+docker compose --env-file .env.private -f docker-compose.private.yml build
+# First install only: refuses an existing database.
+docker compose --env-file .env.private -f docker-compose.private.yml run --rm --no-deps cloud private init
+docker compose --env-file .env.private -f docker-compose.private.yml up -d --wait
+curl --fail http://127.0.0.1:16769/health
+```
+
+Expected JSON: `{"status":"ok","storage":"sqlite"}`. The healthcheck checks
+that the initialized API is listening; it is not an ongoing DB write test.
+
+In the existing Caddy configuration, add a site matching the exact configured
+domain. Replace the example CIDRs with your actual trusted client addresses,
+and the upstream port if changed. This example assumes Caddy directly sees
+the client IP, e.g. VPN. If there is another proxy, validate its trusted
+proxy configuration separately; do not trust arbitrary forwarding headers.
+
+```caddyfile
+alera.example.com {
+    @trusted remote_ip 10.8.0.0/24 127.0.0.1/32
+    handle @trusted {
+        reverse_proxy 127.0.0.1:16769
+    }
+    handle {
+        respond 403
+    }
+}
+```
+
+Caddy terminates HTTPS and proxies WebSocket upgrades without manual
+Upgrade headers. If Caddy is in a different container, its 127.0.0.1 is
+not the Docker host. Prefer joining the isolated Compose network as a
+trusted reverse proxy and using `cloud:8080` as upstream; never publish the
+Rust API port or change its loopback bind. Inspect the actual network name
+before connecting an existing proxy. Enforce the same access policy on the
+external HTTPS listener; the internal HTTP hop cannot infer original
+client identity. Do not enable request credential logging.
+
+## Option B — standalone HTTPS gateway
+
+Use only if the server is not already serving those addresses/ports with
+another proxy. Set `ALERA_PRIVATE_LISTEN_IP` to the intended host IPv4 bind
+address and `ALERA_PRIVATE_ALLOWED_CIDRS` to a narrow space-separated list of
+trusted client CIDRs. The example binds loopback and permits only loopback
+peers; this is deliberately not Internet-ready. Public ACME issuance needs
+the configured domain to reach the intended HTTP/HTTPS listener or a
+separately configured certificate strategy. The allowlist restricts API
+requests over HTTPS, not ACME certificate validation. The remote IP seen
+through Docker forwarding can differ on Desktop, userland proxy or
+hairpin paths: test from a permitted and a non-permitted source before use.
+
+Use both Compose files for this mode. The override replaces the base
+publication with port 80 -> 8080 and 443 -> 8443, rather than adding a
+plaintext API port. HTTPS uses Caddy's automatic certificate management.
+No HTTP/3 port is opened.
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private.https.yml config -q
+# Use the same -f flags for build, first-time init, up, ps and stop.
+docker compose --env-file .env.private -f docker-compose.private.yml -f docker-compose.private.https.yml up -d --wait
+```
+
+When switching modes, stop the previous mode first and recreate both
+containers with `up -d --force-recreate --wait` using the selected files.
+Caddy shares the Cloud network namespace; recreate both after a Cloud
+container replacement, rather than assuming a manually restarted sidecar
+has moved namespaces. A healthy HTTP probe does not prove that the external
+TLS certificate or client source allowlist is correct. Check them separately.
+
+## Account / device approval
+
+The following examples use Option A; include the HTTPS override consistently
+for Option B. All administration is local Docker CLI. Use the actual immutable
+provider subject, not a display name. Never approve an unverified device.
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private account-add owner@example.com github PROVIDER_SUBJECT
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private accounts
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private devices ACCOUNT_UUID
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private device-policy ACCOUNT_UUID runtime RUNTIME_ID relay
+docker compose --env-file .env.private -f docker-compose.private.yml exec cloud alera-cloud private device-policy ACCOUNT_UUID mobile MOBILE_ID relay
+```
+
+1. Desktop Settings / Account / Private Cloud: enter the HTTPS domain,
+   restart the Runtime Host, explicitly enable, then sign in.
+2. Verify and approve the Runtime's key fingerprint; reconnect it.
+3. Mobile Accounts / Cloud Server: set the same HTTPS origin and restart
+   the app. Sign in or redeem the direct-pairing enrollment. Verify and
+   approve the phone's registered key, then refresh discovery.
+4. Confirm actual encrypted mobile connection, disconnection and renewal.
+   The previous loopback integration runner exercises those paths but not
+   this Docker or real OAuth environment.
+
+Use `device-policy ... off` to disable access without permanent revocation,
+or `device-revoke` to revoke the existing device identity. Do not choose
+staged MCP policy read/full for normal remote access.
+
+## Stop, upgrade, backup
+
+Use the selected Compose files with `stop` or `down` (no `-v`). Never use
+`down -v` on real data. Back up the SQLite volume while the server is stopped,
+including all DB/WAL sidecars, rather than copying only a live database.
+Store the signing seed and OAuth secret files separately in encrypted backup
+storage. Losing or rotating the seed invalidates existing signed sessions
+and grants; do not rotate it without planning a coordinated sign-in.
+
+Example offline database backup (Option A):
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml stop
+mkdir -p -m 700 private-backups
+(
+  umask 077
+  set -C
+  docker compose --env-file .env.private -f docker-compose.private.yml run --rm --no-deps -T --entrypoint tar cloud -C /var/lib/alera-cloud -czf - . > "private-backups/$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+)
+# Inspect the archive and verify its integrity before resuming service.
+docker compose --env-file .env.private -f docker-compose.private.yml up -d --wait
+```
+
+Restore to a new, empty private volume and validate it before switching
+services; never overwrite the only copy. Preserve the UID/GID and protected
+directory permissions. Before upgrades, take a verified backup. Build a
+new image with the locked dependencies, then recreate Cloud and proxy
+together. SQLite migrations are applied during the next private server
+startup. Do not run multiple replicas against the same SQLite file or
+load-balance independent in-memory relay registries.
+
+## Verification
+
+`cargo test --locked --lib` covers SQLite and file-secret behavior. On a
+Docker-enabled Linux test host, run `bash deploy/private/smoke.sh` from
+`cloud/` before deployment. The script uses a unique Compose project,
+disposable DB and key, unique image tags and a randomly allocated loopback
+port, checks both Compose models and Caddy configurations, and verifies
+nonroot execution, secret mount isolation, route rejection, and persistence
+after recreating both containers. It cleans up only its own fixture.
+No real OAuth identity, external TLS certificate
+or physical phone is used by the smoke test.

@@ -3,6 +3,45 @@ use crate::{mcp_relay::RuntimeIdentity, mcp_websocket::RuntimeAuthorizer};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 #[test]
+fn private_secret_sources_fail_closed_and_allow_unconfigured_providers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("secret");
+    std::fs::write(&path, "fixture-secret\r\n").unwrap();
+    assert_eq!(
+        secret_from_sources("FIXTURE", None, Some(&path))
+            .unwrap()
+            .as_deref(),
+        Some("fixture-secret")
+    );
+    assert_eq!(
+        secret_from_sources("FIXTURE", Some("legacy-secret".into()), None)
+            .unwrap()
+            .as_deref(),
+        Some("legacy-secret")
+    );
+    assert_eq!(
+        secret_from_sources("FIXTURE", Some(String::new()), Some(Path::new(""))).unwrap(),
+        None
+    );
+    let error = secret_from_sources("FIXTURE", Some("conflicting-secret".into()), Some(&path))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("not both"));
+    assert!(!error.contains("conflicting-secret"));
+    assert!(!error.contains("fixture-secret"));
+    assert!(secret_from_sources("FIXTURE", None, Some(dir.path())).is_err());
+    assert!(secret_from_sources("FIXTURE", None, Some(&dir.path().join("missing"))).is_err());
+    for contents in ["", "  ", "two\nlines", "nul\0byte"] {
+        std::fs::write(&path, contents).unwrap();
+        assert!(secret_from_sources("FIXTURE", None, Some(&path)).is_err());
+    }
+    std::fs::write(&path, vec![b'x'; 8193]).unwrap();
+    assert!(secret_from_sources("FIXTURE", None, Some(&path)).is_err());
+    std::fs::write(&path, [0xff]).unwrap();
+    assert!(secret_from_sources("FIXTURE", None, Some(&path)).is_err());
+}
+
+#[test]
 fn private_origin_requires_https_except_loopback_and_derives_relay() {
     let (issuer, relay) = public_urls("https://private.example.test:8443").unwrap();
     assert_eq!(issuer, "https://private.example.test:8443");

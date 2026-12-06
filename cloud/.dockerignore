@@ -1,2 +1,10 @@
-.env
+.env*
 target
+private-secrets/
+private-backups/
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db
+**/*.db-*

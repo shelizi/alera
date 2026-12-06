@@ -351,6 +351,21 @@ Hosted push, public MCP execution, account transfer/deletion and cloud config
 sync remain disabled or unsupported. Real OAuth, deployed HTTPS and physical
 mobile end-to-end acceptance still require verification before public exposure.
 
+## Private Docker deployment
+
+The shared Dockerfile includes the SQLite migrations and provides an explicit
+`private` target; the default remains the hosted target. The independent
+`cloud/docker-compose.private.yml` project uses a protected SQLite volume
+and a nonroot Caddy sidecar in the same network namespace. Rust keeps its
+loopback-only listener. Default publication is host loopback only; use an
+existing HTTPS proxy or the optional allowlisted HTTPS override. The
+signing seed and OAuth client secrets support bounded read-only file sources
+without passing secret contents to the proxy or Compose environment.
+See `cloud/deploy/private/README.md` for setup, explicit initialization,
+approval, backups, and the isolated Docker smoke script. Container image
+builds, actual proxy/TLS acceptance, physical phone and public-service
+rate limiting remain release requirements.
+
 ## Private cloud cross-process acceptance
 
 The repeatable integration runner is independent of workerd, PostgreSQL and

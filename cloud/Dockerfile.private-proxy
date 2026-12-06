@@ -1,0 +1,6 @@
+FROM caddy:2-alpine
+USER root
+# Caddy listens on high ports and needs no Linux capabilities. Remove
+# the base image's privileged-port file capability before dropping ALL.
+RUN apk add --no-cache libcap && if [ -n "$(getcap /usr/bin/caddy)" ]; then setcap -r /usr/bin/caddy; fi && mkdir -p /data /config && chown -R 65532:65532 /data /config && chmod 0700 /data /config
+USER 65532:65532
