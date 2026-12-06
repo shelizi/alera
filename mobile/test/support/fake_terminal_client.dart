@@ -102,12 +102,16 @@ class FakeTerminalClient
     String sessionId,
     Uint8List data, {
     bool replacesScrollback = false,
+    int? snapshotCols,
+    int? snapshotRows,
   }) {
     _output.add(
       MobileTerminalOutputEvent(
         sessionId,
         data,
         replacesScrollback: replacesScrollback,
+        snapshotCols: snapshotCols,
+        snapshotRows: snapshotRows,
       ),
     );
   }

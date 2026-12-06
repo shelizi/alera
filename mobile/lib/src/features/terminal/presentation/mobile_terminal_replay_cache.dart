@@ -1,15 +1,15 @@
 import 'dart:typed_data';
 
+import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:xterm2/xterm.dart';
 
 /// A small, route-owned cache of already parsed *safe history*. No provider,
 /// PTY subscription, controller, focus node or widget is retained here.
 ///
-/// Rich terminal state (OSC, alternate screen, mouse, synchronized updates,
-/// queries, incomplete control/UTF-8 sequences) is deliberately not cached.
-/// It must be replayed from a fresh emulator. Text and complete SGR color
-/// sequences are deterministic when replayed at the same cell geometry.
+/// Complete, allowlisted display operations (including alternate screen,
+/// cursor movement and mouse modes) can retain their actual parser state.
+/// External effects, queries, timers, and incomplete streams cannot.
 class MobileTerminalReplayCache extends ChangeNotifier {
   static const maxEntries = 2;
   static const maxSnapshotBytes = 512 * 1024;
@@ -37,7 +37,8 @@ class MobileTerminalReplayCache extends ChangeNotifier {
         entry.sessionId != sessionId) {
       return null;
     }
-    final lines = entry.terminal.mainBuffer.lines;
+    // A TUI's inactive main buffer is not the currently displayed screen.
+    final lines = entry.terminal.buffer.lines;
     final visibleRows = entry.rows < 64 ? entry.rows : 64;
     final start = lines.length > visibleRows ? lines.length - visibleRows : 0;
     final result = <String>[];
@@ -67,65 +68,12 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     return result.skip(result.length > 12 ? result.length - 12 : 0).join('\n');
   }
 
-  /// Validate only a small raw snapshot before it can become a cache entry.
-  /// This scanner never needs to allocate a decoded copy or run a regexp.
+  /// A complete, small snapshot must pass the same incremental scanner as
+  /// live output. No decoded copy or regular expression is needed.
   static bool isReplaySafe(List<int> bytes) {
     if (bytes.isEmpty || bytes.length > maxSnapshotBytes) return false;
-    for (var i = 0; i < bytes.length;) {
-      final byte = bytes[i++];
-      if (byte == 0x1b) {
-        // Only complete CSI SGR: colors and text rendition. Other escapes
-        // may have side effects or mutate geometry/interaction modes.
-        if (i >= bytes.length || bytes[i++] != 0x5b) return false;
-        final parametersStart = i;
-        while (i < bytes.length &&
-            ((bytes[i] >= 0x30 && bytes[i] <= 0x39) ||
-                bytes[i] == 0x3b ||
-                bytes[i] == 0x3a)) {
-          if (++i - parametersStart > 128) return false;
-        }
-        if (i >= bytes.length || bytes[i++] != 0x6d) return false;
-      } else if (byte == 0x09 ||
-          byte == 0x0a ||
-          byte == 0x0d ||
-          (byte >= 0x20 && byte <= 0x7e)) {
-        continue;
-      } else {
-        // Exact, complete Unicode scalars. In particular reject C1 controls,
-        // invalid encodings, overlong forms, and truncated decoder prefixes.
-        final int count;
-        final int minimum;
-        int scalar;
-        if (byte >= 0xc2 && byte <= 0xdf) {
-          count = 1;
-          minimum = 0x80;
-          scalar = byte & 0x1f;
-        } else if (byte >= 0xe0 && byte <= 0xef) {
-          count = 2;
-          minimum = 0x800;
-          scalar = byte & 0x0f;
-        } else if (byte >= 0xf0 && byte <= 0xf4) {
-          count = 3;
-          minimum = 0x10000;
-          scalar = byte & 0x07;
-        } else {
-          return false;
-        }
-        if (i + count > bytes.length) return false;
-        for (var j = 0; j < count; j++) {
-          final continuation = bytes[i++];
-          if (continuation < 0x80 || continuation > 0xbf) return false;
-          scalar = (scalar << 6) | (continuation & 0x3f);
-        }
-        if (scalar < minimum ||
-            scalar > 0x10ffff ||
-            (scalar >= 0xd800 && scalar <= 0xdfff) ||
-            (scalar >= 0x80 && scalar <= 0x9f)) {
-          return false;
-        }
-      }
-    }
-    return true;
+    final scanner = TerminalReplaySafetyScanner();
+    return scanner.add(bytes) && scanner.isComplete;
   }
 
   /// Copy once, so the proof remains immutable even for a legacy/fake client.

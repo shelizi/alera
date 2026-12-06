@@ -16,6 +16,7 @@ import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scroll
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
@@ -343,6 +344,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
   MobileTerminalReplayEntry? _replayCandidate;
+  TerminalReplaySafetyScanner? _replayScanner;
   final BytesBuilder _liveReplayBytes = BytesBuilder();
   int? _replayCacheGeneration;
   bool _writingVerifiedOutput = false;
@@ -378,6 +380,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         generation != null &&
         cache != null &&
         !_outputEnded &&
+        _replayScanner?.isComplete == true &&
         _batcher?.pendingChars == 0 &&
         _batcher?.droppedLiveOutput == false &&
         _batcher?.debugRestoring == false;
@@ -417,16 +420,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       snapshot: captured,
     );
     _replaceEmulator(notify: notify, retained: reused?.terminal);
-    _replayCacheGeneration = cache?.generation;
-    if (captured != null && source != null && cols != null && rows != null) {
-      _replayCandidate = MobileTerminalReplayEntry(
-        source: source,
-        sessionId: session.sessionId,
-        cols: cols,
-        rows: rows,
-        snapshot: captured,
-        terminal: _terminal,
-      );
+    _setReplayCandidate(captured, cols, rows, session);
+    if (reused != null) {
+      // A reused emulator has already consumed the start of the UTF-8 stream.
+      _resetUtf8Decoder(afterWorkerPrefix: true);
     }
     final prefixBytes = reused?.snapshot.length ?? 0;
     _restoreSnapshot(
@@ -437,6 +434,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       // resetting margins or reflowing it before applying the suffix.
       cols: reused == null ? cols : null,
       rows: reused == null ? rows : null,
+      preserveInitialBom: reused != null,
     );
     _outputSub = session.output.listen(
       (event) {
@@ -521,8 +519,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _resetUtf8Decoder({bool afterWorkerPrefix = false}) {
-    // The worker consumes the stream's initial BOM. Prime the local decoder
-    // so a U+FEFF within the original stream is not mistaken for a new BOM.
+    // A retained emulator or worker prefix has consumed the initial BOM.
+    // Prime the local decoder so an interior U+FEFF remains in the stream.
     var discardSeed = afterWorkerPrefix;
     _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
       _TerminalDecodedTextSink((text) {
@@ -542,8 +540,36 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     if (afterWorkerPrefix) _utf8Input!.add(const [0x20]);
   }
 
+  void _setReplayCandidate(
+    Uint8List? captured,
+    int? cols,
+    int? rows,
+    TerminalTabSession session,
+  ) {
+    final cache = widget.replayCache;
+    final source = session.replaySource;
+    if (cache == null ||
+        captured == null ||
+        source == null ||
+        cols == null ||
+        rows == null) {
+      return;
+    }
+    _replayCacheGeneration = cache.generation;
+    _replayScanner = TerminalReplaySafetyScanner();
+    _replayCandidate = MobileTerminalReplayEntry(
+      source: source,
+      sessionId: session.sessionId,
+      cols: cols,
+      rows: rows,
+      snapshot: captured,
+      terminal: _terminal,
+    );
+  }
+
   void _invalidateReplayCandidate() {
     _replayCandidate = null;
+    _replayScanner = null;
     _liveReplayBytes.clear();
   }
 
@@ -570,6 +596,17 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   void _handleOutput(MobileTerminalOutputEvent event) {
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
+      if (widget.replayCache != null &&
+          widget.session.replaySource != null &&
+          event.snapshotCols != null &&
+          event.snapshotRows != null) {
+        _setReplayCandidate(
+          MobileTerminalReplayCache.capture(event.data),
+          event.snapshotCols,
+          event.snapshotRows,
+          widget.session,
+        );
+      }
       _restoreSnapshot(
         event.data,
         cols: event.snapshotCols,
@@ -581,16 +618,15 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // decoder's incomplete suffix between frames, including snapshot/live.
     final candidate = _replayCandidate;
     if (candidate != null && event.data.isNotEmpty) {
-      // Bound the raw prefix independently of the output queue. Each frame
-      // must contain complete, safe text/SGR. Cache insertion also requires
-      // a fully drained queue without dropped output, and the next Host
-      // snapshot must confirm the entire prefix before we reuse it.
+      // A frame can end inside a scalar or escape. Track the scanner across
+      // frames, requiring a complete boundary and fully drained queue only
+      // when transferring ownership. The Host still confirms the raw prefix.
       final bytes =
           candidate.snapshot.length +
           _liveReplayBytes.length +
           event.data.length;
       if (bytes > MobileTerminalReplayCache.maxSnapshotBytes ||
-          !MobileTerminalReplayCache.isReplaySafe(event.data)) {
+          !_replayScanner!.add(event.data)) {
         _invalidateReplayCandidate();
       } else {
         _liveReplayBytes.add(event.data);
@@ -615,6 +651,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     List<int> bytes, {
     required int? cols,
     required int? rows,
+    bool preserveInitialBom = false,
   }) {
     if (bytes.isEmpty) return;
     if (cols != null && rows != null) {
@@ -634,7 +671,14 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       } finally {
         _decodingSnapshot = false;
       }
-      unawaited(_decodeSnapshotPrefix(batcher, bytes, boundary));
+      unawaited(
+        _decodeSnapshotPrefix(
+          batcher,
+          bytes,
+          boundary,
+          preserveInitialBom: preserveInitialBom,
+        ),
+      );
       return;
     }
     _decodingSnapshot = true;
@@ -648,8 +692,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   Future<void> _decodeSnapshotPrefix(
     TerminalOutputBatcher batcher,
     List<int> bytes,
-    int boundary,
-  ) async {
+    int boundary, {
+    required bool preserveInitialBom,
+  }) async {
     String decoded;
     try {
       decoded = await widget.decodeSnapshot(bytes, boundary);
@@ -665,6 +710,15 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       decoded = decodeTerminalSnapshotPrefix(bytes, boundary);
     }
     if (!mounted || !identical(_batcher, batcher)) return;
+    // The worker decodes a standalone prefix, so it strips a leading BOM.
+    // In a retained stream that byte sequence is an ordinary U+FEFF.
+    if (preserveInitialBom &&
+        bytes.length >= 3 &&
+        bytes[0] == 0xef &&
+        bytes[1] == 0xbb &&
+        bytes[2] == 0xbf) {
+      decoded = '\ufeff$decoded';
+    }
     batcher.finishSnapshotDecode(decoded);
   }
 

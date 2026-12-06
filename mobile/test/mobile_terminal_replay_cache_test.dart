@@ -4,9 +4,12 @@ import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,7 +18,7 @@ import 'package:xterm2/xterm.dart';
 import 'support/fake_terminal_client.dart';
 
 void main() {
-  test('safe history scanner accepts text and complete SGR only', () {
+  test('safe history scanner accepts complete display-local VT operations', () {
     expect(
       MobileTerminalReplayCache.isReplaySafe(
         utf8.encode('中文😀 e\u0301\r\n\t\x1b[1;31mcolor\x1b[0m'),
@@ -28,8 +31,21 @@ void main() {
       [0xc0, 0x80],
       [0xed, 0xa0, 0x80],
       [0xc2, 0x9b],
-      utf8.encode('\x1b[?1049h'),
+      utf8.encode('\x1b[?1049h\x1b[?2026h'),
+      utf8.encode('\x1b[?1004h'),
+      utf8.encode('\x1b[?3h'),
+      utf8.encode('\x1b[?2048h'),
+      utf8.encode('\x1b[?1000;1004h'),
+      utf8.encode('\x1b[?1049;h'),
+      utf8.encode('\x1b[?1049:1h'),
+      utf8.encode('\x1b[?1049m'),
       utf8.encode('\x1b[6n'),
+      utf8.encode('\x1b[?u'),
+      utf8.encode('\x1b[18t'),
+      utf8.encode('\x1bPqdata\x1b\\'),
+      utf8.encode('\x1b[999999A'),
+      utf8.encode('\x1b[>4m'),
+      utf8.encode('\x07'),
       utf8.encode('\x1b]52;c;YWJj\x07'),
       utf8.encode('\x1b[31'),
       utf8.encode('\x1b[${'1' * 129}m'),
@@ -38,6 +54,31 @@ void main() {
       expect(MobileTerminalReplayCache.isReplaySafe(unsafe), isFalse);
     }
   });
+
+  test(
+    'allowlisted TUI sequences and split scalars are tracked across every byte',
+    () {
+      final text =
+          '\x1b[?1049h\x1b[?1002;1006h\x1b[?25l'
+          '\x1b[2J\x1b[H\x1b[2;3H\x1b[2;20r\x1b[1 q'
+          '\x1b(B\x1b)0\x0eqq\x0f\x1b7\x1b8'
+          '\x1b[38:2::255:128:0m中文😀\x1b[0m\x1b[3D\x1b[K';
+      final bytes = utf8.encode(text);
+      expect(MobileTerminalReplayCache.isReplaySafe(bytes), isTrue);
+      final scanner = TerminalReplaySafetyScanner();
+      for (final byte in bytes) {
+        expect(scanner.add([byte]), isTrue);
+      }
+      expect(scanner.isComplete, isTrue);
+      expect(scanner.add([0x1b]), isTrue);
+      expect(scanner.isComplete, isFalse);
+      expect(scanner.add(utf8.encode('[?1049;')), isTrue);
+      expect(scanner.isComplete, isFalse);
+      expect(scanner.add(utf8.encode('1004h')), isFalse);
+      expect(scanner.isComplete, isFalse);
+      expect(scanner.add(utf8.encode('safe')), isFalse);
+    },
+  );
 
   test('cache transfers ownership only on same source, session, geometry and prefix', () {
     final cache = MobileTerminalReplayCache();
@@ -267,8 +308,7 @@ void main() {
       expect(terminal(), isNot(same(second)));
       expect(terminal().buffer.getText(), isNot(contains('unconfirmed')));
       final afterLive = terminal();
-      // A split UTF-8 scalar still renders correctly, but cannot independently
-      // prove safe live replay at each event boundary.
+      // A scalar split over live frames is now eligible once complete.
       final split = utf8.encode('中');
       client.emitOutput(
         'session-b',
@@ -283,7 +323,7 @@ void main() {
       client.attachmentSnapshot = utf8.encode('$history$suffix$live中');
       await select('First');
       await select('Second');
-      expect(terminal(), isNot(same(afterLive)));
+      expect(terminal(), same(afterLive));
       expect(terminal().buffer.getText(), contains('confirmed live'));
       final afterSplit = terminal();
       await select('First');
@@ -317,4 +357,156 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('alternate-screen TUI retains verified parser and screen state', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = FakeTerminalClient()
+      ..tabs = [
+        fakeTab(id: 'a', title: 'First'),
+        fakeTab(id: 'b', title: 'Second'),
+      ];
+    addTearDown(client.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host').overrideWith((ref) async => client),
+          workspaceClientProvider('host').overrideWith((ref) async => client),
+          terminalSnapshotDecoderProvider.overrideWithValue(
+            (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
+          ),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceTabsScreen(
+            hostId: 'host',
+            initialTabId: 'a',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Terminal terminal() =>
+        tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
+    client.attachmentSnapshotCols = terminal().viewWidth;
+    client.attachmentSnapshotRows = terminal().viewHeight;
+    final history =
+        'inactive-shell-history\r\n\x1b[?1049h\x1b[?1002;1006h'
+        '\x1b[?25l\x1b[2J\x1b[H'
+        "${'\x1b[H\x1b[32mWorking 中文😀\x1b[0m\x1b[K' * 1200}";
+    client.attachmentSnapshot = utf8.encode(history);
+    Future<void> select(String title) async {
+      await tester.tap(find.text(title).hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    await select('Second');
+    final original = terminal();
+    expect(original.isUsingAltBuffer, isTrue);
+    expect(original.mouseMode, MouseMode.upDownScrollDrag);
+    // The same CSI and UTF-8 scalar are split at arbitrary wire boundaries.
+    const live = '\x1b[4;2H\x1b[31m更新😀\x1b[0m\x1b[K';
+    for (final byte in utf8.encode(live)) {
+      client.emitOutput('session-b', Uint8List.fromList([byte]));
+    }
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+    final suffix = '\x1b[6;1H\x1b[34m完成\x1b[0m';
+    final full = history + live + suffix;
+    client.attachmentSnapshot = utf8.encode(full);
+    await select('First');
+    final attach = Completer<void>();
+    client.attachCompletion = attach.future;
+    await tester.tap(find.text('Second').hitTestable());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    final preview = tester
+        .widget<Text>(
+          find.byKey(const ValueKey('cached-terminal-preview-text')),
+        )
+        .data;
+    expect(preview, contains('Working 中文😀'));
+    expect(preview, isNot(contains('inactive-shell-history')));
+    expect(find.byType(TerminalView), findsNothing);
+    client.attachCompletion = null;
+    attach.complete();
+    await tester.pumpAndSettle();
+    expect(terminal(), same(original));
+    expect(terminal().isUsingAltBuffer, isTrue);
+    expect(terminal().mouseMode, MouseMode.upDownScrollDrag);
+    final expected =
+        Terminal(maxLines: 40000, preserveOrphanCombiningMarks: true)
+          ..resize(original.viewWidth, original.viewHeight)
+          ..write(full);
+    addTearDown(expected.dispose);
+    expect(terminal().buffer.getText(), expected.buffer.getText());
+    expect(terminal().mainBuffer.getText(), expected.mainBuffer.getText());
+    expect(terminal().buffer.cursorX, expected.buffer.cursorX);
+    expect(terminal().buffer.cursorY, expected.buffer.cursorY);
+    for (var row = 0; row < expected.buffer.lines.length; row++) {
+      final actual = terminal().buffer.lines[row];
+      final reference = expected.buffer.lines[row];
+      expect(actual.length, reference.length);
+      for (var col = 0; col < actual.length; col++) {
+        expect(actual.getAttributes(col), reference.getAttributes(col));
+        expect(actual.getForeground(col), reference.getForeground(col));
+        expect(actual.getBackground(col), reference.getBackground(col));
+        expect(actual.getCodePoint(col), reference.getCodePoint(col));
+      }
+    }
+    expect(client.writes, isEmpty);
+    debugPrintSynchronously(
+      'TUI_REPLAY_CACHE full_bytes=${utf8.encode(full).length} '
+      'suffix_bytes=${utf8.encode(suffix).length} retained_emulator=true',
+    );
+    // A partial command must not transfer ownership on detach.
+    client.emitOutput('session-b', Uint8List.fromList([0x1b, 0x5b, 0x33]));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+    await select('First');
+    await select('Second');
+    expect(terminal(), isNot(same(original)));
+    expect(terminal().buffer.getText(), expected.buffer.getText());
+    // A replacing snapshot establishes a fresh, independently safe boundary.
+    const replacement = '\x1b[?1049h\x1b[Hnew TUI';
+    client.emitOutput(
+      'session-b',
+      Uint8List.fromList(utf8.encode(replacement)),
+      replacesScrollback: true,
+      snapshotCols: client.attachmentSnapshotCols,
+      snapshotRows: client.attachmentSnapshotRows,
+    );
+    await tester.pumpAndSettle();
+    final replacementTerminal = terminal();
+    expect(replacementTerminal.isUsingAltBuffer, isTrue);
+    expect(replacementTerminal.buffer.getText(), contains('new TUI'));
+    // A large retained suffix exercises background decoding as well as
+    // preserving the stream-internal BOM rather than treating it as initial.
+    final largeSuffix = "\ufeff${'\x1b[H中文😀\x1b[K' * 5000}";
+    client.attachmentSnapshot = utf8.encode(replacement + largeSuffix);
+    await select('First');
+    await select('Second');
+    expect(terminal(), same(replacementTerminal));
+    final replacementReference =
+        Terminal(maxLines: 40000, preserveOrphanCombiningMarks: true)
+          ..resize(
+            replacementTerminal.viewWidth,
+            replacementTerminal.viewHeight,
+          )
+          ..write(replacement + largeSuffix);
+    addTearDown(replacementReference.dispose);
+    expect(terminal().buffer.getText(), replacementReference.buffer.getText());
+    expect(terminal().buffer.cursorX, replacementReference.buffer.cursorX);
+    expect(terminal().buffer.cursorY, replacementReference.buffer.cursorY);
+    expect(client.writes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 }
