@@ -1,6 +1,49 @@
 part of 'workspace_explorer_test.dart';
 
+class _MemoryExplorerExpansionStore extends WorkspaceExplorerExpansionStore {
+  final Map<String, List<String>> states = {};
+  String _key(Workspace workspace) => '${workspace.hostId}:${workspace.id}:${workspace.path}';
+
+  @override
+  Future<List<String>?> load(Workspace workspace) async => states[_key(workspace)];
+
+  @override
+  Future<void> save(Workspace workspace, Iterable<String> expanded) async {
+    states[_key(workspace)] = expanded.toList()..sort();
+  }
+}
+
 void _registerWorkspaceExplorerFileTreeTests() {
+  testWidgets('Explorer restores persisted folders after complete remount', (tester) async {
+    final store = _MemoryExplorerExpansionStore();
+    final service = _FakeWorkspaceFileService()
+      ..childrenByDirectory[''] = [_directory('src', hasChildrenHint: true)]
+      ..childrenByDirectory['src'] = [_directory('src/inner', hasChildrenHint: true)]
+      ..childrenByDirectory['src/inner'] = [_file('src/inner/main.dart')];
+    final workspace = _workspace();
+    await _pumpExplorer(tester, service, workspace: workspace, expansionStore: store);
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('inner'));
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsOneWidget);
+    expect(await store.load(workspace), ['src', 'src/inner']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await _pumpExplorer(tester, service, workspace: workspace, expansionStore: store);
+    expect(find.text('main.dart'), findsOneWidget);
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await _pumpExplorer(tester, service, workspace: workspace, expansionStore: store);
+    expect(find.text('main.dart'), findsNothing);
+    await tester.tap(find.text('src'));
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsOneWidget);
+  });
+
   testWidgets('Ctrl+F from Explorer tree refocuses its file filter', (
     tester,
   ) async {

@@ -22,6 +22,7 @@ import 'package:alera/src/features/external_editor/domain/external_editor_spec.d
 import 'package:alera/src/features/external_editor/presentation/external_editor_menu_entries.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_controller_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_directory_read_batch.dart';
+import 'package:alera/src/features/workbench/infra/workspace_explorer_expansion_store.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_git_snapshot_refresh.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_flatten_strategy.dart';
 import 'package:alera/src/features/workbench/application/workspace_explorer_node_snapshots.dart';
@@ -229,12 +230,15 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   int _treeRevealGeneration = 0;
   PageStorageBucket? _pageStorageBucket;
   final Set<String> _expandedDirectoryPaths = <String>{};
+  WorkspaceExplorerExpansionStore? _expansionStore;
+  bool _workspaceUiStateReady = false;
   String? _selectedRelativePath;
 
   @override
   void initState() {
     super.initState();
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
+    _expansionStore = ref.read(workspaceExplorerExpansionStoreProvider);
     _quickOpenRefreshSubscription = _workspaceFiles.quickOpenRefreshes.listen(
       _onQuickOpenIndexRefreshed,
     );
@@ -265,6 +269,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     if (oldWidget.workspace.id != widget.workspace.id ||
         oldWidget.workspace.path != widget.workspace.path) {
       _saveWorkspaceUiState(oldWidget.workspace);
+      _workspaceUiStateReady = false;
       _loading = true;
       _clipboard = null;
       _externalDropRowKeys.clear();
@@ -722,8 +727,8 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     }
   }
 
-  Future<void> _reloadRoot() async {
-    final snapshot = _captureWorkspaceUiState();
+  Future<void> _reloadRoot({_WorkspaceExplorerUiState? initialSnapshot}) async {
+    final snapshot = initialSnapshot ?? _captureWorkspaceUiState();
     setState(() => _loading = true);
     _resetExplorerProjection();
     final generation = _nativeProjectionGeneration;
@@ -970,6 +975,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
     if (!_expandedDirectoryPaths.add(relativePath)) {
       _expandedDirectoryPaths.remove(relativePath);
     }
+    _saveWorkspaceUiState(widget.workspace);
   }
 
   void _select(tree.VisibleNode node) {
@@ -1081,10 +1087,11 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
   void _collapseAll() {
     _controller.expansions.collapseAll();
     _expandedDirectoryPaths.clear();
+    _saveWorkspaceUiState(widget.workspace);
   }
 
   Object _workspaceUiStateIdentifier(Workspace workspace) =>
-      'workspace-explorer-ui:${workspace.id}:${workspace.path}';
+      'workspace-explorer-ui:${workspace.hostId}:${workspace.id}:${workspace.path}';
 
   _WorkspaceExplorerUiState _captureWorkspaceUiState() =>
       _WorkspaceExplorerUiState(
@@ -1096,23 +1103,56 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       );
 
   void _saveWorkspaceUiState(Workspace workspace) {
-    final bucket = _pageStorageBucket;
-    if (bucket == null) {
-      return;
-    }
-    bucket.writeState(
+    // Disposing or switching an Explorer before its async restore completes
+    // must never overwrite the last durable state with an empty tree.
+    if (!_workspaceUiStateReady) return;
+    final snapshot = _captureWorkspaceUiState();
+    _pageStorageBucket?.writeState(
       context,
-      _captureWorkspaceUiState(),
+      snapshot,
       identifier: _workspaceUiStateIdentifier(workspace),
     );
+    final store = _expansionStore;
+    if (store != null) {
+      unawaited(store.save(workspace, snapshot.expandedDirectories).catchError(
+        (Object error) {
+          debugPrint('Explorer expansion not saved: $error');
+        },
+      ));
+    }
   }
 
-  _WorkspaceExplorerUiState? _readWorkspaceUiState() {
-    final bucket = _pageStorageBucket;
-    return bucket?.readState(
+  Future<_WorkspaceExplorerUiState?> _readWorkspaceUiState() async {
+    final workspace = widget.workspace;
+    final cached = _pageStorageBucket?.readState(
       context,
-      identifier: _workspaceUiStateIdentifier(widget.workspace),
+      identifier: _workspaceUiStateIdentifier(workspace),
     ) as _WorkspaceExplorerUiState?;
+    if (cached != null) return cached;
+    final store = _expansionStore;
+    if (store == null) return null;
+    try {
+      final expanded = await store.load(workspace);
+      if (expanded == null) return null;
+      // Only load expanded paths and ancestors. Preserve the state of an
+      // expanded child underneath a collapsed parent without expanding it.
+      final loaded = <String>{};
+      for (final path in expanded) {
+        var current = path;
+        while (current.isNotEmpty) {
+          loaded.add(current);
+          current = _parentPath(current);
+        }
+      }
+      return _WorkspaceExplorerUiState(
+        loadedDirectories: loaded,
+        expandedDirectories: expanded.toSet(),
+        selectedRelativePath: null,
+      );
+    } catch (error) {
+      debugPrint('Explorer expansion not restored: $error');
+      return null;
+    }
   }
 
   void _handlePasteShortcut() {

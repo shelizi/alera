@@ -15,6 +15,7 @@ const MAX_RECENT_WORKSPACES: usize = 12;
 const MAX_SAVED_PROJECTS: usize = 32;
 const MAX_TERMINAL_LAYOUT_TABS: usize = crate::terminal::MAX_OPEN_TABS;
 const MAX_GIT_FAVORITES: usize = 80;
+const MAX_EXPLORER_EXPANSIONS: usize = crate::workspace_tree::MAX_TREE_ROWS;
 
 #[derive(Debug, Clone)]
 pub struct PreviewSessionStore {
@@ -56,6 +57,14 @@ struct SavedProjects {
 struct SavedProjectTreeFolds {
     version: u32,
     roots: Vec<PathBuf>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedExplorerExpansion {
+    version: u32,
+    root: PathBuf,
+    expanded: Vec<PathBuf>,
 }
 
 /// Only public Host session identities, never PTY text or credentials.
@@ -238,6 +247,38 @@ impl PreviewSessionStore {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         self.state_dir
             .join(name.replacen("workspace-", "git-favorites-", 1))
+    }
+
+    fn explorer_expansion_path(&self, root: &Path) -> PathBuf {
+        let file = self.session_path(root);
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.state_dir.join(name.replacen("workspace-", "explorer-expansion-", 1))
+    }
+
+    /// Expansion state is view-only, independent for each canonical worktree.
+    pub fn load_explorer_expansion(&self, root: &Path) -> io::Result<Vec<PathBuf>> {
+        if dunce::canonicalize(root)? != root || !root.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Explorer root must be canonical"));
+        }
+        let Some(saved) = self.read_json::<SavedExplorerExpansion>(&self.explorer_expansion_path(root))? else {
+            return Ok(Vec::new());
+        };
+        if saved.version != VERSION || saved.root != root || saved.expanded.len() > MAX_EXPLORER_EXPANSIONS {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid Explorer expansion state identity or version"));
+        }
+        // A deleted or malicious path must not invalidate unrelated folders.
+        Ok(saved.expanded.into_iter().filter(|path| !path.as_os_str().is_empty() && is_safe_relative(path)).collect())
+    }
+
+    pub fn save_explorer_expansion(&self, root: &Path, expanded: Vec<PathBuf>) -> io::Result<()> {
+        // Protect future/invalid state files from a silent overwrite.
+        self.load_explorer_expansion(root)?;
+        if expanded.len() > MAX_EXPLORER_EXPANSIONS || expanded.iter().any(|path| path.as_os_str().is_empty() || !is_safe_relative(path)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Explorer expansion paths"));
+        }
+        self.write_json(&self.explorer_expansion_path(root), &SavedExplorerExpansion {
+            version: VERSION, root: root.to_path_buf(), expanded,
+        })
     }
 
     /// A separate, bounded view-only layout scoped to one canonical root.

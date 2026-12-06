@@ -27,13 +27,14 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
     final initialGeneration = _nativeProjectionGeneration;
     await _startNativeWatcher();
     if (!mounted || initialGeneration != _nativeProjectionGeneration) return;
-    final rootLoad = _reloadRoot();
+    final saved = await _readWorkspaceUiState();
+    if (!mounted || initialGeneration != _nativeProjectionGeneration) return;
+    final rootLoad = _reloadRoot(initialSnapshot: saved);
     final generation = _nativeProjectionGeneration;
     bool isCurrent() => mounted && generation == _nativeProjectionGeneration;
     await rootLoad;
     if (!isCurrent()) return;
-    await _restoreWorkspaceUiState();
-    if (!isCurrent()) return;
+    _workspaceUiStateReady = true;
     await _revealPendingPath();
   }
 
@@ -53,7 +54,8 @@ extension _WorkspaceExplorerRefresh on _WorkspaceExplorerState {
   }) async {
     final generation = _nativeProjectionGeneration;
     bool isCurrent() => mounted && generation == _nativeProjectionGeneration;
-    final savedState = snapshot ?? _readWorkspaceUiState();
+    final savedState = snapshot ?? await _readWorkspaceUiState();
+    if (!isCurrent()) return;
     if (savedState == null) {
       _expandedDirectoryPaths.clear();
       _selectedRelativePath = null;

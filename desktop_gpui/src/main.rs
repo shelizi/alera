@@ -7574,7 +7574,7 @@ impl Workbench {
             .reset(self.workspace_generation.wrapping_add(1));
         self.mixed_panes.reset();
         self.mixed_tab_context = None;
-        self.tree = WorkspaceTree::new_with_options(&canonical, self.explorer_visibility).ok();
+        self.tree = WorkspaceTree::new_with_persisted_expansion(&canonical, self.explorer_visibility, self.session_store.as_ref()).ok();
         self.explorer_multi_selection = ExplorerMultiSelection::new(&canonical);
         // Never inherit a remote worktree's vertical list position.
         self.explorer_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -19021,7 +19021,7 @@ fn main() {
                         cx.observe(&git_commit_input, |_: &mut Workbench, _, cx| cx.notify())
                             .detach();
                         let mut workbench = Workbench {
-                            tree: WorkspaceTree::new_with_options(model.root(), initial_visibility)
+                            tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
                             tree_mode: true,
                             explorer_visibility: initial_visibility,

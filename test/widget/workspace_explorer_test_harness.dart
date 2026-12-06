@@ -4,6 +4,7 @@ Future<void> _pumpExplorer(
   WidgetTester tester,
   _FakeWorkspaceFileService service, {
   Workspace? workspace,
+  WorkspaceExplorerExpansionStore? expansionStore,
   ValueChanged<String>? onOpenFile,
   ValueChanged<String>? onOpenFilePermanently,
   ValueChanged<String>? onOpenFileInAlera,
@@ -19,6 +20,7 @@ Future<void> _pumpExplorer(
   await tester.pumpWidget(
     _withWorkspaceFiles(
       service,
+      expansionStore: expansionStore,
       registry: registry,
       folderOpener: folderOpener,
       externalEditorLauncher: externalEditorLauncher,
@@ -115,6 +117,7 @@ class _SwitchingWorkspaceExplorerHarnessState
 Widget _withWorkspaceFiles(
   _FakeWorkspaceFileService service, {
   required Widget child,
+  WorkspaceExplorerExpansionStore? expansionStore,
   EditorSessionRegistry? registry,
   WorkspaceFolderOpener? folderOpener,
   ExternalEditorLauncher? externalEditorLauncher,
@@ -124,6 +127,7 @@ Widget _withWorkspaceFiles(
     overrides: [
       settingsControllerProvider.overrideWithValue(AleraSettings.defaults),
       workspaceFileServiceProvider.overrideWithValue(service),
+      workspaceExplorerExpansionStoreProvider.overrideWithValue(expansionStore),
       gitBackendProvider.overrideWithValue(gitBackend ?? FakeGitBackend()),
       if (folderOpener != null)
         workspaceFolderOpenerProvider.overrideWithValue(folderOpener),
