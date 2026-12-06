@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_refs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_archive_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_checkout_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ enum _GitHistoryAction {
   dropCommit,
   copySubject,
   archive,
+  checkout,
 }
 
 /// Read-only, bounded commit history from HEAD or registered repository branches.
@@ -556,6 +558,20 @@ class _WorkspaceGitHistoryScreenState
     if (mounted) _refresh();
   }
 
+  Future<void> _openCheckout([MobileWorkspaceGitCommit? commit]) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitCheckoutScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          targetOid: commit?.id,
+          targetLabel: commit?.summary,
+        ),
+      ),
+    );
+    if (mounted) await _refresh();
+  }
+
   Future<void> _openRefs(
     MobileGitRefMode mode, [
     MobileWorkspaceGitCommit? commit,
@@ -579,6 +595,8 @@ class _WorkspaceGitHistoryScreenState
     MobileWorkspaceGitCommit commit,
   ) {
     switch (action) {
+      case _GitHistoryAction.checkout:
+        unawaited(_openCheckout(commit));
       case _GitHistoryAction.cherryPick:
         unawaited(_replay(commit, MobileGitIntegrationAction.cherryPick));
       case _GitHistoryAction.revert:
@@ -747,6 +765,8 @@ class _WorkspaceGitHistoryScreenState
             if (history == null) {
               return const Center(child: CircularProgressIndicator());
             }
+            final canCheckout = history.checkoutSupported;
+            final detached = history.detachedHead;
             final commits = _filter(history.commits);
             _updateMetadata(history);
             final refsByCommit = _refsByCommit;
@@ -779,6 +799,20 @@ class _WorkspaceGitHistoryScreenState
             // Unfiltered history and topology use the same immutable order.
             // Avoid constructing a commit-to-row map on every interaction.
             final header = <Widget>[
+              if (detached)
+                ListTile(
+                  leading: const Icon(Icons.commit),
+                  title: const Text('Detached HEAD'),
+                  subtitle: const Text(
+                    'Original workspace branch remains registered.',
+                  ),
+                  trailing: canCheckout
+                      ? TextButton(
+                          onPressed: () => _openCheckout(),
+                          child: const Text('Restore'),
+                        )
+                      : null,
+                ),
               if (widget.scopeNotice case final String notice)
                 Padding(
                   padding: AleraTokens.contentPadding,
@@ -1068,7 +1102,7 @@ class _WorkspaceGitHistoryScreenState
                           '${_shortSha(commit.id)} · ${commit.author}\n${_commitDate(commit.timestamp)}',
                         ),
                         isThreeLine: true,
-                        trailing: canCompare || canIntegrate
+                        trailing: canCompare || canIntegrate || canCheckout
                             ? PopupMenuButton<_GitHistoryAction>(
                                 tooltip: 'Git commit actions',
                                 onSelected: (action) =>
@@ -1079,14 +1113,21 @@ class _WorkspaceGitHistoryScreenState
                                         value: _GitHistoryAction.details,
                                         child: Text('Commit details'),
                                       ),
-                                      if (canIntegrate)
+                                      if (canCheckout)
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.checkout,
+                                          child: Text(
+                                            'Checkout commit (Detached HEAD)',
+                                          ),
+                                        ),
+                                      if (canIntegrate && !detached)
                                         const PopupMenuItem(
                                           value: _GitHistoryAction.cherryPick,
                                           child: Text(
                                             'Cherry-pick into current branch',
                                           ),
                                         ),
-                                      if (canCommitActions) ...[
+                                      if (canCommitActions && !detached) ...[
                                         const PopupMenuItem(
                                           value: _GitHistoryAction.revert,
                                           child: Text('Revert commit'),
@@ -1109,7 +1150,7 @@ class _WorkspaceGitHistoryScreenState
                                           ),
                                         ),
                                       ],
-                                      if (canHistoryMutate) ...[
+                                      if (canHistoryMutate && !detached) ...[
                                         const PopupMenuItem(
                                           value: _GitHistoryAction.mergeCommit,
                                           child: Text('Merge this commit'),

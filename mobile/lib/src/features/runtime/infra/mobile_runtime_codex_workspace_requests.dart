@@ -227,6 +227,41 @@ mixin MobileRuntimeCodexWorkspaceRequests
     return observed.verifyReceipt(result, action, source, newBranch: newBranch);
   }
 
+  Future<MobileGitCheckoutState> loadWorkspaceGitCheckoutState(
+    String workspaceId,
+  ) async {
+    if (!runtimeCapabilities.contains(mobileWorkspaceGitCheckoutCapability)) {
+      throw UnsupportedError('Update the paired Host for detached checkout.');
+    }
+    final result = MobileGitCheckoutState.fromJson(
+      await requestMap('mobile.workspaceGit.checkoutState', {
+        'workspaceId': workspaceId,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId) {
+      throw StateError('Checkout workspace changed.');
+    }
+    return result;
+  }
+
+  Future<MobileGitCheckoutState> applyWorkspaceGitCheckout(
+    MobileGitCheckoutState observed,
+    MobileGitCheckoutAction action,
+    String oid, {
+    String? newBranch,
+  }) async {
+    if (!runtimeCapabilities.contains(mobileWorkspaceGitCheckoutCapability)) {
+      throw UnsupportedError('Update the paired Host for detached checkout.');
+    }
+    final payload = observed.request(action, oid, newBranch: newBranch);
+    final result = await requestMap(
+      'mobile.workspaceGit.checkoutApply',
+      payload,
+      const Duration(minutes: 2),
+    );
+    return observed.verifyReceipt(result, action, oid, newBranch: newBranch);
+  }
+
   @override
   bool get supportsWorkspaceGitBranchRemote =>
       supportsWorkspaceGitBranchManage &&

@@ -34,6 +34,8 @@ mod mobile_workspace_git_stash;
 mod mobile_workspace_git_branches;
 #[path = "mobile_workspace_git_branch_remote.rs"]
 mod mobile_workspace_git_branch_remote;
+#[path = "mobile_workspace_git_checkout.rs"]
+mod mobile_workspace_git_checkout;
 #[path = "mobile_workspace_git_integrate.rs"]
 mod mobile_workspace_git_integrate;
 #[path = "mobile_workspace_git_archive.rs"]
@@ -152,7 +154,7 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
         MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard |
         MobileWorkspaceFileOperation::WorkspaceGitStashDrop | MobileWorkspaceFileOperation::WorkspaceGitStashPop |
-        MobileWorkspaceFileOperation::WorkspaceGitBranchMutate | MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply | MobileWorkspaceFileOperation::WorkspaceGitIntegrate) {
+        MobileWorkspaceFileOperation::WorkspaceGitBranchMutate | MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply | MobileWorkspaceFileOperation::WorkspaceGitCheckoutApply | MobileWorkspaceFileOperation::WorkspaceGitIntegrate) {
         Some(MOBILE_GIT_WRITE_LOCK.try_lock().map_err(|_| HostError::state("Another mobile Git operation is in progress; refresh before retrying"))?)
     } else { None };
     match operation {
@@ -279,6 +281,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview | MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply => {
             mobile_workspace_git_branch_remote::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitCheckoutState | MobileWorkspaceFileOperation::WorkspaceGitCheckoutApply => {
+            mobile_workspace_git_checkout::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitIntegrateState | MobileWorkspaceFileOperation::WorkspaceGitIntegrate => {
             mobile_workspace_git_integrate::handle(&runtime_store, operation, payload).await
@@ -886,7 +891,11 @@ async fn read_mobile_workspace_git_status(
     let known_roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git status", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
-        workspace_git_status(root.canonical_path())
+        let mut result=workspace_git_status(root.canonical_path())?;
+        let repo=open_mobile_git_repository(root.canonical_path())?;
+        result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
+        result["checkoutSupported"]=json!(true);
+        Ok(result)
     })
     .await
 }
@@ -1468,7 +1477,11 @@ async fn read_mobile_workspace_git_history(
     let roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git history", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
-        workspace_git_history_page(root.canonical_path(), limit, scope, &favorites, &page)
+        let mut result=workspace_git_history_page(root.canonical_path(), limit, scope, &favorites, &page)?;
+        let repo=open_mobile_git_repository(root.canonical_path())?;
+        result["detachedHead"]=json!(repo.head_detached().unwrap_or(false));
+        result["checkoutSupported"]=json!(true);
+        Ok(result)
     })
     .await
 }

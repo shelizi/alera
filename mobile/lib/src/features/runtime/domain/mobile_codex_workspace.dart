@@ -591,9 +591,13 @@ class const MobileWorkspaceGitHistory({
   final MobileGitSelectedBranch? selectedBranch,
   final MobileGitSelectedTag? selectedTag,
   final MobileGitHistoryCursor? nextCursor,
+  final bool detachedHead = false,
+  final bool checkoutSupported = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitHistory(
     branch: json['branch'] as String? ?? 'HEAD',
+    detachedHead: json['detachedHead'] == true,
+    checkoutSupported: json['checkoutSupported'] == true,
     branchScope: json['branchScope'] as String? ?? 'head',
     refs: [
       for (final item in json['refs'] as List<Object?>? ?? const [])
@@ -643,6 +647,8 @@ MobileWorkspaceGitHistory appendMobileGitHistoryPage(
   }
   return MobileWorkspaceGitHistory(
     branch: page.branch,
+    detachedHead: page.detachedHead,
+    checkoutSupported: page.checkoutSupported,
     commits: List.unmodifiable(combined),
     branchScope: page.branchScope,
     refs: page.refs,
@@ -1011,8 +1017,12 @@ class const MobileGitStashState({
 class const MobileWorkspaceGitStatus({
   required final List<MobileWorkspaceGitStatusEntry> items,
   required final bool truncated,
+  final bool detachedHead = false,
+  final bool checkoutSupported = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitStatus(
+    detachedHead: json['detachedHead'] == true,
+    checkoutSupported: json['checkoutSupported'] == true,
     items: <MobileWorkspaceGitStatusEntry>[
       for (final item in json['items'] as List<Object?>? ?? const <Object?>[])
         if (item is Map)

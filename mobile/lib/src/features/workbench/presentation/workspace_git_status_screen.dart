@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_branc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_checkout_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_screen.dart';
@@ -677,6 +678,24 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _restoreCheckout() async {
+    if (_busy) return;
+    setState(() => _mutating = true);
+    try {
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceGitCheckoutScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+          ),
+        ),
+      );
+      if (mounted) await _refresh();
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
   Future<void> _switchBranch(WorkspaceSummary workspace) async {
     if (_mutating) return;
     setState(() => _mutating = true);
@@ -897,7 +916,23 @@ class _WorkspaceGitStatusScreenState
                         key: PageStorageKey('git-status-${widget.workspaceId}'),
                         physics: const AlwaysScrollableScrollPhysics(),
                         children: <Widget>[
-                          if (workspace?.branch != null)
+                          if (status.detachedHead)
+                            ListTile(
+                              leading: const Icon(Icons.commit),
+                              title: const Text('Detached HEAD'),
+                              subtitle: Text(
+                                'Registered branch: ${workspace?.branch ?? "Original branch"}',
+                              ),
+                              trailing: status.checkoutSupported
+                                  ? TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : _restoreCheckout,
+                                      child: const Text('Restore'),
+                                    )
+                                  : null,
+                            ),
+                          if (!status.detachedHead && workspace?.branch != null)
                             ListTile(
                               leading: const Icon(Icons.account_tree_outlined),
                               title: Text(workspace!.branch!),
@@ -911,10 +946,11 @@ class _WorkspaceGitStatusScreenState
                                     )
                                   : null,
                             ),
-                          if (canSync ||
-                              canStash ||
-                              canManageBranches ||
-                              canIntegrate)
+                          if (!status.detachedHead &&
+                              (canSync ||
+                                  canStash ||
+                                  canManageBranches ||
+                                  canIntegrate))
                             Padding(
                               padding: AleraTokens.contentPadding,
                               child: Wrap(
@@ -965,7 +1001,7 @@ class _WorkspaceGitStatusScreenState
                               ),
                             ),
                           if (_mutating) const LinearProgressIndicator(),
-                          if (canCommit)
+                          if (canCommit && !status.detachedHead)
                             Padding(
                               padding: AleraTokens.contentPadding,
                               child: FilledButton.icon(
