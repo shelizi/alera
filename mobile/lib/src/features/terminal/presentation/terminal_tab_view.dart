@@ -14,6 +14,8 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_tab_sess
 import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scrollback.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_shortcut_palette.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
@@ -47,6 +49,7 @@ class const TerminalTabView({
   final MobileTerminalReplayCache? replayCache,
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
+  final TerminalComposeDraft? draftModel,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalTabView> createState() => _TerminalTabViewState();
@@ -61,10 +64,10 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   bool _hadSession = false;
   // Preserve the latest draft even if switching to Direct Input temporarily
   // unmounts the composer before the workspace itself rebuilds.
-  late TextEditingValue? _latestDraft = widget.initialDraft;
+  late final _localDraft = TerminalComposeDraft(widget.initialDraft);
+  bool _paletteOpen = false;
 
   void _draftChanged(TextEditingValue value) {
-    _latestDraft = value;
     widget.onDraftChanged?.call(value);
   }
 
@@ -90,6 +93,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     final notifier = ref.read(
       terminalSessionControllerProvider(widget.hostId, widget.tabId).notifier,
     );
+    final canSend = notifier.inputAttachmentRevision != null;
     if (session is AsyncData<TerminalTabSession>) {
       _hadSession = true;
     }
@@ -127,16 +131,20 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
           if (inputMode == TerminalInputMode.direct) const _DirectModeBanner(),
           TerminalAccessoryBar(
             keys: accessoryKeys,
-            onKey: notifier.write,
+            enabled: canSend,
+            onMoreKeys: () => _openShortcutPalette(notifier),
+            onKey: (bytes) => unawaited(_writeQuickKey(notifier, bytes)),
             onAction: (action) => switch (action) {
               TerminalAccessoryAction.paste => _pasteClipboard(notifier),
             },
           ),
           if (inputMode == TerminalInputMode.compose)
             TerminalComposeBar(
+              key: ObjectKey(widget.draftModel ?? _localDraft),
               hostId: widget.hostId,
               tabId: widget.tabId,
-              initialDraft: _latestDraft,
+              draftModel: widget.draftModel ?? _localDraft,
+              canSend: canSend,
               onDraftChanged: _draftChanged,
               onSend: notifier.sendComposedText,
               onPickAttachments: _canAttach ? _pickAttachments : null,
@@ -240,9 +248,57 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     );
   }
 
+  Future<void> _writeQuickKey(
+    TerminalSessionController notifier,
+    List<int> bytes,
+  ) async {
+    final revision = notifier.inputAttachmentRevision;
+    if (revision == null) return;
+    try {
+      await notifier.writeShortcut(bytes, revision: revision);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Terminal key not confirmed')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openShortcutPalette(TerminalSessionController notifier) async {
+    final revision = notifier.inputAttachmentRevision;
+    if (_paletteOpen || revision == null) return;
+    _paletteOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final key = await showTerminalShortcutPalette(context);
+      if (key == null ||
+          !mounted ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await notifier.writeShortcut(key.bytes, revision: revision);
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Shortcut not confirmed. Review the terminal before retrying.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _paletteOpen = false;
+    }
+  }
+
   Future<void> _pasteClipboard(TerminalSessionController notifier) async {
+    final revision = notifier.inputAttachmentRevision;
+    if (revision == null) return;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted || notifier.inputAttachmentRevision != revision) return;
       final text = data?.text;
       if (text == null || text.isEmpty) {
         if (mounted) {

@@ -18,6 +18,7 @@ import 'package:alera_mobile/src/features/terminal/application/mobile_pending_ag
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_keys_settings_screen.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
@@ -83,7 +84,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   bool _sameScope(MobileAgentOpenScope scope, int epoch) =>
       mounted && _scope == scope && _scopeEpoch == epoch;
   bool _pinning = false;
-  final _drafts = <String, TextEditingValue>{};
+  final _drafts = <String, TerminalComposeDraft>{};
   final _editorDrafts = <_EditorDraftKey, MobileWorkspaceEditorDraft>{};
   final _savingEditors = <_EditorDraftKey>{};
   bool _showingDraftDialog = false;
@@ -809,6 +810,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       final after = next.value;
       if (!_sameScope(scope, epoch) || before == null || after == null) return;
       final current = {for (final tab in after) tab.id: tab};
+      _drafts.removeWhere(
+        (key, _) => current[key]?.workspaceId != widget.workspace.id,
+      );
       if (before.any((tab) {
         final next = current[tab.id];
         return next == null ||
@@ -1061,15 +1065,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                   deferAttachment: deferAttachment,
                   onSwipeTab: onSwipe,
                   replayCache: _replayCache,
-                  initialDraft: _drafts[tab.id],
-                  onDraftChanged: (draft) {
-                    if (!_sameScope(scope, epoch)) return;
-                    if (draft.text.isEmpty) {
-                      _drafts.remove(tab.id);
-                    } else {
-                      _drafts[tab.id] = draft;
-                    }
-                  },
+                  draftModel: _drafts.putIfAbsent(
+                    tab.id,
+                    TerminalComposeDraft.new,
+                  ),
                 ),
                 null => _EmptyTabs(
                   creating: _creating,
