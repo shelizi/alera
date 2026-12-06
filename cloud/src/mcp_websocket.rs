@@ -21,7 +21,10 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::{
+    sync::Semaphore,
+    time::{Instant, MissedTickBehavior},
+};
 
 const CONTROL_PROTOCOL: &str = "alera-relay-control-v1";
 const MAX_CONTROL_BYTES: usize = 16 * 1024;
@@ -74,9 +77,20 @@ struct RelayState {
     // Register/renew runtime generations in the two registries without an
     // interleaving competing upgrade. Never held across network I/O.
     admission: Arc<Mutex<()>>,
+    // Counts pending upgrades and complete socket lifetimes, even during
+    // replacement/retirement. No unbounded queue of waiting sockets.
+    sockets: Arc<Semaphore>,
 }
 
 pub(crate) fn router(relay: McpRelay, authorizer: Arc<dyn RuntimeAuthorizer>) -> Router {
+    router_with_limit(relay, authorizer, 64)
+}
+
+pub(crate) fn router_with_limit(
+    relay: McpRelay,
+    authorizer: Arc<dyn RuntimeAuthorizer>,
+    socket_limit: usize,
+) -> Router {
     Router::new()
         .route("/v1/relay/{runtime_id}", get(upgrade))
         .with_state(RelayState {
@@ -84,6 +98,7 @@ pub(crate) fn router(relay: McpRelay, authorizer: Arc<dyn RuntimeAuthorizer>) ->
             mobile: MobileRelay::new(),
             authorizer,
             admission: Arc::new(Mutex::new(())),
+            sockets: Arc::new(Semaphore::new(socket_limit)),
         })
 }
 
@@ -126,6 +141,13 @@ async fn upgrade(
         Ok(identity) => identity,
         Err(error) => return status(error).into_response(),
     };
+    let Ok(slot) = state.sockets.clone().try_acquire_owned() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::RETRY_AFTER, "1")],
+        )
+            .into_response();
+    };
     let policy = match access(&state, &identity).await {
         Ok(policy) => policy,
         Err(error) => return error.into_response(),
@@ -146,7 +168,10 @@ async fn upgrade(
         .max_message_size(FRAME_LIMIT)
         .write_buffer_size(0)
         .max_write_buffer_size(FRAME_LIMIT + 4096)
-        .on_upgrade(move |socket| serve(socket, state, identity, token, policy, negotiated))
+        .on_upgrade(move |socket| async move {
+            let _slot = slot;
+            serve(socket, state, identity, token, policy, negotiated).await;
+        })
 }
 
 async fn send(socket: &mut WebSocket, guard: &mut PeerGuard, message: Message) -> bool {

@@ -272,10 +272,15 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("bind {bind}"))?;
+    crate::private_maintenance::run_once(&store, chrono::Utc::now().timestamp()).await?;
+    let maintenance = crate::private_maintenance::spawn(store.clone());
     tracing::info!(address=%listener.local_addr()?, "Alera private SQLite server listening");
-    axum::serve(listener, app)
+    let result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
-        .await?;
+        .await;
+    maintenance.abort();
+    let _ = maintenance.await;
+    result?;
     Ok(())
 }
 

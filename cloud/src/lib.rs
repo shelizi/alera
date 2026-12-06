@@ -24,6 +24,8 @@ pub mod mobile;
 pub mod oauth;
 pub mod push;
 pub mod private;
+mod private_admission;
+mod private_maintenance;
 pub mod quota;
 pub mod relay;
 pub mod runtimes;

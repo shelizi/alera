@@ -1,5 +1,7 @@
 //! Private SQLite cloud API. The hosted PostgreSQL router is unchanged.
 //! Mount only with private configuration and TLS (loopback HTTP for tests).
+#[cfg(test)]
+use crate::mobile_relay::Role;
 use crate::{
     api_models::{
         AccountDetail, AuthTransactionResponse, ClientKind, CreateAuthTransactionRequest,
@@ -14,8 +16,9 @@ use crate::{
     error::ApiError,
     mcp_relay::{McpAccess, McpRelay, RuntimeIdentity},
     mcp_websocket::{self, RuntimeAuthorizer},
-    mobile_relay::{PeerIdentity, Role},
+    mobile_relay::PeerIdentity,
     oauth::OAuthProviderRegistry,
+    private_admission::{self, PrivateAdmission},
     signing::JsonWebKeySet,
     sqlite_store::{issued_session_live, peer_access, SqliteStore},
 };
@@ -34,6 +37,7 @@ use serde_json::json;
 use sqlx::{FromRow, SqliteConnection};
 use std::sync::Arc;
 use url::{Host, Url};
+#[cfg(test)]
 use uuid::Uuid;
 
 const MAX_ISSUED_GRANTS: i64 = 8192;
@@ -86,6 +90,24 @@ pub(crate) fn router(
     oauth: OAuthProviderRegistry,
     relay_base: Url,
 ) -> anyhow::Result<Router> {
+    router_with_limits(
+        store,
+        tokens,
+        oauth,
+        relay_base,
+        PrivateAdmission::new(),
+        64,
+    )
+}
+
+fn router_with_limits(
+    store: SqliteStore,
+    tokens: TokenService,
+    oauth: OAuthProviderRegistry,
+    relay_base: Url,
+    admission: PrivateAdmission,
+    socket_limit: usize,
+) -> anyhow::Result<Router> {
     validate_relay_base(&relay_base)?;
     let relay = McpRelay::new(tokens.clone());
     let state = ApiState {
@@ -109,12 +131,17 @@ pub(crate) fn router(
         .route("/v1/mobile/enrollments", post(create_enrollment))
         .route("/v1/mobile/enrollments/redeem", post(redeem_enrollment))
         .layer(DefaultBodyLimit::max(64 * 1024))
-        .layer(middleware::from_fn(no_store))
         .with_state(state)
-        .merge(mcp_websocket::router(
+        .merge(mcp_websocket::router_with_limit(
             relay,
             Arc::new(PrivateAuthorizer(store)),
-        )))
+            socket_limit,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            admission,
+            private_admission::admit,
+        ))
+        .layer(middleware::from_fn(no_store)))
 }
 
 async fn no_store(request: Request, next: Next) -> Response {

@@ -34,6 +34,9 @@ impl Drop for Fixture {
 }
 impl Fixture {
     async fn start() -> Self {
+        Self::start_with_limits(PrivateAdmission::new(), 64).await
+    }
+    async fn start_with_limits(admission: PrivateAdmission, socket_limit: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = SqliteStore::open(&dir.path().join("private.sqlite"))
             .await
@@ -69,11 +72,13 @@ impl Fixture {
                 email_verified: true,
             },
         ))]);
-        let app = router(
+        let app = router_with_limits(
             store.clone(),
             tokens.clone(),
             oauth.clone(),
             Url::parse(&format!("ws://{address}/v1/relay")).unwrap(),
+            admission,
+            socket_limit,
         )
         .unwrap();
         let server = tokio::spawn(async move {
@@ -256,6 +261,163 @@ fn frame(client: &str, payload: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(client.as_bytes());
     bytes.extend_from_slice(payload);
     bytes
+}
+
+#[tokio::test]
+async fn private_api_rate_limits_before_parse_and_ignores_spoofed_forwarding_headers() {
+    use crate::private_admission::Lane;
+    let f = Fixture::start_with_limits(PrivateAdmission::fixture(Lane::Start, 2, 1, 2), 64).await;
+    for n in 0..2 {
+        let r = f
+            .client
+            .post(format!("{}/v1/auth/transactions?attempt={n}", f.base))
+            .header("x-forwarded-for", format!("192.0.2.{n}"))
+            .header("content-type", "application/json")
+            .body("{")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400);
+    }
+    let r = f
+        .client
+        .post(format!("{}/v1/auth/transactions?attempt=3", f.base))
+        .header("x-forwarded-for", "198.51.100.1")
+        .header("content-type", "application/json")
+        .body("{")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 429);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    assert!(
+        r.headers()["retry-after"]
+            .to_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["error"]["code"],
+        "private_rate_limited"
+    );
+    let refresh = f
+        .post("/v1/auth/refresh", json!({"refreshToken":"invalid"}), None)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refresh.status(), 401);
+    let revoke = f
+        .post(
+            "/v1/auth/revoke",
+            json!({"refreshToken":format!("art_{}", URL_SAFE_NO_PAD.encode([7;32]))}),
+            None,
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revoke.status(), 204);
+    assert_eq!(f.grant("invalid", "runtime").await.status(), 401);
+}
+
+#[tokio::test]
+async fn private_api_handshake_rate_is_shared_across_runtime_paths() {
+    use crate::private_admission::Lane;
+    let f =
+        Fixture::start_with_limits(PrivateAdmission::fixture(Lane::Handshake, 2, 1, 2), 64).await;
+    for (id, expected) in [("one", 401), ("two", 401), ("three", 429)] {
+        let mut request = format!("{}/v1/relay/{id}", f.base.replace("http://", "ws://"))
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert(header::AUTHORIZATION, "Bearer invalid".parse().unwrap());
+        request.headers_mut().insert(
+            "x-forwarded-for",
+            format!("192.0.2.{}", if id == "one" { 1 } else { 2 })
+                .parse()
+                .unwrap(),
+        );
+        match connect_async(request).await {
+            Err(Error::Http(response)) => assert_eq!(response.status().as_u16(), expected),
+            _ => panic!("unexpected upgrade"),
+        }
+    }
+    assert_eq!(
+        f.client
+            .get(format!("{}/health", f.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn private_api_socket_capacity_is_held_until_disconnect_without_consuming_rejected_grant() {
+    let f = Fixture::start_with_limits(PrivateAdmission::new(), 1).await;
+    let tokens = f.login("runtime", "runtime").await;
+    assert_eq!(f.key(access(&tokens), [2; 32], 1).await.status(), 200);
+    f.store
+        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Off)
+        .await
+        .unwrap();
+    let first: Value = f
+        .grant(access(&tokens), "runtime")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let mut socket = ws(&first).await.unwrap();
+    let replacement: Value = f
+        .grant(access(&tokens), "runtime")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    match ws(&replacement).await {
+        Err(Error::Http(response)) => {
+            assert_eq!(response.status(), 503);
+            assert_eq!(response.headers()["retry-after"], "1");
+        }
+        _ => panic!("second socket was admitted over the cap"),
+    }
+    let jti = f
+        .tokens
+        .verify_relay_peer(replacement["grant"].as_str().unwrap())
+        .unwrap()
+        .claims()
+        .jti
+        .clone();
+    let consumed: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM relay_used_grants WHERE jti=?)")
+            .bind(jti)
+            .fetch_one(f.store.pool())
+            .await
+            .unwrap();
+    assert!(!consumed);
+    let _ = socket.close(None).await;
+    drop(socket);
+    let mut new = timeout(Duration::from_secs(5), async {
+        loop {
+            match ws(&replacement).await {
+                Ok(socket) => break socket,
+                Err(Error::Http(response)) if response.status() == 503 => {
+                    sleep(Duration::from_millis(25)).await
+                }
+                _ => panic!("rejected lease could not be reused"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let _ = new.close(None).await;
 }
 
 #[test]

@@ -215,6 +215,51 @@ load-balance independent in-memory relay registries.
 
 ## Verification
 
+### Private service resource limits
+
+The single-instance Rust API uses fixed, process-local token buckets and
+immediate concurrency admission before JSON extraction, OAuth, signature
+checks or SQLite work. These are shared per operation, not per source IP;
+forwarding headers, runtime IDs and query strings do not create new budgets.
+The fixed defaults are deliberately sized for personal/small-team use:
+
+| Operation | Burst | Refill per minute | In-flight HTTP |
+| --- | ---: | ---: | ---: |
+| Health / JWKS | 64 | 600 | 4 |
+| OAuth transaction | 16 | 120 | 2 |
+| OAuth exchange | 8 | 60 | 2 |
+| Enrollment redemption | 16 | 120 | 2 |
+| Refresh | 64 | 240 | 4 |
+| Revoke | 32 | 120 | 2 |
+| Relay grants / renewal grants | 128 | 600 | 8 |
+| WebSocket handshake | 64 | 240 | 4 |
+| Other private API | 64 | 600 | 4 |
+
+Rate exhaustion returns HTTP 429; concurrency or relay capacity exhaustion
+returns 503, with `Retry-After`. HTTP admission does not queue waiting
+requests. There are at most 64 simultaneous relay WebSockets, including
+pending upgrades and sockets being retired. A capacity rejection does not
+consume the signed lease. At full capacity an old socket may have to close
+before a replacement can connect. The existing per-runtime 8-mobile limit,
+1 MiB frame limit and 64 MiB shared mobile relay queue budget still apply.
+Renewal on an existing socket does not take another socket slot.
+
+An indexed SQLite maintenance pass runs at startup and every 60 seconds.
+It deletes at most 256 rows per expired transaction, enrollment, issued
+grant and consumed grant table per pass. Inactive/expired/revoked login
+families are marked permanently retired; after 30 days of retirement the
+refresh-token rows are removed in batches of 256, followed by empty family
+records. Used tokens in live families remain intact so replay continues to
+revoke that family. Accounts, identity mappings, device keys, approval and
+revocation records are not removed. SQLite reuses freed pages; this is not
+an automatic file-shrinking VACUUM. Keep ordinary backups and disk monitoring.
+
+These limits are not a public Internet DDoS defense or a per-account storage
+quota. A shared budget can still be exhausted by one client; TCP connections,
+slow body senders and source IP rate limiting need trusted reverse-proxy/VPN
+controls. Keep the trusted source allowlist and do not expose unrestricted
+public access based on these safeguards alone.
+
 `cargo test --locked --lib` covers SQLite and file-secret behavior. On a
 Docker-enabled Linux test host, run `bash deploy/private/smoke.sh` from
 `cloud/` before deployment. The script uses a unique Compose project,
