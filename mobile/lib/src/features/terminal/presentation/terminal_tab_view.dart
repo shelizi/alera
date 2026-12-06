@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_state.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_terminal_display_controller.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_display_prefs.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_display_screen.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
 import 'package:alera_mobile/src/design_system/icons/alera_icons.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
@@ -68,6 +73,30 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   // unmounts the composer before the workspace itself rebuilds.
   late final _localDraft = TerminalComposeDraft(widget.initialDraft);
   bool _paletteOpen = false;
+  bool _reading = false;
+
+  void _toggleReading() {
+    if (!mounted) return;
+    if (!_reading &&
+        ref
+                .read(
+                  mobileAiDictationControllerProvider(
+                    widget.hostId,
+                    'terminal-${widget.tabId}',
+                  ),
+                )
+                .stage !=
+            MobileAiDictationStage.idle) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Finish reviewing the recording before reading mode'),
+        ),
+      );
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _reading = !_reading);
+  }
 
   void _draftChanged(TextEditingValue value) {
     widget.onDraftChanged?.call(value);
@@ -95,7 +124,10 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
     final notifier = ref.read(
       terminalSessionControllerProvider(widget.hostId, widget.tabId).notifier,
     );
-    final canSend = notifier.inputAttachmentRevision != null;
+    final canSend = notifier.inputAttachmentRevision != null && !_reading;
+    final display =
+        ref.watch(mobileTerminalDisplayControllerProvider).value ??
+        MobileTerminalDisplayPrefs.defaults;
     if (session is AsyncData<TerminalTabSession>) {
       _hadSession = true;
     }
@@ -110,6 +142,8 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         tabId: widget.tabId,
         replayCache: widget.replayCache,
         inputMode: inputMode,
+        reading: _reading,
+        display: display,
         onInput: (data) => notifier.write(utf8.encode(data)),
         onViewportResize: notifier.resize,
         onReconnect: notifier.reconnect,
@@ -142,22 +176,60 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         // A first start has nothing to compose against yet; only a tab that
         // has already attached keeps its bars through the loading state.
         if (_hadSession) ...<Widget>[
-          if (inputMode == TerminalInputMode.direct) ...[
-            const _DirectModeBanner(),
-            accessoryBar(),
-          ],
+          if (inputMode == TerminalInputMode.direct)
+            Visibility(
+              visible: !_reading,
+              maintainState: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [const _DirectModeBanner(), accessoryBar()],
+              ),
+            ),
           if (inputMode == TerminalInputMode.compose)
-            TerminalComposeBar(
-              key: ObjectKey(widget.draftModel ?? _localDraft),
-              hostId: widget.hostId,
-              tabId: widget.tabId,
-              draftModel: widget.draftModel ?? _localDraft,
-              canSend: canSend,
-              accessoryBuilder: (expand) =>
-                  accessoryBar(showExpand: true, expand: expand),
-              onDraftChanged: _draftChanged,
-              onSend: notifier.sendComposedText,
-              onPickAttachments: _canAttach ? _pickAttachments : null,
+            Visibility(
+              visible: !_reading,
+              maintainState: true,
+              child: TerminalComposeBar(
+                key: ObjectKey(widget.draftModel ?? _localDraft),
+                hostId: widget.hostId,
+                tabId: widget.tabId,
+                draftModel: widget.draftModel ?? _localDraft,
+                canSend: canSend,
+                accessoryBuilder: (expand) =>
+                    accessoryBar(showExpand: true, expand: expand),
+                onDraftChanged: _draftChanged,
+                onSend: notifier.sendComposedText,
+                onPickAttachments: _canAttach ? _pickAttachments : null,
+              ),
+            ),
+          if (_reading)
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 8, 2),
+                child: Row(
+                  children: [
+                    const Icon(Icons.visibility_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Reading mode',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Terminal display settings',
+                      icon: const Icon(Icons.text_fields),
+                      onPressed: _openDisplaySettings,
+                    ),
+                    TextButton(
+                      onPressed: _toggleReading,
+                      child: const Text('Exit'),
+                    ),
+                  ],
+                ),
+              ),
             ),
         ],
       ],
@@ -184,6 +256,16 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                       unawaited(_surfaceKey.currentState?.openOutputSearch()),
                 ),
                 const SizedBox(width: AleraTokens.spaceXs),
+                if (!_reading) ...[
+                  AleraIconButton(
+                    tooltip: 'Enter reading mode',
+                    icon: Icons.open_in_full,
+                    backgroundColor: AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: _toggleReading,
+                  ),
+                  const SizedBox(width: AleraTokens.spaceXs),
+                ],
               ],
               Column(
                 children: <Widget>[
@@ -196,31 +278,41 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
                     borderColor: AleraTokens.borderSubtle,
                     onPressed: _refreshing ? null : _refreshTerminal,
                   ),
-                  const SizedBox(height: AleraTokens.spaceXs),
-                  AleraIconButton(
-                    tooltip: inputMode == TerminalInputMode.compose
-                        ? 'Switch To Direct Input'
-                        : 'Switch To Compose Input',
-                    icon: inputMode == TerminalInputMode.compose
-                        ? Icons.keyboard_alt_outlined
-                        : Icons.bolt,
-                    backgroundColor: inputMode == TerminalInputMode.direct
-                        ? AleraTokens.accentSubtle
-                        : AleraTokens.surfaceElevated,
-                    borderColor: AleraTokens.borderSubtle,
-                    onPressed: ref
-                        .read(
-                          terminalInputModeControllerProvider(widget.tabId)
-                              .notifier,
-                        )
-                        .toggle,
-                  ),
+                  if (!_reading) ...[
+                    const SizedBox(height: AleraTokens.spaceXs),
+                    AleraIconButton(
+                      tooltip: inputMode == TerminalInputMode.compose
+                          ? 'Switch To Direct Input'
+                          : 'Switch To Compose Input',
+                      icon: inputMode == TerminalInputMode.compose
+                          ? Icons.keyboard_alt_outlined
+                          : Icons.bolt,
+                      backgroundColor: inputMode == TerminalInputMode.direct
+                          ? AleraTokens.accentSubtle
+                          : AleraTokens.surfaceElevated,
+                      borderColor: AleraTokens.borderSubtle,
+                      onPressed: ref
+                          .read(
+                            terminalInputModeControllerProvider(widget.tabId)
+                                .notifier,
+                          )
+                          .toggle,
+                    ),
+                  ],
                 ],
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openDisplaySettings() async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const MobileTerminalDisplayScreen()),
     );
   }
 
@@ -397,6 +489,8 @@ class const _TerminalSurface({
   required final String tabId,
   final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
+  required final bool reading,
+  required final MobileTerminalDisplayPrefs display,
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
@@ -434,6 +528,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   void initState() {
     super.initState();
     _bindSession(widget.session, notify: false);
+    _applyReadingInputPolicy();
   }
 
   @override
@@ -446,6 +541,13 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     if (!identical(oldWidget.session, widget.session)) {
       _bindSession(widget.session, notify: true);
     }
+    if (oldWidget.reading != widget.reading) _applyReadingInputPolicy();
+  }
+
+  void _applyReadingInputPolicy() {
+    _focusNode.canRequestFocus = !widget.reading;
+    _controller.setSuspendPointerInput(widget.reading);
+    if (widget.reading) _focusNode.unfocus();
   }
 
   @override
@@ -922,7 +1024,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   );
 
   bool _canSwipeTab() =>
-      widget.inputMode == TerminalInputMode.compose &&
+      (widget.reading || widget.inputMode == TerminalInputMode.compose) &&
       !_terminal.isUsingAltBuffer &&
       _terminal.mouseMode == MouseMode.none &&
       _controller.selection == null;
@@ -939,7 +1041,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   @override
   Widget build(BuildContext context) {
-    final direct = widget.inputMode == TerminalInputMode.direct;
+    final direct =
+        widget.inputMode == TerminalInputMode.direct && !widget.reading;
     return Column(
       children: <Widget>[
         if (_outputEnded) _OutputEndedBanner(onReconnect: widget.onReconnect),
@@ -971,12 +1074,21 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
                             // scrolls instead of raising the soft keyboard; direct
                             // mode streams keys.
                             readOnly: !direct,
+                            hardwareKeyboardOnly: widget.reading,
+                            onPaste: widget.reading ? () async {} : null,
                             autofocus: direct && _viewGeneration == 0,
                             backgroundOpacity: 0,
-                            textStyle: const TerminalStyle(
+                            cursorBlink: widget.display.cursorBlink,
+                            textStyle: TerminalStyle(
                               fontFamily: AleraTokens.monoFontFamily,
+                              fontSize: widget.display.fontSize,
+                              height: widget.display.lineHeight,
                             ),
-                            padding: const .all(AleraTokens.spaceSm),
+                            padding: EdgeInsets.all(
+                              widget.display.compactPadding
+                                  ? 4
+                                  : AleraTokens.spaceSm,
+                            ),
                           ),
                         ),
                         Positioned(
