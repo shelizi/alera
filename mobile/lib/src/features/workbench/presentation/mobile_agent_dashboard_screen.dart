@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_agent_das
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_screen.dart';
@@ -40,6 +41,7 @@ class _MobileAgentDashboardScreenState
   bool _opening = false;
   bool _mutating = false;
   bool _composingSteer = false;
+  bool _managing = false;
   DashboardAgentLaunchRequest? _pendingLaunch;
   var _view = MobileAgentDashboardViewState();
   final _collapsed = <WorkspaceAgentGroupKind>{};
@@ -53,6 +55,7 @@ class _MobileAgentDashboardScreenState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.hostId != widget.hostId) {
       _view = MobileAgentDashboardViewState();
+      _managing = false;
       _collapsed.clear();
       _needsYou = false;
       _showHidden = false;
@@ -91,6 +94,32 @@ class _MobileAgentDashboardScreenState
     final current = _current(observed);
     if (current != null && _view.setRead(observed, current, read)) {
       setState(() {});
+    }
+  }
+
+  Future<void> _manageAgents() async {
+    if (_managing || _mutating || _opening || _composingSteer || !mounted) {
+      return;
+    }
+    final host = widget.hostId;
+    final view = _view;
+    _managing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => MobileAgentDashboardBatchScreen(
+            hostId: host,
+            view: view,
+            scopeCurrent: () =>
+                mounted && widget.hostId == host && identical(_view, view),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted && widget.hostId == host && identical(_view, view)) {
+        setState(() => _managing = false);
+      }
     }
   }
 
@@ -368,6 +397,13 @@ class _MobileAgentDashboardScreenState
                         WorkspaceAgentGroupKind.waiting;
                   }
                 }),
+              ),
+              IconButton(
+                tooltip: 'Manage agents',
+                icon: const Icon(Icons.checklist),
+                onPressed: _managing || _mutating || _opening || all.isEmpty
+                    ? null
+                    : _manageAgents,
               ),
               Text(
                 '$total / ${all.length}',

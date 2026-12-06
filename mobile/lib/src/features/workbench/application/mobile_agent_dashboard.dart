@@ -104,12 +104,15 @@ class const MobileAgentDashboardGroup({
 /// mutates a terminal, and acknowledgements never survive a changed run.
 class MobileAgentDashboardViewState {
   final _hidden = <DashboardAgentIdentity>{};
+  final _hiddenCompletions = <DashboardAgentIdentity, String>{};
   final _read = <DashboardAgentIdentity, String>{};
   final _expanded = <DashboardAgentIdentity>{};
 
-  int get hiddenCount => _hidden.length;
+  int get hiddenCount => {..._hidden, ..._hiddenCompletions.keys}.length;
   bool isHidden(MobileAgentDashboardEntry entry) =>
-      _hidden.contains(entry.identity);
+      _hidden.contains(entry.identity) ||
+      (entry.completionRevision != null &&
+          _hiddenCompletions[entry.identity] == entry.completionRevision);
   bool isExpanded(MobileAgentDashboardEntry entry) =>
       _expanded.contains(entry.identity);
   bool isUnread(MobileAgentDashboardEntry entry) =>
@@ -119,6 +122,9 @@ class MobileAgentDashboardViewState {
   void reconcile(Iterable<MobileAgentDashboardEntry> entries) {
     final live = {for (final entry in entries) entry.identity: entry};
     _hidden.removeWhere((identity) => !live.containsKey(identity));
+    _hiddenCompletions.removeWhere(
+      (identity, revision) => live[identity]?.completionRevision != revision,
+    );
     _expanded.removeWhere((identity) => !live.containsKey(identity));
     _read.removeWhere(
       (identity, revision) => live[identity]?.completionRevision != revision,
@@ -126,7 +132,12 @@ class MobileAgentDashboardViewState {
   }
 
   void toggleHidden(MobileAgentDashboardEntry entry) {
-    if (!_hidden.add(entry.identity)) _hidden.remove(entry.identity);
+    if (isHidden(entry)) {
+      _hidden.remove(entry.identity);
+      _hiddenCompletions.remove(entry.identity);
+    } else {
+      _hidden.add(entry.identity);
+    }
   }
 
   void toggleExpanded(MobileAgentDashboardEntry entry) {
@@ -148,6 +159,29 @@ class MobileAgentDashboardViewState {
       _read[current.identity] = revision;
     } else {
       _read.remove(current.identity);
+    }
+    return true;
+  }
+
+  /// Batch hiding acknowledges only this completion. A later active run or
+  /// completion appears again; deliberate per-card hides remain independent.
+  bool setCompletionHidden(
+    MobileAgentDashboardEntry observed,
+    MobileAgentDashboardEntry current,
+    bool hidden,
+  ) {
+    final revision = observed.completionRevision;
+    if (revision == null ||
+        current.identity != observed.identity ||
+        current.completionRevision != revision) {
+      return false;
+    }
+    if (hidden) {
+      _read[current.identity] = revision;
+      _hiddenCompletions[current.identity] = current.completionRevision!;
+    } else {
+      _hidden.remove(current.identity);
+      _hiddenCompletions.remove(current.identity);
     }
     return true;
   }
