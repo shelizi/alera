@@ -1457,9 +1457,11 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
           valueListenable: _rowMetadataRevision,
           builder: (context, _, _) {
             final entry = _visibleEntryForPath(path);
+            final workspacePath = widget.workspace.path;
             final row = ConstrainedBox(
               constraints: const BoxConstraints(minHeight: AleraTokens.space48),
               child: _ExplorerRow(
+                key: ValueKey((workspacePath, path)),
                 name: path,
                 filterQuery: query,
                 entry: entry,
@@ -1468,6 +1470,14 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
                 sourceControlRoot: path == widget.focusedSourceControlRoot,
                 filterResult: true,
                 leadingPadding: AleraTokens.space8,
+                loadModified:
+                    entry.kind == native.WorkspaceFileKind.file &&
+                        entry.modifiedMillis == 0
+                    ? () => _workspaceFiles.lastModifiedForFile(
+                        workspacePath: workspacePath,
+                        relativePath: path,
+                      )
+                    : null,
                 onTap: () => _handleFilteredPrimaryTap(path),
               ),
             );

@@ -895,6 +895,22 @@ class WorkspaceFileService {
     }
   }
 
+  /// Reads only the hovered file's timestamp when Explorer has no metadata.
+  Future<DateTime?> lastModifiedForFile({
+    required String workspacePath,
+    required String relativePath,
+  }) async {
+    final root = p.normalize(p.absolute(workspacePath));
+    final path = p.normalize(p.join(root, relativePath));
+    if (!p.isWithin(root, path)) return null;
+    try {
+      final stat = await FileStat.stat(path);
+      return stat.type == FileSystemEntityType.file ? stat.modified : null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
   Future<merman_native.MermanWorkspaceRender> renderMermanWorkspaceFile({
     required String workspacePath,
     required String relativePath,

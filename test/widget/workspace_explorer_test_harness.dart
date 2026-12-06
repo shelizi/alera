@@ -298,6 +298,7 @@ native.WorkspaceFileEntry _file(
   String relativePath, {
   native.WorkspaceFileGitStatus? gitStatus,
   bool isHidden = false,
+  int modifiedMillis = 0,
 }) {
   return _entry(
     relativePath: relativePath,
@@ -305,6 +306,7 @@ native.WorkspaceFileEntry _file(
     hasChildrenHint: false,
     gitStatus: gitStatus,
     isHidden: isHidden,
+    modifiedMillis: modifiedMillis,
   );
 }
 
@@ -329,13 +331,14 @@ native.WorkspaceFileEntry _entry({
   required bool hasChildrenHint,
   native.WorkspaceFileGitStatus? gitStatus,
   bool isHidden = false,
+  int modifiedMillis = 0,
 }) {
   return native.WorkspaceFileEntry(
     relativePath: relativePath,
     name: relativePath.split('/').last,
     kind: kind,
     size: .zero,
-    modifiedMillis: 0,
+    modifiedMillis: modifiedMillis,
     contentToken: '$relativePath-token',
     isIgnored: false,
     isHidden: isHidden,

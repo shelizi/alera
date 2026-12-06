@@ -13,6 +13,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Quick Start': '快速开始',
   'Keyboard Shortcuts': '键盘快捷键',
   'Explorer': '资源管理器',
+  'Last Modified': '最后修改时间',
   'Source Control': '源代码控制',
   'Pull Request': 'Pull Request',
   'Pull Requests': 'Pull Requests',

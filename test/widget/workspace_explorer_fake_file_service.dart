@@ -72,6 +72,18 @@ class _FakeWorkspaceFileService({
   final List<List<String>> watchedPathUpdates = <List<String>>[];
   int projectionCalls = 0;
   final Map<String, String> writtenFiles = <String, String>{};
+  final Map<String, DateTime> modifiedByPath = <String, DateTime>{};
+  final List<String> modifiedLookupPaths = <String>[];
+
+  @override
+  Future<DateTime?> lastModifiedForFile({
+    required String workspacePath,
+    required String relativePath,
+  }) async {
+    modifiedLookupPaths.add(relativePath);
+    return modifiedByPath[relativePath];
+  }
+
   List<String> quickOpenEntries = <String>[];
   List<String> quickOpenDirectories = <String>[];
   final List<bool> quickOpenDirectoryModeRequests = <bool>[];
