@@ -230,11 +230,70 @@ to understand a new session claim.
 
 Loopback tests use real HTTP requests, SQLite files and WebSockets to verify
 login, key approval and rotation, refresh replay, account isolation, online
-discovery, opaque forwarding and session revocation. No public MCP OAuth
-endpoint, mobile enrollment-code flow, push delivery, configuration sync,
-startup selector, administration CLI or production TLS listener is enabled.
-The hosted PostgreSQL router is unchanged. Real mobile E2E and external
-OAuth login remain to be tested before deployment.
+discovery, opaque forwarding and session revocation. The hosted PostgreSQL
+router is unchanged. Real mobile E2E and external OAuth login remain to
+be tested before deployment.
+
+## Private mobile pairing and standalone server
+
+Migration 0004 adds five-minute, 256-bit, one-use mobile enrollment codes.
+Only an approved runtime with a live login and registered relay key may
+issue a code for its own runtime and the exact mobile installation ID.
+The originating session, runtime approval and key version are checked
+again when redeeming. Code hashes, not raw codes, are stored. Redemption,
+pending device registration and creation of the mobile session family
+commit together in one immediate transaction. Signing errors leave the
+code unconsumed. Revoked devices cannot be resurrected; existing device
+keys and approval are never overwritten by pairing. Newly paired devices
+remain disabled until they register a key and an administrator approves
+relay access. Limits are 1024 recent codes globally, 64 per account and
+32 non-revoked mobile installations per account for the enrollment path.
+
+The default `alera-cloud` command still runs the hosted PostgreSQL server.
+The explicit `alera-cloud private` commands use only SQLite. Set
+`ALERA_SQLITE_PATH` to a dedicated local file in a protected directory.
+Initialize once with `alera-cloud private init`; initialization refuses an
+existing file, and subsequent commands check the private migration marker
+before opening or migrating the database. Protect the DB and WAL using
+filesystem permissions (Unix initialization creates a mode-0600 file;
+Windows directory permissions are the operator's responsibility).
+
+Local administration (no network admin endpoint):
+
+```text
+alera-cloud private account-add <email> <google|github> <provider-subject>
+alera-cloud private account-link <account-uuid> <google|github> <provider-subject>
+alera-cloud private accounts
+alera-cloud private devices <account-uuid>
+alera-cloud private device-policy <account-uuid> runtime <device-id> relay
+alera-cloud private device-policy <account-uuid> mobile <device-id> relay
+alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
+alera-cloud private account-revoke <account-uuid>
+```
+
+Account creation and initial identity binding are atomic. The operator must
+know and verify the provider's immutable subject; an email address is not
+an identity binding. Device listing includes a SHA-256 public-key fingerprint
+for approval checks. The policy choices are `off`, `relay`, `read` and `full`;
+the latter two are runtime-only staged MCP modes, not public MCP endpoints.
+Revocation is permanent for the existing device ID.
+
+For `alera-cloud private serve`, set `ALERA_PUBLIC_BASE_URL` to the public
+HTTPS origin (HTTP only for loopback testing), `ALERA_SIGNING_KEY_ID`,
+`ALERA_SIGNING_SEED_B64URL` to a stable, securely generated 32-byte local
+signing seed, and either the Google or GitHub client ID and secret. The
+issuer and WS/WSS relay URL are derived from the configured origin. The
+listener defaults to `127.0.0.1:6769`; `ALERA_BIND` may select another
+loopback address and port. Non-loopback binds are rejected. TLS termination
+belongs to a trusted reverse proxy. No `DATABASE_URL`, Cloudflare origin
+secret, KMS or FCM configuration is required. The service does not generate
+credentials, expose an external listener, or change the hosted config.
+
+Client-side private URL configuration, external OAuth and actual mobile
+E2E handshake still require validation. Push delivery, config sync, public
+MCP OAuth/dispatch, production rate limiting, maintenance/retention and
+Docker deployment remain future work. Do not expose the staged listener
+to untrusted public traffic before hardening and real client validation.
 
 ## Required before enabling remote execution
 

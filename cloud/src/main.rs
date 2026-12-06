@@ -8,6 +8,12 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env())
         .init();
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some("private") => return alera_cloud::private::run(args.collect()).await,
+        Some(_) => anyhow::bail!("unknown command; use alera-cloud private help"),
+        None => {}
+    }
     let config = AppConfig::from_env()?;
     let bind = config.bind;
     let pool = PgPoolOptions::new()

@@ -499,3 +499,127 @@ async fn private_api_live_discovery_and_session_bound_websocket_revocation() {
         Some(Ok(Message::Close(_))) | Some(Err(_)) | None
     ));
 }
+
+#[tokio::test]
+async fn private_api_mobile_pairing_one_use_pending_approval_and_issuer_revocation() {
+    let f = Fixture::start().await;
+    let runtime = f.login("runtime", "runtime").await;
+    let t = access(&runtime);
+    let request =
+        json!({"runtimeId":"runtime","deviceId":"paired-mobile","deviceName":"Paired Phone"});
+    let create = || f.post("/v1/mobile/enrollments", request.clone(), Some(t));
+    assert_eq!(create().send().await.unwrap().status(), 403);
+    assert_eq!(f.key(t, [2; 32], 1).await.status(), 200);
+    assert_eq!(create().send().await.unwrap().status(), 403);
+    f.store
+        .set_policy(f.account, Role::Runtime, "runtime", true, McpAccess::Off)
+        .await
+        .unwrap();
+    let enrollment: Value = create()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(enrollment["runtimeId"], "runtime");
+    assert_eq!(enrollment["accountId"], f.account.to_string());
+    let code = enrollment["code"].as_str().unwrap();
+    assert!(code.starts_with("ame_"));
+    let hash: Vec<u8> = sqlx::query_scalar("SELECT code_hash FROM mobile_enrollments")
+        .fetch_one(f.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(hash, Sha256::digest(code.as_bytes()).to_vec());
+    let redeem = |id: &str| {
+        f.post(
+            "/v1/mobile/enrollments/redeem",
+            json!({"code":code,"deviceId":id,"deviceName":"Paired Phone"}),
+            None,
+        )
+    };
+    assert_eq!(redeem("wrong-device").send().await.unwrap().status(), 403);
+    let (a, b) = tokio::join!(
+        redeem("paired-mobile").send(),
+        redeem("paired-mobile").send()
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let paired: Value = match (a.status().as_u16(), b.status().as_u16()) {
+        (200, 400) => a.json().await.unwrap(),
+        (400, 200) => b.json().await.unwrap(),
+        other => panic!("expected one successful pairing: {other:?}"),
+    };
+    assert_eq!(paired["runtimeId"], "runtime");
+    assert_eq!(paired["client"]["id"], "paired-mobile");
+    assert_eq!(paired["client"]["kind"], "mobile");
+    assert_eq!(f.key(access(&paired), [3; 32], 1).await.status(), 200);
+    assert_eq!(f.grant(access(&paired), "runtime").await.status(), 404);
+    f.store
+        .set_policy(
+            f.account,
+            Role::Mobile,
+            "paired-mobile",
+            true,
+            McpAccess::Off,
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.grant(access(&paired), "runtime").await.status(), 200);
+    let next: Value = create()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    f.store
+        .revoke_device(f.account, Role::Mobile, "paired-mobile")
+        .await
+        .unwrap();
+    let body = json!({"code":next["code"],"deviceId":"paired-mobile","deviceName":"Paired Phone"});
+    assert_eq!(
+        f.post("/v1/mobile/enrollments/redeem", body, None)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let request =
+        json!({"runtimeId":"runtime","deviceId":"other-mobile","deviceName":"Other Phone"});
+    let next: Value = f
+        .post("/v1/mobile/enrollments", request, Some(t))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let body = json!({"code":next["code"],"deviceId":"other-mobile","deviceName":"Other Phone"});
+    assert_eq!(
+        f.post(
+            "/v1/auth/revoke",
+            json!({"refreshToken":refresh_token(&runtime)}),
+            None
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        204
+    );
+    assert_eq!(
+        f.post("/v1/mobile/enrollments/redeem", body, None)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+}

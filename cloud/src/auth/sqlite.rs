@@ -31,6 +31,9 @@ const IDLE_SECONDS: i64 = 30 * 86400;
 const ABSOLUTE_SECONDS: i64 = 365 * 86400;
 const MAX_ACTIVE_FAMILIES_PER_DEVICE: i64 = 32;
 
+#[path = "sqlite_enrollment.rs"]
+mod enrollment;
+
 fn invalid_session() -> ApiError {
     ApiError::unauthorized(
         "invalid_session",
@@ -587,6 +590,23 @@ pub(crate) async fn account_summary(
             })
             .collect(),
     })
+}
+
+pub(crate) async fn require_live(
+    conn: &mut SqliteConnection,
+    auth: &AuthContext,
+) -> Result<(), ApiError> {
+    let now = Utc::now().timestamp();
+    let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_token_families f JOIN accounts a ON a.id=f.account_id JOIN relay_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id JOIN refresh_tokens t ON t.family_id=f.id AND t.used_at IS NULL WHERE f.id=? AND f.account_id=? AND f.client_kind=? AND f.client_id=? AND f.authenticated_at=? AND a.revoked_at IS NULL AND d.revoked_at IS NULL AND f.revoked_at IS NULL AND f.absolute_expires_at>? AND t.inactivity_expires_at>?)")
+        .bind(auth.family_id.to_string()).bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id)
+        .bind(auth.auth_time.timestamp()).bind(now).bind(now).fetch_one(conn).await?;
+    if !live {
+        return Err(ApiError::unauthorized(
+            "invalid_session",
+            "The account session is invalid or revoked.",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

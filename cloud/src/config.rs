@@ -148,7 +148,7 @@ fn signing_config() -> anyhow::Result<SigningConfig> {
     }
 }
 
-fn google_config() -> anyhow::Result<OAuthProviderConfig> {
+pub(crate) fn google_config() -> anyhow::Result<OAuthProviderConfig> {
     Ok(OAuthProviderConfig {
         client_id: required("ALERA_GOOGLE_CLIENT_ID")?,
         client_secret: required("ALERA_GOOGLE_CLIENT_SECRET")?,
@@ -172,7 +172,7 @@ fn google_config() -> anyhow::Result<OAuthProviderConfig> {
     })
 }
 
-fn github_config() -> anyhow::Result<OAuthProviderConfig> {
+pub(crate) fn github_config() -> anyhow::Result<OAuthProviderConfig> {
     Ok(OAuthProviderConfig {
         client_id: required("ALERA_GITHUB_CLIENT_ID")?,
         client_secret: required("ALERA_GITHUB_CLIENT_SECRET")?,

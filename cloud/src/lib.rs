@@ -23,6 +23,7 @@ mod sqlite_api;
 pub mod mobile;
 pub mod oauth;
 pub mod push;
+pub mod private;
 pub mod quota;
 pub mod relay;
 pub mod runtimes;

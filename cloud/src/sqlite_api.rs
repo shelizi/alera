@@ -106,6 +106,8 @@ pub(crate) fn router(
         .route("/v1/relay/identity", post(register_identity))
         .route("/v1/relay/grants", post(grant))
         .route("/v1/mobile/runtimes", get(discover))
+        .route("/v1/mobile/enrollments", post(create_enrollment))
+        .route("/v1/mobile/enrollments/redeem", post(redeem_enrollment))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn(no_store))
         .with_state(state)
@@ -189,16 +191,8 @@ fn date(value: i64) -> Result<DateTime<Utc>, ApiError> {
 }
 /// Recheck the verified session inside the same database transaction as
 /// protected reads/writes. Session, account and device cannot be swapped.
-async fn require_live(conn: &mut SqliteConnection, auth: &AuthContext) -> Result<(), ApiError> {
-    let now = Utc::now().timestamp();
-    let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_token_families f JOIN accounts a ON a.id=f.account_id JOIN relay_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id JOIN refresh_tokens t ON t.family_id=f.id AND t.used_at IS NULL WHERE f.id=? AND f.account_id=? AND f.client_kind=? AND f.client_id=? AND f.authenticated_at=? AND a.revoked_at IS NULL AND d.revoked_at IS NULL AND f.revoked_at IS NULL AND f.absolute_expires_at>? AND t.inactivity_expires_at>?)")
-        .bind(auth.family_id.to_string()).bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id)
-        .bind(auth.auth_time.timestamp()).bind(now).bind(now).fetch_one(conn).await?;
-    if !live {
-        return Err(invalid_session());
-    }
-    Ok(())
-}
+// Shared session check lives alongside the SQLite auth engine.
+use crate::auth::sqlite::require_live;
 async fn health() -> Json<serde_json::Value> {
     Json(json!({"status":"ok","storage":"sqlite"}))
 }
@@ -483,6 +477,21 @@ async fn discover(
         });
     }
     Ok(Json(RuntimeDiscoveryResponse { runtimes }))
+}
+
+async fn create_enrollment(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<crate::api_models::CreateEnrollmentRequest>,
+) -> Result<Json<crate::api_models::EnrollmentResponse>, ApiError> {
+    let auth = s.auth.authenticate(&headers, "enrollment:write").await?;
+    Ok(Json(s.auth.create_enrollment(&auth, request).await?))
+}
+async fn redeem_enrollment(
+    State(s): State<ApiState>,
+    Json(request): Json<crate::api_models::RedeemEnrollmentRequest>,
+) -> Result<Json<crate::api_models::MobileEnrollmentTokenResponse>, ApiError> {
+    Ok(Json(s.auth.redeem_enrollment(request).await?))
 }
 
 #[cfg(test)]
