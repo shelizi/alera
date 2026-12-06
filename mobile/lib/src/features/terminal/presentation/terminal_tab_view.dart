@@ -15,6 +15,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scrollback.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
@@ -108,6 +109,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         onViewportResize: notifier.resize,
         onReconnect: notifier.reconnect,
         onSwipeTab: widget.onSwipeTab,
+        decodeSnapshot: ref.watch(terminalSnapshotDecoderProvider),
       ),
       AsyncError(:final error) => _SessionError(
         error: error,
@@ -318,6 +320,7 @@ class const _TerminalSurface({
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
+  required final TerminalSnapshotDecoder decodeSnapshot,
   final ValueChanged<int>? onSwipeTab,
 }) extends StatefulWidget {
   @override
@@ -503,16 +506,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       },
       onRestoreProgress: _handleRestoreProgress,
     );
-    _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
-      _TerminalDecodedTextSink((text) {
-        final batcher = _batcher!;
-        if (_decodingSnapshot) {
-          batcher.addSnapshot(text);
-        } else {
-          batcher.add(text);
-        }
-      }),
-    );
+    _resetUtf8Decoder();
     next.addListener(() {
       // A local clear/write or another out-of-band emulator mutation is not
       // part of the confirmed Host snapshot.
@@ -524,6 +518,28 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     } else {
       _terminal = next;
     }
+  }
+
+  void _resetUtf8Decoder({bool afterWorkerPrefix = false}) {
+    // The worker consumes the stream's initial BOM. Prime the local decoder
+    // so a U+FEFF within the original stream is not mistaken for a new BOM.
+    var discardSeed = afterWorkerPrefix;
+    _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
+      _TerminalDecodedTextSink((text) {
+        if (discardSeed) {
+          discardSeed = false;
+          text = text.substring(1);
+          if (text.isEmpty) return;
+        }
+        final batcher = _batcher!;
+        if (_decodingSnapshot) {
+          batcher.addSnapshot(text);
+        } else {
+          batcher.add(text);
+        }
+      }),
+    );
+    if (afterWorkerPrefix) _utf8Input!.add(const [0x20]);
   }
 
   void _invalidateReplayCandidate() {
@@ -607,12 +623,49 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       _suppressedViewportSize = (cols, rows);
       _terminal.resize(cols, rows);
     }
+    final boundary = terminalSnapshotWorkerBoundary(bytes);
+    if (boundary > 0) {
+      final batcher = _batcher!;
+      batcher.beginSnapshotDecode(bytes.length);
+      _resetUtf8Decoder(afterWorkerPrefix: true);
+      _decodingSnapshot = true;
+      try {
+        _utf8Input!.add(bytes.sublist(boundary));
+      } finally {
+        _decodingSnapshot = false;
+      }
+      unawaited(_decodeSnapshotPrefix(batcher, bytes, boundary));
+      return;
+    }
     _decodingSnapshot = true;
     try {
       _utf8Input!.add(bytes);
     } finally {
       _decodingSnapshot = false;
     }
+  }
+
+  Future<void> _decodeSnapshotPrefix(
+    TerminalOutputBatcher batcher,
+    List<int> bytes,
+    int boundary,
+  ) async {
+    String decoded;
+    try {
+      decoded = await widget.decodeSnapshot(bytes, boundary);
+    } on Object catch (error, stackTrace) {
+      // A disposed/replaced surface must neither do fallback work nor
+      // deliver its old worker result to a newer emulator.
+      if (!mounted || !identical(_batcher, batcher)) return;
+      Logger('TerminalSurface').warning(
+        'Terminal snapshot worker failed; decoding locally.',
+        error,
+        stackTrace,
+      );
+      decoded = decodeTerminalSnapshotPrefix(bytes, boundary);
+    }
+    if (!mounted || !identical(_batcher, batcher)) return;
+    batcher.finishSnapshotDecode(decoded);
   }
 
   void _handleRestoreProgress(TerminalRestoreProgress? progress) {
@@ -660,9 +713,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   bool _canSwipeTab() =>
       widget.inputMode == TerminalInputMode.compose &&
-      !_terminal.isUsingAltBuffer &&
-      _terminal.mouseMode == MouseMode.none &&
-      _controller.selection == null;
+      (_batcher?.debugRestoring == true ||
+          (!_terminal.isUsingAltBuffer &&
+              _terminal.mouseMode == MouseMode.none &&
+              _controller.selection == null));
 
   Widget _withTabSwipe(Widget child) {
     final onSwitch = widget.onSwipeTab;
@@ -691,7 +745,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
             child: ValueListenableBuilder<TerminalRestoreProgress?>(
               valueListenable: _restoreProgress,
               builder: (context, progress, _) => progress != null
-                  ? _TerminalRestoreState(progress: progress)
+                  ? _withTabSwipe(_TerminalRestoreState(progress: progress))
                   : _withTabSwipe(
                       TerminalView(
                         _terminal,

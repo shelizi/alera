@@ -39,6 +39,7 @@ class TerminalOutputBatcher({
   int _pendingLiveChars = 0;
   int _restoreTotalChars = 0;
   int _restoreWrittenChars = 0;
+  bool _decodingSnapshot = false;
   bool _flushScheduled = false;
   bool _disposed = false;
   bool _droppedLiveOutput = false;
@@ -49,7 +50,7 @@ class TerminalOutputBatcher({
   /// A replay cache must never claim a prefix containing dropped live output.
   bool get droppedLiveOutput => _droppedLiveOutput;
 
-  bool get debugRestoring => _restoreTotalChars > 0;
+  bool get debugRestoring => _decodingSnapshot || _restoreTotalChars > 0;
 
   /// Test-only evidence that a partial drain advances inside the original
   /// string instead of allocating a fresh tail after every frame.
@@ -72,8 +73,37 @@ class TerminalOutputBatcher({
       return;
     }
     _restoreTotalChars += text.length;
-    _publishRestoreProgress();
+    if (!_decodingSnapshot) _publishRestoreProgress();
     _enqueue(text, source: .restore);
+  }
+
+  /// Hold the local UTF-8 suffix and bounded live output until the stable
+  /// historical prefix is decoded. No output can overtake that prefix.
+  void beginSnapshotDecode(int byteCount) {
+    if (_disposed) return;
+    assert(_pending.isEmpty && !debugRestoring);
+    _decodingSnapshot = true;
+    onRestoreProgress?.call(
+      TerminalRestoreProgress(writtenChars: 0, totalChars: byteCount),
+    );
+  }
+
+  /// The local decoder may already have queued the trailing historical
+  /// scalar(s). Prepend the worker's prefix, rather than replacing them.
+  void finishSnapshotDecode(String text) {
+    if (_disposed || !_decodingSnapshot) return;
+    _decodingSnapshot = false;
+    if (text.isNotEmpty) {
+      _restoreTotalChars += text.length;
+      _pending.addFirst(_PendingOutputChunk(text, .restore));
+      _pendingChars += text.length;
+    }
+    if (_restoreTotalChars > 0) {
+      _publishRestoreProgress();
+    } else {
+      onRestoreProgress?.call(null);
+    }
+    if (_pending.isNotEmpty) _schedule();
   }
 
   void _enqueue(String text, {required _OutputSource source}) {
@@ -114,7 +144,7 @@ class TerminalOutputBatcher({
   }
 
   void _schedule() {
-    if (_flushScheduled || _disposed) {
+    if (_flushScheduled || _disposed || _decodingSnapshot) {
       return;
     }
     // History is already bounded by the Host and the per-frame work limit.
@@ -162,7 +192,7 @@ class TerminalOutputBatcher({
     _flushTimer?.cancel();
     _flushTimer = null;
     _flushScheduled = false;
-    if (_disposed || _pending.isEmpty) {
+    if (_disposed || _decodingSnapshot || _pending.isEmpty) {
       return;
     }
     final frame = StringBuffer();
@@ -244,7 +274,8 @@ class TerminalOutputBatcher({
     _pendingLiveChars = 0;
     // A batcher discarded mid-restore has to take its own cover down: nothing
     // else clears it, and the emulator it belonged to is already gone.
-    final restoring = _restoreTotalChars > 0;
+    final restoring = debugRestoring;
+    _decodingSnapshot = false;
     _restoreTotalChars = 0;
     _restoreWrittenChars = 0;
     if (restoring) {

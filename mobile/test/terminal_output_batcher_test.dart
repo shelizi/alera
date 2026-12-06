@@ -23,6 +23,49 @@ void main() {
 
   setUp(() => writes = <String>[]);
 
+  test('worker prefix precedes local historical suffix and live output', () {
+    final phases = <bool>[];
+    late final TerminalOutputBatcher subject;
+    subject = TerminalOutputBatcher(
+      write: (text) {
+        writes.add(text);
+        phases.add(subject.debugRestoring);
+      },
+      maxPendingChars: 8,
+      minFlushInterval: Duration.zero,
+      scheduleFrame: (_) {},
+    );
+    addTearDown(subject.dispose);
+    subject.beginSnapshotDecode(70000);
+    subject.addSnapshot('歷史');
+    subject.add('discard!');
+    subject.add('new-live');
+    subject.flushFrame();
+    expect(writes, isEmpty);
+    expect(subject.debugRestoring, isTrue);
+    expect(subject.droppedLiveOutput, isTrue);
+    subject.finishSnapshotDecode('prefix-');
+    subject.flushFrame();
+    expect(writes, ['prefix-歷史']);
+    expect(subject.debugRestoring, isFalse);
+    subject.flushFrame();
+    expect(writes, ['prefix-歷史', 'new-live']);
+    expect(phases, [true, false]);
+  });
+
+  test('disposed decode gate ignores obsolete worker results', () {
+    final subject = batcher();
+    subject.beginSnapshotDecode(70000);
+    subject.addSnapshot('old tail');
+    subject.add('old live');
+    subject.dispose();
+    subject.finishSnapshotDecode('obsolete prefix');
+    subject.flushFrame();
+    expect(writes, isEmpty);
+    expect(subject.pendingChars, 0);
+    expect(subject.debugRestoring, isFalse);
+  });
+
   test('a burst of chunks becomes one write per frame', () {
     // The behaviour that matters: without this each chunk parsed and repainted
     // on its own inside the same frame.
