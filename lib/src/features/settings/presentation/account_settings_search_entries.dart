@@ -2,6 +2,19 @@ import 'package:alera/src/features/settings/presentation/settings_sections.dart'
 
 const List<SettingsSearchEntry> accountSearchEntries = <SettingsSearchEntry>[
   SettingsSearchEntry(
+    title: 'Private Cloud',
+    description:
+        'Configure your own server and enable its encrypted mobile relay.',
+    keywords: <String>[
+      'server',
+      'relay',
+      'self hosted',
+      'sqlite',
+      'remote access',
+    ],
+    groupId: 'privateCloud',
+  ),
+  SettingsSearchEntry(
     title: 'Alera Account',
     description: 'Sign in with Google or GitHub.',
     keywords: <String>['identity', 'login', 'sign in', 'google', 'github'],

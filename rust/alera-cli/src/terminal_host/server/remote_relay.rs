@@ -5,8 +5,6 @@ use tokio::sync::oneshot;
 use crate::terminal_host::client::ClientHandle;
 
 use crate::terminal_host::protocol::event;
-// Kept for re-enabling the Internet relay; the portable privacy build does not start it.
-#[allow(unused_imports)]
 use crate::terminal_host::relay_runtime;
 
 use super::{client_delivery, ClientKind, ClientState, ServerActor, ServerCommand};
@@ -29,19 +27,31 @@ impl ServerActor {
                 }
             }
             ServerCommand::RelayClientConnected {
+                generation,
                 id,
                 handle,
                 client_id,
             } => {
-                self.connect_relay_client(id, handle, client_id);
+                if self.account_push.private_cloud_enabled
+                    && generation == self.account_push.relay_generation
+                {
+                    self.connect_relay_client(id, handle, client_id);
+                }
             }
             ServerCommand::RelayClientLine {
+                generation,
                 id,
                 line,
                 accepted,
                 expires_at,
             } => {
-                self.handle_relay_line(id, line, accepted, expires_at).await;
+                if self.account_push.private_cloud_enabled
+                    && generation == self.account_push.relay_generation
+                {
+                    self.handle_relay_line(id, line, accepted, expires_at).await;
+                } else {
+                    let _ = accepted.send(());
+                }
             }
             _ => unreachable!("only relay commands are dispatched here"),
         }
@@ -89,8 +99,38 @@ impl ServerActor {
     }
 
     pub(super) async fn restart_remote_relay(&mut self) {
-        // Privacy portable build: never connect to the Alera Internet relay.
         self.stop_remote_relay().await;
+        if !self.account_push.private_cloud_enabled || self.account_push.cloud_jobs != 0 {
+            return;
+        }
+        let service = self.account_push.service.clone();
+        // No HTTP or key registration on the actor. Sign-in is a separate
+        // explicit action; the task itself owns the network lifecycle.
+        match service.local_account().await {
+            Ok(Some(_)) => {}
+            _ => {
+                self.account_push.relay_status = json!({"state":"sign_in_required"});
+                self.broadcast_authenticated(event(
+                    "mobileRelayChanged",
+                    self.account_push.relay_status.clone(),
+                ));
+                return;
+            }
+        }
+        self.account_push.relay_status = json!({"state":"connecting"});
+        let (task, stop) = relay_runtime::spawn(
+            service.clone(),
+            service.runtime_id().to_owned(),
+            self.inbox.clone(),
+            self.next_client_id.clone(),
+            self.account_push.relay_generation,
+        );
+        self.account_push.relay_task = Some(task);
+        self.account_push.relay_stop = Some(stop);
+        self.broadcast_authenticated(event(
+            "mobileRelayChanged",
+            self.account_push.relay_status.clone(),
+        ));
     }
 
     pub(super) async fn stop_remote_relay(&mut self) {

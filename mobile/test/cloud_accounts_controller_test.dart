@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_repository.dart';
+import 'package:alera_mobile/src/features/accounts/application/cloud_relay_identity_repository.dart';
+import 'package:alera_mobile/src/features/accounts/application/relay_identity_controller.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
@@ -10,6 +13,50 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'Private enrollment registers the mobile key before discovery',
+    () async {
+      final session = CloudAccountSession(
+        account: const CloudAccountProfile(
+          id: 'private-1',
+          email: 'owner@example.test',
+        ),
+        accessToken: 'private-access',
+        refreshToken: 'private-refresh',
+        accessTokenExpiresAt: DateTime.now().toUtc().add(
+          const Duration(hours: 1),
+        ),
+      );
+      final repository = _MemoryRepository(session);
+      final relay = _EnrollmentRelayApi(repository);
+      final container = ProviderContainer(
+        overrides: [
+          cloudAccountRepositoryProvider.overrideWithValue(repository),
+          aleraCloudApiProvider.overrideWithValue(_RefreshApi(session)),
+          aleraCloudConfigurationProvider.overrideWithValue(
+            AleraCloudConfiguration(
+              baseUri: Uri.parse('https://private.example.test/'),
+            ),
+          ),
+          cloudRelayIdentityRepositoryProvider.overrideWithValue(
+            _EnrollmentIdentityRepository(),
+          ),
+          aleraRelayCloudApiProvider.overrideWithValue(relay),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(cloudAccountsControllerProvider.future);
+      await redeemCloudEnrollment(
+        accounts: container.read(cloudAccountsControllerProvider.notifier),
+        identities: container.read(relayIdentityControllerProvider.notifier),
+        configuration: container.read(aleraCloudConfigurationProvider),
+        code: 'test-code',
+      );
+      expect(relay.registerCalls, 1);
+      expect(relay.discoveryCalls, 0);
+    },
+  );
+
   test('Concurrent 401 responses share one session refresh and never retry a second 401', () async {
     final session = CloudAccountSession(
       account: const CloudAccountProfile(
@@ -194,6 +241,49 @@ void main() {
       );
     },
   );
+}
+
+class _EnrollmentIdentityRepository implements CloudRelayIdentityRepository {
+  @override
+  Future<String> getOrCreatePrivateKey(String accountId) async =>
+      base64UrlEncode(List<int>.filled(32, 7));
+}
+
+class _EnrollmentRelayApi implements AleraRelayCloudApi {
+  _EnrollmentRelayApi(this.repository);
+  final _MemoryRepository repository;
+  int registerCalls = 0;
+  int discoveryCalls = 0;
+
+  @override
+  Future<CloudRelayIdentityRegistration> registerRelayIdentity({
+    required CloudAccountSession session,
+    required String publicKey,
+    required int keyVersion,
+  }) async {
+    expect(repository.sessions.single.account.id, session.account.id);
+    registerCalls++;
+    return CloudRelayIdentityRegistration(
+      clientId: 'installation-1',
+      clientKind: 'mobile',
+      publicKey: publicKey,
+      keyVersion: keyVersion,
+    );
+  }
+
+  @override
+  Future<List<CloudRuntimeProfile>> discoverRuntimes(
+    CloudAccountSession session,
+  ) async {
+    discoveryCalls++;
+    return [];
+  }
+
+  @override
+  Future<CloudRelayGrant> requestRelayGrant({
+    required CloudAccountSession session,
+    required String runtimeId,
+  }) => throw UnimplementedError();
 }
 
 class _MemoryRepository(CloudAccountSession session)

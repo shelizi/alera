@@ -858,6 +858,7 @@ impl ServerActor {
                 Ok(self.host_status_payload())
             }
             "account.status" => self.account_status().await,
+            "privateCloud.status" | "privateCloud.setOrigin" | "privateCloud.setEnabled" => self.handle_private_cloud_request(client_id, request_type, payload).await,
             "account.signIn.cancel" => {
                 self.require_auth(client_id)?;
                 Ok(self.cancel_account_sign_in())

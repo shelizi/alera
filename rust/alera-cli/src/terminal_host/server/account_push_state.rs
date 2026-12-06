@@ -16,6 +16,7 @@ use crate::terminal_host::push_notifications::{PushDamper, PushEvent};
 
 pub(super) struct AccountPushState {
     pub(super) service: Arc<AleraAccountService>,
+    pub(super) private_cloud_enabled: bool,
     pub(super) sign_in_cancel: Option<oneshot::Sender<()>>,
     pub(super) cloud_jobs: usize,
     pub(super) subscription_sync_in_flight: bool,
@@ -43,8 +44,19 @@ impl AccountPushState {
         // runtime database previously opted in.
         let enabled = false;
         let active_subscriptions = 0;
+        let consent = store
+            .get_metadata(
+                crate::terminal_host::alera_account::cloud_base_url::PRIVATE_CLOUD_CONSENT_KEY,
+            )
+            .await?;
+        let private_cloud_enabled =
+            crate::terminal_host::alera_account::cloud_base_url::private_cloud_allowed(
+                service.base_url(),
+                consent.as_deref(),
+            );
         Ok(Self {
             service,
+            private_cloud_enabled,
             sign_in_cancel: None,
             cloud_jobs: 0,
             subscription_sync_in_flight: false,

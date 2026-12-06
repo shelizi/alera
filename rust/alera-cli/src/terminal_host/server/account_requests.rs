@@ -88,7 +88,7 @@ impl ServerActor {
         }
     }
 
-    pub(super) fn try_start_account_request(
+    pub(super) async fn try_start_account_request(
         &mut self,
         client_id: u64,
         request_id: i64,
@@ -96,15 +96,37 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<bool> {
         if early_deferred_route(request_type) == Some(EarlyDeferredRoute::AccountCloud) {
-            return Err(HostError::state(
-                "Alera Cloud is disabled in this privacy portable build.",
-            ));
+            self.require_auth(client_id)?;
+            self.require_request_allowed(client_id, request_type)?;
+            if !self.account_push.private_cloud_enabled {
+                return Err(HostError::state(
+                    "Private cloud is disabled. Explicitly enable your own server first.",
+                ));
+            }
+            if !matches!(
+                request_type,
+                "account.signIn.start"
+                    | "account.signIn.cancel"
+                    | "account.signOut"
+                    | "mobile.cloudEnrollment.create"
+            ) {
+                return Err(HostError::state(
+                    "This operation is not supported by the private cloud server.",
+                ));
+            }
+            if request_type != "account.signIn.cancel" && self.account_push.cloud_jobs != 0 {
+                return Err(HostError::state(
+                    "A cloud account operation is already in progress.",
+                ));
+            }
         }
         match request_type {
+            "account.signIn.cancel" => Ok(false),
             "account.signIn.start" | "account.link.start" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
                 let request: SignInRequest = parse_payload(payload)?;
+                self.stop_remote_relay().await;
                 self.start_account_sign_in(
                     client_id,
                     request_id,
@@ -115,6 +137,7 @@ impl ServerActor {
             }
             "account.signOut" => {
                 self.require_local_account_request(client_id, request_type)?;
+                self.stop_remote_relay().await;
                 self.start_account_operation(
                     client_id,
                     request_id,
@@ -151,6 +174,11 @@ impl ServerActor {
                     .clients
                     .get(&client_id)
                     .ok_or_else(|| HostError::state("Client disconnected."))?;
+                if client.relay_client_id.is_some() || client.mobile_device_id.is_none() {
+                    return Err(HostError::unauthorized(
+                        "Cloud enrollment requires a directly paired mobile device.",
+                    ));
+                }
                 let device_id = client.cloud_device_id.clone().ok_or_else(|| {
                     HostError::state(
                         "mobile.hello must include cloudDeviceId before cloud enrollment.",
@@ -183,18 +211,11 @@ impl ServerActor {
     }
 
     pub(super) async fn account_status(&self) -> HostResult<Value> {
-        let account = self
-            .account_push
-            .service
-            .local_account()
-            .await
-            .map_err(account_error)?;
-        Ok(json!({
-            "connected": account.is_some(),
-            "account": account,
-            "signInPending": self.account_push.sign_in_cancel.is_some(),
-            "cloudBaseUrl": self.account_push.service.base_url(),
-        }))
+        let mut status = self.private_cloud_status().await?;
+        status["connected"] = json!(!status["account"].is_null());
+        status["cloudBaseUrl"] = status["activeOrigin"].clone();
+        status["privateCloudEnabled"] = status["cloudEnabled"].clone();
+        Ok(status)
     }
 
     pub(super) fn cancel_account_sign_in(&mut self) -> Value {
@@ -223,7 +244,7 @@ impl ServerActor {
                 "An Alera account sign-in is already in progress.",
             ));
         }
-        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let (cancel_tx, mut cancel_rx) = oneshot::channel();
         let inbox = self.inbox.clone();
         let service = self.account_push.service.clone();
         let request_type = if linking {
@@ -232,7 +253,11 @@ impl ServerActor {
             "account.signIn.start"
         };
         self.admit_cloud_job(request_type, None, async move {
-            let preparation = prepare_sign_in(&service, provider, linking).await;
+            let preparation = tokio::select! {
+                biased;
+                _ = &mut cancel_rx => Err(anyhow::anyhow!("Account sign-in cancelled")),
+                result = prepare_sign_in(&service, provider, linking) => result,
+            };
             let (listener, redirect_uri, pkce, transaction) = match preparation {
                 Ok(value) => value,
                 Err(error) => {

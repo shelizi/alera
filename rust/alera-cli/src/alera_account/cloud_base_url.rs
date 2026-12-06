@@ -3,6 +3,23 @@ use url::{Host, Url};
 
 pub(crate) const DEFAULT_ORIGIN: &str = "https://api.alera.build";
 pub(crate) const SERVER_ORIGIN_KEY: &str = "cloud.server.origin.v1";
+pub(crate) const PRIVATE_CLOUD_CONSENT_KEY: &str = "cloud.private.consent-origin.v1";
+
+/// Legacy remote-access settings never imply consent to connect to a cloud.
+pub(crate) fn private_cloud_allowed(origin: &str, consent: Option<&str>) -> bool {
+    consent == Some(origin) && is_private_cloud_origin(origin)
+}
+
+pub(crate) fn is_private_cloud_origin(origin: &str) -> bool {
+    normalize_cloud_origin(origin).is_ok_and(|canonical| canonical == origin)
+        && Url::parse(origin)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .is_some_and(|host| {
+                let host = host.trim_end_matches('.');
+                host != "alera.build" && !host.ends_with(".alera.build")
+            })
+}
 
 /// Canonical origin, not an arbitrary URL/path. Use the same value for
 /// credential namespace, HTTP requests and Relay issuer/JWKS selection.

@@ -1692,6 +1692,9 @@ impl Workbench {
             return Some(self.render_settings_language_row(row, cx));
         }
         match settings_operational_action(section, row.title) {
+            Some(SettingsOperationalAction::ManagePrivateCloud) => {
+                return Some(self.render_private_cloud_settings(cx));
+            }
             Some(SettingsOperationalAction::ManageProjects) => {
                 return Some(self.render_project_management_setting(cx));
             }

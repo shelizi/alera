@@ -64,6 +64,12 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         | DesktopSettingsAction::SidebarSortSet { .. }
         | DesktopSettingsAction::SidebarOrderMove { .. } => unreachable!("handled above"),
         DesktopSettingsAction::Get => ("desktopSettings.get", json!({})),
+        DesktopSettingsAction::PrivateCloudGet => ("privateCloud.status", json!({})),
+        DesktopSettingsAction::PrivateCloudSetOrigin { origin } => ("privateCloud.setOrigin", json!({"origin":origin})),
+        DesktopSettingsAction::PrivateCloudSetEnabled { expected_origin, enabled } => ("privateCloud.setEnabled", json!({"expectedOrigin":expected_origin,"enabled":enabled})),
+        DesktopSettingsAction::PrivateCloudSignIn { provider } => ("account.signIn.start", json!({"provider":provider})),
+        DesktopSettingsAction::PrivateCloudSignOut => ("account.signOut", json!({})),
+        DesktopSettingsAction::PrivateCloudCancelSignIn => ("account.signIn.cancel", json!({})),
         DesktopSettingsAction::AgentHooksGet => ("runtimeSettings.get", json!({})),
         DesktopSettingsAction::AgentHooksCas {
             agent_id,

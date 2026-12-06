@@ -1066,6 +1066,31 @@ impl RuntimeCliBridge {
         SidebarOrderPrefs::from_json(&response)
     }
 
+    pub fn private_cloud_status(&self) -> io::Result<Value> {
+        self.desktop_settings_command(&["private-cloud-get".into()])
+    }
+
+    pub fn private_cloud_set_origin(&self, origin: &str) -> io::Result<Value> {
+        self.desktop_settings_command(&["private-cloud-set-origin".into(), "--origin".into(), origin.into()])
+    }
+
+    pub fn private_cloud_set_enabled(&self, expected_origin: &str, enabled: bool) -> io::Result<Value> {
+        self.desktop_settings_command(&["private-cloud-set-enabled".into(), "--expected-origin".into(), expected_origin.into(), "--enabled".into(), enabled.to_string().into()])
+    }
+
+    pub fn private_cloud_sign_in(&self, provider: &str) -> io::Result<Value> {
+        if !matches!(provider, "google" | "github") { return Err(io::Error::other("Unsupported sign-in provider")); }
+        self.desktop_settings_command(&["private-cloud-sign-in".into(), "--provider".into(), provider.into()])
+    }
+
+    pub fn private_cloud_sign_out(&self) -> io::Result<Value> {
+        self.desktop_settings_command(&["private-cloud-sign-out".into()])
+    }
+
+    pub fn private_cloud_cancel_sign_in(&self) -> io::Result<Value> {
+        self.desktop_settings_command(&["private-cloud-cancel-sign-in".into()])
+    }
+
     fn desktop_settings_command(&self, args: &[OsString]) -> io::Result<Value> {
         self.desktop_settings_command_with_input(args, None)
     }
@@ -2406,6 +2431,15 @@ fn parse_git_favorites_reply(response:&Value)->io::Result<WorkspaceGitFavorites>
 
 fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> io::Result<()> {
     let valid = match verb {
+        Some("private-cloud-get" | "private-cloud-set-origin" | "private-cloud-set-enabled") => {
+            response["activeOrigin"].as_str().is_some()
+                && response["nextStartOrigin"].as_str().is_some()
+                && ["cloudEnabled","canEnable","restartRequired","accountOperationPending","signInPending"].iter().all(|key| response[*key].is_boolean())
+                && response["relayStatus"]["state"].as_str().is_some()
+        }
+        Some("private-cloud-sign-in") => response["authorizationUrl"].as_str().is_some(),
+        Some("private-cloud-sign-out") => response["connected"] == false,
+        Some("private-cloud-cancel-sign-in") => response["cancelled"].is_boolean(),
         Some("sidebar-order-get" | "sidebar-order-move" | "sidebar-sort-set") => {
             SidebarOrderPrefs::from_json(response).is_ok()
         }

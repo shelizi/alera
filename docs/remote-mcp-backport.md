@@ -320,8 +320,22 @@ apply it. HTTP, JWKS and relay verification use the same active origin.
 The desktop credentials are namespaced by SHA-256 of the origin, with
 account ID checks before refresh or reuse of the relay private key.
 The single local account metadata record still requires re-sign-in after
-switching to a different account/server. The CLI does not start or enable
-cloud services; the portable build's existing network-disable gates remain.
+switching to a different account/server. Private cloud access defaults to
+off. Classic and GPUI expose the same local Host-owned settings under
+Settings / Account / Private Cloud. Saving an origin revokes prior consent;
+restart the Runtime Host to apply the new origin. Enable only the exact active
+private origin. The official alera.build domain and its subdomains cannot be
+enabled in this portable build. The legacy remote-access flag cannot grant
+consent. Disabling stops the relay and disposes relay clients without changing
+direct LAN pairing. Stale relay-generation messages are rejected.
+
+For a running Host, the CLI provides `alera runtime cloud-server show`,
+`set <origin>`, `reset`, `enable --expected-origin <origin>` and
+`disable --expected-origin <origin>`. The origin is not a credential. Sign in
+through the desktop Account UI, approve the runtime key using the private
+server administrator CLI, and reconnect. The mobile app must use that same
+server origin, pair locally or sign in, register its key and obtain administrator
+approval. GPUI can refresh its displayed state after browser sign-in.
 
 Unbound legacy credentials are deliberately not imported or deleted because
 their original server cannot be proven. Existing cloud users must sign in
@@ -330,8 +344,10 @@ credentials; HTTP redirects are disabled. Private relay URLs must target
 the configured server. Paired-host enrollment responses also identify the
 issuing origin; legacy hosts without this field must be upgraded before
 using cloud enrollment. Private mobile origins skip unsupported hosted push
-operations. Desktop graphical editing, explicit private-only Host relay
-enablement, client config sync and real device acceptance remain pending.
+operations. Private enrollment registers the mobile relay key before discovery.
+Hosted push, public MCP execution, account transfer/deletion and cloud config
+sync remain disabled or unsupported. Real OAuth, deployed HTTPS and physical
+mobile end-to-end acceptance still require verification before public exposure.
 
 ## Required before enabling remote execution
 

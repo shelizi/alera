@@ -5,6 +5,9 @@ import 'package:alera/src/shared/infra/runtime/runtime_snapshot_stream.dart';
 
 const Set<String> _accountChangeEvents = <String>{
   'aleraAccountChanged',
+  'aleraAccountSignInFailed',
+  'privateCloudChanged',
+  'mobileRelayChanged',
   'runtimeSettingsChanged',
 };
 
@@ -63,6 +66,22 @@ final class RuntimeAleraAccountRepository(
 
   Future<void> signOut() async {
     await _client.runtimeRequest('account.signOut');
+  }
+
+  Future<void> setPrivateCloudOrigin(String? origin) async {
+    await _client.runtimeRequest('privateCloud.setOrigin', <String, Object?>{
+      'origin': origin,
+    });
+  }
+
+  Future<void> setPrivateCloudEnabled(
+    String expectedOrigin,
+    bool enabled,
+  ) async {
+    await _client.runtimeRequest('privateCloud.setEnabled', <String, Object?>{
+      'expectedOrigin': expectedOrigin,
+      'enabled': enabled,
+    });
   }
 
   Future<void> deleteAccount() async {

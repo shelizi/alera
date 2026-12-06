@@ -186,12 +186,10 @@ pub const SECTIONS: &[SettingsSection] = &[
     },
     SettingsSection {
         id: "account", title: "Account", icon: "◉",
-        description: "Identity, mobile push and runtime ownership.",
-        nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
+        description: "Private cloud server, sign-in and encrypted mobile relay.",
+        nav_group: SettingsNavGroup::Preferences, show_group_chips: false,
         groups: &[
-            group!("Identity" => [row!("Account", "Manage identity for this device.", Action)]),
-            group!("Mobile Push" => [row!("Mobile Push", "Notification configuration.", Toggle)]),
-            group!("Ownership" => [row!("Runtime Ownership", "Manage registered runtime owners.", Action)]),
+            group!("Private Cloud" => [row!("Private Cloud Server", "Configure your own server and mobile relay.", Action)]),
         ],
     },
     SettingsSection {
@@ -436,6 +434,7 @@ mod shared_row_tests {
         // Assert the exact connected action contract, not merely a lower
         // bound: adding an unsupported clickable row must still fail.
         let expected_actions = [
+            ("account", "Private Cloud Server", SettingsOperationalAction::ManagePrivateCloud),
             ("projects", "Projects", SettingsOperationalAction::ManageProjects),
             ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
             ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
@@ -613,6 +612,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
 /// Only actions with actual Native UI handlers may claim operational support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsOperationalAction {
+    ManagePrivateCloud,
     ManageProjects,
     ViewHostProjectSettings,
     OpenQuotaOverview,
@@ -627,6 +627,7 @@ pub fn settings_operational_action(
     title: &str,
 ) -> Option<SettingsOperationalAction> {
     match (section, title) {
+        ("account", "Private Cloud Server") => Some(SettingsOperationalAction::ManagePrivateCloud),
         ("projects", "Projects") => Some(SettingsOperationalAction::ManageProjects),
         ("projects", "Project Settings") => {
             Some(SettingsOperationalAction::ViewHostProjectSettings)

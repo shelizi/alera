@@ -20,7 +20,7 @@ class CloudAccountsController extends _$CloudAccountsController {
     return ref.watch(cloudAccountRepositoryProvider).loadSessions();
   }
 
-  Future<void> redeemEnrollment(
+  Future<String> redeemEnrollment(
     String code, {
     String deviceName = 'Alera Mobile',
   }) async {
@@ -51,9 +51,10 @@ class CloudAccountsController extends _$CloudAccountsController {
           );
     await repository.saveSession(merged);
     state = AsyncData(_replace(current, merged));
+    return merged.account.id;
   }
 
-  Future<void> signIn(String provider) async {
+  Future<String> signIn(String provider) async {
     final repository = ref.read(cloudAccountRepositoryProvider);
     final installationId = await repository.getOrCreateInstallationId();
     final session = await MobileCloudSignIn(
@@ -63,9 +64,7 @@ class CloudAccountsController extends _$CloudAccountsController {
     await repository.saveSession(session);
     final current = await future;
     state = AsyncData(_replace(current, session));
-    await ref
-        .read(relayIdentityControllerProvider.notifier)
-        .requireIdentity(session.account.id);
+    return session.account.id;
   }
 
   Future<List<CloudRuntimeProfile>> discoverRuntimes(String accountId) =>
@@ -227,5 +226,19 @@ class CloudAccountsController extends _$CloudAccountsController {
       for (final session in sessions)
         if (session.account.id != replacement.account.id) session,
     ];
+  }
+}
+
+/// Coordinate from the caller, rather than making the account provider
+/// depend on its own identity consumer (which depends on account sessions).
+Future<void> redeemCloudEnrollment({
+  required CloudAccountsController accounts,
+  required RelayIdentityController identities,
+  required AleraCloudConfiguration configuration,
+  required String code,
+}) async {
+  final accountId = await accounts.redeemEnrollment(code);
+  if (!configuration.supportsHostedServices) {
+    await identities.requireIdentity(accountId);
   }
 }

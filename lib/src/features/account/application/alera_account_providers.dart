@@ -55,6 +55,22 @@ class AleraAccountActions extends _$AleraAccountActions {
     return _run(() => ref.read(aleraAccountRepositoryProvider).signOut());
   }
 
+  Future<void> setPrivateCloudOrigin(String? origin) {
+    return _run(
+      () => ref
+          .read(aleraAccountRepositoryProvider)
+          .setPrivateCloudOrigin(origin),
+    );
+  }
+
+  Future<void> setPrivateCloudEnabled(String expectedOrigin, bool enabled) {
+    return _run(
+      () => ref
+          .read(aleraAccountRepositoryProvider)
+          .setPrivateCloudEnabled(expectedOrigin, enabled),
+    );
+  }
+
   Future<void> deleteAccount() {
     return _run(() => ref.read(aleraAccountRepositoryProvider).deleteAccount());
   }

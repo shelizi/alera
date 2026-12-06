@@ -1167,6 +1167,7 @@ impl Workbench {
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
         match section {
             "agents" => self.refresh_terminals(cx),
+            "account" => self.refresh_private_cloud(cx),
             "historySync" => self.refresh_shared_history_sync(cx),
             "agentProfiles" => self.refresh_agent_profiles(cx),
             "projects" => self.refresh_host_project_settings(cx),

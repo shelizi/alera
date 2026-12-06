@@ -290,6 +290,7 @@ async fn connect_and_serve(
                 if !peers.contains_key(&client_id) {
                     if peers.len() >= MAX_MOBILE_CLIENTS || payload.len() > 16 * 1024 { continue; }
                     let peer = peer::PeerContext {
+                        generation,
                         control_protocol: negotiated,
                         client_id: client_id.clone(), numeric_id: next_id.fetch_add(1, Ordering::Relaxed),
                         identity: identity.clone(), runtime_id: runtime_id.into(), account_id: grant.account_id.clone(),

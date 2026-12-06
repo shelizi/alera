@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart'
 import 'package:alera_mobile/src/design_system/layout/alera_section_header.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
+import 'package:alera_mobile/src/features/accounts/application/relay_identity_controller.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/cloud_server_dialog.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
@@ -41,9 +42,14 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
       final code = await client.createCloudEnrollment(
         expectedCloudOrigin: configuration.baseUri,
       );
-      await ref
-          .read(cloudAccountsControllerProvider.notifier)
-          .redeemEnrollment(code);
+      if (!context.mounted) return;
+      await redeemCloudEnrollment(
+        accounts: ref.read(cloudAccountsControllerProvider.notifier),
+        identities: ref.read(relayIdentityControllerProvider.notifier),
+        configuration: configuration,
+        code: code,
+      );
+      if (!context.mounted) return;
       await ref.read(pushCoordinatorProvider.notifier).reconcile();
       if (configuration.supportsHostedServices) {
         await client.refreshCloudSubscriptions();
@@ -66,7 +72,12 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
     String provider,
   ) async {
     try {
-      await ref.read(cloudAccountsControllerProvider.notifier).signIn(provider);
+      final identities = ref.read(relayIdentityControllerProvider.notifier);
+      final accountId = await ref
+          .read(cloudAccountsControllerProvider.notifier)
+          .signIn(provider);
+      await identities.requireIdentity(accountId);
+      if (!context.mounted) return;
       await ref.read(pushCoordinatorProvider.notifier).reconcile();
       if (context.mounted) {
         _showMessage(context, 'Account added');

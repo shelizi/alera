@@ -56,6 +56,13 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
         child: Column(
           crossAxisAlignment: .stretch,
           children: <Widget>[
+            if (value.privateCloud case final cloud?) ...<Widget>[
+              KeyedSubtree(
+                key: widget.groupKeys['privateCloud'],
+                child: _privateCloudGroup(cloud, busy),
+              ),
+              const SizedBox(height: AleraTokens.space16),
+            ],
             KeyedSubtree(
               key: widget.groupKeys['identity'],
               child: _identityGroup(value, busy),
@@ -78,6 +85,9 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
 
   Widget _identityGroup(AleraAccountStatus status, bool busy) {
     final account = status.account;
+    final cloud = status.privateCloud;
+    final unavailable =
+        busy || (cloud != null && (!cloud.enabled || cloud.operationPending));
     return AleraSettingsGroup(
       title: 'Identity',
       description: 'Your Alera identity protects cloud delivery and stays optional for local features.',
@@ -87,13 +97,13 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
             title: 'Continue With Google',
             description: 'Sign in through your default browser.',
             buttonLabel: 'Google',
-            onPressed: busy ? null : () => _actions.signIn(.google),
+            onPressed: unavailable ? null : () => _actions.signIn(.google),
           ),
           SettingsButtonRow(
             title: 'Continue With GitHub',
             description: 'Uses profile and verified email access only. Repository access is never requested.',
             buttonLabel: 'GitHub',
-            onPressed: busy ? null : () => _actions.signIn(.github),
+            onPressed: unavailable ? null : () => _actions.signIn(.github),
           ),
         ] else ...<Widget>[
           AleraSettingRow(
@@ -123,7 +133,7 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
             ),
           ),
           for (final provider in AleraIdentityProvider.values)
-            if (!account.providers.contains(provider))
+            if (cloud == null && !account.providers.contains(provider))
               SettingsButtonRow(
                 title: 'Link ${provider.label}',
                 description:
@@ -133,9 +143,9 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
               ),
           SettingsButtonRow(
             title: 'Sign Out',
-            description: 'Stops cloud push delivery from this runtime until you sign in again.',
+            description: 'Stops remote relay access from this runtime until you sign in again.',
             buttonLabel: 'Sign Out',
-            onPressed: busy ? null : _actions.signOut,
+            onPressed: unavailable ? null : _actions.signOut,
           ),
         ],
         if (status.signInPending)
@@ -150,6 +160,13 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
   }
 
   Widget _pushGroup(AleraAccountStatus status, bool busy) {
+    if (status.privateCloud != null) {
+      return const AleraSettingsGroup(
+        title: 'Mobile Push',
+        description: 'Push delivery is unavailable on the private server.',
+        children: <Widget>[],
+      );
+    }
     final enabled = status.connected && !busy;
     final preferences = status.push;
     final subscriptionCount = status.account?.pushSubscriptionCount ?? 0;
@@ -195,6 +212,13 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
   }
 
   Widget _ownershipGroup(AleraAccountStatus status, bool busy) {
+    if (status.privateCloud != null) {
+      return const AleraSettingsGroup(
+        title: 'Ownership',
+        description: 'Manage and revoke private cloud accounts and devices using the server administrator CLI.',
+        children: <Widget>[],
+      );
+    }
     final connected = status.connected;
     return AleraSettingsGroup(
       title: 'Ownership',
@@ -231,6 +255,103 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
         ),
       ],
     );
+  }
+
+  Widget _privateCloudGroup(PrivateCloudStatus cloud, bool busy) {
+    return AleraSettingsGroup(
+      title: 'Private Cloud',
+      description: 'Only your explicitly approved server may connect. An approved mobile device has full remote control.',
+      children: <Widget>[
+        SettingsButtonRow(
+          title: 'Server URL',
+          description: cloud.restartRequired
+              ? 'Active: ${cloud.activeOrigin}\nNext start: ${cloud.nextStartOrigin}'
+              : cloud.activeOrigin,
+          buttonLabel: 'Edit',
+          onPressed: busy || cloud.operationPending
+              ? null
+              : () => _editPrivateOrigin(cloud),
+        ),
+        if (cloud.environmentOverride)
+          const Text('ALERA_CLOUD_URL overrides the saved server.'),
+        if (cloud.restartRequired)
+          const Text(
+            'Restart the Runtime Host to apply the saved server before enabling.',
+          ),
+        _switchRow(
+          title: 'Enable Private Relay',
+          description:
+              'State: ${cloud.relayState}${cloud.relayError == null ? '' : ' · ${cloud.relayError}'}',
+          value: cloud.enabled,
+          enabled:
+              !busy &&
+              (cloud.enabled || (cloud.canEnable && !cloud.operationPending)),
+          onChanged: (enabled) => _togglePrivateCloud(cloud, enabled),
+        ),
+        if (cloud.enabled)
+          SettingsButtonRow(
+            title: 'Reconnect',
+            description: 'Approve the runtime key on your private server, then reconnect.',
+            buttonLabel: 'Reconnect',
+            onPressed: busy || cloud.operationPending
+                ? null
+                : () =>
+                      _actions.setPrivateCloudEnabled(cloud.activeOrigin, true),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _editPrivateOrigin(PrivateCloudStatus cloud) async {
+    final controller = TextEditingController(text: cloud.nextStartOrigin);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Private Cloud Server'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'HTTPS server URL',
+            helperText: 'Leave blank to restore the disabled default.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value != null && mounted) {
+      await _actions.setPrivateCloudOrigin(value.isEmpty ? null : value);
+    }
+  }
+
+  Future<void> _togglePrivateCloud(
+    PrivateCloudStatus cloud,
+    bool enabled,
+  ) async {
+    if (enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => AleraConfirmDialog(
+          title: 'Enable Private Relay',
+          message:
+              'Connect to ${cloud.activeOrigin}? Approved mobile devices can control this runtime. Only enable a server you trust.',
+          confirmLabel: 'Enable',
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    await _actions.setPrivateCloudEnabled(cloud.activeOrigin, enabled);
   }
 
   AleraSettingRow _switchRow({

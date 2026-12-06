@@ -153,6 +153,8 @@ impl AleraAccountService {
                 "cloud returned a credential for a different runtime"
             ));
         }
+        let mut registration = self.relay_identity_registration.lock().await;
+        let mut session = self.session.lock().await;
         let now = Utc::now();
         let expires_at = now + Duration::seconds(envelope.expires_in);
         let existing = self.store.alera_account().await?.filter(|account| {
@@ -174,7 +176,8 @@ impl AleraAccountService {
                     .unwrap_or(1),
             })
             .await?;
-        *self.session.lock().await = Some(AccessSession {
+        *registration = None;
+        *session = Some(AccessSession {
             token: envelope.access_token,
             expires_at,
         });
@@ -292,6 +295,9 @@ impl AleraAccountService {
 
     pub(crate) async fn relay_identity(&self) -> Result<IdentityKeyPair> {
         let mut registration = self.relay_identity_registration.lock().await;
+        // Serialize credential read/modify/write with refresh-token rotation.
+        // Release before access_token(), which takes the same session lock.
+        let credential_guard = self.session.lock().await;
         let account_id = self
             .local_account()
             .await?
@@ -331,6 +337,7 @@ impl AleraAccountService {
             self.credentials.save(&credential).await?;
         }
 
+        drop(credential_guard);
         for rotation in 0..=MAX_RELAY_IDENTITY_ROTATIONS {
             let public_key = URL_SAFE_NO_PAD.encode(identity.public_bytes());
             if registration.as_ref().is_some_and(|registered| {
@@ -390,6 +397,7 @@ impl AleraAccountService {
                             .downcast_ref::<CloudRequestError>()
                             .is_some_and(CloudRequestError::is_relay_key_rotation_conflict) =>
                 {
+                    let _credential_guard = self.session.lock().await;
                     credential = self
                         .credentials
                         .load()
@@ -444,7 +452,9 @@ impl AleraAccountService {
     }
 
     pub(crate) async fn sign_out(&self) -> Result<()> {
-        *self.relay_identity_registration.lock().await = None;
+        let mut registration = self.relay_identity_registration.lock().await;
+        let mut session = self.session.lock().await;
+        *registration = None;
         let account = self.local_account().await?;
         let credential = if account.is_some() {
             self.credentials.load().await?
@@ -456,7 +466,7 @@ impl AleraAccountService {
             None => Ok(()),
         };
         self.credentials.delete().await?;
-        *self.session.lock().await = None;
+        *session = None;
         if self
             .store
             .alera_account()

@@ -42,6 +42,7 @@ mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
 mod native_settings_ui;
+mod native_private_cloud_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
@@ -1329,6 +1330,11 @@ struct Workbench {
     native_settings_error: Option<String>,
     native_scrollback_busy: bool,
     native_scrollback_status: String,
+    private_cloud_snapshot: Option<serde_json::Value>,
+    private_cloud_busy: bool,
+    private_cloud_status: String,
+    private_cloud_request: u64,
+    private_cloud_input: Entity<QuickOpenInput>,
     history_sync_snapshot: Option<HistorySyncSnapshot>,
     history_sync_loading: bool,
     history_sync_busy: bool,
@@ -19216,6 +19222,11 @@ fn main() {
                             native_settings_error,
                             native_scrollback_busy: false,
                             native_scrollback_status: String::new(),
+                            private_cloud_snapshot: None,
+                            private_cloud_busy: false,
+                            private_cloud_status: String::new(),
+                            private_cloud_request: 0,
+                            private_cloud_input: cx.new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
                             history_sync_snapshot: None,
                             history_sync_loading: false,
                             history_sync_busy: false,
