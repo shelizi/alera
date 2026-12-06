@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:logging/logging.dart';
 
@@ -443,6 +444,48 @@ mixin MobileRuntimeWorkspaceClient
       _managedWorkspaceCreateTimeout,
     );
     return WorkspaceCreationResult.fromJson(payload);
+  }
+
+  Future<WorkspaceCreationResult> createManagedWorkspaceAtCommit({
+    required String projectId,
+    required String branch,
+    required String commitOid,
+    String? name,
+  }) async {
+    if (!runtimeCapabilities.contains(
+      mobileWorkspaceGitCommitActionsCapability,
+    )) {
+      throw UnsupportedError(
+        'Update the paired Host for exact commit worktrees.',
+      );
+    }
+    if (!RegExp(r'^[0-9a-f]{40}$').hasMatch(commitOid)) {
+      throw ArgumentError('A full commit ID is required.');
+    }
+    final payload = await requestMap(
+      'workspace.createManaged',
+      <String, Object?>{
+        'projectId': projectId,
+        'branch': branch,
+        'sourceCommitOid': commitOid,
+        'reuseExistingBranch': false,
+        'name': ?name,
+        'deferSetup': true,
+      },
+      _managedWorkspaceCreateTimeout,
+    );
+    final result = WorkspaceCreationResult.fromJson(payload);
+    if (result.workspace.projectId != projectId ||
+        result.workspace.branch != branch ||
+        result.workspace.sourceBranch != commitOid ||
+        result.workspace.reusesExistingBranch ||
+        result.workspace.isMain ||
+        result.workspace.isArchived) {
+      throw StateError(
+        'Worktree creation not confirmed. Refresh workspaces before retrying.',
+      );
+    }
+    return result;
   }
 
   Future<void> removeManagedWorkspace(

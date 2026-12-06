@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_refs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +24,10 @@ enum _GitHistoryAction {
   selectBase,
   compareWithBase,
   cherryPick,
+  revert,
+  createTag,
+  createBranch,
+  createWorktree,
 }
 
 /// Read-only, bounded commit history from HEAD or registered repository branches.
@@ -496,18 +501,39 @@ class _WorkspaceGitHistoryScreenState
     );
   }
 
-  Future<void> _cherryPick(MobileWorkspaceGitCommit commit) async {
+  Future<void> _replay(
+    MobileWorkspaceGitCommit commit,
+    MobileGitIntegrationAction action,
+  ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => WorkspaceGitIntegrationScreen(
           hostId: widget.hostId,
           workspaceId: widget.workspaceId,
           target: MobileGitIntegrationTarget(
-            action: MobileGitIntegrationAction.cherryPick,
+            action: action,
             oid: commit.id,
             label: commit.summary.isEmpty ? commit.id : commit.summary,
             parents: commit.parents,
           ),
+        ),
+      ),
+    );
+    if (mounted) _refresh();
+  }
+
+  Future<void> _openRefs(
+    MobileGitRefMode mode, [
+    MobileWorkspaceGitCommit? commit,
+  ]) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => WorkspaceGitRefsScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+          mode: mode,
+          targetOid: commit?.id,
+          targetLabel: commit?.summary,
         ),
       ),
     );
@@ -520,7 +546,15 @@ class _WorkspaceGitHistoryScreenState
   ) {
     switch (action) {
       case _GitHistoryAction.cherryPick:
-        unawaited(_cherryPick(commit));
+        unawaited(_replay(commit, MobileGitIntegrationAction.cherryPick));
+      case _GitHistoryAction.revert:
+        unawaited(_replay(commit, MobileGitIntegrationAction.revert));
+      case _GitHistoryAction.createTag:
+        unawaited(_openRefs(MobileGitRefMode.tags, commit));
+      case _GitHistoryAction.createBranch:
+        unawaited(_openRefs(MobileGitRefMode.branch, commit));
+      case _GitHistoryAction.createWorktree:
+        unawaited(_openRefs(MobileGitRefMode.worktree, commit));
       case _GitHistoryAction.details:
         _showDetails(commit);
       case _GitHistoryAction.changes:
@@ -544,6 +578,8 @@ class _WorkspaceGitHistoryScreenState
     final supportsBranches = client?.supportsWorkspaceGitBranchHistory == true;
     final supportsPaging = client?.supportsWorkspaceGitHistoryPaging == true;
     final canIntegrate = client?.supportsWorkspaceGitIntegrate == true;
+    final canCommitActions =
+        canIntegrate && client?.supportsWorkspaceGitCommitActions == true;
     final canCompare =
         client?.supportsWorkspaceGitCompare == true &&
         (_scope == MobileGitBranchScope.head || supportsBranches);
@@ -557,6 +593,12 @@ class _WorkspaceGitHistoryScreenState
           overflow: TextOverflow.ellipsis,
         ),
         actions: <Widget>[
+          if (canCommitActions)
+            IconButton(
+              tooltip: 'Manage Git tags',
+              icon: const Icon(Icons.sell_outlined),
+              onPressed: () => _openRefs(MobileGitRefMode.tags),
+            ),
           if (supportsPaging)
             IconButton(
               tooltip: 'Browse a branch',
@@ -978,6 +1020,29 @@ class _WorkspaceGitHistoryScreenState
                                             'Cherry-pick into current branch',
                                           ),
                                         ),
+                                      if (canCommitActions) ...[
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.revert,
+                                          child: Text('Revert commit'),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.createBranch,
+                                          child: Text(
+                                            'Create branch at commit',
+                                          ),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.createTag,
+                                          child: Text('Create tag at commit'),
+                                        ),
+                                        const PopupMenuItem(
+                                          value:
+                                              _GitHistoryAction.createWorktree,
+                                          child: Text(
+                                            'Create worktree at commit',
+                                          ),
+                                        ),
+                                      ],
                                       if (canCompare)
                                         const PopupMenuItem(
                                           value: _GitHistoryAction.changes,

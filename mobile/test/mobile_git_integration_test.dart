@@ -1,5 +1,8 @@
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_refs_screen.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +56,53 @@ class _Client implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitIntegrate => true;
+  @override
+  bool get supportsWorkspaceGitCommitActions => true;
+
+  final tags = <Map<String, Object?>>[
+    {
+      'name': 'v1',
+      'objectOid': 'f' * 40,
+      'commitOid': _head,
+      'annotated': true,
+    },
+  ];
+  Map<String, Object?> get _catalog => {'items': tags, 'truncated': false};
+
+  @override
+  Future<MobileGitIntegrationState> loadWorkspaceGitTags(
+    String workspaceId,
+  ) async {
+    expect(workspaceId, 'ws');
+    return MobileGitIntegrationState.fromJson({...wire, 'tags': _catalog});
+  }
+
+  @override
+  Future<WorkspaceCreationResult> createManagedWorkspaceAtCommit({
+    required String projectId,
+    required String branch,
+    required String commitOid,
+    String? name,
+  }) async {
+    requests.add({
+      'action': 'createWorktree',
+      'projectId': projectId,
+      'branch': branch,
+      'targetOid': commitOid,
+    });
+    if (fail) throw StateError('lost response');
+    return WorkspaceCreationResult(
+      workspace: WorkspaceSummary(
+        id: 'new',
+        projectId: projectId,
+        name: branch,
+        path: 'worktrees/$branch',
+        branch: branch,
+        sourceBranch: commitOid,
+      ),
+      steps: const [],
+    );
+  }
 
   @override
   Future<MobileGitIntegrationState> loadWorkspaceGitIntegration(
@@ -75,6 +125,40 @@ class _Client implements MobileRuntimeClient {
   ) async {
     requests.add(observed.request(action, extra));
     if (fail) throw StateError('lost response');
+    if (const {
+      MobileGitIntegrationAction.createTag,
+      MobileGitIntegrationAction.deleteTag,
+      MobileGitIntegrationAction.createBranchAtCommit,
+    }.contains(action)) {
+      final deleting = action == MobileGitIntegrationAction.deleteTag;
+      final creatingTag = action == MobileGitIntegrationAction.createTag;
+      final object = deleting
+          ? extra['objectOid']
+          : creatingTag && extra['message'] != null
+          ? '9' * 40
+          : extra['targetOid'];
+      if (deleting) tags.removeWhere((tag) => tag['name'] == extra['name']);
+      if (creatingTag) {
+        tags.add({
+          'name': extra['name'],
+          'objectOid': object,
+          'commitOid': extra['targetOid'],
+          'annotated': extra['message'] != null,
+        });
+      }
+      return MobileGitIntegrationState.fromJson({
+        ...wire,
+        'action': action.name,
+        'outcome': 'completed',
+        'refReceipt': {
+          'name': extra['name'],
+          'objectOid': object,
+          if (!deleting) 'targetOid': extra['targetOid'],
+        },
+        if (action != MobileGitIntegrationAction.createBranchAtCommit)
+          'tags': _catalog,
+      });
+    }
     wire = switch (action) {
       MobileGitIntegrationAction.merge => _wire(merging: true, conflict: true),
       MobileGitIntegrationAction.resolve => _wire(merging: true),
@@ -105,6 +189,7 @@ Future<void> _mount(
   WidgetTester tester,
   _Client client, {
   MobileGitIntegrationTarget? target,
+  Widget? screen,
 }) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
@@ -123,11 +208,13 @@ Future<void> _mount(
               .copyWith(textScaler: TextScaler.linear(1.25)),
           child: child!,
         ),
-        home: WorkspaceGitIntegrationScreen(
-          hostId: 'host',
-          workspaceId: 'ws',
-          target: target,
-        ),
+        home:
+            screen ??
+            WorkspaceGitIntegrationScreen(
+              hostId: 'host',
+              workspaceId: 'ws',
+              target: target,
+            ),
       ),
     ),
   );
@@ -263,4 +350,132 @@ void main() {
     expect(client.requests.single['action'], 'abortMerge');
     expect(find.text('Merge aborted.'), findsOneWidget);
   });
+
+  testWidgets('review revert creates inverse commit with explicit mainline', (
+    tester,
+  ) async {
+    final client = _Client();
+    final target = MobileGitIntegrationTarget(
+      action: MobileGitIntegrationAction.revert,
+      oid: _target,
+      label: 'Merge commit',
+      parents: [_head, _newHead],
+    );
+    await _mount(tester, client, target: target);
+    expect(tester.widget<FilledButton>(_filled('Revert')).onPressed, isNull);
+    await _tap(tester, find.text('Parent 1: $_head'));
+    await _tap(tester, _filled('Revert'));
+    expect(find.textContaining('without rewriting history'), findsOneWidget);
+    await _tap(tester, _filled('Revert').last);
+    expect(client.requests.single['action'], 'revert');
+    expect(client.requests.single['mainline'], 1);
+  });
+
+  testWidgets(
+    'tag search, annotated creation and exact object deletion on 320dp',
+    (tester) async {
+      final client = _Client();
+      await _mount(
+        tester,
+        client,
+        screen: WorkspaceGitRefsScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          targetOid: _target,
+          targetLabel: 'Earlier commit',
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Tag name'),
+        'release/v2',
+      );
+      await _tap(tester, find.text('Annotated tag'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Tag message'),
+        'Release two',
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, _filled('Create tag'));
+      expect(client.requests, isEmpty);
+      await _tap(tester, _filled('Create tag').last);
+      expect(client.requests.single['targetOid'], _target);
+      expect(client.requests.single['message'], 'Release two');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Find tag or commit'),
+        'release',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('release/v2'), findsOneWidget);
+      expect(find.text('v1'), findsNothing);
+      await _tap(tester, find.byTooltip('Actions for tag release/v2'));
+      await _tap(tester, find.text('Delete local tag'));
+      await _tap(tester, _filled('Delete tag'));
+      expect(client.requests.last['objectOid'], '9' * 40);
+      expect(find.text('Deleted local tag release/v2.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('exact branch from earlier commit is reviewed without checkout', (
+    tester,
+  ) async {
+    final client = _Client()..wire = _wire(dirty: true);
+    await _mount(
+      tester,
+      client,
+      screen: WorkspaceGitRefsScreen(
+        hostId: 'host',
+        workspaceId: 'ws',
+        mode: MobileGitRefMode.branch,
+        targetOid: _target,
+        targetLabel: 'Earlier commit',
+      ),
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Branch name'),
+      'feature/from-old',
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, _filled('Create branch'));
+    await _tap(tester, _filled('Create branch').last);
+    expect(client.requests.single['action'], 'createBranchAtCommit');
+    expect(client.requests.single['targetOid'], _target);
+    expect(find.textContaining('Current checkout unchanged'), findsOneWidget);
+  });
+
+  testWidgets(
+    'managed worktree from exact commit opens a registered workspace',
+    (tester) async {
+      final client = _Client();
+      await _mount(
+        tester,
+        client,
+        screen: WorkspaceGitRefsScreen(
+          hostId: 'host',
+          workspaceId: 'ws',
+          mode: MobileGitRefMode.worktree,
+          targetOid: _target,
+        ),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Branch name'),
+        'feature/worktree',
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, _filled('Create worktree'));
+      await _tap(tester, _filled('Create worktree').last);
+      expect(client.requests.single, {
+        'action': 'createWorktree',
+        'projectId': 'p',
+        'branch': 'feature/worktree',
+        'targetOid': _target,
+      });
+      expect(
+        find.text('Worktree created at the selected commit.'),
+        findsOneWidget,
+      );
+      expect(find.text('Open worktree'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

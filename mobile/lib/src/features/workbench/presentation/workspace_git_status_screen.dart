@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_s
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_integration_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_refs_screen.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -640,6 +641,24 @@ class _WorkspaceGitStatusScreenState
     }
   }
 
+  Future<void> _openGitTags() async {
+    if (_busy) return;
+    setState(() => _mutating = true);
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceGitRefsScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+          ),
+        ),
+      );
+      if (mounted) await _refresh();
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
   Future<void> _openIntegration() async {
     if (_busy) return;
     setState(() => _mutating = true);
@@ -714,6 +733,13 @@ class _WorkspaceGitStatusScreenState
             .value
             ?.supportsWorkspaceGitIntegrate ==
         true;
+    final canCommitActions =
+        canIntegrate &&
+        ref
+                .watch(hostConnectionControllerProvider(widget.hostId))
+                .value
+                ?.supportsWorkspaceGitCommitActions ==
+            true;
     final canManageBranches =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -904,6 +930,14 @@ class _WorkspaceGitStatusScreenState
                                         Icons.account_tree_outlined,
                                       ),
                                       label: const Text('Manage branches'),
+                                    ),
+                                  if (canCommitActions)
+                                    OutlinedButton.icon(
+                                      onPressed: _mutating
+                                          ? null
+                                          : _openGitTags,
+                                      icon: const Icon(Icons.sell_outlined),
+                                      label: const Text('Git tags'),
                                     ),
                                   if (canIntegrate)
                                     OutlinedButton.icon(

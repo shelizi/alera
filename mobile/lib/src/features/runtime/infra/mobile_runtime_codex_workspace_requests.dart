@@ -34,6 +34,31 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceGitIntegrate =>
       runtimeCapabilities.contains(mobileWorkspaceGitIntegrateCapability);
 
+  bool get supportsWorkspaceGitCommitActions =>
+      supportsWorkspaceGitIntegrate &&
+      runtimeCapabilities.contains(mobileWorkspaceGitCommitActionsCapability);
+
+  Future<MobileGitIntegrationState> loadWorkspaceGitTags(
+    String workspaceId,
+  ) async {
+    if (!supportsWorkspaceGitCommitActions) {
+      throw UnsupportedError('Update the paired Host for Git tags.');
+    }
+    final result = MobileGitIntegrationState.fromJson(
+      await requestMap('mobile.workspaceGit.integrateState', {
+        'workspaceId': workspaceId,
+        'includeTags': true,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId ||
+        result.action != null ||
+        result.preview != null ||
+        result.tags == null) {
+      throw StateError('Git tag catalog identity changed.');
+    }
+    return result;
+  }
+
   Future<MobileGitIntegrationState> loadWorkspaceGitIntegration(
     String workspaceId, {
     String? relativePath,
@@ -63,6 +88,15 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (!supportsWorkspaceGitIntegrate) {
       throw UnsupportedError('Update the paired Host for Git integration.');
     }
+    if (const {
+          MobileGitIntegrationAction.revert,
+          MobileGitIntegrationAction.createBranchAtCommit,
+          MobileGitIntegrationAction.createTag,
+          MobileGitIntegrationAction.deleteTag,
+        }.contains(action) &&
+        !supportsWorkspaceGitCommitActions) {
+      throw UnsupportedError('Update the paired Host for commit actions.');
+    }
     final result = MobileGitIntegrationState.fromJson(
       await requestMap(
         'mobile.workspaceGit.integrate',
@@ -76,6 +110,34 @@ mixin MobileRuntimeCodexWorkspaceRequests
       throw StateError(
         'Git integration not confirmed. Refresh before retrying.',
       );
+    }
+    if (const {
+      MobileGitIntegrationAction.createBranchAtCommit,
+      MobileGitIntegrationAction.createTag,
+      MobileGitIntegrationAction.deleteTag,
+    }.contains(action)) {
+      final receipt = result.refReceipt;
+      final deleting = action == MobileGitIntegrationAction.deleteTag;
+      if (result.outcome != 'completed' ||
+          receipt == null ||
+          receipt.name != extra['name'] ||
+          (deleting
+              ? receipt.objectOid != extra['objectOid'] ||
+                    receipt.targetOid != null
+              : receipt.targetOid != extra['targetOid']) ||
+          (action == MobileGitIntegrationAction.createBranchAtCommit &&
+              receipt.objectOid != receipt.targetOid) ||
+          (action != MobileGitIntegrationAction.createBranchAtCommit &&
+              result.tags == null) ||
+          result.snapshot.branch != observed.snapshot.branch ||
+          result.snapshot.headOid != observed.snapshot.headOid ||
+          result.snapshot.indexFingerprint !=
+              observed.snapshot.indexFingerprint ||
+          result.snapshot.state != observed.snapshot.state) {
+        throw StateError(
+          'Git ref mutation not confirmed. Refresh before retrying.',
+        );
+      }
     }
     return result;
   }

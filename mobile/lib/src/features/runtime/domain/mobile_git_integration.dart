@@ -1,11 +1,17 @@
 /// A reviewed integration snapshot. The same complete snapshot is sent back
 /// to Host for every mutation; no ref expressions or executable arguments.
 const mobileWorkspaceGitIntegrateCapability = 'mobileWorkspaceGitIntegrateV1';
+const mobileWorkspaceGitCommitActionsCapability =
+    'mobileWorkspaceGitCommitActionsV1';
 
 enum MobileGitIntegrationAction {
   merge,
   rebase,
   cherryPick,
+  revert,
+  createBranchAtCommit,
+  createTag,
+  deleteTag,
   resolve,
   finishMerge,
   abortMerge,
@@ -114,6 +120,56 @@ class MobileGitConflictPreview {
   final String? working;
 }
 
+class MobileGitTag {
+  MobileGitTag.fromJson(Map<String, Object?> json)
+    : name = _required(json, 'name'),
+      objectOid = _required(json, 'objectOid'),
+      commitOid = json['commitOid'] as String?,
+      annotated = json['annotated'] == true {
+    if (!_hex(objectOid, 40) ||
+        (commitOid != null && !_hex(commitOid, 40)) ||
+        json['annotated'] is! bool) {
+      throw const FormatException('Invalid Git tag');
+    }
+  }
+  final String name;
+  final String objectOid;
+  final String? commitOid;
+  final bool annotated;
+}
+
+class MobileGitTagCatalog {
+  MobileGitTagCatalog.fromJson(Map<String, Object?> json)
+    : truncated = json['truncated'] == true,
+      items = List<MobileGitTag>.unmodifiable(
+        (json['items'] as List).map(
+          (item) => MobileGitTag.fromJson(_object(item)),
+        ),
+      ) {
+    if (json['truncated'] is! bool ||
+        items.length > 512 ||
+        items.map((item) => item.name).toSet().length != items.length) {
+      throw const FormatException('Invalid Git tag catalog');
+    }
+  }
+  final bool truncated;
+  final List<MobileGitTag> items;
+}
+
+class MobileGitRefReceipt {
+  MobileGitRefReceipt.fromJson(Map<String, Object?> json)
+    : name = _required(json, 'name'),
+      objectOid = _required(json, 'objectOid'),
+      targetOid = json['targetOid'] as String? {
+    if (!_hex(objectOid, 40) || (targetOid != null && !_hex(targetOid, 40))) {
+      throw const FormatException('Invalid Git ref receipt');
+    }
+  }
+  final String name;
+  final String objectOid;
+  final String? targetOid;
+}
+
 class MobileGitIntegrationState {
   MobileGitIntegrationState.fromJson(Map<String, Object?> json)
     : workspaceId = _required(json, 'workspaceId'),
@@ -124,6 +180,12 @@ class MobileGitIntegrationState {
       ),
       action = json['action'] as String?,
       outcome = json['outcome'] as String?,
+      tags = json['tags'] == null
+          ? null
+          : MobileGitTagCatalog.fromJson(_object(json['tags'])),
+      refReceipt = json['refReceipt'] == null
+          ? null
+          : MobileGitRefReceipt.fromJson(_object(json['refReceipt'])),
       preview = json['preview'] == null
           ? null
           : MobileGitConflictPreview.fromJson(_object(json['preview'])) {
@@ -152,6 +214,8 @@ class MobileGitIntegrationState {
   final String? action;
   final String? outcome;
   final MobileGitConflictPreview? preview;
+  final MobileGitTagCatalog? tags;
+  final MobileGitRefReceipt? refReceipt;
 
   bool sameWorkspace(MobileGitIntegrationState other) =>
       workspaceId == other.workspaceId &&
@@ -195,11 +259,14 @@ class MobileGitIntegrationTarget {
           MobileGitIntegrationAction.merge,
           MobileGitIntegrationAction.rebase,
           MobileGitIntegrationAction.cherryPick,
+          MobileGitIntegrationAction.revert,
         }.contains(action) ||
         (action != MobileGitIntegrationAction.cherryPick &&
+            action != MobileGitIntegrationAction.revert &&
             (branchName == null || branchName!.isEmpty)) ||
         (parents.length > 1 &&
-            action == MobileGitIntegrationAction.cherryPick &&
+            (action == MobileGitIntegrationAction.cherryPick ||
+                action == MobileGitIntegrationAction.revert) &&
             (mainline == null || mainline < 1 || mainline > parents.length))) {
       throw const FormatException('Invalid reviewed Git target');
     }

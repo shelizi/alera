@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Component, Path};
 
 const MAX_CONFLICTS: usize = 200;
+const MAX_TAGS: usize = 512;
 const MAX_PREVIEW: u64 = 128 * 1024;
 
 fn unavailable() -> HostError {
@@ -173,7 +174,10 @@ fn working_preview(root: &WorkspaceFileRoot, path: &str) -> HostResult<(Option<S
     }
     match read_workspace_file_range_from_root(root, path, 0, MAX_PREVIEW) {
         Ok(range) if range.total_bytes <= MAX_PREVIEW && !range.bytes.contains(&0) => {
-            let digest = Sha256::digest(&range.bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            let digest = Sha256::digest(&range.bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
             let text = String::from_utf8(range.bytes).map_err(|_| unavailable())?;
             Ok((Some(text), digest))
         }
@@ -202,6 +206,45 @@ fn preview(repo: &Repository, root: &WorkspaceFileRoot, path: &str) -> HostResul
     )
 }
 
+fn ref_name(name: &str, prefix: &str) -> HostResult<String> {
+    if name.is_empty()
+        || name.len() > 255
+        || name.starts_with('-')
+        || name.trim() != name
+        || !git2::Reference::is_valid_name(&format!("{prefix}{name}"))
+    {
+        return Err(HostError::format("Invalid Git ref name"));
+    }
+    Ok(format!("{prefix}{name}"))
+}
+
+fn tag_items(repo: &Repository) -> HostResult<Value> {
+    let mut items = Vec::new();
+    let mut truncated = false;
+    for entry in repo.references_glob("refs/tags/*").map_err(git_error)? {
+        let reference = entry.map_err(git_error)?;
+        let name = reference
+            .name()
+            .map_err(git_error)?
+            .strip_prefix("refs/tags/")
+            .ok_or_else(unavailable)?;
+        let Some(target) = reference.target() else {
+            continue;
+        };
+        if items.len() == MAX_TAGS {
+            truncated = true;
+            break;
+        }
+        items.push(json!({
+            "name": name, "objectOid": target.to_string(),
+            "commitOid": reference.peel_to_commit().ok().map(|commit| commit.id().to_string()),
+            "annotated": repo.find_tag(target).is_ok(),
+        }));
+    }
+    items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(json!({"items":items,"truncated":truncated}))
+}
+
 fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> HostResult<Value> {
     if payload["confirmed"] != true {
         return Err(HostError::format("Review and confirm Git operation"));
@@ -215,8 +258,75 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
     let path = path_str(root.canonical_path())?;
     let action = require_string_key(payload, "action")?;
     let mut outcome = "completed";
+    let mut ref_receipt = Value::Null;
     match action.as_str() {
-        "merge" | "rebase" | "cherryPick" => {
+        "createBranchAtCommit" | "createTag" => {
+            if before["state"] != "clean" {
+                return Err(HostError::state(
+                    "Finish the in-progress Git operation first",
+                ));
+            }
+            let name = require_string_key(payload, "name")?;
+            let target = oid(&require_string_key(payload, "targetOid")?)?;
+            let commit = repo.find_commit(target).map_err(git_error)?;
+            let is_tag = action == "createTag";
+            let full_ref = ref_name(&name, if is_tag { "refs/tags/" } else { "refs/heads/" })?;
+            if is_tag {
+                let message = match payload.get("message") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => Some(
+                        value
+                            .as_str()
+                            .filter(|text| {
+                                !text.trim().is_empty()
+                                    && text.len() <= 64 * 1024
+                                    && !text.contains('\0')
+                            })
+                            .ok_or_else(|| HostError::format("Invalid annotated tag message"))?,
+                    ),
+                };
+                git::create_tag(path, &target.to_string(), &name, message)
+                    .map_err(|_| unavailable())?;
+            } else {
+                if !git2::Branch::name_is_valid(&name).map_err(git_error)? {
+                    return Err(HostError::format("Invalid branch name"));
+                }
+                repo.branch(&name, &commit, false).map_err(git_error)?;
+            }
+            let reference = repo.find_reference(&full_ref).map_err(git_error)?;
+            let object = reference.target().ok_or_else(unavailable)?;
+            if reference.peel_to_commit().map_err(git_error)?.id() != target
+                || (!is_tag && object != target)
+            {
+                return Err(unavailable());
+            }
+            ref_receipt =
+                json!({"name":name,"objectOid":object.to_string(),"targetOid":target.to_string()});
+        }
+        "deleteTag" => {
+            if before["state"] != "clean" {
+                return Err(HostError::state(
+                    "Finish the in-progress Git operation first",
+                ));
+            }
+            let name = require_string_key(payload, "name")?;
+            let expected = oid(&require_string_key(payload, "objectOid")?)?;
+            let full_ref = ref_name(&name, "refs/tags/")?;
+            let mut transaction = repo.transaction().map_err(git_error)?;
+            transaction.lock_ref(&full_ref).map_err(git_error)?;
+            let reference = repo.find_reference(&full_ref).map_err(git_error)?;
+            if reference.target() != Some(expected) {
+                return Err(HostError::state("Tag changed; review again"));
+            }
+            transaction.remove(&full_ref).map_err(git_error)?;
+            transaction.commit().map_err(git_error)?;
+            match repo.find_reference(&full_ref) {
+                Err(error) if error.code() == git2::ErrorCode::NotFound => {}
+                _ => return Err(unavailable()),
+            }
+            ref_receipt = json!({"name":name,"objectOid":expected.to_string()});
+        }
+        "merge" | "rebase" | "cherryPick" | "revert" => {
             if before["clean"] != true {
                 return Err(HostError::state(
                     "Commit or stash all changes before integration",
@@ -225,7 +335,7 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
             let target = oid(&require_string_key(payload, "targetOid")?)?;
             let commit = repo.find_commit(target).map_err(git_error)?;
             let mut mainline = None;
-            if action == "cherryPick" {
+            if matches!(action.as_str(), "cherryPick" | "revert") {
                 mainline = match payload.get("mainline") {
                     None | Some(Value::Null) => None,
                     Some(value) => Some(
@@ -270,6 +380,7 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
             let result = match action.as_str() {
                 "merge" => git::merge_ref(path, &exact).map(|_| ()),
                 "rebase" => git::rebase_onto(path, &exact),
+                "revert" => git::revert_commit(path, &exact, mainline).map(|_| ()),
                 _ => git::cherry_pick_commit(path, &exact, mainline).map(|_| ()),
             };
             if let Err(error) = result {
@@ -380,7 +491,7 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
     if outcome == "completed" {
         if matches!(
             action.as_str(),
-            "merge" | "rebase" | "cherryPick" | "finishMerge" | "abortMerge"
+            "merge" | "rebase" | "cherryPick" | "revert" | "finishMerge" | "abortMerge"
         ) && after["state"] != "clean"
         {
             return Err(unavailable());
@@ -394,7 +505,17 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
             return Err(unavailable());
         }
     }
-    Ok(json!({"snapshot": after, "action": action, "outcome": outcome}))
+    let mut result = json!({"snapshot": after, "action": action, "outcome": outcome});
+    if !ref_receipt.is_null() {
+        if result["snapshot"] != before {
+            return Err(unavailable());
+        }
+        result["refReceipt"] = ref_receipt;
+        if matches!(action.as_str(), "createTag" | "deleteTag") {
+            result["tags"] = tag_items(repo)?;
+        }
+    }
+    Ok(result)
 }
 
 pub(super) async fn handle(
@@ -427,6 +548,20 @@ pub(super) async fn handle(
     {
         return Err(HostError::state("Workspace identity changed"));
     }
+    if write && payload["action"] == "createBranchAtCommit" {
+        let name = require_string_key(payload, "name")?;
+        if store
+            .list_workspaces(&workspace.project_id)
+            .await
+            .map_err(|_| unavailable())?
+            .iter()
+            .any(|item| item.branch.as_deref() == Some(name.as_str()))
+        {
+            return Err(HostError::state(
+                "Branch is reserved by a registered workspace",
+            ));
+        }
+    }
     let roots = known_workspace_paths(store).await?;
     let payload = payload.clone();
     spawn_blocking_workspace("Reviewed Git integration", move || {
@@ -442,6 +577,9 @@ pub(super) async fn handle(
             mutate(&mut repo, &root, &payload)?
         } else {
             let mut result = json!({"snapshot": observed});
+            if payload["includeTags"] == true {
+                result["tags"] = tag_items(&repo)?;
+            }
             if let Some(relative) = payload.get("relativePath").and_then(Value::as_str) {
                 result["preview"] = preview(&repo, &root, relative)?;
                 if snapshot(&mut repo)? != result["snapshot"] {
@@ -628,5 +766,89 @@ mod tests {
             "completed"
         );
         assert!(dir.path().join("another.txt").is_file());
+    }
+
+    #[test]
+    fn mobile_integration_exact_commit_ref_actions_and_revert() {
+        let (dir, mut repo) = fixture();
+        let original = repo.head().unwrap().target().unwrap();
+        let latest = commit(&repo, "file.txt", "updated\n");
+        let root =
+            alera_core::workspace_files::open_workspace_file_root(dir.path().to_str().unwrap())
+                .unwrap();
+        let branch = reviewed(
+            &mut repo,
+            "createBranchAtCommit",
+            json!({"name":"from/commit", "targetOid":original.to_string()}),
+        );
+        let result = mutate(&mut repo, &root, &branch).unwrap();
+        assert_eq!(result["refReceipt"]["targetOid"], original.to_string());
+        assert_eq!(
+            repo.find_branch("from/commit", BranchType::Local)
+                .unwrap()
+                .get()
+                .target(),
+            Some(original)
+        );
+        assert!(mutate(&mut repo, &root, &branch).is_err());
+
+        let light = reviewed(
+            &mut repo,
+            "createTag",
+            json!({"name":"release/one", "targetOid":original.to_string()}),
+        );
+        let result = mutate(&mut repo, &root, &light).unwrap();
+        assert_eq!(result["refReceipt"]["objectOid"], original.to_string());
+        let annotated = reviewed(
+            &mut repo,
+            "createTag",
+            json!({"name":"v2", "targetOid":latest.to_string(), "message":"Release 2"}),
+        );
+        let result = mutate(&mut repo, &root, &annotated).unwrap();
+        let tag_oid = result["refReceipt"]["objectOid"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_ne!(tag_oid, latest.to_string());
+        let items = result["tags"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().any(|item| item["name"] == "v2"
+            && item["annotated"] == true
+            && item["commitOid"] == latest.to_string()));
+        let stale = reviewed(
+            &mut repo,
+            "deleteTag",
+            json!({"name":"v2", "objectOid":latest.to_string()}),
+        );
+        assert!(mutate(&mut repo, &root, &stale).is_err());
+        let exact = reviewed(
+            &mut repo,
+            "deleteTag",
+            json!({"name":"v2", "objectOid":tag_oid}),
+        );
+        let result = mutate(&mut repo, &root, &exact).unwrap();
+        assert_eq!(result["tags"]["items"].as_array().unwrap().len(), 1);
+        assert_eq!(repo.head().unwrap().target(), Some(latest));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("file.txt")).unwrap(),
+            "updated\n"
+        );
+
+        let revert = reviewed(&mut repo, "revert", json!({"targetOid":latest.to_string()}));
+        let result = mutate(&mut repo, &root, &revert).unwrap();
+        assert_eq!(result["outcome"], "completed");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("file.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "base\n"
+        );
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_id(0).unwrap(), latest);
+        assert_ne!(head.id(), original);
+        assert_eq!(
+            head.tree_id(),
+            repo.find_commit(original).unwrap().tree_id()
+        );
     }
 }

@@ -121,6 +121,7 @@ class _WorkspaceGitIntegrationScreenState
           MobileGitIntegrationAction.merge,
           MobileGitIntegrationAction.rebase,
           MobileGitIntegrationAction.cherryPick,
+          MobileGitIntegrationAction.revert,
         }.contains(action)) {
           _started = true;
         }
@@ -186,6 +187,7 @@ class _WorkspaceGitIntegrationScreenState
     MobileGitIntegrationAction.merge => 'Merge',
     MobileGitIntegrationAction.rebase => 'Rebase',
     MobileGitIntegrationAction.cherryPick => 'Cherry-pick',
+    MobileGitIntegrationAction.revert => 'Revert',
     _ => 'Git integration',
   };
 
@@ -201,6 +203,7 @@ class _WorkspaceGitIntegrationScreenState
       description: switch (target.action) {
         MobileGitIntegrationAction.merge => 'Merge the reviewed branch tip into the current branch. Conflicts will remain for review.',
         MobileGitIntegrationAction.rebase => 'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.',
+        MobileGitIntegrationAction.revert => 'Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.',
         _ => 'Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.',
       },
       label: label,
@@ -260,13 +263,16 @@ class _WorkspaceGitIntegrationScreenState
             'Incoming' => preview.theirs,
             _ => preview.working,
           };
+    final needsMainline =
+        target != null &&
+        (target.action == MobileGitIntegrationAction.cherryPick ||
+            target.action == MobileGitIntegrationAction.revert) &&
+        target.parents.length > 1;
     final canStart =
         snapshot?.clean == true &&
         !_started &&
         !_busy &&
-        (target?.action != MobileGitIntegrationAction.cherryPick ||
-            target!.parents.length <= 1 ||
-            _mainline != null);
+        (!needsMainline || _mainline != null);
     return PopScope(
       canPop: !_mutating,
       child: Scaffold(
@@ -455,8 +461,7 @@ class _WorkspaceGitIntegrationScreenState
                     const Text(
                       'The operation applies to the current worktree only. No remote push is performed.',
                     ),
-                  if (target.action == MobileGitIntegrationAction.cherryPick &&
-                      target.parents.length > 1) ...[
+                  if (needsMainline) ...[
                     const SizedBox(height: 8),
                     const Text(
                       'Select the mainline parent of this merge commit',
