@@ -91,6 +91,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_MUTATE_CAPABILITY: &str = "mobileWorks
 pub const RUNTIME_HOST_MOBILE_GIT_TAG_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitTagHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_FILE_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitFileHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_FILE_COMPARE_CAPABILITY: &str = "mobileWorkspaceGitFileCompareV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BLAME_CAPABILITY: &str = "mobileWorkspaceGitBlameV1";
 pub const RUNTIME_HOST_MOBILE_GIT_ARCHIVE_CAPABILITY: &str = "mobileWorkspaceGitArchiveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY: &str = "mobileWorkspaceGitDiscardV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";

@@ -14,6 +14,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitBranchRemoteClient,
         MobileWorkspaceGitFileHistoryClient,
         MobileWorkspaceGitFileCompareClient,
+        MobileWorkspaceGitBlameClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -1231,6 +1232,68 @@ mixin MobileRuntimeCodexWorkspaceRequests
   @override
   bool get supportsWorkspaceGitFileCompare =>
       runtimeCapabilities.contains(mobileWorkspaceGitFileCompareCapability);
+
+  @override
+  bool get supportsWorkspaceGitBlame =>
+      supportsWorkspaceGitFileHistory &&
+      runtimeCapabilities.contains(mobileWorkspaceGitBlameCapability);
+
+  @override
+  Future<MobileGitBlamePage> loadWorkspaceGitBlame(
+    String workspaceId, {
+    required String relativePath,
+    required MobileGitBlameVersion version,
+    MobileGitBlameCursor? cursor,
+  }) async {
+    if (!supportsWorkspaceGitBlame) {
+      throw UnsupportedError('Update the paired Host for Git blame.');
+    }
+    if (workspaceId.isEmpty || !isMobileGitFileHistoryPath(relativePath)) {
+      throw ArgumentError('Invalid workspace or file path.');
+    }
+    return MobileGitBlamePage.fromJson(
+      await requestMap('mobile.workspaceGit.blame', {
+        'mode': 'lines',
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'version': version.name,
+        if (cursor != null) 'cursor': cursor.toJson(),
+      }, const Duration(minutes: 2)),
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      version: version,
+      cursor: cursor,
+    );
+  }
+
+  @override
+  Future<MobileGitFileHistoryEntry> loadWorkspaceGitBlameCommit(
+    MobileGitBlamePage page,
+    MobileGitBlameLine line,
+  ) async {
+    if (!supportsWorkspaceGitBlame) {
+      throw UnsupportedError('Update the paired Host for Git blame.');
+    }
+    if (!line.canOpenCommit ||
+        !page.lines.contains(line) ||
+        !isMobileGitFileHistoryPath(page.relativePath) ||
+        !isMobileGitFileHistoryPath(line.originPath!)) {
+      throw ArgumentError('Select a reviewed committed line.');
+    }
+    return decodeMobileGitBlameCommit(
+      await requestMap('mobile.workspaceGit.blame', {
+        'mode': 'commit',
+        'workspaceId': page.workspaceId,
+        'relativePath': page.relativePath,
+        'expectedInstanceId': page.instanceId,
+        'expectedHeadOid': page.headOid,
+        'commitId': line.commitId,
+        'originPath': line.originPath,
+      }, const Duration(minutes: 2)),
+      page,
+      line,
+    );
+  }
 
   @override
   Future<MobileGitFileCompareCatalog> loadWorkspaceGitFileCompareBranches(

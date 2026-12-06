@@ -211,6 +211,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitHistory,
     WorkspaceGitFileHistory,
     WorkspaceGitFileCompare,
+    WorkspaceGitBlame,
     WorkspaceGitArchiveStart,
     WorkspaceGitArchiveRead,
     WorkspaceGitArchiveRelease,
@@ -525,6 +526,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.fileCompare" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitFileCompare),
+        ),
+        "mobile.workspaceGit.blame" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBlame),
         ),
         "mobile.workspaceGit.archiveStart" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitArchiveStart),

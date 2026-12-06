@@ -134,7 +134,7 @@ class _WorkspaceGitFileHistoryScreenState
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => _FileHistoryCommitScreen(
+          builder: (_) => WorkspaceGitFileHistoryCommitScreen(
             hostId: widget.hostId,
             workspaceId: widget.workspaceId,
             relativePath: widget.relativePath,
@@ -309,8 +309,9 @@ class _WorkspaceGitFileHistoryScreenState
   }
 }
 
-class _FileHistoryCommitScreen extends ConsumerStatefulWidget {
-  const _FileHistoryCommitScreen({
+class WorkspaceGitFileHistoryCommitScreen extends ConsumerStatefulWidget {
+  const WorkspaceGitFileHistoryCommitScreen({
+    super.key,
     required this.hostId,
     required this.workspaceId,
     required this.relativePath,
@@ -325,12 +326,12 @@ class _FileHistoryCommitScreen extends ConsumerStatefulWidget {
   final MobileGitFileHistoryEntry entry;
 
   @override
-  ConsumerState<_FileHistoryCommitScreen> createState() =>
+  ConsumerState<WorkspaceGitFileHistoryCommitScreen> createState() =>
       _FileHistoryCommitScreenState();
 }
 
 class _FileHistoryCommitScreenState
-    extends ConsumerState<_FileHistoryCommitScreen> {
+    extends ConsumerState<WorkspaceGitFileHistoryCommitScreen> {
   late String? _parent = widget.entry.changesAgainst.first;
   late Future<MobileWorkspaceGitRevisionPatch> _patch;
 

@@ -122,6 +122,102 @@ class _Host implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitFileCompare => fileCompare;
+  bool gitBlame = false;
+  bool staleBlame = false;
+  bool wrongBlameCommit = false;
+  final blameReads = <(String, MobileGitBlameVersion, int?)>[];
+  final blameDetails = <(String, int)>[];
+
+  @override
+  Future<MobileGitBlamePage> loadWorkspaceGitBlame(
+    String workspaceId, {
+    required String relativePath,
+    required MobileGitBlameVersion version,
+    MobileGitBlameCursor? cursor,
+  }) async {
+    expect(workspaceId, 'workspace');
+    blameReads.add((relativePath, version, cursor?.offset));
+    final committed = MobileGitBlameLine(
+      line: 1,
+      text: 'fn main() {',
+      textTruncated: false,
+      commitId: 'a' * 40,
+      author: 'Alice',
+      summary: 'Create file',
+      timestamp: 1700000000,
+      originPath: relativePath,
+      originLine: 1,
+    );
+    return MobileGitBlamePage(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      version: version,
+      headOid: 'a' * 40,
+      snapshotSha256: cursor != null && staleBlame ? 'c' * 64 : 'b' * 64,
+      totalLines: 3,
+      lines: cursor == null
+          ? [
+              committed,
+              if (version == MobileGitBlameVersion.saved)
+                const MobileGitBlameLine(
+                  line: 2,
+                  text: 'working edit',
+                  textTruncated: false,
+                )
+              else
+                MobileGitBlameLine(
+                  line: 2,
+                  text: 'committed line',
+                  textTruncated: false,
+                  commitId: 'a' * 40,
+                  author: 'Alice',
+                  summary: 'Create file',
+                  timestamp: 1700000000,
+                  originPath: relativePath,
+                  originLine: 2,
+                ),
+            ]
+          : [
+              MobileGitBlameLine(
+                line: 3,
+                text: '}',
+                textTruncated: false,
+                commitId: 'a' * 40,
+                author: 'Alice',
+                summary: 'Create file',
+                timestamp: 1700000000,
+                originPath: relativePath,
+                originLine: 3,
+              ),
+            ],
+      nextCursor: cursor == null
+          ? MobileGitBlameCursor(offset: 2, fingerprint: 'e' * 64)
+          : null,
+    );
+  }
+
+  @override
+  Future<MobileGitFileHistoryEntry> loadWorkspaceGitBlameCommit(
+    MobileGitBlamePage page,
+    MobileGitBlameLine line,
+  ) async {
+    blameDetails.add((page.relativePath, line.line));
+    return MobileGitFileHistoryEntry(
+      MobileWorkspaceGitCommit(
+        id: wrongBlameCommit ? 'b' * 40 : line.commitId!,
+        summary: 'Create file',
+        message: 'Create file',
+        author: 'Alice',
+        timestamp: 1700000000,
+        parents: [],
+      ),
+      [null],
+    );
+  }
+
+  @override
+  bool get supportsWorkspaceGitBlame => gitBlame;
   @override
   bool get supportsWorkspaceContentSearch => true;
   @override
@@ -609,6 +705,73 @@ Future<void> _openFileActions(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Git blame distinguishes working edits, switches to HEAD and opens the exact commit',
+    (tester) async {
+      final host = _Host()..gitBlame = true;
+      final navigator = await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Git Blame'));
+      expect(host.blameReads.single, (
+        'src/nested/leaf.dart',
+        MobileGitBlameVersion.saved,
+        null,
+      ));
+      expect(find.text('Uncommitted changes'), findsOneWidget);
+      expect(find.text('working edit'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('blame-line-2')));
+      expect(host.blameDetails, isEmpty);
+      await _tap(tester, find.text('HEAD'));
+      expect(find.text('committed line'), findsOneWidget);
+      expect(find.text('Uncommitted changes'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('blame-line-1')));
+      expect(host.blameDetails.single, ('src/nested/leaf.dart', 1));
+      expect(host.historyPatches.single, (
+        'src/nested/leaf.dart',
+        null,
+        'a' * 40,
+      ));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Load more lines'));
+      expect(host.blameReads.last, (
+        'src/nested/leaf.dart',
+        MobileGitBlameVersion.head,
+        2,
+      ));
+      expect(find.byKey(const ValueKey('blame-line-3')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'preview blame rejects stale pages and mismatched commit details',
+    (tester) async {
+      final host = _Host()
+        ..gitBlame = true
+        ..staleBlame = true
+        ..wrongBlameCommit = true;
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Git Blame'));
+      await _tap(tester, find.text('Load more lines'));
+      expect(find.textContaining('File or HEAD changed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('blame-line-3')), findsNothing);
+      await _tap(tester, find.byTooltip('Refresh blame'));
+      await _tap(tester, find.byKey(const ValueKey('blame-line-1')));
+      expect(find.textContaining('Commit change unavailable'), findsOneWidget);
+      expect(host.historyPatches, isEmpty);
+      host.wrongBlameCommit = false;
+      await _tap(tester, find.byKey(const ValueKey('blame-line-1')));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'compare file with exact remote branch, search and full context',
     (tester) async {

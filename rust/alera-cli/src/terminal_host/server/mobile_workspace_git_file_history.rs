@@ -116,7 +116,7 @@ pub(super) fn file_entry<'repo>(
     Ok(None)
 }
 
-fn changed_parents(
+pub(super) fn changed_parents(
     repo: &Repository,
     commit: &Commit<'_>,
     path: &str,

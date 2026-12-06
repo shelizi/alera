@@ -85,6 +85,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitFileHistory => false;
   @override
   bool get supportsWorkspaceGitFileCompare => false;
+  @override
+  bool get supportsWorkspaceGitBlame => false;
 
   @override
   Future<MobileWorkspaceDirectoryPage> listWorkspaceDirectory({
