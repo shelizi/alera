@@ -14,7 +14,7 @@ fn git_error(_: git2::Error) -> HostError {
     HostError::state("Git branch operation failed; refresh the local branch list")
 }
 
-fn valid_name(name: &str) -> HostResult<()> {
+pub(super) fn valid_name(name: &str) -> HostResult<()> {
     if name.is_empty()
         || name.len() > 240
         || name.trim() != name
@@ -29,14 +29,14 @@ fn valid_name(name: &str) -> HostResult<()> {
     Ok(())
 }
 
-fn exact_oid(raw: &str) -> HostResult<Oid> {
+pub(super) fn exact_oid(raw: &str) -> HostResult<Oid> {
     if raw.len() != 40 || !raw.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(HostError::format("Expected full Git commit OID"));
     }
     Oid::from_str(raw).map_err(git_error)
 }
 
-fn current_head(repo: &Repository) -> HostResult<(String, Oid)> {
+pub(super) fn current_head(repo: &Repository) -> HostResult<(String, Oid)> {
     let head = repo.head().map_err(git_error)?;
     let name = head
         .name()
@@ -48,7 +48,7 @@ fn current_head(repo: &Repository) -> HostResult<(String, Oid)> {
     Ok((name, oid))
 }
 
-fn checked_out_branches(repo: &Repository) -> HostResult<HashSet<String>> {
+pub(super) fn checked_out_branches(repo: &Repository) -> HostResult<HashSet<String>> {
     fn record_head(repo: &Repository, names: &mut HashSet<String>) -> HostResult<()> {
         let head = repo.find_reference("HEAD").map_err(git_error)?;
         if let Some(target) = head.symbolic_target().map_err(git_error)? {
@@ -349,7 +349,7 @@ fn append_workspace_targets(result: &mut Value, workspaces: &[Workspace]) {
     }
 }
 
-fn verify_destination(
+pub(super) fn verify_destination(
     source: &Repository,
     destination: &Repository,
     branch: &str,
@@ -470,6 +470,7 @@ pub(super) async fn handle(
         result["workspaceId"] = json!(workspace.id);
         result["projectId"] = json!(workspace.project_id);
         result["instanceId"] = json!(workspace.instance_id);
+        result["remoteActions"] = json!(true);
         append_workspace_targets(&mut result, &workspaces);
         Ok(result)
     }).await?;

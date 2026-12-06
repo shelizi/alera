@@ -11,6 +11,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashManageClient,
         MobileWorkspaceGitBranchManageClient,
         MobileWorkspaceGitBranchWorktreeClient,
+        MobileWorkspaceGitBranchRemoteClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -224,6 +225,65 @@ mixin MobileRuntimeCodexWorkspaceRequests
       const Duration(minutes: 2),
     );
     return observed.verifyReceipt(result, action, source, newBranch: newBranch);
+  }
+
+  @override
+  bool get supportsWorkspaceGitBranchRemote =>
+      supportsWorkspaceGitBranchManage &&
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchRemoteCapability);
+
+  @override
+  Future<MobileGitBranchRemoteReview> reviewWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  ) async {
+    if (!supportsWorkspaceGitBranchRemote) {
+      throw UnsupportedError(
+        'Update the paired Host for branch remote actions.',
+      );
+    }
+    final payload = MobileGitBranchRemoteReview.request(
+      observed,
+      source,
+      action,
+    );
+    return MobileGitBranchRemoteReview.fromJson(
+      await requestMap(
+        'mobile.workspaceGit.branchRemoteReview',
+        payload,
+        const Duration(minutes: 2),
+      ),
+      observed,
+      source,
+      action,
+    );
+  }
+
+  @override
+  Future<String?> applyWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+    MobileGitBranchRemoteReview review,
+  ) async {
+    if (!supportsWorkspaceGitBranchRemote) {
+      throw UnsupportedError(
+        'Update the paired Host for branch remote actions.',
+      );
+    }
+    final payload = MobileGitBranchRemoteReview.request(
+      observed,
+      source,
+      action,
+    );
+    MobileGitBranchRemoteReview.fromJson(review.plan, observed, source, action);
+    final receipt = await requestMap('mobile.workspaceGit.branchRemoteApply', {
+      ...payload,
+      'plan': review.plan,
+      'confirmed': true,
+    }, const Duration(minutes: 5));
+    return review.verifyReceipt(receipt);
   }
 
   @override

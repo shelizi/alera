@@ -287,6 +287,21 @@ abstract interface class MobileWorkspaceGitBranchManageClient {
 }
 
 /// Available when the paired Host supplies active registered worktree hints.
+abstract interface class MobileWorkspaceGitBranchRemoteClient {
+  bool get supportsWorkspaceGitBranchRemote;
+  Future<MobileGitBranchRemoteReview> reviewWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  );
+  Future<String?> applyWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+    MobileGitBranchRemoteReview review,
+  );
+}
+
 abstract interface class MobileWorkspaceGitBranchWorktreeClient {
   Future<WorkspaceSummary> resolveWorkspaceGitBranchWorktree(
     MobileLocalBranchCatalog observed,

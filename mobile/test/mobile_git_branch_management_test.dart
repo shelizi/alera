@@ -162,6 +162,76 @@ class _Client extends FakeTerminalClient
   }
 }
 
+class _RemoteClient extends _Client
+    implements MobileWorkspaceGitBranchRemoteClient {
+  _RemoteClient() {
+    wire = {
+      ..._wire(
+        items: [
+          _row('main', _head, held: true),
+          {..._row('feature/old', _older), 'upstream': 'origin/topic'},
+        ],
+        remoteItems: [
+          {..._row('origin/topic', _older, held: true), 'remote': true},
+        ],
+      ),
+      'remoteActions': true,
+    };
+  }
+  bool reject = false;
+  final reviews = <Map<String, Object?>>[];
+  final applied = <Map<String, Object?>>[];
+  @override
+  bool get supportsWorkspaceGitBranchRemote => true;
+  @override
+  Future<MobileGitBranchRemoteReview> reviewWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  ) async {
+    final request = MobileGitBranchRemoteReview.request(
+      observed,
+      source,
+      action,
+    );
+    reviews.add(request);
+    final plan = {
+      'workspaceId': observed.workspaceId,
+      'projectId': observed.projectId,
+      'instanceId': observed.instanceId,
+      'expectedBranch': observed.branch,
+      'expectedHeadOid': observed.headOid,
+      'sourceBranch': source.name,
+      'sourceOid': source.oid,
+      'sourceRemote': source.remote,
+      'action': action.name,
+      'remote': 'origin',
+      'remoteBranch': 'topic',
+      'publish': false,
+      'targetWorkspaceId': null,
+      'targetWorkspaceName': null,
+      'targetInstanceId': null,
+    };
+    return MobileGitBranchRemoteReview.fromJson(plan, observed, source, action);
+  }
+
+  @override
+  Future<String?> applyWorkspaceGitBranchRemote(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+    MobileGitBranchRemoteReview review,
+  ) async {
+    applied.add(review.plan);
+    if (reject) throw StateError('Remote moved');
+    if (action == MobileGitBranchRemoteAction.deleteRemote) {
+      wire = {...wire, 'remoteItems': <Map<String, Object?>>[]};
+      return review.verifyReceipt({'plan': review.plan, 'resultOid': null});
+    }
+    return review.verifyReceipt({'plan': review.plan, 'resultOid': source.oid});
+  }
+}
+
 class _WorktreeClient extends _Client
     implements MobileWorkspaceGitBranchWorktreeClient {
   _WorktreeClient() {
@@ -314,6 +384,97 @@ Future<void> _filter(WidgetTester tester, String value) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets('review selected branch push and pull independently of HEAD', (
+    tester,
+  ) async {
+    final client = _RemoteClient();
+    await _mount(tester, client);
+    await _filter(tester, 'old');
+    await _tap(tester, find.byTooltip('Actions for feature/old'));
+    await _tap(tester, find.text('Push branch'));
+    expect(find.text('Remote: origin'), findsOneWidget);
+    expect(find.text('Remote branch: topic'), findsOneWidget);
+    expect(client.applied, isEmpty);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Push branch'));
+    expect(client.applied.single['sourceOid'], _older);
+    expect(client.applied.single['expectedHeadOid'], _head);
+    expect(find.text('Pushed feature/old to origin/topic.'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Actions for feature/old'));
+    await _tap(tester, find.text('Pull branch'));
+    expect(
+      find.textContaining('No checkout or changes to the current worktree.'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.widgetWithText(FilledButton, 'Pull branch'));
+    expect(client.applied.last['action'], 'pull');
+    expect(client.applied.last['sourceBranch'], 'feature/old');
+    expect(client.mutations, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'remote deletion reviews exact commit, supports cancel and stale failure',
+    (tester) async {
+      final client = _RemoteClient();
+      await _mount(tester, client);
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Delete remote branch'));
+      expect(client.reviews.single['sourceOid'], _older);
+      expect(find.textContaining('Permanently remove'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(client.applied, isEmpty);
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Delete remote branch'));
+      client.reject = true;
+      await _tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Delete remote branch'),
+      );
+      expect(client.applied.single['sourceBranch'], 'origin/topic');
+      expect(
+        find.text(
+          'Remote branch operation not confirmed. Refresh and review before retrying.',
+        ),
+        findsOneWidget,
+      );
+      expect(client.mutations, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('selected branch remote review rejects redirected target and mismatched receipt', () async {
+    final client = _RemoteClient();
+    addTearDown(client.dispose);
+    final observed = MobileLocalBranchCatalog.fromJson(client.wire);
+    final source = observed.find('feature/old')!;
+    final plan = await client.reviewWorkspaceGitBranchRemote(
+      observed,
+      source,
+      MobileGitBranchRemoteAction.push,
+    );
+    expect(
+      () => MobileGitBranchRemoteReview.fromJson(
+        {...plan.plan, 'remoteBranch': 'main'},
+        observed,
+        source,
+        MobileGitBranchRemoteAction.push,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => plan.verifyReceipt({'plan': plan.plan, 'resultOid': _head}),
+      throwsStateError,
+    );
+    expect(
+      () => plan.verifyReceipt({
+        'plan': {...plan.plan, 'remote': 'evil'},
+        'resultOid': _older,
+      }),
+      throwsStateError,
+    );
+  });
 
   testWidgets(
     'open matching worktree from branch menu without mutating the current branch',

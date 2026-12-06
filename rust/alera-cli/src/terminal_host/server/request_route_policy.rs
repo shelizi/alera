@@ -187,6 +187,8 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceGitBranchList,
     WorkspaceGitBranchMutate,
     WorkspaceGitBranchWorkspace,
+    WorkspaceGitBranchRemoteReview,
+    WorkspaceGitBranchRemoteApply,
     WorkspaceGitIntegrateState,
     WorkspaceGitIntegrate,
     WorkspaceGitStashList,
@@ -443,6 +445,12 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceGit.branchWorkspace" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchWorkspace),
+        ),
+        "mobile.workspaceGit.branchRemoteReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteReview),
+        ),
+        "mobile.workspaceGit.branchRemoteApply" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply),
         ),
         "mobile.workspaceGit.branchMutate" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceGitBranchMutate),

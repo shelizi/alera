@@ -82,6 +82,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_STASH_CAPABILITY: &str = "mobileWorkspaceGitSt
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitStashPreviewV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitStashManageV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitBranchManageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_REMOTE_CAPABILITY: &str = "mobileWorkspaceGitBranchRemoteV1";
 pub const RUNTIME_HOST_MOBILE_GIT_INTEGRATE_CAPABILITY: &str = "mobileWorkspaceGitIntegrateV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMMIT_ACTIONS_CAPABILITY: &str = "mobileWorkspaceGitCommitActionsV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_MUTATE_CAPABILITY: &str = "mobileWorkspaceGitHistoryMutateV1";

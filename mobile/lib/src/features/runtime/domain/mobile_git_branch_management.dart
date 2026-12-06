@@ -8,6 +8,113 @@ const mobileBranchCatalogLimit = 512;
 
 enum MobileLocalBranchAction { create, rename, delete, track }
 
+const mobileWorkspaceGitBranchRemoteCapability =
+    'mobileWorkspaceGitBranchRemoteV1';
+
+enum MobileGitBranchRemoteAction { pull, push, deleteRemote }
+
+class MobileGitBranchRemoteReview {
+  MobileGitBranchRemoteReview._(this.plan);
+  final Map<String, Object?> plan;
+
+  String get remote => plan['remote'] as String;
+  String get remoteBranch => plan['remoteBranch'] as String;
+  String get sourceBranch => plan['sourceBranch'] as String;
+  String get sourceOid => plan['sourceOid'] as String;
+  bool get publish => plan['publish'] == true;
+  String? get targetWorkspaceName => plan['targetWorkspaceName'] as String?;
+
+  static Map<String, Object?> request(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  ) {
+    if (!observed.remoteActions ||
+        observed.operationInProgress ||
+        observed.find(source.name, remote: source.remote)?.matches(source) !=
+            true ||
+        source.remote != (action == MobileGitBranchRemoteAction.deleteRemote)) {
+      throw ArgumentError('Select a reviewed branch and remote action.');
+    }
+    return {
+      'workspaceId': observed.workspaceId,
+      'expectedProjectId': observed.projectId,
+      'expectedInstanceId': observed.instanceId,
+      'expectedBranch': observed.branch,
+      'expectedHeadOid': observed.headOid,
+      'sourceBranch': source.name,
+      'sourceOid': source.oid,
+      'sourceRemote': source.remote,
+      'action': action.name,
+    };
+  }
+
+  factory MobileGitBranchRemoteReview.fromJson(
+    Map<String, Object?> json,
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    MobileGitBranchRemoteAction action,
+  ) {
+    final expected = request(observed, source, action);
+    final remote = json['remote'];
+    final remoteBranch = json['remoteBranch'];
+    final targetId = json['targetWorkspaceId'];
+    final targetName = json['targetWorkspaceName'];
+    final targetInstance = json['targetInstanceId'];
+    if (json['projectId'] != observed.projectId ||
+        json['instanceId'] != observed.instanceId ||
+        !expected.entries
+            .where(
+              (entry) =>
+                  entry.key != 'expectedProjectId' &&
+                  entry.key != 'expectedInstanceId',
+            )
+            .every((entry) => json[entry.key] == entry.value) ||
+        remote is! String ||
+        remoteBranch is! String ||
+        !validMobileLocalBranchName(remote) ||
+        !validMobileLocalBranchName(remoteBranch) ||
+        json['publish'] is! bool ||
+        (json['publish'] == true &&
+            (action != MobileGitBranchRemoteAction.push ||
+                source.upstream != null ||
+                remoteBranch != source.name)) ||
+        (source.remote && '$remote/$remoteBranch' != source.name) ||
+        (!source.remote &&
+            source.upstream != null &&
+            '$remote/$remoteBranch' != source.upstream) ||
+        (targetId == null) != (targetName == null) ||
+        (targetId == null) != (targetInstance == null) ||
+        (targetId != null &&
+            (action != MobileGitBranchRemoteAction.pull ||
+                targetId is! String ||
+                targetId.isEmpty ||
+                targetName is! String ||
+                targetInstance is! String ||
+                targetInstance.isEmpty)) ||
+        (action == MobileGitBranchRemoteAction.pull &&
+            targetId != source.workspaceId)) {
+      throw const FormatException('Invalid selected branch remote review.');
+    }
+    return MobileGitBranchRemoteReview._(Map.unmodifiable(json));
+  }
+
+  String? verifyReceipt(Map<String, Object?> json) {
+    final resultPlan = asJsonMap(json['plan']);
+    final result = json['resultOid'];
+    if (resultPlan.length != plan.length ||
+        !plan.entries.every((e) => resultPlan[e.key] == e.value) ||
+        (plan['action'] == 'deleteRemote'
+            ? result != null
+            : result is! String ||
+                  !_oid(result) ||
+                  (plan['action'] == 'push' && result != sourceOid))) {
+      throw StateError('Host did not confirm selected branch operation.');
+    }
+    return result as String?;
+  }
+}
+
 bool validMobileLocalBranchName(String name) =>
     name.isNotEmpty &&
     utf8.encode(name).length <= 240 &&
@@ -105,6 +212,7 @@ class MobileLocalBranchCatalog {
     required List<MobileLocalBranch> items,
     List<MobileLocalBranch>? remoteItems,
     this.remoteTruncated = false,
+    this.remoteActions = false,
   }) : items = List.unmodifiable(items),
        remoteItems = remoteItems == null
            ? null
@@ -121,6 +229,7 @@ class MobileLocalBranchCatalog {
   // Null means the paired Host predates remote branch management.
   final List<MobileLocalBranch>? remoteItems;
   final bool remoteTruncated;
+  final bool remoteActions;
 
   factory MobileLocalBranchCatalog.fromJson(Map<String, Object?> json) {
     final workspace = json.requiredString('workspaceId');
@@ -194,6 +303,7 @@ class MobileLocalBranchCatalog {
       items: items,
       remoteItems: remoteItems,
       remoteTruncated: json['remoteTruncated'] == true,
+      remoteActions: json['remoteActions'] == true,
     );
   }
 
