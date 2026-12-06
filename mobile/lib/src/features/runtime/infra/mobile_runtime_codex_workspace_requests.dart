@@ -9,6 +9,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitStashClient,
         MobileWorkspaceGitStashPreviewClient,
         MobileWorkspaceGitStashManageClient,
+        MobileWorkspaceGitBranchManageClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -25,6 +26,48 @@ mixin MobileRuntimeCodexWorkspaceRequests
     Map<String, Object?> payload = const <String, Object?>{},
     Duration? timeout,
   ]);
+
+  @override
+  bool get supportsWorkspaceGitBranchManage =>
+      runtimeCapabilities.contains(mobileWorkspaceGitBranchManageCapability);
+
+  @override
+  Future<MobileLocalBranchCatalog> loadWorkspaceGitBranches(
+    String workspaceId,
+  ) async {
+    if (!supportsWorkspaceGitBranchManage) {
+      throw UnsupportedError('Update the paired Host for branch management.');
+    }
+    if (workspaceId.trim().isEmpty) {
+      throw ArgumentError('Workspace ID required.');
+    }
+    final result = MobileLocalBranchCatalog.fromJson(
+      await requestMap('mobile.workspaceGit.branchList', {
+        'workspaceId': workspaceId,
+      }, const Duration(minutes: 2)),
+    );
+    if (result.workspaceId != workspaceId) {
+      throw StateError('Branch catalog workspace changed.');
+    }
+    return result;
+  }
+
+  @override
+  Future<MobileLocalBranchCatalog> mutateWorkspaceGitBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranchAction action,
+    MobileLocalBranch source, {
+    String? newBranch,
+  }) async {
+    if (!supportsWorkspaceGitBranchManage) {
+      throw UnsupportedError('Update the paired Host for branch management.');
+    }
+    final payload = observed.requestFor(action, source, newBranch: newBranch);
+    final result = await requestMap(
+      'mobile.workspaceGit.branchMutate', payload, const Duration(minutes: 2),
+    );
+    return observed.verifyReceipt(result, action, source, newBranch: newBranch);
+  }
 
   bool get supportsCodexWorkspaceFiles =>
       runtimeCapabilities.contains(mobileCodexWorkspaceFilesCapability);

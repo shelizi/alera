@@ -81,6 +81,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_BATCH_CAPABILITY: &str = "mobileWorkspaceGitBa
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_CAPABILITY: &str = "mobileWorkspaceGitStashV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY: &str = "mobileWorkspaceGitStashPreviewV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitStashManageV1";
+pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_MANAGE_CAPABILITY: &str = "mobileWorkspaceGitBranchManageV1";
 pub const RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY: &str = "mobileWorkspaceGitDiscardV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY: &str =

@@ -1,0 +1,444 @@
+use super::{
+    HostError, HostResult, MobileWorkspaceFileOperation, known_workspace_paths,
+    open_mobile_git_repository, open_validated_mobile_workspace_root, require_string_key,
+    spawn_blocking_workspace, workspace_for_mobile_file_request,
+};
+use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
+use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+const CAP: usize = 512;
+
+fn git_error(_: git2::Error) -> HostError {
+    HostError::state("Git branch operation failed; refresh the local branch list")
+}
+
+fn valid_name(name: &str) -> HostResult<()> {
+    if name.is_empty()
+        || name.len() > 240
+        || name.trim() != name
+        || name.starts_with('-')
+        || name.starts_with("refs/")
+        || name == "HEAD"
+        || name.chars().any(char::is_control)
+        || !Branch::name_is_valid(name).map_err(git_error)?
+    {
+        return Err(HostError::format("Invalid local branch name"));
+    }
+    Ok(())
+}
+
+fn exact_oid(raw: &str) -> HostResult<Oid> {
+    if raw.len() != 40 || !raw.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(HostError::format("Expected full Git commit OID"));
+    }
+    Oid::from_str(raw).map_err(git_error)
+}
+
+fn current_head(repo: &Repository) -> HostResult<(String, Oid)> {
+    let head = repo.head().map_err(git_error)?;
+    let name = head
+        .name()
+        .map_err(git_error)?
+        .strip_prefix("refs/heads/")
+        .ok_or_else(|| HostError::state("Select a workspace with an attached branch"))?
+        .to_owned();
+    let oid = head.peel_to_commit().map_err(git_error)?.id();
+    Ok((name, oid))
+}
+
+fn checked_out_branches(repo: &Repository) -> HostResult<HashSet<String>> {
+    fn record_head(repo: &Repository, names: &mut HashSet<String>) -> HostResult<()> {
+        let head = repo.find_reference("HEAD").map_err(git_error)?;
+        if let Some(target) = head.symbolic_target().map_err(git_error)? {
+            let name = target
+                .strip_prefix("refs/heads/")
+                .ok_or_else(|| HostError::state("Worktree HEAD is not a local branch"))?;
+            names.insert(name.to_owned());
+        } else if repo.state() != RepositoryState::Clean {
+            // A detached rebase can still own its original local branch.
+            return Err(HostError::state(
+                "Finish the Git operation in the linked worktree",
+            ));
+        }
+        Ok(())
+    }
+    let mut names = HashSet::new();
+    record_head(repo, &mut names)?;
+    if repo.is_worktree() {
+        let main = Repository::open(repo.commondir()).map_err(git_error)?;
+        record_head(&main, &mut names)?;
+    }
+    let worktrees = repo.worktrees().map_err(git_error)?;
+    for entry in worktrees.iter() {
+        let name = entry
+            .map_err(git_error)?
+            .ok_or_else(|| HostError::state("Cannot identify linked worktree"))?;
+        let worktree = repo.find_worktree(name).map_err(git_error)?;
+        let linked = Repository::open_from_worktree(&worktree).map_err(git_error)?;
+        record_head(&linked, &mut names)?;
+    }
+    Ok(names)
+}
+
+fn protected(name: &str, registered: &HashSet<String>, checked_out: &HashSet<String>) -> bool {
+    registered.contains(name) || checked_out.contains(name) || matches!(name, "main" | "master")
+}
+
+fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value> {
+    let (head_name, head_oid) = current_head(repo)?;
+    let checked_out = checked_out_branches(repo)?;
+    let mut items = Vec::new();
+    let mut truncated = false;
+    for item in repo.branches(Some(BranchType::Local)).map_err(git_error)? {
+        let (branch, _) = item.map_err(git_error)?;
+        if items.len() == CAP {
+            truncated = true;
+            break;
+        }
+        let name = branch
+            .name()
+            .map_err(git_error)?
+            .ok_or_else(|| HostError::state("Branch name is not valid UTF-8"))?
+            .to_owned();
+        let oid = branch.get().peel_to_commit().map_err(git_error)?.id();
+        let blocked = protected(&name, registered, &checked_out);
+        let merged =
+            oid == head_oid || repo.graph_descendant_of(head_oid, oid).map_err(git_error)?;
+        items.push(
+            json!({"name": name, "oid": oid.to_string(), "protected": blocked, "merged": merged}),
+        );
+    }
+    items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(json!({
+        "branch": head_name,
+        "headOid": head_oid.to_string(),
+        "operationInProgress": repo.state() != RepositoryState::Clean,
+        "items": items,
+        "truncated": truncated
+    }))
+}
+
+fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> HostResult<Value> {
+    if payload.get("confirmed") != Some(&Value::Bool(true)) {
+        return Err(HostError::format("Review and confirm the branch operation"));
+    }
+    let action = require_string_key(payload, "action")?;
+    let name = require_string_key(payload, "sourceBranch")?;
+    valid_name(&name)?;
+    let expected_source = exact_oid(&require_string_key(payload, "sourceOid")?)?;
+    let expected_head = exact_oid(&require_string_key(payload, "expectedHeadOid")?)?;
+    let expected_branch = require_string_key(payload, "expectedBranch")?;
+    let (head, head_oid) = current_head(repo)?;
+    if head != expected_branch
+        || head_oid != expected_head
+        || repo.state() != RepositoryState::Clean
+    {
+        return Err(HostError::state(
+            "Workspace HEAD or Git operation changed; refresh first",
+        ));
+    }
+    let state = catalog(repo, registered)?;
+    if state["truncated"] != false {
+        return Err(HostError::state("Branch catalog is incomplete"));
+    }
+    let mut source = repo
+        .find_branch(&name, BranchType::Local)
+        .map_err(git_error)?;
+    let commit = source.get().peel_to_commit().map_err(git_error)?;
+    if commit.id() != expected_source {
+        return Err(HostError::state("Selected branch moved; review it again"));
+    }
+    if action == "create"
+        && state["items"]
+            .as_array()
+            .is_some_and(|items| items.len() >= CAP)
+    {
+        return Err(HostError::state("Branch catalog limit reached"));
+    }
+    if action != "create" && protected(&name, registered, &checked_out_branches(repo)?) {
+        return Err(HostError::state(
+            "Current, registered, checked-out or protected branch cannot be changed",
+        ));
+    }
+    let destination = if action == "create" || action == "rename" {
+        let new_name = require_string_key(payload, "newBranch")?;
+        valid_name(&new_name)?;
+        if registered.contains(&new_name) || checked_out_branches(repo)?.contains(&new_name) {
+            return Err(HostError::state("Branch name is reserved by a workspace"));
+        }
+        match repo.find_branch(&new_name, BranchType::Local) {
+            Err(error) if error.code() == ErrorCode::NotFound => {}
+            Ok(_) => return Err(HostError::state("Local branch already exists")),
+            Err(error) => return Err(git_error(error)),
+        }
+        Some(new_name)
+    } else {
+        None
+    };
+    match action.as_str() {
+        "create" => {
+            repo.branch(destination.as_deref().unwrap(), &commit, false)
+                .map_err(git_error)?;
+        }
+        "rename" => {
+            // Preserve Git's upstream configuration and reflog via native
+            // branch rename. The mobile write gate serializes mobile writes.
+            // Desktop/external Git can still race a checked observation.
+            source
+                .rename(destination.as_deref().unwrap(), false)
+                .map_err(git_error)?;
+        }
+        "delete" => {
+            if expected_source != head_oid
+                && !repo
+                    .graph_descendant_of(head_oid, expected_source)
+                    .map_err(git_error)?
+            {
+                return Err(HostError::state(
+                    "Branch is not fully merged into the reviewed HEAD",
+                ));
+            }
+            // libgit2's delete itself does not check ancestry: the guard above
+            // is mandatory. Never accept force or arbitrary revision syntax.
+            source.delete().map_err(git_error)?;
+        }
+        _ => return Err(HostError::format("Unknown branch action")),
+    }
+    let mut state = catalog(repo, registered)?;
+    if state["branch"] != head || state["headOid"] != head_oid.to_string() {
+        return Err(HostError::state(
+            "HEAD changed; branch operation not confirmed",
+        ));
+    }
+    let matches = |candidate: &str| {
+        state["items"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item["name"] == candidate && item["oid"] == expected_source.to_string())
+        })
+    };
+    let source_present = state["items"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item["name"] == name));
+    if state["truncated"] != false
+        || (action == "create" && !matches(&name))
+        || (action != "create" && source_present)
+        || destination.as_deref().is_some_and(|dest| !matches(dest))
+    {
+        return Err(HostError::state(
+            "Branch change not confirmed; refresh the catalog",
+        ));
+    }
+    state["action"] = json!(action);
+    state["sourceBranch"] = json!(name);
+    state["sourceOid"] = json!(expected_source.to_string());
+    state["newBranch"] = json!(destination);
+    Ok(state)
+}
+
+pub(super) async fn handle(
+    store: &RuntimeStore,
+    operation: MobileWorkspaceFileOperation,
+    payload: &Value,
+) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let write = operation == MobileWorkspaceFileOperation::WorkspaceGitBranchMutate;
+    if write
+        && (payload.get("expectedProjectId").and_then(Value::as_str)
+            != Some(workspace.project_id.as_str())
+            || payload.get("expectedInstanceId").and_then(Value::as_str)
+                != Some(workspace.instance_id.as_str()))
+    {
+        return Err(HostError::state("Workspace identity changed"));
+    }
+    let registered = store
+        .list_workspaces(&workspace.project_id)
+        .await
+        .map_err(|_| HostError::state("Workspace registry unavailable"))?
+        .into_iter()
+        .flat_map(|item| [item.branch, item.source_branch])
+        .flatten()
+        .collect::<HashSet<_>>();
+    let roots = known_workspace_paths(store).await?;
+    let current = store
+        .find_workspace(&workspace.id)
+        .await
+        .map_err(|_| HostError::state("Workspace registry unavailable"))?
+        .ok_or_else(|| HostError::state("Workspace removed"))?;
+    if current.path != workspace.path
+        || current.project_id != workspace.project_id
+        || current.instance_id != workspace.instance_id
+        || current.branch != workspace.branch
+        || current.archived_at.is_some()
+        || current.status != WorkspaceStatus::Active
+    {
+        return Err(HostError::state("Workspace changed; refresh first"));
+    }
+    let payload = payload.clone();
+    spawn_blocking_workspace("Local branch management", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let repo = open_mobile_git_repository(root.canonical_path())?;
+        let (head, _) = current_head(&repo)?;
+        if workspace.branch.as_deref() != Some(head.as_str()) {
+            return Err(HostError::state(
+                "Registered branch differs from Git HEAD; refresh workspace",
+            ));
+        }
+        let mut result = if write {
+            mutate(&repo, &registered, &payload)?
+        } else {
+            catalog(&repo, &registered)?
+        };
+        result["workspaceId"] = json!(workspace.id);
+        result["projectId"] = json!(workspace.project_id);
+        result["instanceId"] = json!(workspace.instance_id);
+        Ok(result)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, path::Path};
+
+    fn commit(repo: &Repository, text: &str) -> Oid {
+        let path = Path::new("file.txt");
+        fs::write(repo.workdir().unwrap().join(path), text).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig = git2::Signature::now("Test", "test@example.invalid").unwrap();
+        let parent = repo.head().ok().and_then(|r| r.peel_to_commit().ok());
+        repo.commit(
+            Some("HEAD"),
+            &sig,
+            &sig,
+            text,
+            &tree,
+            &parent.iter().collect::<Vec<_>>(),
+        )
+        .unwrap()
+    }
+
+    fn fixture(root: &Path) -> (Repository, Oid) {
+        let repo = Repository::init(root).unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        let oid = commit(&repo, "initial\n");
+        (repo, oid)
+    }
+
+    fn request(action: &str, source: &str, oid: Oid, head: Oid, dest: Option<&str>) -> Value {
+        json!({"confirmed": true, "action": action, "sourceBranch": source,
+            "sourceOid": oid.to_string(), "expectedBranch": "main",
+            "expectedHeadOid": head.to_string(), "newBranch": dest})
+    }
+
+    #[test]
+    fn mobile_local_branches_create_rename_delete_preserve_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, head) = fixture(dir.path());
+        fs::write(dir.path().join("file.txt"), "unsaved").unwrap();
+        let registered = HashSet::from(["main".to_owned()]);
+        mutate(
+            &repo,
+            &registered,
+            &request("create", "main", head, head, Some("feature/one")),
+        )
+        .unwrap();
+        assert_eq!(
+            repo.find_branch("feature/one", BranchType::Local)
+                .unwrap()
+                .get()
+                .target(),
+            Some(head)
+        );
+        mutate(
+            &repo,
+            &registered,
+            &request("rename", "feature/one", head, head, Some("feature/two")),
+        )
+        .unwrap();
+        assert!(repo.find_branch("feature/one", BranchType::Local).is_err());
+        mutate(
+            &repo,
+            &registered,
+            &request("delete", "feature/two", head, head, None),
+        )
+        .unwrap();
+        assert!(repo.find_branch("feature/two", BranchType::Local).is_err());
+        assert_eq!(current_head(&repo).unwrap(), ("main".to_owned(), head));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("file.txt")).unwrap(),
+            "unsaved"
+        );
+    }
+
+    #[test]
+    fn mobile_local_branches_reject_stale_unmerged_registered_and_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, head) = fixture(&dir.path().join("repo"));
+        let base = repo.find_commit(head).unwrap();
+        repo.branch("held", &base, false).unwrap();
+        repo.branch("registered", &base, false).unwrap();
+        let linked = dir.path().join("linked");
+        let reference = repo.find_reference("refs/heads/held").unwrap();
+        let mut options = git2::WorktreeAddOptions::new();
+        options.reference(Some(&reference));
+        repo.worktree("held", &linked, Some(&options)).unwrap();
+        let registered = HashSet::from(["registered".to_owned()]);
+        assert!(
+            mutate(
+                &repo,
+                &registered,
+                &request("rename", "held", head, head, Some("other"))
+            )
+            .is_err()
+        );
+        assert!(
+            mutate(
+                &repo,
+                &registered,
+                &request("delete", "registered", head, head, None)
+            )
+            .is_err()
+        );
+        assert!(
+            mutate(
+                &repo,
+                &registered,
+                &request("create", "main", head, head, Some("-invalid"))
+            )
+            .is_err()
+        );
+        let new = commit(&repo, "second\n");
+        assert!(
+            mutate(
+                &repo,
+                &registered,
+                &request("create", "main", head, new, Some("stale"))
+            )
+            .is_err()
+        );
+        repo.branch("unmerged", &repo.find_commit(new).unwrap(), false)
+            .unwrap();
+        repo.reference("refs/heads/main", head, true, "test rewind")
+            .unwrap();
+        assert!(
+            mutate(
+                &repo,
+                &registered,
+                &request("delete", "unmerged", new, head, None)
+            )
+            .is_err()
+        );
+        assert!(repo.find_branch("unmerged", BranchType::Local).is_ok());
+        assert!(repo.find_branch("held", BranchType::Local).is_ok());
+    }
+}

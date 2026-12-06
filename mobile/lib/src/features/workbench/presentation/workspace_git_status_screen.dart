@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_h
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_commit_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_sync_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -557,6 +558,27 @@ class _WorkspaceGitStatusScreenState
     );
   }
 
+  Future<void> _openBranches() async {
+    if (_busy) return;
+    setState(() => _mutating = true);
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => WorkspaceGitBranchManagerScreen(
+          hostId: widget.hostId,
+          workspaceId: widget.workspaceId,
+        ),
+      ));
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(widget.hostId));
+        await _refresh();
+      }
+    } on Object {
+      /* FutureBuilder displays the error. */
+    } finally {
+      if (mounted) setState(() => _mutating = false);
+    }
+  }
+
   Future<void> _openStash() async {
     if (_mutating) return;
     await Navigator.of(context).push(
@@ -664,6 +686,9 @@ class _WorkspaceGitStatusScreenState
             .value
             ?.supportsWorkspaceGitBatch ==
         true;
+    final canManageBranches =
+        ref.watch(hostConnectionControllerProvider(widget.hostId)).value
+            ?.supportsWorkspaceGitBranchManage == true;
     final canStash =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -824,13 +849,19 @@ class _WorkspaceGitStatusScreenState
                                     )
                                   : null,
                             ),
-                          if (canSync || canStash)
+                          if (canSync || canStash || canManageBranches)
                             Padding(
                               padding: AleraTokens.contentPadding,
                               child: Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
+                                  if (canManageBranches)
+                                    OutlinedButton.icon(
+                                      onPressed: _mutating ? null : _openBranches,
+                                      icon: const Icon(Icons.account_tree_outlined),
+                                      label: const Text('Manage branches'),
+                                    ),
                                   if (canSync)
                                     OutlinedButton.icon(
                                       onPressed: _mutating ? null : _openSync,

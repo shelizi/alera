@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/prompt_image_upload.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -273,6 +274,17 @@ abstract interface class MobileWorkspaceGitStashPreviewClient {
 
 const String mobileWorkspaceGitStashManageCapability =
     'mobileWorkspaceGitStashManageV1';
+
+abstract interface class MobileWorkspaceGitBranchManageClient {
+  bool get supportsWorkspaceGitBranchManage;
+  Future<MobileLocalBranchCatalog> loadWorkspaceGitBranches(String workspaceId);
+  Future<MobileLocalBranchCatalog> mutateWorkspaceGitBranch(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranchAction action,
+    MobileLocalBranch source, {
+    String? newBranch,
+  });
+}
 
 abstract interface class MobileWorkspaceGitStashManageClient {
   bool get supportsWorkspaceGitStashManage;

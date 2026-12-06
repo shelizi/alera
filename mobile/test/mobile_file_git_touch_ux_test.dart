@@ -66,6 +66,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitStash => false;
   @override
+  bool get supportsWorkspaceGitBranchManage => false;
+  @override
   bool get supportsWorkspaceGitSync => false;
   @override
   bool get supportsWorkspaceGitDiscard => true;
