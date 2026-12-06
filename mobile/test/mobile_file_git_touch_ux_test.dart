@@ -100,6 +100,10 @@ class _Host implements MobileRuntimeClient {
       'src' => 'nested',
       _ => renames.isEmpty ? 'leaf.dart' : renames.last.$2,
     };
+    final localCopies = copies.entries.where((entry) {
+      final slash = entry.key.lastIndexOf('/');
+      return (slash < 0 ? '' : entry.key.substring(0, slash)) == relativePath;
+    }).toList();
     return MobileWorkspaceDirectoryPage(
       items: [
         MobileWorkspaceDirectoryEntry(
@@ -108,16 +112,15 @@ class _Host implements MobileRuntimeClient {
           isDirectory: relativePath != 'src/nested',
           sizeBytes: 5,
         ),
-        if (relativePath == 'src/nested')
-          for (final entry in copies.entries)
-            MobileWorkspaceDirectoryEntry(
-              name: entry.key.split('/').last,
-              relativePath: entry.key,
-              isDirectory: false,
-              sizeBytes: utf8.encode(entry.value).length,
-            ),
+        for (final entry in localCopies)
+          MobileWorkspaceDirectoryEntry(
+            name: entry.key.split('/').last,
+            relativePath: entry.key,
+            isDirectory: false,
+            sizeBytes: utf8.encode(entry.value).length,
+          ),
       ],
-      nextOffset: 1 + (relativePath == 'src/nested' ? copies.length : 0),
+      nextOffset: 1 + localCopies.length,
       hasMore: false,
     );
   }
@@ -268,8 +271,9 @@ class _Connection extends HostConnectionController {
 Future<GlobalKey<NavigatorState>> _mount(
   WidgetTester tester,
   _Host host,
-  Widget page,
-) async {
+  Widget page, {
+  ValueNotifier<_Host>? connection,
+}) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -282,7 +286,7 @@ Future<GlobalKey<NavigatorState>> _mount(
     ProviderScope(
       overrides: [
         hostConnectionControllerProvider.overrideWith2(
-          (_) => _Connection(host),
+          (_) => _Connection(connection?.value ?? host),
         ),
         workspaceClientProvider('host').overrideWith((_) async => catalog),
       ],
@@ -475,6 +479,156 @@ void main() {
   );
 
   testWidgets(
+    'copy into a different folder reviews source and target and keeps exact contents',
+    (tester) async {
+      final host = _Host()..fileContent = '\ufeff中文\r\nline 2\r\n';
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      expect(find.text('Copied: leaf.dart'), findsOneWidget);
+      expect(host.copyRequests, 0);
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      expect(find.text('From: /src/nested/leaf.dart'), findsOneWidget);
+      expect(find.text('To folder: /src'), findsOneWidget);
+      expect(find.text('leaf.dart'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(host.copyRequests, 0);
+      expect(find.text('Paste here'), findsOneWidget);
+      await _tap(tester, find.text('Paste here'));
+      final name = find.widgetWithText(TextFormField, 'Paste filename');
+      final paste = find.widgetWithText(FilledButton, 'Paste');
+      await tester.enterText(name, '../escape');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+      await tester.enterText(name, 'leaf.dart');
+      await _tap(tester, paste);
+      expect(host.fileReads, ['src/nested/leaf.dart', 'src/nested/leaf.dart']);
+      expect(host.copies, {'src/leaf.dart': host.fileContent});
+      expect(host.copyRequests, 1);
+      expect(find.byKey(const ValueKey('src/leaf.dart')), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      expect(find.text('New text file'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'copy paste rejects stale source, preserves selection for conflicts, and clears uncertain copies',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      host.fileContent = 'modified by another Agent';
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 0);
+      expect(
+        find.textContaining('Source changed or unavailable'),
+        findsOneWidget,
+      );
+      expect(find.text('Paste here'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      host.copies['src/leaf.dart'] = 'existing';
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 1);
+      expect(host.copies['src/leaf.dart'], 'existing');
+      expect(find.textContaining('Destination already exists'), findsOneWidget);
+      expect(find.text('Paste here'), findsOneWidget);
+      host.wrongCopyReceipt = true;
+      await _tap(tester, find.text('Paste here'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Paste filename'),
+        'other.dart',
+      );
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 2);
+      expect(find.textContaining('Paste not confirmed'), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'same folder paste proposes copy filename and clear removes selection',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.text('Paste here'));
+      expect(find.text('leaf copy.dart'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Paste filename'),
+        'LEAF.DART',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Paste'))
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, find.text('Cancel'));
+      await _tap(tester, find.byTooltip('Clear copied file'));
+      expect(find.text('Paste here'), findsNothing);
+      expect(host.copyRequests, 0);
+    },
+  );
+
+  testWidgets('binary and mismatched source cannot enter the copy tray', (
+    tester,
+  ) async {
+    final host = _Host()..binaryFile = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Copy text file'));
+    expect(
+      find.textContaining('Copy requires a complete verified UTF-8'),
+      findsOneWidget,
+    );
+    expect(find.text('Paste here'), findsNothing);
+    host.binaryFile = false;
+    host.wrongReadPath = true;
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Copy text file'));
+    expect(find.text('Paste here'), findsNothing);
+    expect(host.copyRequests, 0);
+  });
+
+  testWidgets(
+    'connection replacement clears copy selection and rejects an open paste confirmation',
+    (tester) async {
+      final host = _Host();
+      final replacement = _Host();
+      final connection = ValueNotifier(host);
+      addTearDown(connection.dispose);
+      await _mount(tester, host, _browser, connection: connection);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Copy text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+      );
+      connection.value = replacement;
+      container.invalidate(hostConnectionControllerProvider('host'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Paste'));
+      expect(host.copyRequests, 0);
+      expect(replacement.copyRequests, 0);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'duplicate via Explorer confirms portable name and preserves exact bytes',
     (tester) async {
       final host = _Host()..fileContent = '\ufeff中文\r\nsecond\r\n';
@@ -553,6 +707,8 @@ void main() {
     final host = _Host()..createEnabled = false;
     await _mount(tester, host, _browser);
     await _openFileActions(tester);
+    expect(find.text('Copy text file'), findsNothing);
+    expect(find.text('Paste here'), findsNothing);
     expect(find.text('Duplicate text file'), findsNothing);
     await _tap(tester, find.text('Open file'));
     await _tap(tester, find.byTooltip('File actions'));

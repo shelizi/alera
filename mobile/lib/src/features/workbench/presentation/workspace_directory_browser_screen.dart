@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -23,6 +24,7 @@ import 'package:logging/logging.dart';
 enum _ExplorerAction {
   open,
   copyPath,
+  copyFile,
   createHere,
   edit,
   diff,
@@ -32,7 +34,14 @@ enum _ExplorerAction {
   recovery,
 }
 
-enum _DirectoryAction { createFolder, hidden, refresh, recovery }
+enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery }
+
+// One reviewed snapshot, scoped to this Explorer route and authenticated Host.
+class _CopiedWorkspaceText {
+  const _CopiedWorkspaceText(this.source, this.preview);
+  final MobileRuntimeClient source;
+  final MobileWorkspaceTextPreview preview;
+}
 
 /// Runtime-backed directory navigation. The server scans a single directory,
 /// pages at 100 entries and never follows symlinks into another worktree.
@@ -62,6 +71,9 @@ class _WorkspaceDirectoryBrowserScreenState
   MobileRuntimeClient? _source;
   bool _verified = false;
   bool _creatingFolder = false;
+  bool _copyBusy = false;
+  bool _pasteDialogOpen = false;
+  _CopiedWorkspaceText? _copied;
   bool _restoring = false;
   bool _pageScheduled = false;
   MobileDirectoryScope get _scope =>
@@ -109,6 +121,8 @@ class _WorkspaceDirectoryBrowserScreenState
   void _onScroll() {
     _saveScroll();
     if (_pageScheduled ||
+        _copyBusy ||
+        _pasteDialogOpen ||
         _loading ||
         _restoring ||
         !_verified ||
@@ -124,6 +138,8 @@ class _WorkspaceDirectoryBrowserScreenState
       _pageScheduled = false;
       if (!mounted ||
           generation != _generation ||
+          _copyBusy ||
+          _pasteDialogOpen ||
           _loading ||
           _restoring ||
           !_verified ||
@@ -161,7 +177,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _navigate(String directory) {
-    if (directory == _directory) return;
+    if (_copyBusy || directory == _directory) return;
     _saveScroll();
     _directory = directory;
     unawaited(_load(reset: true));
@@ -281,16 +297,22 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _entryActions(MobileWorkspaceDirectoryEntry entry) async {
-    if (_showingActions || _loading || !_verified || !_items.contains(entry))
+    if (_showingActions ||
+        _copyBusy ||
+        _loading ||
+        !_verified ||
+        !_items.contains(entry)) {
       return;
+    }
     final client = ref
         .read(hostConnectionControllerProvider(widget.hostId))
         .value;
     final generation = _generation;
     if (client == null ||
         !identical(client, _source) ||
-        !identical(client, _currentSource()))
+        !identical(client, _currentSource())) {
       return;
+    }
     // Directories have no text mutation RPC; file operations are verified
     // against a fresh complete UTF-8 preview before opening a write dialog.
     final textCandidate =
@@ -366,6 +388,12 @@ class _WorkspaceDirectoryBrowserScreenState
                     ),
                   if (textCandidate && client.supportsWorkspaceTextCreate)
                     item(
+                      _ExplorerAction.copyFile,
+                      Icons.copy_outlined,
+                      'Copy text file',
+                    ),
+                  if (textCandidate && client.supportsWorkspaceTextCreate)
+                    item(
                       _ExplorerAction.duplicate,
                       Icons.copy_all_outlined,
                       'Duplicate text file',
@@ -416,6 +444,8 @@ class _WorkspaceDirectoryBrowserScreenState
               const SnackBar(content: Text('Relative path copied')),
             );
           }
+        case _ExplorerAction.copyFile:
+          await _copyTextFile(entry, client);
         case _ExplorerAction.createHere:
           await _createTextFile(directory: entry.relativePath);
         case _ExplorerAction.diff:
@@ -468,7 +498,222 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  void _copyNotice(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  bool _copyScopeCurrent(
+    MobileRuntimeClient client,
+    int generation,
+    String directory,
+  ) =>
+      mounted &&
+      _generation == generation &&
+      _directory == directory &&
+      _verified &&
+      !_loading &&
+      identical(client, _source) &&
+      identical(client, _currentSource()) &&
+      client.supportsWorkspaceTextCreate &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  Future<MobileWorkspaceTextPreview> _readCopySource(
+    MobileRuntimeClient client,
+    String path,
+    bool Function() current,
+  ) => loadWorkspaceTextPreview((offset, length) {
+    if (!current()) throw StateError('Connection or folder changed.');
+    return client.readWorkspaceFile(
+      workspaceId: widget.workspaceId,
+      relativePath: path,
+      offset: offset,
+      length: length,
+    );
+  }, maxBytes: maxMobileWorkspaceTextEditBytes);
+
+  Future<void> _copyTextFile(
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+  ) async {
+    if (_copyBusy ||
+        _pasteDialogOpen ||
+        entry.isDirectory ||
+        !client.supportsWorkspaceTextCreate ||
+        entry.sizeBytes > maxMobileWorkspaceTextEditBytes) {
+      return;
+    }
+    final directory = _directory;
+    final generation = _generation;
+    final expectedPath = directory.isEmpty
+        ? entry.name
+        : '$directory/${entry.name}';
+    bool current() =>
+        _copyScopeCurrent(client, generation, directory) &&
+        _items.contains(entry) &&
+        entry.relativePath == expectedPath;
+    if (!current()) return;
+    setState(() {
+      _copyBusy = true;
+      _copied = null;
+    });
+    try {
+      final preview = await _readCopySource(
+        client,
+        entry.relativePath,
+        current,
+      );
+      if (!current()) return;
+      if (preview.relativePath != entry.relativePath ||
+          exactWorkspaceDuplicateText(preview) == null) {
+        _copyNotice(
+          'Copy requires a complete verified UTF-8 text file up to 256 KiB.',
+        );
+        return;
+      }
+      setState(() => _copied = _CopiedWorkspaceText(client, preview));
+      _copyNotice('File copied. Open a destination folder and tap Paste here.');
+    } on Object catch (error, trace) {
+      _logger.warning('Explorer copy source unavailable', error, trace);
+      _copyNotice('Cannot copy this file. Refresh and try again.');
+    } finally {
+      if (mounted) setState(() => _copyBusy = false);
+    }
+  }
+
+  Future<void> _pasteTextFile() async {
+    final copied = _copied;
+    if (copied == null || _copyBusy || _pasteDialogOpen) return;
+    final client = copied.source;
+    final directory = _directory;
+    final generation = _generation;
+    bool current() =>
+        identical(_copied, copied) &&
+        _copyScopeCurrent(client, generation, directory);
+    if (!current()) return;
+    final sourcePath = copied.preview.relativePath;
+    final sourceName = sourcePath.split('/').last;
+    bool validName(String name) {
+      try {
+        workspaceCopyPath(sourcePath, directory, name);
+        return true;
+      } on ArgumentError {
+        return false;
+      }
+    }
+
+    var name = validName(sourceName)
+        ? sourceName
+        : suggestWorkspaceDuplicateName(sourceName);
+    if (!validName(name)) {
+      _copyNotice('This destination does not support a portable file name.');
+      return;
+    }
+    _pasteDialogOpen = true;
+    var attempted = false;
+    try {
+      final confirmedName = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Paste text file?'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('From: /$sourcePath'),
+                const SizedBox(height: 8),
+                Text('To folder: /$directory'),
+                const SizedBox(height: 8),
+                const Text(
+                  'The source is checked again before copying. Existing files will not be overwritten.',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: name,
+                  decoration: const InputDecoration(
+                    labelText: 'Paste filename',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (value) => update(() => name = value),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: validName(name)
+                    ? () => Navigator.of(dialogContext).pop(name)
+                    : null,
+                child: const Text('Paste'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmedName == null || !mounted) return;
+      if (!current()) {
+        _copyNotice(
+          'Connection or destination changed. Review the folder again.',
+        );
+        return;
+      }
+      setState(() => _copyBusy = true);
+      final receipt = await duplicateReviewedWorkspaceText(
+        observed: copied.preview,
+        newName: confirmedName,
+        destinationDirectory: directory,
+        scopeCurrent: current,
+        reread: () => _readCopySource(client, sourcePath, current),
+        create: (path, text) {
+          if (!current()) {
+            throw StateError('Connection or destination changed.');
+          }
+          attempted = true;
+          _invalidateWorkspace();
+          return client.createWorkspaceText(
+            workspaceId: widget.workspaceId,
+            relativePath: path,
+            text: text,
+          );
+        },
+      );
+      if (!mounted || !current()) return;
+      // Consume one copy selection after a confirmed paste.
+      setState(() => _copied = null);
+      _copyNotice('Pasted ${receipt.relativePath}');
+    } on MobileRuntimeConflictException catch (error, trace) {
+      _logger.warning('Explorer paste conflict', error, trace);
+      _copyNotice('Destination already exists. Choose another filename.');
+    } on Object catch (error, trace) {
+      _logger.warning('Explorer paste not confirmed', error, trace);
+      if (mounted && identical(_copied, copied)) setState(() => _copied = null);
+      _copyNotice(
+        attempted
+            ? 'Paste not confirmed. Refresh before copying again.'
+            : 'Source changed or unavailable. Copy the file again.',
+      );
+    } finally {
+      _pasteDialogOpen = false;
+      if (mounted) {
+        if (attempted &&
+            _directory == directory &&
+            identical(client, _currentSource())) {
+          await _load(reset: true);
+        }
+        if (mounted) setState(() => _copyBusy = false);
+      }
+    }
+  }
+
   Future<void> _createTextFile({String? directory}) async {
+    if (_copyBusy) return;
     final path = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
         builder: (_) => WorkspaceTextCreateScreen(
@@ -634,7 +879,10 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _directoryAction(_DirectoryAction action) async {
+    if (_copyBusy) return;
     switch (action) {
+      case _DirectoryAction.createText:
+        await _createTextFile();
       case _DirectoryAction.createFolder:
         await _createFolder();
       case _DirectoryAction.hidden:
@@ -677,6 +925,9 @@ class _WorkspaceDirectoryBrowserScreenState
       final nextClient = next is AsyncData && !next.isLoading
           ? next.value
           : null;
+      if (_copied != null && !identical(nextClient, _copied!.source)) {
+        _copied = null;
+      }
       if (nextClient == null) {
         _verified = false;
         return;
@@ -696,10 +947,11 @@ class _WorkspaceDirectoryBrowserScreenState
     final canCreate = verified && client.supportsWorkspaceTextCreate;
     final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
     final canTrash = verified && client.supportsWorkspaceTextTrash;
+    final copied = _copied;
     return PopScope(
-      canPop: _directory.isEmpty,
+      canPop: !_copyBusy && _directory.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _directory.isNotEmpty) _navigate(_parent);
+        if (!didPop && !_copyBusy && _directory.isNotEmpty) _navigate(_parent);
       },
       child: Scaffold(
         appBar: AppBar(
@@ -712,15 +964,25 @@ class _WorkspaceDirectoryBrowserScreenState
           leading: _directory.isNotEmpty
               ? IconButton(
                   tooltip: 'Parent folder',
-                  onPressed: () => _navigate(_parent),
+                  onPressed: _copyBusy ? null : () => _navigate(_parent),
                   icon: const Icon(Icons.arrow_upward),
                 )
               : null,
           actions: <Widget>[
             PopupMenuButton<_DirectoryAction>(
               tooltip: 'Folder actions',
+              enabled: !_copyBusy,
               onSelected: _directoryAction,
               itemBuilder: (_) => [
+                if (copied != null && canCreate)
+                  const PopupMenuItem(
+                    value: _DirectoryAction.createText,
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.note_add_outlined),
+                      title: Text('New text file'),
+                    ),
+                  ),
                 if (canCreateFolder)
                   PopupMenuItem(
                     value: _DirectoryAction.createFolder,
@@ -778,7 +1040,9 @@ class _WorkspaceDirectoryBrowserScreenState
                       message: 'Quick Open File',
                       child: OutlinedButton.icon(
                         key: const ValueKey('directory-quick-open'),
-                        onPressed: client == null ? null : _quickOpen,
+                        onPressed: client == null || _copyBusy
+                            ? null
+                            : _quickOpen,
                         icon: const Icon(
                           Icons.insert_drive_file_outlined,
                           size: 18,
@@ -789,7 +1053,9 @@ class _WorkspaceDirectoryBrowserScreenState
                     if (canSearchContent)
                       OutlinedButton.icon(
                         key: const ValueKey('directory-content-search'),
-                        onPressed: client == null ? null : _contentSearch,
+                        onPressed: client == null || _copyBusy
+                            ? null
+                            : _contentSearch,
                         icon: const Icon(Icons.search, size: 18),
                         label: const Text('Find text'),
                       ),
@@ -801,6 +1067,8 @@ class _WorkspaceDirectoryBrowserScreenState
                 onNavigate: _navigate,
               ),
               const Divider(height: 1),
+              if (_copyBusy)
+                const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
               if (_loading && items.isNotEmpty && !verified)
                 const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
               if (_loading && items.isNotEmpty && !verified)
@@ -814,7 +1082,9 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
               Expanded(
                 child: RefreshIndicator(
-                  onRefresh: () => _load(reset: true),
+                  onRefresh: () async {
+                    if (!_copyBusy) await _load(reset: true);
+                  },
                   child: ListView.builder(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -851,14 +1121,14 @@ class _WorkspaceDirectoryBrowserScreenState
                           trailing: IconButton(
                             tooltip: 'Actions for ${entry.name}',
                             icon: const Icon(Icons.more_vert),
-                            onPressed: verified && !_loading
+                            onPressed: verified && !_loading && !_copyBusy
                                 ? () => _entryActions(entry)
                                 : null,
                           ),
-                          onLongPress: verified && !_loading
+                          onLongPress: verified && !_loading && !_copyBusy
                               ? () => _entryActions(entry)
                               : null,
-                          onTap: verified
+                          onTap: verified && !_copyBusy
                               ? () {
                                   if (entry.isDirectory) {
                                     _navigate(entry.relativePath);
@@ -907,13 +1177,49 @@ class _WorkspaceDirectoryBrowserScreenState
             ],
           ),
         ),
-        bottomNavigationBar: canCreate
+        bottomNavigationBar: copied != null && identical(copied.source, client)
+            ? SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Tooltip(
+                          message: copied.preview.relativePath,
+                          child: Text(
+                            'Copied: ${copied.preview.relativePath.split('/').last}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            key: const ValueKey('workspace-copy-source'),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Clear copied file',
+                        onPressed: _copyBusy
+                            ? null
+                            : () => setState(() => _copied = null),
+                        icon: const Icon(Icons.close),
+                      ),
+                      FilledButton.icon(
+                        onPressed: canCreate && !_loading && !_copyBusy
+                            ? _pasteTextFile
+                            : null,
+                        icon: const Icon(Icons.content_paste, size: 18),
+                        label: const Text('Paste here'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : canCreate
             ? SafeArea(
                 top: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                   child: FilledButton.icon(
-                    onPressed: _loading ? null : _createTextFile,
+                    onPressed: _loading || _copyBusy ? null : _createTextFile,
                     icon: const Icon(Icons.note_add_outlined),
                     label: const Text('New text file'),
                   ),

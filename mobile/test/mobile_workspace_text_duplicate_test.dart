@@ -79,6 +79,30 @@ void main() {
     }
   });
 
+  test(
+    'cross-folder target keeps the filename, but rejects unsafe folders',
+    () {
+      expect(workspaceCopyPath('src/main.dart', '', 'main.dart'), 'main.dart');
+      expect(
+        workspaceCopyPath('src/main.dart', 'docs/nested', 'main.dart'),
+        'docs/nested/main.dart',
+      );
+      for (final folder in [
+        '../outside',
+        '/root',
+        'foo//bar',
+        '.git',
+        'src/..',
+        'SRC',
+      ]) {
+        expect(
+          () => workspaceCopyPath('src/main.dart', folder, 'main.dart'),
+          throwsArgumentError,
+        );
+      }
+    },
+  );
+
   test('source and authenticated scope are rechecked before create', () async {
     final observed = await preview('initial');
     var current = true;
@@ -124,11 +148,12 @@ void main() {
     final receipt = await duplicateReviewedWorkspaceText(
       observed: observed,
       newName: 'copy.dart',
+      destinationDirectory: 'docs',
       reread: () async => observed,
       create: create,
       scopeCurrent: () => current,
     );
-    expect(receipt.relativePath, 'src/copy.dart');
+    expect(receipt.relativePath, 'docs/copy.dart');
     expect(calls, 1);
   });
 

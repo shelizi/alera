@@ -46,11 +46,34 @@ bool isSafeWorkspaceDuplicateName(String name, String sourceName) =>
 
 String workspaceDuplicatePath(String sourcePath, String name) {
   final slash = sourcePath.lastIndexOf('/');
-  final original = sourcePath.substring(slash + 1);
-  if (!isSafeWorkspaceDuplicateName(name, original)) {
-    throw ArgumentError('Choose a different portable filename.');
+  return workspaceCopyPath(
+    sourcePath,
+    slash < 0 ? '' : sourcePath.substring(0, slash),
+    name,
+  );
+}
+
+/// Source and destination are workspace-relative; the UI supplies a verified
+/// folder, never a user-entered path. The Host independently validates it.
+String workspaceCopyPath(
+  String sourcePath,
+  String destinationDirectory,
+  String name,
+) {
+  bool portable(String part) =>
+      isSafeMobileWorkspaceFileName(part) && utf8.encode(part).length <= 255;
+  if (!portable(name) ||
+      (destinationDirectory.isNotEmpty &&
+          !destinationDirectory.split('/').every(portable))) {
+    throw ArgumentError('Choose a portable filename in a workspace folder.');
   }
-  return slash < 0 ? name : '${sourcePath.substring(0, slash + 1)}$name';
+  final target = destinationDirectory.isEmpty
+      ? name
+      : '$destinationDirectory/$name';
+  if (target.toLowerCase() == sourcePath.toLowerCase()) {
+    throw ArgumentError('Choose a different file.');
+  }
+  return target;
 }
 
 /// Use the existing no-clobber create RPC. The source is reread after the
@@ -59,6 +82,7 @@ String workspaceDuplicatePath(String sourcePath, String name) {
 Future<MobileWorkspaceTextSaveResult> duplicateReviewedWorkspaceText({
   required MobileWorkspaceTextPreview observed,
   required String newName,
+  String? destinationDirectory,
   required Future<MobileWorkspaceTextPreview> Function() reread,
   required Future<MobileWorkspaceTextSaveResult> Function(
     String path,
@@ -71,7 +95,9 @@ Future<MobileWorkspaceTextSaveResult> duplicateReviewedWorkspaceText({
   if (text == null) {
     throw StateError('Duplicate requires complete verified UTF-8 text.');
   }
-  final target = workspaceDuplicatePath(observed.relativePath, newName);
+  final target = destinationDirectory == null
+      ? workspaceDuplicatePath(observed.relativePath, newName)
+      : workspaceCopyPath(observed.relativePath, destinationDirectory, newName);
   if (!scopeCurrent()) throw StateError('Connection or file changed.');
   final fresh = await reread();
   if (!scopeCurrent() ||
