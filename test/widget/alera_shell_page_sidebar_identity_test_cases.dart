@@ -3,6 +3,33 @@ part of 'alera_shell_page_test.dart';
 const Key _statusGlyphKey = ValueKey<String>('workspace-status-glyph');
 
 void _registerAleraShellSidebarIdentityTests() {
+  testWidgets('Worktree names expose terminal path drags in automatic sort', (
+    tester,
+  ) async {
+    final seeded = _linkedWorkbenchState(linkedExpanded: true);
+    final state = seeded.copyWith(
+      viewPrefs: seeded.viewPrefs.copyWith(workspaceSort: .name),
+    );
+    await _pumpShell(tester, state: state);
+    for (final workspace in state.workspacesFor('project-1')) {
+      final row = find.byKey(
+        ValueKey<String>('workspace-row:regular:${workspace.id}'),
+      );
+      final source = find.descendant(
+        of: row,
+        matching: find.byType(TerminalPathDraggable<TerminalPathDragData>),
+      );
+      expect(source, findsOneWidget);
+      expect(
+        tester
+            .widget<TerminalPathDraggable<TerminalPathDragData>>(source)
+            .data
+            .paths,
+        [workspace.path],
+      );
+    }
+  });
+
   testWidgets('a workspace row keeps its element when rows reorder', (
     tester,
   ) async {

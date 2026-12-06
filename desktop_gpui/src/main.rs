@@ -58,7 +58,7 @@ mod quick_open_ui;
 mod win_ime;
 use alera_gpui_desktop::sidebar_manual_order::SidebarReorderHoldGate;
 use native_history_sync_ui::AgyAccountEdit;
-use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind};
+use native_project_sidebar_ui::{SidebarOrderDrag, SidebarOrderKind, SidebarPathDrag};
 
 // GPUI Kit re-exports its pinned GPUI runtime. Use a single version of all
 // GPUI types throughout Native instead of mixing gpui 0.2.x and gpui-pre.
@@ -16876,6 +16876,9 @@ impl Render for Workbench {
                                             .bg(rgb(terminal_theme_bg))
                                             .key_context("AleraGpuiTerminalRaw")
                                             .track_focus(&terminal_keyboard_focus)
+                                            .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 if !this.terminal_input.read(cx).focus_handle(cx).is_focused(window) {
                                                     this.clear_terminal_text_inputs(cx);
@@ -16956,6 +16959,9 @@ impl Render for Workbench {
                                             .text_color(rgb(terminal_theme_fg))
                                             .key_context("AleraGpuiTerminalRaw")
                                             .track_focus(&terminal_keyboard_focus)
+                                            .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                this.drop_sidebar_path(drag, PaneSlot::Primary, false, window, cx);
+                                            }))
                                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
                                                 this.focus_primary_mixed_terminal(cx);
                                                 window.focus(&this.terminal_input.read(cx).focus_handle(cx), cx);
@@ -17035,6 +17041,9 @@ impl Render for Workbench {
                                                         })))
                                                     .child(div()
                                                         .id("terminal-secondary-scroll")
+                                                        .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                            this.drop_sidebar_path(drag, PaneSlot::Primary, true, window, cx);
+                                                        }))
                                                         .relative()
                                                         .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px))
                                                         .flex_1()
@@ -17299,6 +17308,9 @@ impl Render for Workbench {
                                                     .border_color(rgb(BORDER))
                                                     .key_context("AleraGpuiTerminalRaw")
                                                     .track_focus(&secondary_terminal_keyboard_focus)
+                                                    .on_drop(cx.listener(|this, drag: &SidebarPathDrag, window, cx| {
+                                                        this.drop_sidebar_path(drag, PaneSlot::Secondary, false, window, cx);
+                                                    }))
                                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, window, cx| {
                                                         if !this.secondary_terminal_input.read(cx).focus_handle(cx).is_focused(window) {
                                                             this.clear_terminal_text_inputs(cx);
@@ -17870,7 +17882,15 @@ impl Render for Workbench {
                                                                                 }),
                                                                         )
                                                                         .child(div().flex_1().min_w_0().truncate()
+                                                                            .id(("worktree-path-drag", index * 128 + child_index))
                                                                             .font_weight(if active { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL })
+                                                                            .on_drag(
+                                                                                SidebarPathDrag { path: target.clone(), generation: sidebar_drag_generation },
+                                                                                {
+                                                                                    let caption = label.clone();
+                                                                                    move |_, _, _, cx| cx.new(|_| TerminalTabDragPreview { label: caption.clone() })
+                                                                                },
+                                                                            )
                                                                             .child(label))
                                                                         .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
                                                                         .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
