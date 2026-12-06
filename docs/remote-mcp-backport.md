@@ -289,11 +289,49 @@ belongs to a trusted reverse proxy. No `DATABASE_URL`, Cloudflare origin
 secret, KMS or FCM configuration is required. The service does not generate
 credentials, expose an external listener, or change the hosted config.
 
-Client-side private URL configuration, external OAuth and actual mobile
-E2E handshake still require validation. Push delivery, config sync, public
+Client-side origin selection is described below. External OAuth and actual
+mobile E2E handshake still require validation. Push delivery, config sync, public
 MCP OAuth/dispatch, production rate limiting, maintenance/retention and
 Docker deployment remain future work. Do not expose the staged listener
 to untrusted public traffic before hardening and real client validation.
+
+## Client cloud origin selection
+
+Mobile Accounts has a Cloud Server dialog. Save an HTTPS origin without
+credentials, paths, query or fragment, then fully restart the app. HTTP is
+accepted only on literal loopback for development. The app freezes its
+selected configuration at bootstrap, rather than switching providers in
+the middle of an authenticated operation. Sessions and E2E identities use
+separate secure-storage namespaces per canonical origin. The installation
+ID stays global so existing direct host pairings continue to work.
+
+The desktop profile supports the local commands:
+
+```text
+alera runtime cloud-server show
+alera runtime cloud-server set https://alera.example.com
+alera runtime cloud-server reset
+```
+
+Use `--runtime-dir` on the runtime command to select an explicit profile.
+The selected origin is stored in the existing Runtime SQLite metadata;
+`ALERA_CLOUD_URL`, when set, takes precedence. Restart the Runtime Host to
+apply it. HTTP, JWKS and relay verification use the same active origin.
+The desktop credentials are namespaced by SHA-256 of the origin, with
+account ID checks before refresh or reuse of the relay private key.
+The single local account metadata record still requires re-sign-in after
+switching to a different account/server. The CLI does not start or enable
+cloud services; the portable build's existing network-disable gates remain.
+
+Unbound legacy credentials are deliberately not imported or deleted because
+their original server cannot be proven. Existing cloud users must sign in
+again once. Requests reject mismatched session origins before sending
+credentials; HTTP redirects are disabled. Private relay URLs must target
+the configured server. Paired-host enrollment responses also identify the
+issuing origin; legacy hosts without this field must be upgraded before
+using cloud enrollment. Private mobile origins skip unsupported hosted push
+operations. Desktop graphical editing, explicit private-only Host relay
+enablement, client config sync and real device acceptance remain pending.
 
 ## Required before enabling remote execution
 

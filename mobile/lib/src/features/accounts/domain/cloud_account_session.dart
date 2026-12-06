@@ -26,6 +26,7 @@ class const CloudAccountSession({
   required final String accessToken,
   required final String refreshToken,
   required final DateTime accessTokenExpiresAt,
+  final String? cloudOrigin,
   final Map<String, RuntimePushPreferences> subscriptions =
       const <String, RuntimePushPreferences>{},
 }) {
@@ -38,6 +39,7 @@ class const CloudAccountSession({
     String? accessToken,
     String? refreshToken,
     DateTime? accessTokenExpiresAt,
+    String? cloudOrigin,
     Map<String, RuntimePushPreferences>? subscriptions,
   }) {
     return CloudAccountSession(
@@ -45,6 +47,7 @@ class const CloudAccountSession({
       accessToken: accessToken ?? this.accessToken,
       refreshToken: refreshToken ?? this.refreshToken,
       accessTokenExpiresAt: accessTokenExpiresAt ?? this.accessTokenExpiresAt,
+      cloudOrigin: cloudOrigin ?? this.cloudOrigin,
       subscriptions: subscriptions ?? this.subscriptions,
     );
   }
@@ -76,6 +79,7 @@ class const CloudAccountSession({
         'refreshToken',
       ),
       accessTokenExpiresAt: _expiresAt(tokenJson.isEmpty ? json : tokenJson),
+      cloudOrigin: _optionalString(json, 'cloudOrigin'),
       subscriptions: <String, RuntimePushPreferences>{
         for (final entry in subscriptionsJson.entries)
           if (entry.value is Map)
@@ -90,6 +94,7 @@ class const CloudAccountSession({
       'accessToken': accessToken,
       'refreshToken': refreshToken,
       'accessTokenExpiresAt': accessTokenExpiresAt.toUtc().toIso8601String(),
+      if (cloudOrigin != null) 'cloudOrigin': cloudOrigin,
       'subscriptions': <String, Object?>{
         for (final entry in subscriptions.entries)
           entry.key: entry.value.toJson(),

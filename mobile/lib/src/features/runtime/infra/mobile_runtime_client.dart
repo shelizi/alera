@@ -233,11 +233,21 @@ class MobileRuntimeClient._(
     return payload;
   }
 
-  Future<String> createCloudEnrollment() async {
+  Future<String> createCloudEnrollment({
+    required Uri expectedCloudOrigin,
+  }) async {
     if (!supportsCloudEnrollment) {
       throw StateError('This host does not support account enrollment');
     }
     final payload = await requestMap('mobile.cloudEnrollment.create');
+    final origin = payload['cloudBaseUrl'];
+    if (origin is! String ||
+        normalizeCloudOrigin(origin) !=
+            normalizeCloudOrigin(expectedCloudOrigin.toString())) {
+      throw StateError(
+        'This host uses a different or unknown cloud server. Check Cloud Server settings.',
+      );
+    }
     return payload.requiredString('code');
   }
 

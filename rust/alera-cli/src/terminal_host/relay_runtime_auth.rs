@@ -67,11 +67,18 @@ impl GrantVerifier {
     pub(super) fn new() -> anyhow::Result<Self> {
         let cloud_url =
             std::env::var("ALERA_CLOUD_URL").unwrap_or_else(|_| "https://api.alera.build".into());
-        let issuer = std::env::var("ALERA_CLOUD_ISSUER").unwrap_or_else(|_| cloud_url.clone());
-        Self::with_url(
-            issuer,
-            format!("{}/.well-known/jwks.json", cloud_url.trim_end_matches('/')),
-        )
+        Self::for_origin(&cloud_url)
+    }
+
+    pub(super) fn for_origin(cloud_url: &str) -> anyhow::Result<Self> {
+        let origin =
+            crate::terminal_host::alera_account::cloud_base_url::normalize_cloud_origin(cloud_url)?;
+        let issuer = std::env::var("ALERA_CLOUD_ISSUER").unwrap_or_else(|_| origin.clone());
+        anyhow::ensure!(
+            origin == "https://api.alera.build" || issuer == origin,
+            "private relay issuer must match the selected origin"
+        );
+        Self::with_url(issuer, format!("{origin}/.well-known/jwks.json"))
     }
 
     pub(super) fn with_url(issuer: String, url: String) -> anyhow::Result<Self> {
@@ -79,6 +86,7 @@ impl GrantVerifier {
         Ok(Self {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
                 .build()?,
             issuer,
             url,

@@ -99,7 +99,7 @@ async fn run(
     mut stop: oneshot::Receiver<()>,
     generation: u64,
 ) {
-    let Ok(verifier) = GrantVerifier::new() else {
+    let Ok(verifier) = GrantVerifier::for_origin(service.base_url()) else {
         report(
             &inbox,
             generation,
@@ -175,7 +175,12 @@ async fn connect_and_serve(
     let (write, mut read) = socket.split();
     let (output, frames) = mpsc::channel(16);
     let (control, control_rx) = mpsc::channel(16);
-    let mut mcp = McpLink::new(mcp_config, grant.account_id.clone(), runtime_id.to_owned(), verifier.clone());
+    let mut mcp = McpLink::new(
+        mcp_config,
+        grant.account_id.clone(),
+        runtime_id.to_owned(),
+        verifier.clone(),
+    );
     let mut writer = SocketTask(tokio::spawn(socket_writer::run(write, frames, control_rx)));
     let mut peers = HashMap::<String, peer::Peer>::new();
     let budget = Arc::new(Semaphore::new(client_budget::RELAY_RUNTIME_BYTES));

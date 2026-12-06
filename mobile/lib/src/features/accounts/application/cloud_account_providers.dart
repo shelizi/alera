@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_repository.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/accounts/infra/local_cloud_account_repository.dart';
+import 'package:alera_mobile/src/features/accounts/infra/cloud_server_settings.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_relay_identity_repository.dart';
 import 'package:alera_mobile/src/features/accounts/infra/local_cloud_relay_identity_repository.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -9,12 +10,20 @@ part 'cloud_account_providers.g.dart';
 
 @Riverpod(keepAlive: true)
 CloudAccountRepository cloudAccountRepository(Ref ref) {
-  return LocalCloudAccountRepository();
+  return LocalCloudAccountRepository(
+    store: OriginSecureValueStore(
+      ref.watch(aleraCloudConfigurationProvider).baseUri,
+    ),
+  );
 }
 
 @Riverpod(keepAlive: true)
 CloudRelayIdentityRepository cloudRelayIdentityRepository(Ref ref) {
-  return LocalCloudRelayIdentityRepository();
+  return LocalCloudRelayIdentityRepository(
+    store: OriginSecureValueStore(
+      ref.watch(aleraCloudConfigurationProvider).baseUri,
+    ),
+  );
 }
 
 @Riverpod(keepAlive: true)

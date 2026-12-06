@@ -9,6 +9,42 @@ import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:http/http.dart' as http;
 
+/// Only an explicit HTTPS origin or literal loopback HTTP is accepted.
+Uri normalizeCloudOrigin(String value) {
+  final raw = value.trim();
+  final uri = Uri.tryParse(raw);
+  if (uri == null ||
+      raw.length > 2048 ||
+      raw.contains(RegExp(r'[\s\\\x00-\x1f\x7f]')) ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      raw.contains('@') ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      (uri.path.isNotEmpty && uri.path != '/')) {
+    throw const FormatException(
+      'Enter an HTTPS server origin, without a path or credentials.',
+    );
+  }
+  final host = uri.host.toLowerCase();
+  final loopback = host == 'localhost' || host == '::1' || host == '127.0.0.1';
+  if (uri.scheme != 'https' && !(uri.scheme == 'http' && loopback)) {
+    throw const FormatException(
+      'HTTPS is required (HTTP is allowed only on loopback).',
+    );
+  }
+  if (uri.port <= 0 || uri.port > 65535) {
+    throw const FormatException('Invalid server port.');
+  }
+  return Uri(
+    scheme: uri.scheme,
+    host: host,
+    port: uri.hasPort ? uri.port : null,
+    path: '/',
+  );
+}
+
 class const AleraCloudConfiguration({
   required final Uri baseUri,
   final Duration requestTimeout = const Duration(seconds: 20),
@@ -20,9 +56,11 @@ class const AleraCloudConfiguration({
       'ALERA_CLOUD_BASE_URL',
       defaultValue: defaultBaseUrl,
     );
-    final normalized = configured.endsWith('/') ? configured : '$configured/';
-    return AleraCloudConfiguration(baseUri: Uri.parse(normalized));
+    return AleraCloudConfiguration(baseUri: normalizeCloudOrigin(configured));
   }
+
+  bool get supportsHostedServices =>
+      normalizeCloudOrigin(baseUri.toString()) == Uri.parse(defaultBaseUrl);
 }
 
 class const AleraCloudException(
@@ -114,6 +152,16 @@ class HttpAleraCloudApi({
 
   final http.Client _client;
 
+  Uri get _origin => normalizeCloudOrigin(configuration.baseUri.toString());
+
+  void _requireSession(CloudAccountSession session) {
+    if (session.cloudOrigin != _origin.toString()) {
+      throw const AleraCloudException(
+        'This session belongs to a different server. Sign in again.',
+      );
+    }
+  }
+
   void close() => _client.close();
 
   @override
@@ -122,6 +170,7 @@ class HttpAleraCloudApi({
     String action,
     Map<String, Object?> payload,
   ) {
+    _requireSession(session);
     final path = switch (action) {
       'head' || 'publish' => 'v1/configuration',
       'history' => 'v1/configuration/history',
@@ -151,11 +200,16 @@ class HttpAleraCloudApi({
         'deviceName': deviceName,
       },
     );
-    return CloudEnrollmentResult.fromJson(payload);
+    final result = CloudEnrollmentResult.fromJson(payload);
+    return CloudEnrollmentResult(
+      session: result.session.copyWith(cloudOrigin: _origin.toString()),
+      runtimeId: result.runtimeId,
+    );
   }
 
   @override
   Future<CloudAccountProfile> accountStatus(CloudAccountSession session) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'GET',
       'v1/account',
@@ -169,6 +223,7 @@ class HttpAleraCloudApi({
   Future<CloudAccountSession> refreshSession(
     CloudAccountSession session,
   ) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'POST',
       'v1/auth/refresh',
@@ -188,6 +243,7 @@ class HttpAleraCloudApi({
 
   @override
   Future<void> revokeSession(CloudAccountSession session) async {
+    _requireSession(session);
     await _sendJson(
       'POST',
       'v1/auth/revoke',
@@ -201,6 +257,7 @@ class HttpAleraCloudApi({
     required String token,
     required String platform,
   }) async {
+    _requireSession(session);
     await _sendJson(
       'PUT',
       'v1/mobile/push-token',
@@ -211,6 +268,7 @@ class HttpAleraCloudApi({
 
   @override
   Future<void> deletePushToken(CloudAccountSession session) async {
+    _requireSession(session);
     await _sendJson(
       'DELETE',
       'v1/mobile/push-token',
@@ -224,6 +282,7 @@ class HttpAleraCloudApi({
     required String runtimeId,
     required RuntimePushPreferences preferences,
   }) async {
+    _requireSession(session);
     await _sendJson(
       'PUT',
       'v1/mobile/subscriptions/${Uri.encodeComponent(runtimeId)}',
@@ -243,6 +302,7 @@ class HttpAleraCloudApi({
     required CloudAccountSession session,
     required String runtimeId,
   }) async {
+    _requireSession(session);
     await _sendJson(
       'DELETE',
       'v1/mobile/subscriptions/${Uri.encodeComponent(runtimeId)}',
@@ -254,6 +314,7 @@ class HttpAleraCloudApi({
   Future<List<CloudRuntimeProfile>> discoverRuntimes(
     CloudAccountSession session,
   ) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'GET',
       'v1/mobile/runtimes',
@@ -272,6 +333,7 @@ class HttpAleraCloudApi({
     required String publicKey,
     required int keyVersion,
   }) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'POST',
       'v1/relay/identity',
@@ -286,13 +348,26 @@ class HttpAleraCloudApi({
     required CloudAccountSession session,
     required String runtimeId,
   }) async {
+    _requireSession(session);
     final payload = await _sendJson(
       'POST',
       'v1/relay/grants',
       accessToken: session.accessToken,
       body: <String, Object?>{'runtimeId': runtimeId},
     );
-    return CloudRelayGrant.fromJson(payload);
+    final grant = CloudRelayGrant.fromJson(payload);
+    if (!configuration.supportsHostedServices) {
+      final expected = _origin.replace(
+        scheme: _origin.scheme == 'https' ? 'wss' : 'ws',
+        pathSegments: ['v1', 'relay', runtimeId],
+      );
+      if (grant.relayUrl != expected) {
+        throw const AleraCloudException(
+          'Private relay URL does not match the configured server.',
+        );
+      }
+    }
+    return grant;
   }
 
   @override
@@ -335,7 +410,8 @@ class HttpAleraCloudApi({
         'codeVerifier': codeVerifier,
       },
     );
-    return CloudAccountSession.fromJson(payload);
+    return CloudAccountSession.fromJson(payload)
+        .copyWith(cloudOrigin: _origin.toString());
   }
 
   Future<Map<String, Object?>> _sendJson(
@@ -349,11 +425,12 @@ class HttpAleraCloudApi({
     scope?.check();
     final request = http.AbortableRequest(
       method,
-      configuration.baseUri.resolve(path),
+      _origin.resolve(path),
       abortTrigger: scope == null
           ? abort.future
           : Future.any([abort.future, scope.cancelled]),
     );
+    request.followRedirects = false;
     request.headers['accept'] = 'application/json';
     if (body != null) {
       request.headers['content-type'] = 'application/json';

@@ -120,7 +120,11 @@ pub(super) async fn async_mobile_enrollment(
     service
         .create_mobile_enrollment(&device_id, &device_name)
         .await
-        .map(|enrollment| json!(enrollment))
+        .map(|enrollment| {
+            let mut value = json!(enrollment);
+            value["cloudBaseUrl"] = json!(service.base_url());
+            value
+        })
         .map_err(account_error)
 }
 

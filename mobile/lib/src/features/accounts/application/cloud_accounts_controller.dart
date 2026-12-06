@@ -199,10 +199,12 @@ class CloudAccountsController extends _$CloudAccountsController {
     }
     final api = ref.read(aleraCloudApiProvider);
     try {
-      for (final runtimeId in session.subscriptions.keys) {
-        await api.deleteSubscription(session: session, runtimeId: runtimeId);
+      if (ref.read(aleraCloudConfigurationProvider).supportsHostedServices) {
+        for (final runtimeId in session.subscriptions.keys) {
+          await api.deleteSubscription(session: session, runtimeId: runtimeId);
+        }
+        await api.deletePushToken(session);
       }
-      await api.deletePushToken(session);
       await api.revokeSession(session);
     } on AleraCloudException catch (error) {
       if (error.statusCode != 401) {

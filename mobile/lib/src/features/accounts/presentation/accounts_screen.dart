@@ -5,6 +5,8 @@ import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_section_header.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
+import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
+import 'package:alera_mobile/src/features/accounts/presentation/cloud_server_dialog.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/cloud_account_card.dart';
@@ -35,12 +37,17 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
     final connection = ref.listenManual(provider, (_, _) {});
     try {
       final client = await ref.read(provider.future);
-      final code = await client.createCloudEnrollment();
+      final configuration = ref.read(aleraCloudConfigurationProvider);
+      final code = await client.createCloudEnrollment(
+        expectedCloudOrigin: configuration.baseUri,
+      );
       await ref
           .read(cloudAccountsControllerProvider.notifier)
           .redeemEnrollment(code);
       await ref.read(pushCoordinatorProvider.notifier).reconcile();
-      await client.refreshCloudSubscriptions();
+      if (configuration.supportsHostedServices) {
+        await client.refreshCloudSubscriptions();
+      }
       if (context.mounted) {
         _showMessage(context, 'Account added');
       }
@@ -153,12 +160,37 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
     final hosts = ref.watch(pairedHostsControllerProvider).value ?? const [];
     final coordination = ref.watch(pushCoordinatorProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Accounts')),
+      appBar: AppBar(
+        title: const Text('Accounts'),
+        actions: [
+          IconButton(
+            tooltip: 'Cloud Server',
+            icon: const Icon(Icons.dns_outlined),
+            onPressed: () async {
+              final active = ref.read(aleraCloudConfigurationProvider);
+              final saved = await showDialog<bool>(
+                context: context,
+                builder: (_) => CloudServerDialog(active: active),
+              );
+              if (saved == true && context.mounted) {
+                _showMessage(
+                  context,
+                  'Server saved. Fully restart Alera Mobile to apply.',
+                );
+              }
+            },
+          ),
+        ],
+      ),
       body: SafeArea(
         child: switch (accounts) {
           AsyncData(value: final sessions) => ListView(
             padding: AleraTokens.pagePadding,
             children: <Widget>[
+              Text(
+                ref.watch(aleraCloudConfigurationProvider).baseUri.toString(),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               _PushStateBanner(state: coordination.value),
               const SizedBox(height: AleraTokens.space16),
               const AleraSectionHeader(label: 'Alera Accounts'),

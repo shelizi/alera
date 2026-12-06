@@ -5,9 +5,9 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::terminal_host::alera_account::cloud_base_url::validate_cloud_base_url;
+use crate::terminal_host::alera_account::cloud_base_url::{normalize_cloud_origin, DEFAULT_ORIGIN};
 
-pub(crate) const DEFAULT_CLOUD_BASE_URL: &str = "https://api.alera.build";
+pub(crate) const DEFAULT_CLOUD_BASE_URL: &str = DEFAULT_ORIGIN;
 
 #[derive(Debug, Error)]
 #[error("{path}: {message}")]
@@ -158,14 +158,18 @@ pub(crate) struct CloudAccountClient {
 
 impl CloudAccountClient {
     pub(crate) fn new(base_url: String) -> Result<Self> {
-        let base_url = base_url.trim_end_matches('/').to_string();
-        validate_cloud_base_url(&base_url)?;
+        let base_url = normalize_cloud_origin(&base_url)?;
         Ok(Self {
             base_url,
             http: Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
                 .build()?,
         })
+    }
+
+    pub(crate) fn base_url(&self) -> &str {
+        &self.base_url
     }
 
     pub(crate) async fn create_transaction(
@@ -352,13 +356,35 @@ impl CloudAccountClient {
         access_token: &str,
         runtime_id: &str,
     ) -> Result<RelayGrant> {
-        self.json(
-            Method::POST,
-            "/v1/relay/grants",
-            Some(access_token),
-            Some(serde_json::json!({ "runtimeId": runtime_id })),
-        )
-        .await
+        let grant: RelayGrant = self
+            .json(
+                Method::POST,
+                "/v1/relay/grants",
+                Some(access_token),
+                Some(serde_json::json!({ "runtimeId": runtime_id })),
+            )
+            .await?;
+        if self.base_url != DEFAULT_ORIGIN {
+            let mut expected = url::Url::parse(&self.base_url)?;
+            let scheme = if expected.scheme() == "https" {
+                "wss"
+            } else {
+                "ws"
+            };
+            expected
+                .set_scheme(scheme)
+                .map_err(|_| anyhow::anyhow!("invalid relay scheme"))?;
+            expected
+                .path_segments_mut()
+                .map_err(|_| anyhow::anyhow!("invalid relay URL"))?
+                .clear()
+                .extend(["v1", "relay", runtime_id]);
+            anyhow::ensure!(
+                url::Url::parse(&grant.relay_url)? == expected,
+                "private relay URL does not match the configured server"
+            );
+        }
+        Ok(grant)
     }
 
     pub(super) async fn json<T: DeserializeOwned>(

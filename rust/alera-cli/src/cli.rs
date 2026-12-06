@@ -661,22 +661,22 @@ pub enum DesktopSettingsAction {
     /// Resolve the actual Git repository containing a Workspace-relative directory.
     FavoritesScopedGet {
         #[arg(long)]
-        root_path:String,
+        root_path: String,
         #[arg(long)]
-        directory:String,
+        directory: String,
     },
     /// CAS only the reviewed repository identity inside the registered Workspace.
     FavoritesScopedSet {
         #[arg(long)]
-        root_path:String,
+        root_path: String,
         #[arg(long)]
-        directory:String,
+        directory: String,
         #[arg(long)]
-        expected_scope:String,
+        expected_scope: String,
         #[arg(long)]
-        expected:String,
+        expected: String,
         #[arg(long)]
-        value:String,
+        value: String,
     },
     /// Publish Native's local Agent executable overrides to the existing Host.
     /// The bounded JSON map is supplied on stdin, never the command line.
@@ -788,6 +788,21 @@ pub enum RuntimeAction {
     AgyAccounts(RuntimeAgyAccountsCommand),
     /// Identify the current OS user without starting a Runtime Host.
     OsIdentity,
+    /// Configure the private cloud origin for this desktop runtime profile.
+    CloudServer {
+        #[command(subcommand)]
+        action: CloudServerAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CloudServerAction {
+    /// Show the configured origin for the next Runtime Host start.
+    Show,
+    /// Save an HTTPS origin. Does not start or enable the cloud relay.
+    Set { origin: String },
+    /// Clear the profile override. Does not enable the official cloud.
+    Reset,
 }
 
 #[derive(Debug, Args)]

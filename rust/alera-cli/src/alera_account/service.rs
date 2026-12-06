@@ -11,9 +11,10 @@ use tokio::sync::Mutex;
 
 use crate::mobile_access::runtime_id;
 
+use super::cloud_base_url::{configured_cloud_origin, normalize_cloud_origin, SERVER_ORIGIN_KEY};
 use super::cloud_client::{
     AuthEnvelope, AuthProvider, AuthTransaction, CloudAccountClient, CloudRequestError,
-    MobileEnrollment, PushEventRequest, DEFAULT_CLOUD_BASE_URL,
+    MobileEnrollment, PushEventRequest,
 };
 use super::credential_store::{AccountCredentialStore, StoredAccountCredential};
 use crate::terminal_host::relay_crypto::IdentityKeyPair;
@@ -47,16 +48,24 @@ pub(crate) struct AleraAccountService {
 impl AleraAccountService {
     pub(crate) async fn new(runtime_dir: PathBuf, store: RuntimeStore) -> Result<Self> {
         let runtime_id = runtime_id(&store).await?;
-        let base_url =
-            std::env::var("ALERA_CLOUD_URL").unwrap_or_else(|_| DEFAULT_CLOUD_BASE_URL.to_string());
+        let saved = store.get_metadata(SERVER_ORIGIN_KEY).await?;
+        let environment = std::env::var("ALERA_CLOUD_URL").ok();
+        let base_url = configured_cloud_origin(
+            saved.as_deref().filter(|v| !v.is_empty()),
+            environment.as_deref(),
+        )?;
         Ok(Self {
-            credentials: AccountCredentialStore::new(runtime_dir, runtime_id.clone()),
+            credentials: AccountCredentialStore::new(runtime_dir, runtime_id.clone(), &base_url),
             runtime_id,
             store,
             cloud: CloudAccountClient::new(base_url)?,
             session: Arc::new(Mutex::new(None)),
             relay_identity_registration: Arc::new(Mutex::new(None)),
         })
+    }
+
+    pub(crate) fn base_url(&self) -> &str {
+        self.cloud.base_url()
     }
 
     pub(crate) fn runtime_id(&self) -> &str {
@@ -108,7 +117,31 @@ impl AleraAccountService {
     }
 
     pub(crate) async fn local_account(&self) -> Result<Option<LocalAleraAccount>> {
-        self.store.alera_account().await
+        let account = self
+            .store
+            .alera_account()
+            .await?
+            .filter(|a| self.matches_origin(a));
+        let Some(account) = account else {
+            return Ok(None);
+        };
+        // The new credential namespace never imports legacy unbound tokens.
+        if self
+            .credentials
+            .load()
+            .await?
+            .is_some_and(|c| c.account_id.as_deref() == Some(account.account_id.as_str()))
+        {
+            Ok(Some(account))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn matches_origin(&self, account: &LocalAleraAccount) -> bool {
+        account.runtime_id == self.runtime_id
+            && normalize_cloud_origin(&account.cloud_base_url)
+                .is_ok_and(|url| url == self.base_url())
     }
 
     pub(crate) async fn complete_auth(&self, envelope: AuthEnvelope) -> Result<LocalAleraAccount> {
@@ -122,14 +155,15 @@ impl AleraAccountService {
         }
         let now = Utc::now();
         let expires_at = now + Duration::seconds(envelope.expires_in);
-        let existing = self
-            .store
-            .alera_account()
-            .await?
-            .filter(|account| account.account_id == envelope.account.id);
-        let previous_credential = self.credentials.load().await?;
+        let existing = self.store.alera_account().await?.filter(|account| {
+            self.matches_origin(account) && account.account_id == envelope.account.id
+        });
+        let previous_credential = self.credentials.load().await?.filter(|credential| {
+            credential.account_id.as_deref() == Some(envelope.account.id.as_str())
+        });
         self.credentials
             .save(&StoredAccountCredential {
+                account_id: Some(envelope.account.id.clone()),
                 refresh_token: envelope.refresh_token,
                 relay_private_key_b64: previous_credential
                     .as_ref()
@@ -154,8 +188,7 @@ impl AleraAccountService {
                 .map(|identity| identity.provider)
                 .collect(),
             runtime_id: self.runtime_id.clone(),
-            cloud_base_url: std::env::var("ALERA_CLOUD_URL")
-                .unwrap_or_else(|_| DEFAULT_CLOUD_BASE_URL.to_string()),
+            cloud_base_url: self.base_url().to_owned(),
             signed_in_at: existing
                 .as_ref()
                 .map(|account| account.signed_in_at)
@@ -176,13 +209,26 @@ impl AleraAccountService {
                 return Ok(current.token.clone());
             }
         }
+        let account = self
+            .store
+            .alera_account()
+            .await?
+            .filter(|a| self.matches_origin(a))
+            .ok_or_else(|| anyhow!("Sign in to the selected cloud server first"))?;
         let credential = self
             .credentials
             .load()
             .await?
+            .filter(|credential| {
+                credential.account_id.as_deref() == Some(account.account_id.as_str())
+            })
             .ok_or_else(|| anyhow!("Alera account is signed out"))?;
         let envelope = self.cloud.refresh(&credential.refresh_token).await?;
-        if envelope.client.kind != "runtime" || envelope.client.id != self.runtime_id {
+        if envelope.token_type != "Bearer"
+            || envelope.client.kind != "runtime"
+            || envelope.client.id != self.runtime_id
+            || envelope.account.id != account.account_id
+        {
             return Err(anyhow!(
                 "cloud refreshed a credential for a different runtime"
             ));
@@ -190,6 +236,7 @@ impl AleraAccountService {
         let expires_at = Utc::now() + Duration::seconds(envelope.expires_in);
         self.credentials
             .save(&StoredAccountCredential {
+                account_id: Some(envelope.account.id.clone()),
                 refresh_token: envelope.refresh_token.clone(),
                 relay_private_key_b64: credential.relay_private_key_b64,
                 relay_key_version: credential.relay_key_version,
@@ -205,21 +252,10 @@ impl AleraAccountService {
                 .map(|identity| identity.provider)
                 .collect(),
             runtime_id: self.runtime_id.clone(),
-            cloud_base_url: std::env::var("ALERA_CLOUD_URL")
-                .unwrap_or_else(|_| DEFAULT_CLOUD_BASE_URL.to_string()),
-            signed_in_at: self
-                .store
-                .alera_account()
-                .await?
-                .map(|account| account.signed_in_at)
-                .unwrap_or_else(Utc::now),
+            cloud_base_url: self.base_url().to_owned(),
+            signed_in_at: account.signed_in_at,
             access_token_expires_at: expires_at,
-            push_subscription_count: self
-                .store
-                .alera_account()
-                .await?
-                .map(|account| account.push_subscription_count)
-                .unwrap_or_default(),
+            push_subscription_count: account.push_subscription_count,
         };
         self.store.set_alera_account(&local).await?;
         *session = Some(AccessSession {
@@ -257,8 +293,7 @@ impl AleraAccountService {
     pub(crate) async fn relay_identity(&self) -> Result<IdentityKeyPair> {
         let mut registration = self.relay_identity_registration.lock().await;
         let account_id = self
-            .store
-            .alera_account()
+            .local_account()
             .await?
             .ok_or_else(|| anyhow!("Alera account is signed out"))?
             .account_id;
@@ -401,7 +436,7 @@ impl AleraAccountService {
 
     async fn persist_subscription_count(&self, count: i64) -> Result<usize> {
         let active_subscriptions = count.max(0) as usize;
-        if let Some(mut account) = self.store.alera_account().await? {
+        if let Some(mut account) = self.local_account().await? {
             account.push_subscription_count = active_subscriptions as i64;
             self.store.set_alera_account(&account).await?;
         }
@@ -410,14 +445,26 @@ impl AleraAccountService {
 
     pub(crate) async fn sign_out(&self) -> Result<()> {
         *self.relay_identity_registration.lock().await = None;
-        let credential = self.credentials.load().await?;
+        let account = self.local_account().await?;
+        let credential = if account.is_some() {
+            self.credentials.load().await?
+        } else {
+            None
+        };
         let revoke_result = match credential {
             Some(credential) => self.cloud.revoke(&credential.refresh_token).await,
             None => Ok(()),
         };
         self.credentials.delete().await?;
         *self.session.lock().await = None;
-        self.store.clear_alera_account().await?;
+        if self
+            .store
+            .alera_account()
+            .await?
+            .is_some_and(|a| self.matches_origin(&a))
+        {
+            self.store.clear_alera_account().await?;
+        }
         revoke_result
     }
 

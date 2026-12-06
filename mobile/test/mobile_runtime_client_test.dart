@@ -176,6 +176,7 @@ void main() {
               },
               'mobile.cloudEnrollment.create' => <String, Object?>{
                 'code': 'enrollment-code',
+                'cloudBaseUrl': 'https://private.example.test',
               },
               'mobile.cloudSubscriptions.refresh' => <String, Object?>{
                 'activeSubscriptions': 2,
@@ -213,7 +214,18 @@ void main() {
     expect(crash.tags, containsPair('runtime_protocol', '4'));
 
     expect(client.supportsCloudEnrollment, isTrue);
-    expect(await client.createCloudEnrollment(), 'enrollment-code');
+    await expectLater(
+      client.createCloudEnrollment(
+        expectedCloudOrigin: Uri.parse('https://other.example.test/'),
+      ),
+      throwsStateError,
+    );
+    expect(
+      await client.createCloudEnrollment(
+        expectedCloudOrigin: Uri.parse('https://private.example.test/'),
+      ),
+      'enrollment-code',
+    );
     expect(
       (requests.first['payload']! as Map<String, Object?>)['cloudDeviceId'],
       'cloud-installation-1',

@@ -45,6 +45,7 @@ void main() {
       'deviceName': 'Alera Mobile',
     });
     expect(result.runtimeId, 'runtime-1');
+    expect(result.session.cloudOrigin, 'https://api.example/');
   });
 
   test('Subscription Carries Bearer And Explicit Categories', () async {
@@ -180,7 +181,7 @@ void main() {
         return http.Response(
           jsonEncode(<String, Object?>{
             'grant': 'signed-grant',
-            'relayUrl': 'wss://relay.example/v1/relay/runtime-1',
+            'relayUrl': 'wss://api.example/v1/relay/runtime-1',
             'expiresIn': 120,
             'accountId': 'account-1',
             'runtimeId': 'runtime-1',
@@ -225,6 +226,7 @@ CloudAccountSession _session() {
       email: 'dev@example.com',
     ),
     accessToken: 'access',
+    cloudOrigin: 'https://api.example/',
     refreshToken: 'refresh',
     accessTokenExpiresAt: .utc(2026, 8),
   );

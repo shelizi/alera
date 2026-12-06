@@ -193,6 +193,7 @@ impl ServerActor {
             "connected": account.is_some(),
             "account": account,
             "signInPending": self.account_push.sign_in_cancel.is_some(),
+            "cloudBaseUrl": self.account_push.service.base_url(),
         }))
     }
 
