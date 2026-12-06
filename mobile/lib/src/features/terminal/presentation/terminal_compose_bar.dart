@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_draft_editor_screen.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_controller.dart';
+import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_state.dart';
 import 'package:alera_mobile/src/features/ai_dictation/application/mobile_ai_dictation_settings_controller.dart';
 import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_control.dart';
 import 'package:alera_mobile/src/features/ai_dictation/presentation/mobile_ai_dictation_review_bar.dart';
@@ -25,6 +28,7 @@ class const TerminalComposeBar({
   final ValueChanged<TextEditingValue>? onDraftChanged,
   final TerminalComposeDraft? draftModel,
   final bool canSend = true,
+  final Widget Function(VoidCallback? expand)? accessoryBuilder,
 }) extends ConsumerStatefulWidget {
   /// Called with the composed text. How the text and the Enter reach the PTY is
   /// the controller's decision, not this bar's; see
@@ -48,9 +52,62 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
   bool _syncing = false;
   bool _attaching = false;
   bool _confirming = false;
+  bool _expanded = false;
+
+  Future<void> _openExpanded() async {
+    if (_expanded ||
+        _attaching ||
+        _confirming ||
+        _draft.sending ||
+        ref
+                .read(
+                  mobileAiDictationControllerProvider(
+                    widget.hostId,
+                    'terminal-${widget.tabId}',
+                  ),
+                )
+                .stage !=
+            MobileAiDictationStage.idle) {
+      return;
+    }
+    final hostId = widget.hostId;
+    final tabId = widget.tabId;
+    final pick = widget.onPickAttachments;
+    setState(() => _expanded = true);
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => TerminalDraftEditorScreen(
+            hostId: hostId,
+            tabId: tabId,
+            draft: _draft,
+            onPickAttachments: pick == null
+                ? null
+                : () async {
+                    if (!mounted ||
+                        !_expanded ||
+                        widget.hostId != hostId ||
+                        widget.tabId != tabId) {
+                      return const <String>[];
+                    }
+                    return pick();
+                  },
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _expanded = false);
+    }
+  }
+
   bool get _hasText => _controller.text.isNotEmpty;
   bool get _canSend =>
-      widget.canSend && !_draft.sending && !_attaching && !_confirming;
+      widget.canSend &&
+      !_draft.sending &&
+      !_attaching &&
+      !_confirming &&
+      !_expanded;
 
   @override
   void initState() {
@@ -151,7 +208,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
 
   Future<void> _attach() async {
     final pick = widget.onPickAttachments;
-    if (pick == null || _attaching || _draft.sending) {
+    if (pick == null || _attaching || _draft.sending || _expanded) {
       return;
     }
     setState(() => _attaching = true);
@@ -186,6 +243,18 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
     final dictationEnabled =
         ref.watch(mobileAiDictationSettingsControllerProvider).value?.enabled ==
         true;
+    final voiceIdle = ref.watch(
+      mobileAiDictationControllerProvider(
+        widget.hostId,
+        'terminal-${widget.tabId}',
+      ).select((state) => state.stage == MobileAiDictationStage.idle),
+    );
+    final canExpand =
+        voiceIdle &&
+        !_expanded &&
+        !_draft.sending &&
+        !_attaching &&
+        !_confirming;
     final trailing = <Widget>[
       _action(
         GestureDetector(
@@ -209,7 +278,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
         ),
       ),
     ];
-    return ColoredBox(
+    final composer = ColoredBox(
       color: AleraTokens.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -280,7 +349,8 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                                 minWidth: AleraTokens.space32,
                                 minHeight: AleraTokens.minTapTarget,
                               ),
-                              onPressed: _attaching || _draft.sending
+                              onPressed:
+                                  _attaching || _draft.sending || _expanded
                                   ? null
                                   : _attach,
                               icon: _attaching
@@ -306,7 +376,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                             alignment: Alignment.centerLeft,
                             child: TextField(
                               controller: _controller,
-                              readOnly: _draft.sending,
+                              readOnly: _draft.sending || _expanded,
                               minLines: 1,
                               maxLines: AleraTokens.composeBarMaxLines,
                               autocorrect: true,
@@ -344,6 +414,7 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
                               targetKey: 'terminal-${widget.tabId}',
                               tabId: widget.tabId,
                               controller: _controller,
+                              enabled: !_draft.sending && !_expanded,
                             ),
                           ),
                       ],
@@ -360,5 +431,17 @@ class _TerminalComposeBarState extends ConsumerState<TerminalComposeBar> {
         ),
       ),
     );
+    final accessoryBuilder = widget.accessoryBuilder;
+    return accessoryBuilder == null
+        ? composer
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              accessoryBuilder(
+                canExpand ? () => unawaited(_openExpanded()) : null,
+              ),
+              composer,
+            ],
+          );
   }
 }

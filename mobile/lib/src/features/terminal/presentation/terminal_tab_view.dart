@@ -122,22 +122,28 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       ),
       AsyncLoading(:final progress) => _loadingSurface(progress, inputMode),
     };
+    Widget accessoryBar({bool showExpand = false, VoidCallback? expand}) =>
+        TerminalAccessoryBar(
+          keys: accessoryKeys,
+          enabled: canSend,
+          showExpandComposer: showExpand,
+          onExpandComposer: expand,
+          onMoreKeys: () => _openShortcutPalette(notifier),
+          onKey: (bytes) => unawaited(_writeQuickKey(notifier, bytes)),
+          onAction: (action) => switch (action) {
+            TerminalAccessoryAction.paste => _pasteClipboard(notifier),
+          },
+        );
     final content = Column(
       children: <Widget>[
         Expanded(child: surface),
         // A first start has nothing to compose against yet; only a tab that
         // has already attached keeps its bars through the loading state.
         if (_hadSession) ...<Widget>[
-          if (inputMode == TerminalInputMode.direct) const _DirectModeBanner(),
-          TerminalAccessoryBar(
-            keys: accessoryKeys,
-            enabled: canSend,
-            onMoreKeys: () => _openShortcutPalette(notifier),
-            onKey: (bytes) => unawaited(_writeQuickKey(notifier, bytes)),
-            onAction: (action) => switch (action) {
-              TerminalAccessoryAction.paste => _pasteClipboard(notifier),
-            },
-          ),
+          if (inputMode == TerminalInputMode.direct) ...[
+            const _DirectModeBanner(),
+            accessoryBar(),
+          ],
           if (inputMode == TerminalInputMode.compose)
             TerminalComposeBar(
               key: ObjectKey(widget.draftModel ?? _localDraft),
@@ -145,6 +151,8 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
               tabId: widget.tabId,
               draftModel: widget.draftModel ?? _localDraft,
               canSend: canSend,
+              accessoryBuilder: (expand) =>
+                  accessoryBar(showExpand: true, expand: expand),
               onDraftChanged: _draftChanged,
               onSend: notifier.sendComposedText,
               onPickAttachments: _canAttach ? _pickAttachments : null,

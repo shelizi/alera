@@ -18,6 +18,8 @@ class const TerminalAccessoryBar({
   required final Future<void> Function(TerminalAccessoryAction action) onAction,
   final bool enabled = true,
   final VoidCallback? onMoreKeys,
+  final bool showExpandComposer = false,
+  final VoidCallback? onExpandComposer,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,15 @@ class const TerminalAccessoryBar({
                 enabled: enabled,
               ),
             ),
+            if (showExpandComposer)
+              SizedBox.square(
+                dimension: AleraTokens.minTapTarget,
+                child: IconButton(
+                  tooltip: 'Expand composer',
+                  icon: const Icon(Icons.open_in_full),
+                  onPressed: onExpandComposer,
+                ),
+              ),
             if (onMoreKeys != null)
               Padding(
                 padding: const EdgeInsets.only(
