@@ -70,11 +70,14 @@ class const MobileCachedListPreview({
   required final MobileListScope scope,
   required final Object? source,
   required final Widget fallback,
+  final String? viewKey,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final visit = ref.read(mobileListVisitCacheProvider).visit(scope, source);
-    final labels = visit?.labels;
+    final labels = viewKey == null || visit?.viewKey == viewKey
+        ? visit?.labels
+        : null;
     if (labels == null || labels.isEmpty) return fallback;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

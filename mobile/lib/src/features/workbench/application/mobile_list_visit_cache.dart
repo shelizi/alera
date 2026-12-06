@@ -2,7 +2,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'mobile_list_visit_cache.g.dart';
 
-enum MobileListKind { workspaces, projects }
+enum MobileListKind { workspaces, projects, agents, terminals }
 
 typedef MobileListScope = (String, MobileListKind);
 
