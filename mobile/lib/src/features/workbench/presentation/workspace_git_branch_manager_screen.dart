@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_compare_screen.dart';
@@ -32,6 +33,11 @@ class _WorkspaceGitBranchManagerScreenState
     extends ConsumerState<WorkspaceGitBranchManagerScreen> {
   final _query = TextEditingController();
   _BranchFilter _filter = _BranchFilter.all;
+  bool _remote = false;
+  bool _favoritesOnly = false;
+  MobileProjectBranchFavorites? _favorites;
+  bool _favoriteBusy = false;
+  String? _favoriteNotice;
   MobileLocalBranchCatalog? _catalog;
   MobileWorkspaceClient? _connection;
   String? _notice;
@@ -39,7 +45,18 @@ class _WorkspaceGitBranchManagerScreenState
   bool _reviewing = false;
   bool _mutating = false;
 
-  bool get _busy => _loading || _reviewing || _mutating;
+  bool get _busy => _loading || _reviewing || _mutating || _favoriteBusy;
+
+  MobileProjectBranchFavoritesClient? _favoriteClient(
+    MobileWorkspaceClient? connection,
+  ) {
+    if (connection is MobileProjectBranchFavoritesClient) {
+      final client = connection as MobileProjectBranchFavoritesClient;
+      if (client.supportsProjectGitFavorites) return client;
+    }
+    return null;
+  }
+
   bool _current(MobileWorkspaceClient connection) =>
       mounted &&
       identical(
@@ -65,6 +82,9 @@ class _WorkspaceGitBranchManagerScreenState
       _catalog = null;
       _connection = null;
       _notice = null;
+      _favorites = null;
+      _favoritesOnly = false;
+      _favoriteNotice = null;
     });
     try {
       final connection = await ref.read(
@@ -84,7 +104,24 @@ class _WorkspaceGitBranchManagerScreenState
       setState(() {
         _catalog = catalog;
         _connection = connection;
+        if (catalog.remoteItems == null) _remote = false;
       });
+      final favoritesClient = _favoriteClient(connection);
+      if (favoritesClient != null) {
+        try {
+          final favorites = await favoritesClient.loadProjectGitFavorites(
+            catalog.projectId,
+          );
+          if (_current(connection)) setState(() => _favorites = favorites);
+        } on Object {
+          if (_current(connection)) {
+            setState(
+              () => _favoriteNotice =
+                  'Could not load shared favorites. Refresh to retry.',
+            );
+          }
+        }
+      }
     } on Object {
       if (mounted) {
         setState(
@@ -96,12 +133,67 @@ class _WorkspaceGitBranchManagerScreenState
     }
   }
 
+  Future<void> _toggleFavorite(MobileLocalBranch source) async {
+    final connection = _connection;
+    final catalog = _catalog;
+    final expected = _favorites;
+    if (_busy ||
+        connection == null ||
+        catalog == null ||
+        expected == null ||
+        !_current(connection) ||
+        catalog.find(source.name, remote: source.remote)?.matches(source) !=
+            true) {
+      return;
+    }
+    final client = _favoriteClient(connection);
+    if (client == null) return;
+    final next = [...expected.branches];
+    if (!next.remove(source.name)) next.add(source.name);
+    if (next.length > 80) {
+      setState(
+        () => _favoriteNotice = 'The Host supports up to 80 favorite branches.',
+      );
+      return;
+    }
+    setState(() {
+      _favoriteBusy = true;
+      _favoriteNotice = null;
+    });
+    try {
+      final result = await client.compareAndSetProjectGitFavorites(
+        projectId: catalog.projectId,
+        expected: expected,
+        value: next,
+      );
+      if (!_current(connection) || !identical(_catalog, catalog)) return;
+      if (result.scopeKey != expected.scopeKey ||
+          result.branches.length != next.length ||
+          !result.branches.toSet().containsAll(next)) {
+        throw StateError('Unconfirmed favorites');
+      }
+      setState(() => _favorites = result);
+    } on Object {
+      if (_current(connection)) {
+        setState(() {
+          _favorites = null;
+          _favoritesOnly = false;
+          _favoriteNotice =
+              'Favorite change not confirmed. Refresh before retrying.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _favoriteBusy = false);
+    }
+  }
+
   Future<void> _copy(MobileLocalBranch source, {bool commitId = false}) async {
     final connection = _connection;
     if (_busy ||
         connection == null ||
         !_current(connection) ||
-        _catalog?.find(source.name)?.matches(source) != true) {
+        _catalog?.find(source.name, remote: source.remote)?.matches(source) !=
+            true) {
       return;
     }
     try {
@@ -146,7 +238,8 @@ class _WorkspaceGitBranchManagerScreenState
         connection == null ||
         !_current(connection) ||
         connection is! MobileWorkspaceGitBranchManageClient ||
-        observed.find(source.name)?.matches(source) != true ||
+        observed.find(source.name, remote: source.remote)?.matches(source) !=
+            true ||
         (history
             ? !_canBrowseHistory(connection)
             : !_canCompare(connection) || source.oid == observed.headOid)) {
@@ -164,7 +257,7 @@ class _WorkspaceGitBranchManagerScreenState
       if (!_current(connection) ||
           !identical(_catalog, observed) ||
           !observed.sameHead(fresh) ||
-          fresh.find(source.name)?.oid != source.oid ||
+          fresh.find(source.name, remote: source.remote)?.oid != source.oid ||
           ModalRoute.of(context)?.isCurrent != true) {
         throw StateError('Branch changed');
       }
@@ -178,7 +271,7 @@ class _WorkspaceGitBranchManagerScreenState
                   initialScope: MobileGitBranchScope.all,
                   initialBranch: MobileGitSelectedBranch(
                     name: source.name,
-                    remote: false,
+                    remote: source.remote,
                   ),
                 )
               : WorkspaceGitCompareScreen(
@@ -208,9 +301,14 @@ class _WorkspaceGitBranchManagerScreenState
   ) =>
       catalog.canMutate &&
       validMobileLocalBranchName(source.name) &&
-      (action == MobileLocalBranchAction.create
+      (source.remote
+          ? action == MobileLocalBranchAction.track &&
+                !catalog.remoteTruncated &&
+                catalog.items.length < mobileBranchCatalogLimit
+          : action == MobileLocalBranchAction.create
           ? catalog.items.length < mobileBranchCatalogLimit
-          : !source.protected &&
+          : action == MobileLocalBranchAction.rename &&
+                !source.protected &&
                 source.name != catalog.branch &&
                 source.name != 'main' &&
                 source.name != 'master');
@@ -228,7 +326,8 @@ class _WorkspaceGitBranchManagerScreenState
         connection is! MobileWorkspaceGitBranchManageClient ||
         !(connection as MobileWorkspaceGitBranchManageClient)
             .supportsWorkspaceGitBranchManage ||
-        observed.find(source.name)?.matches(source) != true ||
+        observed.find(source.name, remote: source.remote)?.matches(source) !=
+            true ||
         (action == MobileLocalBranchAction.delete
             ? !observed.permits(action, source)
             : !_canName(observed, source, action))) {
@@ -289,7 +388,8 @@ class _WorkspaceGitBranchManagerScreenState
       final fresh = await client.loadWorkspaceGitBranches(widget.workspaceId);
       if (!_current(connection) ||
           !observed.sameHead(fresh) ||
-          fresh.find(source.name)?.matches(source) != true ||
+          fresh.find(source.name, remote: source.remote)?.matches(source) !=
+              true ||
           !fresh.permits(action, source, newBranch: newName)) {
         throw StateError('Branch changed');
       }
@@ -303,8 +403,13 @@ class _WorkspaceGitBranchManagerScreenState
       if (!fresh.sameHead(result) ||
           result.truncated ||
           result.operationInProgress ||
-          (action == MobileLocalBranchAction.create
-              ? result.find(source.name)?.oid != source.oid
+          (action == MobileLocalBranchAction.track &&
+              (result.remoteTruncated ||
+                  result.find(newName!)?.upstream != source.name)) ||
+          (action == MobileLocalBranchAction.create ||
+                  action == MobileLocalBranchAction.track
+              ? result.find(source.name, remote: source.remote)?.oid !=
+                    source.oid
               : result.find(source.name) != null) ||
           (action != MobileLocalBranchAction.delete &&
               result.find(newName!)?.oid != source.oid)) {
@@ -318,10 +423,14 @@ class _WorkspaceGitBranchManagerScreenState
           MobileLocalBranchAction.rename =>
             'Renamed ${source.name} to $newName.',
           MobileLocalBranchAction.delete => 'Deleted ${source.name}.',
+          MobileLocalBranchAction.track =>
+            'Created $newName tracking ${source.name}. Current checkout unchanged.',
         };
         if (newName != null) {
           _query.text = newName;
           _filter = _BranchFilter.all;
+          _remote = false;
+          _favoritesOnly = false;
         }
       });
     } on Object {
@@ -351,26 +460,42 @@ class _WorkspaceGitBranchManagerScreenState
     final catalog = connection != null && identical(connection, _connection)
         ? _catalog
         : null;
-    final all = catalog?.items ?? const <MobileLocalBranch>[];
+    final favorites = catalog == null ? null : _favorites;
+    final pinned = favorites?.branches.toSet() ?? const <String>{};
+    final remote = _remote && catalog?.remoteItems != null;
+    final all =
+        (remote ? catalog?.remoteItems : catalog?.items) ??
+        const <MobileLocalBranch>[];
     final needle = _query.text.trim().toLowerCase();
-    final visible = all
-        .where(
-          (item) =>
-              (item.name.toLowerCase().contains(needle) ||
-                  item.oid.contains(needle)) &&
-              switch (_filter) {
-                _BranchFilter.all => true,
-                _BranchFilter.available => !item.protected,
-                _BranchFilter.merged => item.merged && !item.protected,
-              },
-        )
-        .toList();
+    final visible =
+        all
+            .where(
+              (item) =>
+                  (item.name.toLowerCase().contains(needle) ||
+                      item.oid.contains(needle)) &&
+                  (!_favoritesOnly || pinned.contains(item.name)) &&
+                  (remote ||
+                      switch (_filter) {
+                        _BranchFilter.all => true,
+                        _BranchFilter.available => !item.protected,
+                        _BranchFilter.merged => item.merged && !item.protected,
+                      }),
+            )
+            .toList()
+          ..sort((a, b) {
+            final order =
+                (pinned.contains(b.name) ? 1 : 0) -
+                (pinned.contains(a.name) ? 1 : 0);
+            return order == 0 ? a.name.compareTo(b.name) : order;
+          });
     final current = catalog?.find(catalog.branch);
     return PopScope(
       canPop: !_mutating,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Local branches'),
+          title: Text(
+            catalog?.remoteItems == null ? 'Local branches' : 'Branches',
+          ),
           actions: [
             IconButton(
               tooltip: 'Refresh branches',
@@ -397,24 +522,50 @@ class _WorkspaceGitBranchManagerScreenState
                         const Text(
                           'Local branches shared by all worktrees. No checkout or remote changes.',
                         ),
+                        if (catalog.remoteItems != null) ...[
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              ChoiceChip(
+                                label: const Text('Local'),
+                                selected: !remote,
+                                onSelected: _busy
+                                    ? null
+                                    : (_) => setState(() => _remote = false),
+                              ),
+                              ChoiceChip(
+                                label: const Text('Remote'),
+                                selected: remote,
+                                onSelected: _busy
+                                    ? null
+                                    : (_) => setState(() => _remote = true),
+                              ),
+                            ],
+                          ),
+                          if (remote)
+                            const Text(
+                              'Remote-tracking refs from the last fetch. Creating a local tracking branch does not switch the current worktree.',
+                            ),
+                        ],
                         const SizedBox(height: 8),
-                        FilledButton.icon(
-                          onPressed:
-                              !_busy &&
-                                  current != null &&
-                                  _canName(
-                                    catalog,
+                        if (!remote)
+                          FilledButton.icon(
+                            onPressed:
+                                !_busy &&
+                                    current != null &&
+                                    _canName(
+                                      catalog,
+                                      current,
+                                      MobileLocalBranchAction.create,
+                                    )
+                                ? () => _review(
                                     current,
                                     MobileLocalBranchAction.create,
                                   )
-                              ? () => _review(
-                                  current,
-                                  MobileLocalBranchAction.create,
-                                )
-                              : null,
-                          icon: const Icon(Icons.add),
-                          label: const Text('New branch from HEAD'),
-                        ),
+                                : null,
+                            icon: const Icon(Icons.add),
+                            label: const Text('New branch from HEAD'),
+                          ),
                         const SizedBox(height: 8),
                         TextField(
                           controller: _query,
@@ -422,7 +573,9 @@ class _WorkspaceGitBranchManagerScreenState
                           textInputAction: TextInputAction.search,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
-                            hintText: 'Find local branch or commit',
+                            hintText: remote
+                                ? 'Find remote branch or commit'
+                                : 'Find local branch or commit',
                             prefixIcon: const Icon(Icons.search),
                             suffixIcon: _query.text.isEmpty
                                 ? null
@@ -438,22 +591,35 @@ class _WorkspaceGitBranchManagerScreenState
                         Wrap(
                           spacing: 6,
                           children: [
-                            for (final filter in _BranchFilter.values)
-                              ChoiceChip(
-                                label: Text(switch (filter) {
-                                  _BranchFilter.all => 'All',
-                                  _BranchFilter.available => 'Unused',
-                                  _BranchFilter.merged => 'Merged',
-                                }),
-                                selected: _filter == filter,
+                            if (!remote)
+                              for (final filter in _BranchFilter.values)
+                                ChoiceChip(
+                                  label: Text(switch (filter) {
+                                    _BranchFilter.all => 'All',
+                                    _BranchFilter.available => 'Unused',
+                                    _BranchFilter.merged => 'Merged',
+                                  }),
+                                  selected: _filter == filter,
+                                  onSelected: _busy
+                                      ? null
+                                      : (_) => setState(() => _filter = filter),
+                                ),
+                            if (favorites != null)
+                              FilterChip(
+                                label: const Text('Favorites'),
+                                selected: _favoritesOnly,
                                 onSelected: _busy
                                     ? null
-                                    : (_) => setState(() => _filter = filter),
+                                    : (value) => setState(
+                                        () => _favoritesOnly = value,
+                                      ),
                               ),
                           ],
                         ),
                         Text('${visible.length} of ${all.length} branches'),
-                        if (catalog.truncated)
+                        if (remote
+                            ? catalog.remoteTruncated
+                            : catalog.truncated)
                           const Text(
                             'Showing up to 512 branches. Refresh from the Host; editing requires a complete catalog.',
                           ),
@@ -471,7 +637,12 @@ class _WorkspaceGitBranchManagerScreenState
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(_notice!),
                         ),
-                      if (_loading || _mutating)
+                      if (_favoriteNotice != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(_favoriteNotice!),
+                        ),
+                      if (_loading || _mutating || _favoriteBusy)
                         const LinearProgressIndicator(),
                     ],
                   ),
@@ -487,6 +658,8 @@ class _WorkspaceGitBranchManagerScreenState
                             ? 'Loading branches…'
                             : catalog == null
                             ? 'Refresh branch list'
+                            : remote
+                            ? 'No matching remote branches'
                             : 'No matching local branches',
                       ),
                     ),
@@ -497,11 +670,17 @@ class _WorkspaceGitBranchManagerScreenState
                   itemCount: visible.length,
                   itemBuilder: (context, index) {
                     final item = visible[index];
-                    final selected = item.name == catalog.branch;
+                    final selected =
+                        !item.remote && item.name == catalog.branch;
+                    final favorite = pinned.contains(item.name);
                     return ListTile(
-                      key: ValueKey('local-branch-${item.name}'),
+                      key: ValueKey(
+                        '${item.remote ? 'remote' : 'local'}-branch-${item.name}',
+                      ),
                       leading: Icon(
-                        selected
+                        item.remote
+                            ? Icons.cloud_outlined
+                            : selected
                             ? Icons.check_circle_outline
                             : Icons.account_tree_outlined,
                       ),
@@ -513,79 +692,120 @@ class _WorkspaceGitBranchManagerScreenState
                       subtitle: Text(
                         [
                           item.oid.substring(0, 12),
+                          if (item.remote) 'Remote tracking ref',
                           if (selected)
                             'Current'
-                          else if (item.protected)
+                          else if (item.protected && !item.remote)
                             'In use / protected',
+                          if (item.upstream != null) 'Tracks ${item.upstream}',
                           if (item.merged) 'Merged into HEAD' else 'Unmerged',
                         ].join(' · '),
                       ),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: 'Actions for ${item.name}',
-                        enabled: !_busy,
-                        onSelected: (value) {
-                          if (value == 'copy') {
-                            unawaited(_copy(item));
-                          } else if (value == 'copyCommit') {
-                            unawaited(_copy(item, commitId: true));
-                          } else if (value == 'history' || value == 'compare') {
-                            unawaited(
-                              _browse(item, history: value == 'history'),
-                            );
-                          } else {
-                            unawaited(
-                              _review(
-                                item,
-                                MobileLocalBranchAction.values.byName(value),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (favorites != null)
+                            IconButton(
+                              tooltip: favorite
+                                  ? 'Remove favorite ${item.name}'
+                                  : 'Favorite ${item.name}',
+                              icon: Icon(
+                                favorite ? Icons.star : Icons.star_border,
                               ),
-                            );
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          if (_canBrowseHistory(connection))
-                            const PopupMenuItem(
-                              value: 'history',
-                              child: Text('View branch history'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _toggleFavorite(item),
                             ),
-                          if (_canCompare(connection))
-                            PopupMenuItem(
-                              value: 'compare',
-                              enabled: item.oid != catalog.headOid,
-                              child: const Text('Compare with current HEAD'),
-                            ),
-                          const PopupMenuItem(
-                            value: 'copy',
-                            child: Text('Copy branch name'),
-                          ),
-                          const PopupMenuItem(
-                            value: 'copyCommit',
-                            child: Text('Copy full commit ID'),
-                          ),
-                          PopupMenuItem(
-                            value: 'create',
-                            enabled: _canName(
-                              catalog,
-                              item,
-                              MobileLocalBranchAction.create,
-                            ),
-                            child: const Text('Create branch from here'),
-                          ),
-                          PopupMenuItem(
-                            value: 'rename',
-                            enabled: _canName(
-                              catalog,
-                              item,
-                              MobileLocalBranchAction.rename,
-                            ),
-                            child: const Text('Rename branch'),
-                          ),
-                          PopupMenuItem(
-                            value: 'delete',
-                            enabled: catalog.permits(
-                              MobileLocalBranchAction.delete,
-                              item,
-                            ),
-                            child: const Text('Delete merged branch'),
+                          PopupMenuButton<String>(
+                            tooltip: item.remote
+                                ? 'Actions for remote ${item.name}'
+                                : 'Actions for ${item.name}',
+                            enabled: !_busy,
+                            onSelected: (value) {
+                              if (value == 'copy') {
+                                unawaited(_copy(item));
+                              } else if (value == 'copyCommit') {
+                                unawaited(_copy(item, commitId: true));
+                              } else if (value == 'history' ||
+                                  value == 'compare') {
+                                unawaited(
+                                  _browse(item, history: value == 'history'),
+                                );
+                              } else {
+                                unawaited(
+                                  _review(
+                                    item,
+                                    MobileLocalBranchAction.values.byName(
+                                      value,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (_canBrowseHistory(connection))
+                                const PopupMenuItem(
+                                  value: 'history',
+                                  child: Text('View branch history'),
+                                ),
+                              if (_canCompare(connection))
+                                PopupMenuItem(
+                                  value: 'compare',
+                                  enabled: item.oid != catalog.headOid,
+                                  child: const Text(
+                                    'Compare with current HEAD',
+                                  ),
+                                ),
+                              const PopupMenuItem(
+                                value: 'copy',
+                                child: Text('Copy branch name'),
+                              ),
+                              const PopupMenuItem(
+                                value: 'copyCommit',
+                                child: Text('Copy full commit ID'),
+                              ),
+                              if (item.remote)
+                                PopupMenuItem(
+                                  value: 'track',
+                                  enabled: _canName(
+                                    catalog,
+                                    item,
+                                    MobileLocalBranchAction.track,
+                                  ),
+                                  child: const Text(
+                                    'Create local tracking branch',
+                                  ),
+                                ),
+                              if (!item.remote)
+                                PopupMenuItem(
+                                  value: 'create',
+                                  enabled: _canName(
+                                    catalog,
+                                    item,
+                                    MobileLocalBranchAction.create,
+                                  ),
+                                  child: const Text('Create branch from here'),
+                                ),
+                              if (!item.remote)
+                                PopupMenuItem(
+                                  value: 'rename',
+                                  enabled: _canName(
+                                    catalog,
+                                    item,
+                                    MobileLocalBranchAction.rename,
+                                  ),
+                                  child: const Text('Rename branch'),
+                                ),
+                              if (!item.remote)
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  enabled: catalog.permits(
+                                    MobileLocalBranchAction.delete,
+                                    item,
+                                  ),
+                                  child: const Text('Delete merged branch'),
+                                ),
+                            ],
                           ),
                         ],
                       ),
@@ -618,6 +838,8 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
   late final _name = TextEditingController(
     text: widget.action == MobileLocalBranchAction.rename
         ? widget.source.name
+        : widget.action == MobileLocalBranchAction.track
+        ? widget.source.name.split('/').skip(1).join('/')
         : '',
   );
 
@@ -630,7 +852,12 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
   @override
   Widget build(BuildContext context) {
     final create = widget.action == MobileLocalBranchAction.create;
-    final label = create ? 'Create branch' : 'Rename branch';
+    final tracking = widget.action == MobileLocalBranchAction.track;
+    final label = tracking
+        ? 'Create tracking branch'
+        : create
+        ? 'Create branch'
+        : 'Rename branch';
     final name = _name.text;
     final valid = widget.catalog.permits(
       widget.action,
@@ -675,7 +902,9 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
                         SelectableText(widget.source.oid),
                         const SizedBox(height: 12),
                         Text(
-                          create
+                          tracking
+                              ? 'Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.'
+                              : create
                               ? 'Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.'
                               : 'Rename the selected unused local branch, retaining its commit and tracking configuration. Existing worktrees are protected.',
                         ),

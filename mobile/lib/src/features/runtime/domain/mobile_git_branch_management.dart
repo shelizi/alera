@@ -6,7 +6,7 @@ const mobileWorkspaceGitBranchManageCapability =
     'mobileWorkspaceGitBranchManageV1';
 const mobileBranchCatalogLimit = 512;
 
-enum MobileLocalBranchAction { create, rename, delete }
+enum MobileLocalBranchAction { create, rename, delete, track }
 
 bool validMobileLocalBranchName(String name) =>
     name.isNotEmpty &&
@@ -37,12 +37,16 @@ class MobileLocalBranch {
     required this.oid,
     required this.protected,
     required this.merged,
+    this.remote = false,
+    this.upstream,
   });
 
   final String name;
   final String oid;
   final bool protected;
   final bool merged;
+  final bool remote;
+  final String? upstream;
 
   factory MobileLocalBranch.fromJson(Map<String, Object?> json) {
     final name = json.requiredString('name');
@@ -50,7 +54,9 @@ class MobileLocalBranch {
     if (name.isEmpty ||
         !_oid(oid) ||
         json['protected'] is! bool ||
-        json['merged'] is! bool) {
+        json['merged'] is! bool ||
+        (json.containsKey('remote') && json['remote'] is! bool) ||
+        (json['upstream'] != null && json['upstream'] is! String)) {
       throw const FormatException('Invalid local branch');
     }
     return MobileLocalBranch(
@@ -58,6 +64,8 @@ class MobileLocalBranch {
       oid: oid,
       protected: json['protected'] as bool,
       merged: json['merged'] as bool,
+      remote: json['remote'] == true,
+      upstream: json['upstream'] as String?,
     );
   }
 
@@ -65,7 +73,9 @@ class MobileLocalBranch {
       name == other.name &&
       oid == other.oid &&
       protected == other.protected &&
-      merged == other.merged;
+      merged == other.merged &&
+      remote == other.remote &&
+      upstream == other.upstream;
 }
 
 class MobileLocalBranchCatalog {
@@ -78,7 +88,12 @@ class MobileLocalBranchCatalog {
     required this.operationInProgress,
     required this.truncated,
     required List<MobileLocalBranch> items,
-  }) : items = List.unmodifiable(items);
+    List<MobileLocalBranch>? remoteItems,
+    this.remoteTruncated = false,
+  }) : items = List.unmodifiable(items),
+       remoteItems = remoteItems == null
+           ? null
+           : List.unmodifiable(remoteItems);
 
   final String workspaceId;
   final String projectId;
@@ -88,6 +103,9 @@ class MobileLocalBranchCatalog {
   final bool operationInProgress;
   final bool truncated;
   final List<MobileLocalBranch> items;
+  // Null means the paired Host predates remote branch management.
+  final List<MobileLocalBranch>? remoteItems;
+  final bool remoteTruncated;
 
   factory MobileLocalBranchCatalog.fromJson(Map<String, Object?> json) {
     final workspace = json.requiredString('workspaceId');
@@ -96,6 +114,14 @@ class MobileLocalBranchCatalog {
     final branch = json.requiredString('branch');
     final head = json.requiredString('headOid');
     final raw = json['items'];
+    final rawRemote = json['remoteItems'];
+    if ((rawRemote == null && json.containsKey('remoteTruncated')) ||
+        (rawRemote != null &&
+            (rawRemote is! List ||
+                rawRemote.length > mobileBranchCatalogLimit ||
+                json['remoteTruncated'] is! bool))) {
+      throw const FormatException('Invalid remote branch catalog');
+    }
     if (workspace.isEmpty ||
         project.isEmpty ||
         instance.isEmpty ||
@@ -111,7 +137,25 @@ class MobileLocalBranchCatalog {
         .map((item) => MobileLocalBranch.fromJson(asJsonMap(item)))
         .toList();
     final truncated = json['truncated'] as bool;
-    if (items.map((item) => item.name).toSet().length != items.length ||
+    final remoteItems = rawRemote == null
+        ? null
+        : (rawRemote as List)
+              .map((item) => MobileLocalBranch.fromJson(asJsonMap(item)))
+              .toList();
+    if (remoteItems != null &&
+        (remoteItems.any(
+              (item) =>
+                  !item.remote ||
+                  !item.protected ||
+                  !item.name.contains('/') ||
+                  !validMobileLocalBranchName(item.name),
+            ) ||
+            remoteItems.map((item) => item.name).toSet().length !=
+                remoteItems.length)) {
+      throw const FormatException('Inconsistent remote branch catalog');
+    }
+    if (items.any((item) => item.remote) ||
+        items.map((item) => item.name).toSet().length != items.length ||
         (!truncated &&
             items
                     .where(
@@ -133,13 +177,17 @@ class MobileLocalBranchCatalog {
       operationInProgress: json['operationInProgress'] as bool,
       truncated: truncated,
       items: items,
+      remoteItems: remoteItems,
+      remoteTruncated: json['remoteTruncated'] == true,
     );
   }
 
   bool get canMutate => !truncated && !operationInProgress && items.isNotEmpty;
 
-  MobileLocalBranch? find(String name) =>
-      items.where((item) => item.name == name).singleOrNull;
+  MobileLocalBranch? find(String name, {bool remote = false}) =>
+      (remote ? remoteItems ?? const <MobileLocalBranch>[] : items)
+          .where((item) => item.name == name)
+          .singleOrNull;
 
   bool permits(
     MobileLocalBranchAction action,
@@ -147,10 +195,19 @@ class MobileLocalBranchCatalog {
     String? newBranch,
   }) {
     if (!canMutate ||
-        find(source.name)?.matches(source) != true ||
+        find(source.name, remote: source.remote)?.matches(source) != true ||
         !validMobileLocalBranchName(source.name) ||
         !_oid(source.oid)) {
       return false;
+    }
+    if (source.remote || action == MobileLocalBranchAction.track) {
+      return source.remote &&
+          action == MobileLocalBranchAction.track &&
+          !remoteTruncated &&
+          newBranch != null &&
+          validMobileLocalBranchName(newBranch) &&
+          find(newBranch) == null &&
+          items.length < mobileBranchCatalogLimit;
     }
     if (action != MobileLocalBranchAction.create &&
         (source.protected ||
@@ -207,7 +264,8 @@ class MobileLocalBranchCatalog {
     String? newBranch,
   }) {
     final result = MobileLocalBranchCatalog.fromJson(json);
-    final preservedSource = result.find(source.name)?.oid == source.oid;
+    final preservedSource =
+        result.find(source.name, remote: source.remote)?.oid == source.oid;
     final destination = newBranch == null ? null : result.find(newBranch);
     if (!sameHead(result) ||
         result.truncated ||
@@ -216,7 +274,10 @@ class MobileLocalBranchCatalog {
         json['sourceBranch'] != source.name ||
         json['sourceOid'] != source.oid ||
         json['newBranch'] != newBranch ||
-        (action == MobileLocalBranchAction.create
+        (action == MobileLocalBranchAction.track &&
+            (result.remoteTruncated || destination?.upstream != source.name)) ||
+        (action == MobileLocalBranchAction.create ||
+                action == MobileLocalBranchAction.track
             ? !preservedSource
             : result.find(source.name) != null) ||
         (action != MobileLocalBranchAction.delete &&

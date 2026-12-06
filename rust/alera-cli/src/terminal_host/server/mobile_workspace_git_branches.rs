@@ -1,11 +1,11 @@
 use super::{
-    HostError, HostResult, MobileWorkspaceFileOperation, known_workspace_paths,
-    open_mobile_git_repository, open_validated_mobile_workspace_root, require_string_key,
-    spawn_blocking_workspace, workspace_for_mobile_file_request,
+    known_workspace_paths, open_mobile_git_repository, open_validated_mobile_workspace_root,
+    require_string_key, spawn_blocking_workspace, workspace_for_mobile_file_request, HostError,
+    HostResult, MobileWorkspaceFileOperation,
 };
 use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
 use git2::{Branch, BranchType, ErrorCode, Oid, Repository, RepositoryState};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::HashSet;
 
 const CAP: usize = 512;
@@ -106,17 +106,51 @@ fn catalog(repo: &Repository, registered: &HashSet<String>) -> HostResult<Value>
         let blocked = protected(&name, registered, &checked_out);
         let merged =
             oid == head_oid || repo.graph_descendant_of(head_oid, oid).map_err(git_error)?;
+        let upstream = branch
+            .upstream()
+            .ok()
+            .and_then(|upstream| upstream.name().ok().flatten().map(str::to_owned));
         items.push(
-            json!({"name": name, "oid": oid.to_string(), "protected": blocked, "merged": merged}),
+            json!({"name": name, "oid": oid.to_string(), "protected": blocked, "merged": merged, "upstream": upstream}),
         );
     }
     items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let mut remote_items = Vec::new();
+    let mut remote_truncated = false;
+    for item in repo.branches(Some(BranchType::Remote)).map_err(git_error)? {
+        let (branch, _) = item.map_err(git_error)?;
+        // The symbolic remote HEAD is not a selectable tracking branch.
+        if branch.get().symbolic_target().map_err(git_error)?.is_some() {
+            continue;
+        }
+        let name = branch
+            .name()
+            .map_err(git_error)?
+            .ok_or_else(|| HostError::state("Remote branch name is not valid UTF-8"))?;
+        if !name.contains('/') || valid_name(name).is_err() {
+            continue;
+        }
+        if remote_items.len() == CAP {
+            remote_truncated = true;
+            break;
+        }
+        let oid = branch.get().peel_to_commit().map_err(git_error)?.id();
+        let merged =
+            oid == head_oid || repo.graph_descendant_of(head_oid, oid).map_err(git_error)?;
+        remote_items.push(json!({
+            "name": name, "oid": oid.to_string(), "remote": true,
+            "protected": true, "merged": merged
+        }));
+    }
+    remote_items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Ok(json!({
         "branch": head_name,
         "headOid": head_oid.to_string(),
         "operationInProgress": repo.state() != RepositoryState::Clean,
         "items": items,
-        "truncated": truncated
+        "truncated": truncated,
+        "remoteItems": remote_items,
+        "remoteTruncated": remote_truncated
     }))
 }
 
@@ -125,6 +159,10 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
         return Err(HostError::format("Review and confirm the branch operation"));
     }
     let action = require_string_key(payload, "action")?;
+    if !matches!(action.as_str(), "create" | "rename" | "delete" | "track") {
+        return Err(HostError::format("Unknown branch action"));
+    }
+    let tracking = action == "track";
     let name = require_string_key(payload, "sourceBranch")?;
     valid_name(&name)?;
     let expected_source = exact_oid(&require_string_key(payload, "sourceOid")?)?;
@@ -140,29 +178,46 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
         ));
     }
     let state = catalog(repo, registered)?;
-    if state["truncated"] != false {
+    if state["truncated"] != false || (tracking && state["remoteTruncated"] != false) {
         return Err(HostError::state("Branch catalog is incomplete"));
     }
+    if tracking
+        && !state["remoteItems"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item["name"] == name && item["oid"] == expected_source.to_string())
+        })
+    {
+        return Err(HostError::state("Remote branch changed; refresh first"));
+    }
     let mut source = repo
-        .find_branch(&name, BranchType::Local)
+        .find_branch(
+            &name,
+            if tracking {
+                BranchType::Remote
+            } else {
+                BranchType::Local
+            },
+        )
         .map_err(git_error)?;
     let commit = source.get().peel_to_commit().map_err(git_error)?;
     if commit.id() != expected_source {
         return Err(HostError::state("Selected branch moved; review it again"));
     }
-    if action == "create"
+    if (action == "create" || tracking)
         && state["items"]
             .as_array()
             .is_some_and(|items| items.len() >= CAP)
     {
         return Err(HostError::state("Branch catalog limit reached"));
     }
-    if action != "create" && protected(&name, registered, &checked_out_branches(repo)?) {
+    if action != "create" && !tracking && protected(&name, registered, &checked_out_branches(repo)?)
+    {
         return Err(HostError::state(
             "Current, registered, checked-out or protected branch cannot be changed",
         ));
     }
-    let destination = if action == "create" || action == "rename" {
+    let destination = if action == "create" || action == "rename" || tracking {
         let new_name = require_string_key(payload, "newBranch")?;
         valid_name(&new_name)?;
         if registered.contains(&new_name) || checked_out_branches(repo)?.contains(&new_name) {
@@ -181,6 +236,24 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
         "create" => {
             repo.branch(destination.as_deref().unwrap(), &commit, false)
                 .map_err(git_error)?;
+        }
+        "track" => {
+            if source.get().symbolic_target().map_err(git_error)?.is_some() {
+                return Err(HostError::state("Remote HEAD cannot be tracked"));
+            }
+            let mut created = repo
+                .branch(destination.as_deref().unwrap(), &commit, false)
+                .map_err(git_error)?;
+            if created.set_upstream(Some(&name)).is_err() {
+                if created.get().target() == Some(expected_source)
+                    && !checked_out_branches(repo)?.contains(destination.as_deref().unwrap())
+                {
+                    let _ = created.delete();
+                }
+                return Err(HostError::state(
+                    "Tracking setup not confirmed; refresh branches",
+                ));
+            }
         }
         "rename" => {
             // Preserve Git's upstream configuration and reflog via native
@@ -222,9 +295,24 @@ fn mutate(repo: &Repository, registered: &HashSet<String>, payload: &Value) -> H
     let source_present = state["items"]
         .as_array()
         .is_some_and(|items| items.iter().any(|item| item["name"] == name));
+    let tracked = tracking
+        && state["remoteTruncated"] == false
+        && state["remoteItems"].as_array().is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item["name"] == name && item["oid"] == expected_source.to_string())
+        })
+        && state["items"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item["name"].as_str() == destination.as_deref()
+                    && item["upstream"] == name
+                    && item["oid"] == expected_source.to_string()
+            })
+        });
     if state["truncated"] != false
         || (action == "create" && !matches(&name))
-        || (action != "create" && source_present)
+        || (action != "create" && !tracking && source_present)
+        || (tracking && !tracked)
         || destination.as_deref().is_some_and(|dest| !matches(dest))
     {
         return Err(HostError::state(
@@ -393,52 +481,104 @@ mod tests {
         options.reference(Some(&reference));
         repo.worktree("held", &linked, Some(&options)).unwrap();
         let registered = HashSet::from(["registered".to_owned()]);
-        assert!(
-            mutate(
-                &repo,
-                &registered,
-                &request("rename", "held", head, head, Some("other"))
-            )
-            .is_err()
-        );
-        assert!(
-            mutate(
-                &repo,
-                &registered,
-                &request("delete", "registered", head, head, None)
-            )
-            .is_err()
-        );
-        assert!(
-            mutate(
-                &repo,
-                &registered,
-                &request("create", "main", head, head, Some("-invalid"))
-            )
-            .is_err()
-        );
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("rename", "held", head, head, Some("other"))
+        )
+        .is_err());
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("delete", "registered", head, head, None)
+        )
+        .is_err());
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("create", "main", head, head, Some("-invalid"))
+        )
+        .is_err());
         let new = commit(&repo, "second\n");
-        assert!(
-            mutate(
-                &repo,
-                &registered,
-                &request("create", "main", head, new, Some("stale"))
-            )
-            .is_err()
-        );
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("create", "main", head, new, Some("stale"))
+        )
+        .is_err());
         repo.branch("unmerged", &repo.find_commit(new).unwrap(), false)
             .unwrap();
         repo.reference("refs/heads/main", head, true, "test rewind")
             .unwrap();
-        assert!(
-            mutate(
-                &repo,
-                &registered,
-                &request("delete", "unmerged", new, head, None)
-            )
-            .is_err()
-        );
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("delete", "unmerged", new, head, None)
+        )
+        .is_err());
         assert!(repo.find_branch("unmerged", BranchType::Local).is_ok());
         assert!(repo.find_branch("held", BranchType::Local).is_ok());
+    }
+
+    #[test]
+    fn mobile_remote_tracking_preserves_checkout_and_rejects_symbolic_or_stale_refs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, head) = fixture(dir.path());
+        repo.remote("origin", "https://example.invalid/repo.git")
+            .unwrap();
+        repo.reference("refs/remotes/origin/topic", head, false, "fixture")
+            .unwrap();
+        repo.reference_symbolic(
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/topic",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        let registered = HashSet::from(["main".to_owned()]);
+        let state = catalog(&repo, &registered).unwrap();
+        let items = state["remoteItems"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["name"], "origin/topic");
+        assert_eq!(items[0]["remote"], true);
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("track", "origin/HEAD", head, head, Some("bad"))
+        )
+        .is_err());
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("track", "origin/topic", Oid::zero(), head, Some("stale"))
+        )
+        .is_err());
+        fs::write(dir.path().join("file.txt"), "unsaved").unwrap();
+        let receipt = mutate(
+            &repo,
+            &registered,
+            &request("track", "origin/topic", head, head, Some("topic")),
+        )
+        .unwrap();
+        assert_eq!(receipt["action"], "track");
+        let branch = repo.find_branch("topic", BranchType::Local).unwrap();
+        assert_eq!(branch.get().target(), Some(head));
+        assert_eq!(
+            branch.upstream().unwrap().name().unwrap(),
+            Some("origin/topic")
+        );
+        assert_eq!(current_head(&repo).unwrap(), ("main".to_owned(), head));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("file.txt")).unwrap(),
+            "unsaved"
+        );
+        assert!(mutate(
+            &repo,
+            &registered,
+            &request("track", "origin/topic", head, head, Some("topic"))
+        )
+        .is_err());
+        assert!(repo.find_branch("bad", BranchType::Local).is_err());
+        assert!(repo.find_branch("stale", BranchType::Local).is_err());
     }
 }

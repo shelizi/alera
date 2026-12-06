@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_branch_manager_screen.dart';
@@ -32,6 +33,8 @@ Map<String, Object?> _wire({
   String instance = 'instance',
   bool truncated = false,
   bool busy = false,
+  List<Map<String, Object?>>? remoteItems,
+  bool remoteTruncated = false,
 }) => {
   'workspaceId': 'ws',
   'projectId': 'p',
@@ -40,6 +43,8 @@ Map<String, Object?> _wire({
   'headOid': _head,
   'operationInProgress': busy,
   'truncated': truncated,
+  'remoteItems': ?remoteItems,
+  if (remoteItems != null) 'remoteTruncated': remoteTruncated,
   'items':
       items ??
       [
@@ -59,10 +64,19 @@ Map<String, Object?> _result(
   final oid = payload['sourceOid'] as String;
   final destination = payload['newBranch'] as String?;
   final items = List<Map<String, Object?>>.from(wire['items'] as List);
-  final old = items.singleWhere((item) => item['name'] == source);
-  if (action != 'create') items.removeWhere((item) => item['name'] == source);
+  final old =
+      (action == 'track'
+              ? List<Map<String, Object?>>.from(wire['remoteItems'] as List)
+              : items)
+          .singleWhere((item) => item['name'] == source);
+  if (action != 'create' && action != 'track') {
+    items.removeWhere((item) => item['name'] == source);
+  }
   if (destination != null) {
-    items.add(_row(destination, oid, merged: old['merged'] == true));
+    items.add({
+      ..._row(destination, oid, merged: old['merged'] == true),
+      if (action == 'track') 'upstream': source,
+    });
   }
   return {
     ...wire,
@@ -75,12 +89,47 @@ Map<String, Object?> _result(
 }
 
 class _Client extends FakeTerminalClient
-    implements MobileWorkspaceGitBranchManageClient {
+    implements
+        MobileWorkspaceGitBranchManageClient,
+        MobileProjectBranchFavoritesClient {
   Map<String, Object?> wire = _wire();
   bool supported = true;
   bool fail = false;
   final mutations = <Map<String, Object?>>[];
   int loads = 0;
+  bool favoritesSupported = false;
+  bool favoritesConflict = false;
+  List<String> favorites = ['desktop-only'];
+  int favoriteWrites = 0;
+
+  @override
+  bool get supportsProjectGitFavorites => favoritesSupported;
+
+  @override
+  Future<MobileProjectBranchFavorites> loadProjectGitFavorites(
+    String projectId,
+  ) async {
+    expect(projectId, 'p');
+    return MobileProjectBranchFavorites(
+      scopeKey: '["p",null]',
+      branches: List.of(favorites),
+    );
+  }
+
+  @override
+  Future<MobileProjectBranchFavorites> compareAndSetProjectGitFavorites({
+    required String projectId,
+    required MobileProjectBranchFavorites expected,
+    required List<String> value,
+  }) async {
+    favoriteWrites++;
+    expect(projectId, 'p');
+    expect(expected.scopeKey, '["p",null]');
+    expect(expected.branches, favorites);
+    if (favoritesConflict) throw StateError('Concurrent update');
+    favorites = List.of(value);
+    return loadProjectGitFavorites(projectId);
+  }
 
   @override
   bool get supportsWorkspaceGitBranchManage => supported;
@@ -534,6 +583,144 @@ void main() {
       expect(client.mutations, isEmpty);
     },
   );
+
+  testWidgets(
+    'shared favorites preserve desktop entries and conflict requires refresh',
+    (tester) async {
+      final client = _Client()..favoritesSupported = true;
+      await _mount(tester, client);
+      await _filter(tester, 'old');
+      await _tap(tester, find.byTooltip('Favorite feature/old'));
+      expect(client.favorites, ['desktop-only', 'feature/old']);
+      await _tap(tester, find.text('Favorites'));
+      expect(find.text('1 of 4 branches'), findsOneWidget);
+      client.favoritesConflict = true;
+      await _tap(tester, find.byTooltip('Remove favorite feature/old'));
+      expect(
+        find.text('Favorite change not confirmed. Refresh before retrying.'),
+        findsOneWidget,
+      );
+      expect(client.favoriteWrites, 2);
+      expect(client.mutations, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('remote ref history, comparison, favorites and tracking branch', (
+    tester,
+  ) async {
+    final client = _BrowserClient()
+      ..favoritesSupported = true
+      ..wire = _wire(
+        remoteItems: [
+          {..._row('origin/topic', _older, held: true), 'remote': true},
+        ],
+      );
+    await _mount(tester, client);
+    await _tap(tester, find.text('Remote'));
+    await _tap(tester, find.byTooltip('Favorite origin/topic'));
+    expect(client.favorites, ['desktop-only', 'origin/topic']);
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    expect(find.text('Delete merged branch'), findsNothing);
+    await _tap(tester, find.text('View branch history'));
+    expect(client.historyRequests.single?.name, 'origin/topic');
+    expect(client.historyRequests.single?.remote, true);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Compare with current HEAD'));
+    expect(client.compareRequests.single, (_head, _older));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Create local tracking branch'));
+    expect(tester.widget<TextField>(_branchName).controller!.text, 'topic');
+    await _tap(
+      tester,
+      find.widgetWithText(FilledButton, 'Create tracking branch'),
+    );
+    expect(client.mutations.single['action'], 'track');
+    expect(client.mutations.single['sourceBranch'], 'origin/topic');
+    expect(client.mutations.single['sourceOid'], _older);
+    expect(
+      find.text(
+        'Created topic tracking origin/topic. Current checkout unchanged.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('local-branch-topic')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('remote catalog isolates local identities and rejects unverified tracking receipts', () {
+    final remoteRow = {
+      ..._row('feature/old', _unmerged, held: true, merged: false),
+      'remote': true,
+    };
+    final wire = _wire(remoteItems: [remoteRow]);
+    final catalog = MobileLocalBranchCatalog.fromJson(wire);
+    final remote = catalog.find('feature/old', remote: true)!;
+    expect(catalog.find('feature/old')!.oid, _older);
+    expect(remote.oid, _unmerged);
+    expect(
+      catalog.permits(MobileLocalBranchAction.rename, remote, newBranch: 'new'),
+      isFalse,
+    );
+    expect(
+      catalog.permits(MobileLocalBranchAction.track, remote, newBranch: 'new'),
+      isTrue,
+    );
+    final payload = catalog.requestFor(
+      MobileLocalBranchAction.track,
+      remote,
+      newBranch: 'new',
+    );
+    final receipt = _result(wire, payload);
+    expect(
+      catalog
+          .verifyReceipt(
+            receipt,
+            MobileLocalBranchAction.track,
+            remote,
+            newBranch: 'new',
+          )
+          .find('new')
+          ?.upstream,
+      remote.name,
+    );
+    final malformed = {
+      ...receipt,
+      'items': [...(wire['items'] as List), _row('new', remote.oid)],
+    };
+    expect(
+      () => catalog.verifyReceipt(
+        malformed,
+        MobileLocalBranchAction.track,
+        remote,
+        newBranch: 'new',
+      ),
+      throwsStateError,
+    );
+    final truncated = MobileLocalBranchCatalog.fromJson({
+      ...wire,
+      'remoteTruncated': true,
+    });
+    expect(
+      truncated.permits(
+        MobileLocalBranchAction.track,
+        remote,
+        newBranch: 'new',
+      ),
+      isFalse,
+    );
+    expect(
+      () => MobileLocalBranchCatalog.fromJson({
+        ...wire,
+        'remoteItems': [remoteRow, remoteRow],
+      }),
+      throwsFormatException,
+    );
+  });
 
   test('authenticated branch RPC negotiates capability and verifies full mutation receipt', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
