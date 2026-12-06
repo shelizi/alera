@@ -110,6 +110,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_BRANCH_MANAGE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_INTEGRATE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_COMMIT_ACTIONS_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HISTORY_MUTATE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY,

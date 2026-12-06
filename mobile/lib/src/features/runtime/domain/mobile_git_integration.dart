@@ -3,10 +3,20 @@
 const mobileWorkspaceGitIntegrateCapability = 'mobileWorkspaceGitIntegrateV1';
 const mobileWorkspaceGitCommitActionsCapability =
     'mobileWorkspaceGitCommitActionsV1';
+const mobileWorkspaceGitHistoryMutateCapability =
+    'mobileWorkspaceGitHistoryMutateV1';
+
+enum MobileGitResetMode { soft, mixed, hard }
 
 enum MobileGitIntegrationAction {
   merge,
   rebase,
+  mergeCommit,
+  rebaseCommit,
+  reset,
+  dropCommit,
+  pushTag,
+  fetchTags,
   cherryPick,
   revert,
   createBranchAtCommit,
@@ -141,6 +151,9 @@ class MobileGitTag {
 class MobileGitTagCatalog {
   MobileGitTagCatalog.fromJson(Map<String, Object?> json)
     : truncated = json['truncated'] == true,
+      remotes = json['remotes'] == null
+          ? const []
+          : _strings(json['remotes'], 128),
       items = List<MobileGitTag>.unmodifiable(
         (json['items'] as List).map(
           (item) => MobileGitTag.fromJson(_object(item)),
@@ -154,6 +167,7 @@ class MobileGitTagCatalog {
   }
   final bool truncated;
   final List<MobileGitTag> items;
+  final List<String> remotes;
 }
 
 class MobileGitRefReceipt {
@@ -180,6 +194,9 @@ class MobileGitIntegrationState {
       ),
       action = json['action'] as String?,
       outcome = json['outcome'] as String?,
+      remote = json['remote'] as String?,
+      tagName = json['name'] as String?,
+      tagObjectOid = json['objectOid'] as String?,
       tags = json['tags'] == null
           ? null
           : MobileGitTagCatalog.fromJson(_object(json['tags'])),
@@ -213,6 +230,9 @@ class MobileGitIntegrationState {
   final MobileGitIntegrationSnapshot snapshot;
   final String? action;
   final String? outcome;
+  final String? remote;
+  final String? tagName;
+  final String? tagObjectOid;
   final MobileGitConflictPreview? preview;
   final MobileGitTagCatalog? tags;
   final MobileGitRefReceipt? refReceipt;
@@ -253,17 +273,22 @@ class MobileGitIntegrationTarget {
   final bool remote;
   final List<String> parents;
 
-  Map<String, Object?> payload({int? mainline}) {
+  Map<String, Object?> payload({int? mainline, MobileGitResetMode? resetMode}) {
     if (!_hex(oid, 40) ||
         !const {
           MobileGitIntegrationAction.merge,
           MobileGitIntegrationAction.rebase,
           MobileGitIntegrationAction.cherryPick,
           MobileGitIntegrationAction.revert,
+          MobileGitIntegrationAction.mergeCommit,
+          MobileGitIntegrationAction.rebaseCommit,
+          MobileGitIntegrationAction.reset,
+          MobileGitIntegrationAction.dropCommit,
         }.contains(action) ||
-        (action != MobileGitIntegrationAction.cherryPick &&
-            action != MobileGitIntegrationAction.revert &&
+        ((action == MobileGitIntegrationAction.merge ||
+                action == MobileGitIntegrationAction.rebase) &&
             (branchName == null || branchName!.isEmpty)) ||
+        (action == MobileGitIntegrationAction.reset && resetMode == null) ||
         (parents.length > 1 &&
             (action == MobileGitIntegrationAction.cherryPick ||
                 action == MobileGitIntegrationAction.revert) &&
@@ -275,6 +300,8 @@ class MobileGitIntegrationTarget {
       if (branchName != null) 'sourceName': branchName,
       if (branchName != null) 'sourceRemote': remote,
       'mainline': ?mainline,
+      if (resetMode != null) 'resetMode': resetMode.name,
+      if (resetMode == MobileGitResetMode.hard) 'confirmHardReset': true,
     };
   }
 }

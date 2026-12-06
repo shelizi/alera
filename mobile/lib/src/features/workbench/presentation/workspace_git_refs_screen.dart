@@ -48,6 +48,7 @@ class _WorkspaceGitRefsScreenState
   bool _annotated = false;
   bool _showCreate = false;
   String? _notice;
+  String? _remote;
 
   bool get _tags => widget.mode == MobileGitRefMode.tags;
   bool get _busy => _loading || _writing;
@@ -301,6 +302,82 @@ class _WorkspaceGitRefsScreenState
     }
   }
 
+  String? _selectedRemote(MobileGitTagCatalog? catalog) {
+    final remotes = catalog?.remotes ?? const <String>[];
+    if (remotes.isEmpty) return null;
+    return remotes.contains(_remote)
+        ? _remote
+        : remotes.contains('origin')
+        ? 'origin'
+        : remotes.first;
+  }
+
+  Future<void> _transferTags({MobileGitTag? tag}) async {
+    final state = _state;
+    final client = _connection;
+    final remote = _selectedRemote(state?.tags);
+    if (_busy ||
+        client == null ||
+        state == null ||
+        remote == null ||
+        !_current(client) ||
+        !client.supportsWorkspaceGitHistoryMutate ||
+        state.snapshot.state != 'clean') {
+      return;
+    }
+    final push = tag != null;
+    final label = push ? 'Push tag' : 'Fetch tags';
+    final description = push
+        ? 'Push ${tag.name} to $remote.\n\nObject: ${tag.objectOid}\n\nExisting different remote tags will not be overwritten.'
+        : 'Fetch tags from $remote. Existing different local tags will not be overwritten or pruned. No branches are fetched.';
+    if (!await _confirm('$label?', description, label)) return;
+    if (!_current(client) ||
+        !identical(state, _state) ||
+        _busy ||
+        _selectedRemote(state.tags) != remote) {
+      return;
+    }
+    setState(() {
+      _writing = true;
+      _notice = null;
+    });
+    try {
+      final action = push
+          ? MobileGitIntegrationAction.pushTag
+          : MobileGitIntegrationAction.fetchTags;
+      final result = await client.integrateWorkspaceGit(state, action, {
+        'remote': remote,
+        if (tag != null) 'name': tag.name,
+        if (tag != null) 'objectOid': tag.objectOid,
+      });
+      if (!_current(client) ||
+          !state.sameWorkspace(result) ||
+          result.action != action.name ||
+          result.outcome != 'completed' ||
+          result.tags == null ||
+          result.remote != remote ||
+          result.tagName != tag?.name ||
+          result.tagObjectOid != tag?.objectOid) {
+        throw StateError('Tag transfer not confirmed');
+      }
+      setState(() {
+        _state = result;
+        _notice = push
+            ? 'Pushed ${tag.name} to $remote.'
+            : 'Fetched tags from $remote.';
+      });
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _state = null;
+          _notice = 'Tag transfer not confirmed. Refresh Git tags and check the remote before retrying.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final client = ref
@@ -308,6 +385,9 @@ class _WorkspaceGitRefsScreenState
         .value;
     final state = identical(client, _connection) ? _state : null;
     final catalog = state?.tags;
+    final remote = _selectedRemote(catalog);
+    final canTransfer =
+        remote != null && client?.supportsWorkspaceGitHistoryMutate == true;
     final target = widget.targetOid ?? state?.snapshot.headOid;
     final query = _search.text.trim().toLowerCase();
     final visible =
@@ -369,7 +449,32 @@ class _WorkspaceGitRefsScreenState
                     'Finish the current Git operation before changing refs.',
                   ),
                 if (_tags) ...[
-                  const Text('Local Git tags. Remote tags are not modified.'),
+                  const Text(
+                    'Local Git tags. Deleting a tag here does not delete it from a remote.',
+                  ),
+                  if (canTransfer) ...[
+                    DropdownButton<String>(
+                      isExpanded: true,
+                      value: remote,
+                      items: [
+                        for (final name in catalog!.remotes)
+                          DropdownMenuItem(
+                            value: name,
+                            child: Text(name, overflow: TextOverflow.ellipsis),
+                          ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (name) => setState(() => _remote = name),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy || state.snapshot.state != 'clean'
+                          ? null
+                          : () => _transferTags(),
+                      icon: const Icon(Icons.download),
+                      label: const Text('Fetch tags'),
+                    ),
+                  ],
                   OutlinedButton.icon(
                     onPressed: _busy
                         ? null
@@ -463,6 +568,8 @@ class _WorkspaceGitRefsScreenState
                         onSelected: (value) async {
                           if (value == 'delete') {
                             await _delete(tag);
+                          } else if (value == 'push') {
+                            await _transferTags(tag: tag);
                           } else {
                             await Clipboard.setData(
                               ClipboardData(
@@ -483,6 +590,12 @@ class _WorkspaceGitRefsScreenState
                             value: 'copyObject',
                             child: Text('Copy tag object ID'),
                           ),
+                          if (canTransfer)
+                            PopupMenuItem(
+                              value: 'push',
+                              enabled: state.snapshot.state == 'clean',
+                              child: Text('Push tag to $remote'),
+                            ),
                           PopupMenuItem(
                             value: 'delete',
                             enabled: state.snapshot.state == 'clean',

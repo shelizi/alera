@@ -38,6 +38,10 @@ mixin MobileRuntimeCodexWorkspaceRequests
       supportsWorkspaceGitIntegrate &&
       runtimeCapabilities.contains(mobileWorkspaceGitCommitActionsCapability);
 
+  bool get supportsWorkspaceGitHistoryMutate =>
+      supportsWorkspaceGitCommitActions &&
+      runtimeCapabilities.contains(mobileWorkspaceGitHistoryMutateCapability);
+
   Future<MobileGitIntegrationState> loadWorkspaceGitTags(
     String workspaceId,
   ) async {
@@ -97,6 +101,19 @@ mixin MobileRuntimeCodexWorkspaceRequests
         !supportsWorkspaceGitCommitActions) {
       throw UnsupportedError('Update the paired Host for commit actions.');
     }
+    if (const {
+          MobileGitIntegrationAction.reset,
+          MobileGitIntegrationAction.dropCommit,
+          MobileGitIntegrationAction.mergeCommit,
+          MobileGitIntegrationAction.rebaseCommit,
+          MobileGitIntegrationAction.pushTag,
+          MobileGitIntegrationAction.fetchTags,
+        }.contains(action) &&
+        !supportsWorkspaceGitHistoryMutate) {
+      throw UnsupportedError(
+        'Update the paired Host for extended Git history actions.',
+      );
+    }
     final result = MobileGitIntegrationState.fromJson(
       await requestMap(
         'mobile.workspaceGit.integrate',
@@ -136,6 +153,32 @@ mixin MobileRuntimeCodexWorkspaceRequests
           result.snapshot.state != observed.snapshot.state) {
         throw StateError(
           'Git ref mutation not confirmed. Refresh before retrying.',
+        );
+      }
+    }
+    if (action == MobileGitIntegrationAction.reset &&
+        (result.outcome != 'completed' ||
+            result.snapshot.headOid != extra['targetOid'] ||
+            result.snapshot.state != 'clean' ||
+            (extra['resetMode'] == 'soft' &&
+                result.snapshot.indexFingerprint !=
+                    observed.snapshot.indexFingerprint) ||
+            (extra['resetMode'] == 'hard' && !result.snapshot.clean))) {
+      throw StateError('Reset not confirmed. Refresh before retrying.');
+    }
+    if (action == MobileGitIntegrationAction.pushTag ||
+        action == MobileGitIntegrationAction.fetchTags) {
+      if (result.outcome != 'completed' ||
+          result.tags == null ||
+          result.remote != extra['remote'] ||
+          result.tagName != extra['name'] ||
+          result.tagObjectOid != extra['objectOid'] ||
+          result.snapshot.headOid != observed.snapshot.headOid ||
+          result.snapshot.indexFingerprint !=
+              observed.snapshot.indexFingerprint ||
+          result.snapshot.state != observed.snapshot.state) {
+        throw StateError(
+          'Tag transfer not confirmed. Refresh before retrying.',
         );
       }
     }

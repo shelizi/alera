@@ -32,6 +32,7 @@ class _WorkspaceGitIntegrationScreenState
   bool _started = false;
   String? _notice;
   int? _mainline;
+  MobileGitResetMode _resetMode = MobileGitResetMode.soft;
   String _previewTab = 'Working';
   final _message = TextEditingController();
 
@@ -122,6 +123,10 @@ class _WorkspaceGitIntegrationScreenState
           MobileGitIntegrationAction.rebase,
           MobileGitIntegrationAction.cherryPick,
           MobileGitIntegrationAction.revert,
+          MobileGitIntegrationAction.mergeCommit,
+          MobileGitIntegrationAction.rebaseCommit,
+          MobileGitIntegrationAction.reset,
+          MobileGitIntegrationAction.dropCommit,
         }.contains(action)) {
           _started = true;
         }
@@ -188,25 +193,62 @@ class _WorkspaceGitIntegrationScreenState
     MobileGitIntegrationAction.rebase => 'Rebase',
     MobileGitIntegrationAction.cherryPick => 'Cherry-pick',
     MobileGitIntegrationAction.revert => 'Revert',
+    MobileGitIntegrationAction.mergeCommit => 'Merge commit',
+    MobileGitIntegrationAction.rebaseCommit => 'Rebase onto commit',
+    MobileGitIntegrationAction.reset => 'Reset',
+    MobileGitIntegrationAction.dropCommit => 'Drop commit',
     _ => 'Git integration',
+  };
+
+  bool _canStart(
+    MobileGitIntegrationTarget target,
+    MobileGitIntegrationSnapshot? snapshot,
+  ) {
+    if (snapshot == null || snapshot.state != 'clean' || _busy || _started) {
+      return false;
+    }
+    if (target.action == MobileGitIntegrationAction.reset) {
+      return _resetMode != MobileGitResetMode.hard || snapshot.clean;
+    }
+    return snapshot.clean;
+  }
+
+  String _resetDescription(MobileGitResetMode mode) => switch (mode) {
+    MobileGitResetMode.soft => 'Move HEAD only. Keep the index and working files unchanged; removed commits become staged changes.',
+    MobileGitResetMode.mixed => 'Move HEAD and reset the index. Keep working files unchanged; removed changes become unstaged or untracked.',
+    MobileGitResetMode.hard => 'Move HEAD, reset the index and replace tracked working files. Requires a clean worktree. Local commit history will change.',
   };
 
   Future<void> _start(MobileGitIntegrationTarget target) async {
     final state = _state;
-    if (state == null || !state.snapshot.clean || _started) return;
+    if (state == null || !_canStart(target, state.snapshot)) return;
     final label = _label(target.action);
-    final extra = target.payload(mainline: _mainline);
+    final reset = target.action == MobileGitIntegrationAction.reset;
+    final extra = target.payload(
+      mainline: _mainline,
+      resetMode: reset ? _resetMode : null,
+    );
     await _confirm(
       target.action,
       extra,
-      title: '$label into ${state.snapshot.branch}?',
+      title: reset
+          ? 'Reset ${state.snapshot.branch} (${_resetMode.name})?'
+          : '$label into ${state.snapshot.branch}?',
       description: switch (target.action) {
+        MobileGitIntegrationAction.reset =>
+          '${_resetDescription(_resetMode)}\n\nTarget: ${target.oid}\n\nNo remote push is performed.',
+        MobileGitIntegrationAction.dropCommit =>
+          'Remove this commit and replay its descendants on the current branch. Local commit IDs may change. Only linear, non-root history is supported.\n\nTarget: ${target.oid}',
+        MobileGitIntegrationAction.mergeCommit => 'Merge the selected immutable commit into the current branch. Conflicts remain for review.',
+        MobileGitIntegrationAction.rebaseCommit => 'Replay the current branch onto this exact commit. Commit IDs may change. Conflicts abort the rebase.',
         MobileGitIntegrationAction.merge => 'Merge the reviewed branch tip into the current branch. Conflicts will remain for review.',
         MobileGitIntegrationAction.rebase => 'Replay current branch commits onto the reviewed target. Commit IDs may change. Conflicts abort the rebase.',
         MobileGitIntegrationAction.revert => 'Create a new commit reversing the reviewed changes without rewriting history. Conflicts abort the revert.',
         _ => 'Apply the reviewed commit to the current branch. Conflicts abort the cherry-pick.',
       },
-      label: label,
+      label: reset && _resetMode == MobileGitResetMode.hard
+          ? 'Hard reset'
+          : label,
     );
   }
 
@@ -269,9 +311,8 @@ class _WorkspaceGitIntegrationScreenState
             target.action == MobileGitIntegrationAction.revert) &&
         target.parents.length > 1;
     final canStart =
-        snapshot?.clean == true &&
-        !_started &&
-        !_busy &&
+        target != null &&
+        _canStart(target, snapshot) &&
         (!needsMainline || _mainline != null);
     return PopScope(
       canPop: !_mutating,
@@ -449,13 +490,45 @@ class _WorkspaceGitIntegrationScreenState
                   ),
                   SelectableText(target.oid),
                   const SizedBox(height: 8),
-                  if (!snapshot.clean)
+                  if (target.action == MobileGitIntegrationAction.reset) ...[
+                    const Text('Reset mode'),
+                    for (final mode in MobileGitResetMode.values)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          _resetMode == mode
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_unchecked,
+                        ),
+                        title: Text(switch (mode) {
+                          MobileGitResetMode.soft => 'Soft — keep staged',
+                          MobileGitResetMode.mixed =>
+                            'Mixed — keep working files',
+                          MobileGitResetMode.hard =>
+                            'Hard — replace tracked files',
+                        }),
+                        subtitle: Text(_resetDescription(mode)),
+                        selected: _resetMode == mode,
+                        onTap: _busy
+                            ? null
+                            : () => setState(() => _resetMode = mode),
+                      ),
+                    if (snapshot.state != 'clean' ||
+                        (_resetMode == MobileGitResetMode.hard &&
+                            !snapshot.clean))
+                      const Text(
+                        'Finish other operations and commit or stash changes before hard reset.',
+                      ),
+                  ] else if (!snapshot.clean)
                     const Text(
                       'Commit or stash all changes and finish other Git operations before continuing.',
                     )
-                  else if (target.action == MobileGitIntegrationAction.rebase)
+                  else if (target.action == MobileGitIntegrationAction.rebase ||
+                      target.action ==
+                          MobileGitIntegrationAction.rebaseCommit ||
+                      target.action == MobileGitIntegrationAction.dropCommit)
                     const Text(
-                      'Rebase rewrites local commit history. It does not push changes to a remote.',
+                      'This operation may rewrite local commit history. It does not push changes to a remote.',
                     )
                   else
                     const Text(

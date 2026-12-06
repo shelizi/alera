@@ -58,6 +58,9 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitIntegrate => true;
   @override
   bool get supportsWorkspaceGitCommitActions => true;
+  @override
+  bool get supportsWorkspaceGitHistoryMutate => true;
+  List<String> remotes = [];
 
   final tags = <Map<String, Object?>>[
     {
@@ -67,7 +70,11 @@ class _Client implements MobileRuntimeClient {
       'annotated': true,
     },
   ];
-  Map<String, Object?> get _catalog => {'items': tags, 'truncated': false};
+  Map<String, Object?> get _catalog => {
+    'items': tags,
+    'truncated': false,
+    'remotes': remotes,
+  };
 
   @override
   Future<MobileGitIntegrationState> loadWorkspaceGitTags(
@@ -159,7 +166,31 @@ class _Client implements MobileRuntimeClient {
           'tags': _catalog,
       });
     }
+    if (action == MobileGitIntegrationAction.pushTag ||
+        action == MobileGitIntegrationAction.fetchTags) {
+      if (action == MobileGitIntegrationAction.fetchTags) {
+        tags.add({
+          'name': 'downloaded',
+          'objectOid': _target,
+          'commitOid': _target,
+          'annotated': false,
+        });
+      }
+      return MobileGitIntegrationState.fromJson({
+        ...wire,
+        'action': action.name,
+        'outcome': 'completed',
+        'tags': _catalog,
+        'remote': extra['remote'],
+        'name': extra['name'],
+        'objectOid': extra['objectOid'],
+      });
+    }
     wire = switch (action) {
+      MobileGitIntegrationAction.reset => _wire(
+        head: extra['targetOid'] as String,
+        dirty: extra['resetMode'] != 'hard',
+      ),
       MobileGitIntegrationAction.merge => _wire(merging: true, conflict: true),
       MobileGitIntegrationAction.resolve => _wire(merging: true),
       MobileGitIntegrationAction.abortMerge => _wire(),
@@ -478,4 +509,141 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('reset mode review preserves edits and blocks dirty hard reset', (
+    tester,
+  ) async {
+    final client = _Client()..wire = _wire(dirty: true);
+    await _mount(
+      tester,
+      client,
+      target: MobileGitIntegrationTarget(
+        action: MobileGitIntegrationAction.reset,
+        oid: _target,
+        label: 'Earlier commit',
+      ),
+    );
+    expect(find.text('Soft — keep staged'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Hard — replace tracked files'),
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, find.text('Hard — replace tracked files'));
+    await tester.scrollUntilVisible(
+      _filled('Reset'),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(tester.widget<FilledButton>(_filled('Reset')).onPressed, isNull);
+    await tester.scrollUntilVisible(
+      find.text('Mixed — keep working files'),
+      -120,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, find.text('Mixed — keep working files'));
+    await tester.scrollUntilVisible(
+      _filled('Reset'),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, _filled('Reset'));
+    expect(find.text('Reset main (mixed)?'), findsOneWidget);
+    expect(client.requests, isEmpty);
+    await _tap(tester, _filled('Reset').last);
+    expect(client.requests.single['action'], 'reset');
+    expect(client.requests.single['resetMode'], 'mixed');
+    expect(client.requests.single['targetOid'], _target);
+    expect(client.requests.single.containsKey('confirmHardReset'), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hard reset requires explicit confirmation on clean worktree', (
+    tester,
+  ) async {
+    final client = _Client();
+    await _mount(
+      tester,
+      client,
+      target: MobileGitIntegrationTarget(
+        action: MobileGitIntegrationAction.reset,
+        oid: _target,
+        label: 'Earlier commit',
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Hard — replace tracked files'),
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, find.text('Hard — replace tracked files'));
+    await tester.scrollUntilVisible(
+      _filled('Reset'),
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await _tap(tester, _filled('Reset'));
+    expect(find.text('Reset main (hard)?'), findsOneWidget);
+    expect(client.requests, isEmpty);
+    await _tap(tester, _filled('Hard reset'));
+    expect(client.requests.single['confirmHardReset'], true);
+    expect(client.requests.single['resetMode'], 'hard');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('remote tag selection and fetch or push exact annotated tag', (
+    tester,
+  ) async {
+    final client = _Client()..remotes = ['origin', 'backup'];
+    await _mount(
+      tester,
+      client,
+      screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+    );
+    await _tap(tester, find.byType(DropdownButton<String>));
+    await _tap(tester, find.text('backup').last);
+    await _tap(tester, find.byTooltip('Actions for tag v1'));
+    await _tap(tester, find.text('Push tag to backup'));
+    expect(client.requests, isEmpty);
+    await _tap(tester, _filled('Push tag'));
+    expect(client.requests.single['remote'], 'backup');
+    expect(client.requests.single['objectOid'], 'f' * 40);
+    expect(find.text('Pushed v1 to backup.'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(OutlinedButton, 'Fetch tags'));
+    await _tap(tester, _filled('Fetch tags'));
+    expect(client.requests.last['action'], 'fetchTags');
+    expect(client.requests.last['remote'], 'backup');
+    expect(find.text('downloaded'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

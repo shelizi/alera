@@ -218,6 +218,26 @@ fn ref_name(name: &str, prefix: &str) -> HostResult<String> {
     Ok(format!("{prefix}{name}"))
 }
 
+fn tag_remotes(repo: &Repository) -> HostResult<Vec<String>> {
+    let mut names: Vec<String> = repo
+        .remotes()
+        .map_err(git_error)?
+        .iter()
+        .filter_map(|entry| entry.ok().flatten())
+        .filter(|name| {
+            !name.is_empty()
+                && !name.starts_with('-')
+                && name.len() <= 255
+                && git2::Reference::is_valid_name(&format!("refs/remotes/{name}/tag"))
+        })
+        .map(str::to_owned)
+        .collect();
+    names.sort();
+    names.dedup();
+    names.truncate(128);
+    Ok(names)
+}
+
 fn tag_items(repo: &Repository) -> HostResult<Value> {
     let mut items = Vec::new();
     let mut truncated = false;
@@ -242,7 +262,83 @@ fn tag_items(repo: &Repository) -> HostResult<Value> {
         }));
     }
     items.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(json!({"items":items,"truncated":truncated}))
+    Ok(json!({"items":items,"truncated":truncated,"remotes":tag_remotes(repo)?}))
+}
+
+fn remote_tag_plan(repo: &mut Repository, payload: &Value) -> HostResult<(Value, Vec<String>)> {
+    let before = snapshot(repo)?;
+    if payload["confirmed"] != true
+        || payload.get("expected") != Some(&before)
+        || before["state"] != "clean"
+    {
+        return Err(HostError::state(
+            "Review the current Git state before transferring tags",
+        ));
+    }
+    let remote = require_string_key(payload, "remote")?;
+    if !tag_remotes(repo)?.contains(&remote) {
+        return Err(HostError::state("Select a configured Git remote"));
+    }
+    let action = require_string_key(payload, "action")?;
+    let args = match action.as_str() {
+        "pushTag" => {
+            let name = require_string_key(payload, "name")?;
+            let target = oid(&require_string_key(payload, "objectOid")?)?;
+            let reference = ref_name(&name, "refs/tags/")?;
+            if repo.find_reference(&reference).map_err(git_error)?.target() != Some(target) {
+                return Err(HostError::state("Tag changed; review again"));
+            }
+            vec![
+                "-c".into(),
+                format!("remote.{remote}.mirror=false"),
+                "-c".into(),
+                "push.followTags=false".into(),
+                "push".into(),
+                "--no-force".into(),
+                "--no-follow-tags".into(),
+                "--recurse-submodules=no".into(),
+                "--".into(),
+                remote,
+                format!("{target}:{reference}"),
+            ]
+        }
+        "fetchTags" => vec![
+            "-c".into(),
+            "fetch.pruneTags=false".into(),
+            "-c".into(),
+            format!("remote.{remote}.pruneTags=false"),
+            "fetch".into(),
+            "--no-prune".into(),
+            "--no-tags".into(),
+            "--no-recurse-submodules".into(),
+            "--no-write-fetch-head".into(),
+            "--refmap=".into(),
+            "--".into(),
+            remote,
+            "refs/tags/*:refs/tags/*".into(),
+        ],
+        _ => return Err(HostError::format("Unsupported remote tag operation")),
+    };
+    Ok((before, args))
+}
+
+fn validate_linear_drop(repo: &Repository, head: Oid, target: Oid) -> HostResult<()> {
+    let mut cursor = head;
+    // Dropping a commit in a merged side history would flatten or rewrite
+    // unrelated merges. The mobile action intentionally supports linear history.
+    for _ in 0..20_000 {
+        let commit = repo.find_commit(cursor).map_err(git_error)?;
+        if commit.parent_count() != 1 {
+            break;
+        }
+        if cursor == target {
+            return Ok(());
+        }
+        cursor = commit.parent_id(0).map_err(git_error)?;
+    }
+    Err(HostError::state(
+        "Drop requires a non-root commit in the current linear history",
+    ))
 }
 
 fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> HostResult<Value> {
@@ -260,6 +356,61 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
     let mut outcome = "completed";
     let mut ref_receipt = Value::Null;
     match action.as_str() {
+        "reset" => {
+            if before["state"] != "clean" {
+                return Err(HostError::state("Finish the current Git operation first"));
+            }
+            let target = oid(&require_string_key(payload, "targetOid")?)?;
+            let commit = repo.find_commit(target).map_err(git_error)?;
+            let mode = require_string_key(payload, "resetMode")?;
+            match mode.as_str() {
+                "soft" => git::reset_to_commit(path, &target.to_string(), git::GitResetMode::Soft)
+                    .map_err(|_| unavailable())?,
+                "mixed" => {
+                    git::reset_to_commit(path, &target.to_string(), git::GitResetMode::Mixed)
+                        .map_err(|_| unavailable())?
+                }
+                "hard" => {
+                    if before["clean"] != true || payload["confirmHardReset"] != true {
+                        return Err(HostError::state(
+                            "Hard reset requires a clean working tree and explicit confirmation",
+                        ));
+                    }
+                    // A safe preflight with ignored-file protection ensures an
+                    // untracked ignored file cannot be silently overwritten.
+                    let mut check = git2::build::CheckoutBuilder::new();
+                    check.safe().dry_run().overwrite_ignored(false);
+                    repo.checkout_tree(commit.as_object(), Some(&mut check))
+                        .map_err(git_error)?;
+                    let mut checkout = git2::build::CheckoutBuilder::new();
+                    checkout.force().overwrite_ignored(false);
+                    repo.reset(
+                        commit.as_object(),
+                        git2::ResetType::Hard,
+                        Some(&mut checkout),
+                    )
+                    .map_err(git_error)?;
+                }
+                _ => return Err(HostError::format("Select soft, mixed or hard reset")),
+            }
+            drop(commit);
+            let after = snapshot(repo)?;
+            if after["headOid"] != target.to_string()
+                || after["state"] != "clean"
+                || (mode == "soft" && before["indexFingerprint"] != after["indexFingerprint"])
+                || (mode == "hard" && after["clean"] != true)
+            {
+                return Err(unavailable());
+            }
+            if mode != "soft" {
+                let mut index = repo.index().map_err(git_error)?;
+                index.read(true).map_err(git_error)?;
+                let tree = index.write_tree().map_err(git_error)?;
+                if tree != repo.find_commit(target).map_err(git_error)?.tree_id() {
+                    return Err(unavailable());
+                }
+            }
+        }
         "createBranchAtCommit" | "createTag" => {
             if before["state"] != "clean" {
                 return Err(HostError::state(
@@ -326,7 +477,8 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
             }
             ref_receipt = json!({"name":name,"objectOid":expected.to_string()});
         }
-        "merge" | "rebase" | "cherryPick" | "revert" => {
+        "merge" | "rebase" | "mergeCommit" | "rebaseCommit" | "cherryPick" | "revert"
+        | "dropCommit" => {
             if before["clean"] != true {
                 return Err(HostError::state(
                     "Commit or stash all changes before integration",
@@ -351,7 +503,13 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
                 {
                     return Err(HostError::format("Review the merge commit mainline parent"));
                 }
-            } else {
+            } else if action == "dropCommit" {
+                validate_linear_drop(
+                    repo,
+                    oid(before["headOid"].as_str().ok_or_else(unavailable)?)?,
+                    target,
+                )?;
+            } else if matches!(action.as_str(), "merge" | "rebase") {
                 let name = require_string_key(payload, "sourceName")?;
                 let remote = payload["sourceRemote"]
                     .as_bool()
@@ -378,14 +536,17 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
             drop(commit);
             let exact = target.to_string();
             let result = match action.as_str() {
-                "merge" => git::merge_ref(path, &exact).map(|_| ()),
-                "rebase" => git::rebase_onto(path, &exact),
+                "merge" | "mergeCommit" => git::merge_ref(path, &exact).map(|_| ()),
+                "rebase" | "rebaseCommit" => git::rebase_onto(path, &exact),
+                "dropCommit" => git::drop_commit(path, &exact),
                 "revert" => git::revert_commit(path, &exact, mainline).map(|_| ()),
                 _ => git::cherry_pick_commit(path, &exact, mainline).map(|_| ()),
             };
             if let Err(error) = result {
                 let after = snapshot(repo)?;
-                outcome = if action == "merge" && after["state"] == "merge" {
+                outcome = if matches!(action.as_str(), "merge" | "mergeCommit")
+                    && after["state"] == "merge"
+                {
                     "conflict"
                 } else if error.kind == GitErrorKind::Conflict && after == before {
                     "aborted"
@@ -491,7 +652,16 @@ fn mutate(repo: &mut Repository, root: &WorkspaceFileRoot, payload: &Value) -> H
     if outcome == "completed" {
         if matches!(
             action.as_str(),
-            "merge" | "rebase" | "cherryPick" | "revert" | "finishMerge" | "abortMerge"
+            "merge"
+                | "rebase"
+                | "mergeCommit"
+                | "rebaseCommit"
+                | "dropCommit"
+                | "reset"
+                | "cherryPick"
+                | "revert"
+                | "finishMerge"
+                | "abortMerge"
         ) && after["state"] != "clean"
         {
             return Err(unavailable());
@@ -564,6 +734,55 @@ pub(super) async fn handle(
     }
     let roots = known_workspace_paths(store).await?;
     let payload = payload.clone();
+    if write && matches!(payload["action"].as_str(), Some("pushTag" | "fetchTags")) {
+        let path = workspace.path.clone();
+        let branch = workspace.branch.clone();
+        let request = payload.clone();
+        let (root, before, args) = spawn_blocking_workspace("Remote tag preflight", move || {
+            let root = open_validated_mobile_workspace_root(&path, roots)?;
+            let mut repo = open_mobile_git_repository(root.canonical_path())?;
+            let (before, args) = remote_tag_plan(&mut repo, &request)?;
+            if before["branch"].as_str() != branch.as_deref() {
+                return Err(unavailable());
+            }
+            Ok((root.canonical_path().to_owned(), before, args))
+        })
+        .await?;
+        let action = require_string_key(&payload, "action")?;
+        super::mobile_workspace_git_sync::run(
+            &root,
+            args,
+            if action == "pushTag" {
+                "Push tag"
+            } else {
+                "Fetch tags"
+            },
+        )
+        .await?;
+        let current = store
+            .find_workspace(&workspace.id)
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(unavailable)?;
+        if current.path != workspace.path
+            || current.instance_id != workspace.instance_id
+            || current.project_id != workspace.project_id
+            || current.branch != workspace.branch
+            || current.archived_at.is_some()
+            || current.status != WorkspaceStatus::Active
+        {
+            return Err(unavailable());
+        }
+        return spawn_blocking_workspace("Remote tag receipt", move || {
+            let mut repo = open_mobile_git_repository(&root)?;
+            let after = snapshot(&mut repo)?;
+            if after != before { return Err(unavailable()); }
+            Ok(json!({"snapshot": after, "action":action,"outcome":"completed",
+                "workspaceId":workspace.id,"projectId":workspace.project_id,"instanceId":workspace.instance_id,
+                "tags":tag_items(&repo)?,"remote":payload["remote"],
+                "name":payload["name"],"objectOid":payload["objectOid"]}))
+        }).await;
+    }
     spawn_blocking_workspace("Reviewed Git integration", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
         let mut repo = open_mobile_git_repository(root.canonical_path())?;
@@ -850,5 +1069,164 @@ mod tests {
             head.tree_id(),
             repo.find_commit(original).unwrap().tree_id()
         );
+    }
+
+    #[test]
+    fn mobile_integration_reset_modes_preserve_expected_index_and_worktree() {
+        for mode in ["soft", "mixed", "hard"] {
+            let (dir, mut repo) = fixture();
+            let earlier = repo.head().unwrap().target().unwrap();
+            let latest = commit(&repo, "new.txt", "new\n");
+            let root =
+                alera_core::workspace_files::open_workspace_file_root(dir.path().to_str().unwrap())
+                    .unwrap();
+            let request = reviewed(
+                &mut repo,
+                "reset",
+                json!({"targetOid":earlier.to_string(),"resetMode":mode,"confirmHardReset":mode=="hard"}),
+            );
+            if mode == "hard" {
+                let mut missing = request.clone();
+                missing["confirmHardReset"] = json!(false);
+                assert!(mutate(&mut repo, &root, &missing).is_err());
+                std::fs::write(dir.path().join("file.txt"), "unsaved\n").unwrap();
+                let dirty = reviewed(
+                    &mut repo,
+                    "reset",
+                    json!({"targetOid":earlier.to_string(),"resetMode":"hard","confirmHardReset":true}),
+                );
+                assert!(mutate(&mut repo, &root, &dirty).is_err());
+                assert_eq!(repo.head().unwrap().target(), Some(latest));
+                std::fs::write(dir.path().join("file.txt"), "base\n").unwrap();
+            }
+            let result = mutate(&mut repo, &root, &request).unwrap();
+            assert_eq!(result["snapshot"]["headOid"], earlier.to_string());
+            assert_eq!(result["snapshot"]["branch"], "main");
+            let mut index = repo.index().unwrap();
+            index.read(true).unwrap();
+            assert_eq!(
+                index.get_path(Path::new("new.txt"), 0).is_some(),
+                mode == "soft"
+            );
+            assert_eq!(dir.path().join("new.txt").exists(), mode != "hard");
+            assert_eq!(result["snapshot"]["clean"], mode == "hard");
+        }
+    }
+
+    #[test]
+    fn mobile_integration_drop_and_exact_commit_merge_are_reviewed() {
+        let (dir, mut repo) = fixture();
+        let root =
+            alera_core::workspace_files::open_workspace_file_root(dir.path().to_str().unwrap())
+                .unwrap();
+        let base = repo.head().unwrap().target().unwrap();
+        let dropped = commit(&repo, "drop.txt", "drop\n");
+        commit(&repo, "keep.txt", "keep\n");
+        let request = reviewed(
+            &mut repo,
+            "dropCommit",
+            json!({"targetOid":base.to_string()}),
+        );
+        assert!(mutate(&mut repo, &root, &request).is_err());
+        let request = reviewed(
+            &mut repo,
+            "dropCommit",
+            json!({"targetOid":dropped.to_string()}),
+        );
+        let result = mutate(&mut repo, &root, &request).unwrap();
+        assert_eq!(result["outcome"], "completed");
+        assert!(!dir.path().join("drop.txt").exists());
+        assert!(dir.path().join("keep.txt").exists());
+        checkout(&repo, "topic");
+        let topic = commit(&repo, "topic.txt", "topic\n");
+        commit(&repo, "later.txt", "later\n");
+        checkout(&repo, "main");
+        let request = reviewed(
+            &mut repo,
+            "mergeCommit",
+            json!({"targetOid":topic.to_string()}),
+        );
+        let result = mutate(&mut repo, &root, &request).unwrap();
+        assert_eq!(result["outcome"], "completed");
+        assert!(dir.path().join("topic.txt").exists());
+        assert!(!dir.path().join("later.txt").exists());
+    }
+
+    #[test]
+    fn mobile_integration_remote_tag_plan_pushes_only_exact_object_and_fetches_only_tags() {
+        let (dir, mut repo) = fixture();
+        let remote_dir = tempfile::tempdir().unwrap();
+        let remote = Repository::init_bare(remote_dir.path()).unwrap();
+        repo.remote("origin", remote_dir.path().to_str().unwrap())
+            .unwrap();
+        let target = repo.head().unwrap().peel_to_commit().unwrap();
+        let signature = Signature::now("Test", "test@example.invalid").unwrap();
+        let tag = repo
+            .tag("release", target.as_object(), &signature, "release", false)
+            .unwrap();
+        repo.tag_lightweight("unrelated", target.as_object(), false)
+            .unwrap();
+        let commit_id = target.id();
+        drop(target);
+        let mut cfg = repo.config().unwrap();
+        cfg.set_bool("push.followTags", true).unwrap();
+        cfg.set_bool("remote.origin.mirror", true).unwrap();
+        drop(cfg);
+        let stale = reviewed(
+            &mut repo,
+            "pushTag",
+            json!({"name":"release","objectOid":commit_id.to_string(),"remote":"origin"}),
+        );
+        assert!(remote_tag_plan(&mut repo, &stale).is_err());
+        let invalid = reviewed(&mut repo, "fetchTags", json!({"remote":"--all"}));
+        assert!(remote_tag_plan(&mut repo, &invalid).is_err());
+        let request = reviewed(
+            &mut repo,
+            "pushTag",
+            json!({"name":"release","objectOid":tag.to_string(),"remote":"origin"}),
+        );
+        let (before, args) = remote_tag_plan(&mut repo, &request).unwrap();
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            remote.find_reference("refs/tags/release").unwrap().target(),
+            Some(tag)
+        );
+        assert!(remote.find_reference("refs/tags/unrelated").is_err());
+        assert!(remote.find_reference("refs/heads/main").is_err());
+        remote
+            .reference("refs/tags/download", commit_id, false, "test")
+            .unwrap();
+        remote
+            .reference("refs/heads/remote-only", commit_id, false, "test")
+            .unwrap();
+        let request = reviewed(&mut repo, "fetchTags", json!({"remote":"origin"}));
+        let (_, args) = remote_tag_plan(&mut repo, &request).unwrap();
+        let output = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            repo.find_reference("refs/tags/download").unwrap().target(),
+            Some(commit_id)
+        );
+        assert!(repo
+            .find_reference("refs/remotes/origin/remote-only")
+            .is_err());
+        assert_eq!(snapshot(&mut repo).unwrap(), before);
     }
 }

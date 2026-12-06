@@ -28,6 +28,11 @@ enum _GitHistoryAction {
   createTag,
   createBranch,
   createWorktree,
+  mergeCommit,
+  rebaseCommit,
+  reset,
+  dropCommit,
+  copySubject,
 }
 
 /// Read-only, bounded commit history from HEAD or registered repository branches.
@@ -555,6 +560,16 @@ class _WorkspaceGitHistoryScreenState
         unawaited(_openRefs(MobileGitRefMode.branch, commit));
       case _GitHistoryAction.createWorktree:
         unawaited(_openRefs(MobileGitRefMode.worktree, commit));
+      case _GitHistoryAction.mergeCommit:
+        unawaited(_replay(commit, MobileGitIntegrationAction.mergeCommit));
+      case _GitHistoryAction.rebaseCommit:
+        unawaited(_replay(commit, MobileGitIntegrationAction.rebaseCommit));
+      case _GitHistoryAction.reset:
+        unawaited(_replay(commit, MobileGitIntegrationAction.reset));
+      case _GitHistoryAction.dropCommit:
+        unawaited(_replay(commit, MobileGitIntegrationAction.dropCommit));
+      case _GitHistoryAction.copySubject:
+        unawaited(Clipboard.setData(ClipboardData(text: commit.summary)));
       case _GitHistoryAction.details:
         _showDetails(commit);
       case _GitHistoryAction.changes:
@@ -580,6 +595,8 @@ class _WorkspaceGitHistoryScreenState
     final canIntegrate = client?.supportsWorkspaceGitIntegrate == true;
     final canCommitActions =
         canIntegrate && client?.supportsWorkspaceGitCommitActions == true;
+    final canHistoryMutate =
+        canCommitActions && client?.supportsWorkspaceGitHistoryMutate == true;
     final canCompare =
         client?.supportsWorkspaceGitCompare == true &&
         (_scope == MobileGitBranchScope.head || supportsBranches);
@@ -1041,6 +1058,31 @@ class _WorkspaceGitHistoryScreenState
                                           child: Text(
                                             'Create worktree at commit',
                                           ),
+                                        ),
+                                      ],
+                                      if (canHistoryMutate) ...[
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.mergeCommit,
+                                          child: Text('Merge this commit'),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.rebaseCommit,
+                                          child: Text(
+                                            'Rebase onto this commit',
+                                          ),
+                                        ),
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.reset,
+                                          child: Text('Reset to this commit'),
+                                        ),
+                                        if (commit.parents.length == 1)
+                                          const PopupMenuItem(
+                                            value: _GitHistoryAction.dropCommit,
+                                            child: Text('Drop commit'),
+                                          ),
+                                        const PopupMenuItem(
+                                          value: _GitHistoryAction.copySubject,
+                                          child: Text('Copy commit subject'),
                                         ),
                                       ],
                                       if (canCompare)
