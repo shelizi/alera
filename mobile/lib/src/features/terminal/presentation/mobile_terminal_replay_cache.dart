@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:xterm2/xterm.dart';
 
 /// A small, route-owned cache of already parsed *safe history*. No provider,
@@ -76,42 +76,58 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     return scanner.add(bytes) && scanner.isComplete;
   }
 
-  /// Copy once, so the proof remains immutable even for a legacy/fake client.
-  static Uint8List? capture(List<int> bytes) => isReplaySafe(bytes)
-      ? Uint8List.fromList(bytes).asUnmodifiableView()
-      : null;
+  /// Copy only once at the initial safe boundary, even for mutable legacy
+  /// or fake clients. Later matches extend the immutable proof by suffix.
+  static MobileTerminalReplayHistory? capture(List<int> bytes) =>
+      isReplaySafe(bytes) ? MobileTerminalReplayHistory._capture(bytes) : null;
 
-  MobileTerminalReplayEntry? take({
+  /// Retire an old entry or transfer its emulator after confirming identity,
+  /// geometry and the exact byte prefix. The already scanned prefix never
+  /// needs another ANSI/UTF-8 safety scan or copy on a hit.
+  ({MobileTerminalReplayEntry? retained, MobileTerminalReplayHistory? history})
+  prepare({
     required String tabId,
     required Object? source,
     required String sessionId,
     required int? cols,
     required int? rows,
-    required Uint8List? snapshot,
+    required List<int> snapshot,
+    bool allowReuse = true,
   }) {
     final entry = _entries.remove(tabId);
-    if (entry == null) return null;
-    if (!_disposed &&
-        source != null &&
+    if (_disposed ||
+        source == null ||
+        cols == null ||
+        rows == null ||
+        snapshot.isEmpty ||
+        snapshot.length > maxSnapshotBytes) {
+      entry?.terminal.dispose();
+      return (retained: null, history: null);
+    }
+    if (allowReuse &&
+        entry != null &&
         identical(source, entry.source) &&
         sessionId == entry.sessionId &&
         cols == entry.cols &&
         rows == entry.rows &&
-        snapshot != null &&
-        snapshot.length >= entry.snapshot.length &&
-        _startsWith(snapshot, entry.snapshot)) {
-      return entry;
+        entry.snapshot._matchesPrefix(snapshot)) {
+      // A complete cached prefix ends at ground state. A fresh scanner can
+      // therefore start at its exact boundary, without a temporary slice.
+      final scanner = TerminalReplaySafetyScanner();
+      if (scanner.add(snapshot, start: entry.snapshot.length) &&
+          scanner.isComplete) {
+        return (
+          retained: entry,
+          history: entry.snapshot._appendRange(snapshot, entry.snapshot.length),
+        );
+      }
+      // The prefix matched but the suffix is unsafe. A full safety scan
+      // cannot make it safe; the caller still replays the entire snapshot.
+      entry.terminal.dispose();
+      return (retained: null, history: null);
     }
-    entry.terminal.dispose();
-    return null;
-  }
-
-  static bool _startsWith(Uint8List bytes, Uint8List prefix) {
-    if (identical(bytes, prefix)) return true;
-    for (var i = 0; i < prefix.length; i++) {
-      if (bytes[i] != prefix[i]) return false;
-    }
-    return true;
+    entry?.terminal.dispose();
+    return (retained: null, history: capture(snapshot));
   }
 
   /// Ownership transfers only on success. An old surface cannot reinsert
@@ -191,6 +207,78 @@ class MobileTerminalReplayEntry {
   final String sessionId;
   final int cols;
   final int rows;
-  final Uint8List snapshot;
+  final MobileTerminalReplayHistory snapshot;
   final Terminal terminal;
+}
+
+/// An immutable byte-exact proof stored as bounded independent chunks.
+/// No caller-owned writable buffers are retained. Keeping verified chunks
+/// means extending a small suffix does not allocate/copy a large prefix.
+/// Periodic compaction prevents unbounded metadata or fragmented comparisons.
+class MobileTerminalReplayHistory {
+  MobileTerminalReplayHistory._(this._chunks, this.length);
+
+  static const maxChunks = 16;
+  final List<Uint8List> _chunks;
+  final int length;
+
+  static Uint8List _copyRange(List<int> bytes, int start) => (Uint8List(
+    bytes.length - start,
+  )..setRange(0, bytes.length - start, bytes, start)).asUnmodifiableView();
+
+  static MobileTerminalReplayHistory _capture(List<int> bytes) =>
+      MobileTerminalReplayHistory._([_copyRange(bytes, 0)], bytes.length);
+
+  bool _matchesPrefix(List<int> bytes) {
+    if (bytes.length < length) return false;
+    var offset = 0;
+    for (final chunk in _chunks) {
+      for (var i = 0; i < chunk.length; i++) {
+        if (chunk[i] != bytes[offset + i]) return false;
+      }
+      offset += chunk.length;
+    }
+    return true;
+  }
+
+  MobileTerminalReplayHistory _appendRange(List<int> bytes, int start) {
+    final added = bytes.length - start;
+    if (added == 0) return this;
+    if (added > MobileTerminalReplayCache.maxSnapshotBytes - length) {
+      throw StateError('Terminal replay history exceeds its byte budget.');
+    }
+    final total = length + added;
+    if (_chunks.length < maxChunks) {
+      return MobileTerminalReplayHistory._([
+        ..._chunks,
+        _copyRange(bytes, start),
+      ], total);
+    }
+    final compact = Uint8List(total);
+    var offset = 0;
+    for (final chunk in _chunks) {
+      compact.setAll(offset, chunk);
+      offset += chunk.length;
+    }
+    compact.setRange(offset, total, bytes, start);
+    return MobileTerminalReplayHistory._([compact.asUnmodifiableView()], total);
+  }
+
+  /// Only the surface that has already incrementally validated these live
+  /// bytes and drained its output queue calls this at ownership transfer.
+  MobileTerminalReplayHistory appendVerifiedLive(List<int> bytes) =>
+      _appendRange(bytes, 0);
+
+  @visibleForTesting
+  int get debugChunkCount => _chunks.length;
+
+  @visibleForTesting
+  int debugSharedPrefixBytes(MobileTerminalReplayHistory other) {
+    var count = 0;
+    for (var i = 0; i < _chunks.length && i < other._chunks.length; i++) {
+      if (!identical(_chunks[i], other._chunks[i])) break;
+      count += _chunks[i].length;
+    }
+    return count;
+  }
 }

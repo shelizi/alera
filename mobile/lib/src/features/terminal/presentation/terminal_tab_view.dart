@@ -407,20 +407,18 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     final source = session.replaySource;
     final cols = session.snapshotCols;
     final rows = session.snapshotRows;
-    final captured =
-        cache != null && source != null && cols != null && rows != null
-        ? MobileTerminalReplayCache.capture(snapshot)
-        : null;
-    final reused = cache?.take(
+    final prepared = cache?.prepare(
       tabId: widget.tabId,
-      source: session.created ? null : source,
+      source: source,
       sessionId: session.sessionId,
       cols: cols,
       rows: rows,
-      snapshot: captured,
+      snapshot: snapshot,
+      allowReuse: !session.created,
     );
+    final reused = prepared?.retained;
     _replaceEmulator(notify: notify, retained: reused?.terminal);
-    _setReplayCandidate(captured, cols, rows, session);
+    _setReplayCandidate(prepared?.history, cols, rows, session);
     if (reused != null) {
       // A reused emulator has already consumed the start of the UTF-8 stream.
       _resetUtf8Decoder(afterWorkerPrefix: true);
@@ -429,7 +427,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _restoreSnapshot(
       prefixBytes == 0
           ? snapshot
-          : Uint8List.sublistView(captured!, prefixBytes),
+          : snapshot is Uint8List
+          ? Uint8List.sublistView(snapshot, prefixBytes)
+          : snapshot.sublist(prefixBytes),
       // The reused parser is already at precisely this geometry. Avoid
       // resetting margins or reflowing it before applying the suffix.
       cols: reused == null ? cols : null,
@@ -541,7 +541,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   }
 
   void _setReplayCandidate(
-    Uint8List? captured,
+    MobileTerminalReplayHistory? captured,
     int? cols,
     int? rows,
     TerminalTabSession session,
@@ -575,20 +575,15 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   MobileTerminalReplayEntry _withLivePrefix(MobileTerminalReplayEntry entry) {
     if (_liveReplayBytes.isEmpty) return entry;
-    final suffix = _liveReplayBytes.takeBytes();
-    final snapshot = Uint8List(entry.snapshot.length + suffix.length)
-      ..setRange(0, entry.snapshot.length, entry.snapshot)
-      ..setRange(
-        entry.snapshot.length,
-        entry.snapshot.length + suffix.length,
-        suffix,
-      );
+    final snapshot = entry.snapshot.appendVerifiedLive(
+      _liveReplayBytes.takeBytes(),
+    );
     return MobileTerminalReplayEntry(
       source: entry.source,
       sessionId: entry.sessionId,
       cols: entry.cols,
       rows: entry.rows,
-      snapshot: snapshot.asUnmodifiableView(),
+      snapshot: snapshot,
       terminal: entry.terminal,
     );
   }

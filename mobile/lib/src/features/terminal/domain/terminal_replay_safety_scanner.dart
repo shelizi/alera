@@ -63,10 +63,11 @@ class TerminalReplaySafetyScanner {
   bool get isComplete => _valid && _state == _ScanState.ground;
 
   /// True means the stream is still eligible, not necessarily complete.
-  bool add(List<int> bytes) {
+  bool add(List<int> bytes, {int start = 0}) {
     if (!_valid) return false;
-    for (final byte in bytes) {
-      if (!_accept(byte)) {
+    RangeError.checkValueInInterval(start, 0, bytes.length, 'start');
+    for (var i = start; i < bytes.length; i++) {
+      if (!_accept(bytes[i])) {
         _valid = false;
         return false;
       }

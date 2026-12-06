@@ -101,14 +101,16 @@ void main() {
       String session = 'session',
       int cols = 80,
       String text = 'history and more',
-    }) => cache.take(
-      tabId: 'a',
-      source: from ?? source,
-      sessionId: session,
-      cols: cols,
-      rows: 24,
-      snapshot: MobileTerminalReplayCache.capture(utf8.encode(text)),
-    );
+    }) => cache
+        .prepare(
+          tabId: 'a',
+          source: from ?? source,
+          sessionId: session,
+          cols: cols,
+          rows: 24,
+          snapshot: utf8.encode(text),
+        )
+        .retained;
     for (final rejected in [
       () => take(from: Object()),
       () => take(session: 'other'),
@@ -134,6 +136,132 @@ void main() {
     }
     expect(cache.length, 2);
     expect(take(), isNull);
+  });
+
+  test('proof reuses immutable chunks, compacts, and rejects unsafe or changed bytes', () {
+    final cache = MobileTerminalReplayCache();
+    addTearDown(cache.dispose);
+    final source = Object();
+    final raw = Uint8List.fromList(utf8.encode('history 中文😀'));
+    final original = Uint8List.fromList(raw);
+    var proof = MobileTerminalReplayCache.capture(raw)!;
+    final terminal = Terminal()..write(utf8.decode(raw));
+    addTearDown(terminal.dispose);
+    MobileTerminalReplayEntry entry() => MobileTerminalReplayEntry(
+      source: source,
+      sessionId: 'session',
+      cols: terminal.viewWidth,
+      rows: terminal.viewHeight,
+      snapshot: proof,
+      terminal: terminal,
+    );
+    void store() => expect(cache.put('a', cache.generation, entry()), isTrue);
+    ({
+      MobileTerminalReplayEntry? retained,
+      MobileTerminalReplayHistory? history,
+    })
+    prepare(List<int> bytes) => cache.prepare(
+      tabId: 'a',
+      source: source,
+      sessionId: 'session',
+      cols: terminal.viewWidth,
+      rows: terminal.viewHeight,
+      snapshot: bytes,
+    );
+    // Capture does not alias the client's writable bytes.
+    raw[0] = 0x5a;
+    store();
+    final unchanged = prepare(original);
+    expect(unchanged.retained?.terminal, same(terminal));
+    expect(unchanged.history, same(proof));
+    final bytes = <int>[...original];
+    for (var i = 0; i < MobileTerminalReplayHistory.maxChunks * 3; i++) {
+      store();
+      final byte = 0x41 + i % 26;
+      bytes.add(byte);
+      final input = Uint8List.fromList(bytes);
+      final result = prepare(input);
+      expect(result.retained?.terminal, same(terminal));
+      final next = result.history!;
+      expect(next.length, bytes.length);
+      expect(
+        next.debugChunkCount,
+        lessThanOrEqualTo(MobileTerminalReplayHistory.maxChunks),
+      );
+      if (proof.debugChunkCount < MobileTerminalReplayHistory.maxChunks) {
+        expect(next.debugSharedPrefixBytes(proof), proof.length);
+      } else {
+        expect(next.debugChunkCount, 1);
+      }
+      input[input.length - 1] = 0x21;
+      proof = next;
+      terminal.write(String.fromCharCode(byte));
+    }
+    store();
+    expect(prepare(bytes).history, same(proof));
+    store();
+    final unsafe = prepare([...bytes, ...utf8.encode('\x1b[6n')]);
+    expect(unsafe.retained, isNull);
+    expect(unsafe.history, isNull);
+    expect(cache.length, 0);
+  });
+
+  test('large cache-hit validates suffix and shares immutable prefix', () {
+    final cache = MobileTerminalReplayCache();
+    addTearDown(cache.dispose);
+    final source = Object();
+    final text = '\x1b[H\x1b[32mWorking 中文😀\x1b[0m\x1b[K';
+    final bytes = utf8.encode(text * 14000);
+    final suffix = utf8.encode('\x1b[2;1Hdone');
+    final snapshot = Uint8List.fromList([...bytes, ...suffix]);
+    final proof = MobileTerminalReplayCache.capture(bytes)!;
+    final terminal = Terminal()..write(utf8.decode(bytes));
+    addTearDown(terminal.dispose);
+    final entry = MobileTerminalReplayEntry(
+      source: source,
+      sessionId: 'session',
+      cols: terminal.viewWidth,
+      rows: terminal.viewHeight,
+      snapshot: proof,
+      terminal: terminal,
+    );
+    void hit() {
+      expect(cache.put('a', cache.generation, entry), isTrue);
+      final result = cache.prepare(
+        tabId: 'a',
+        source: source,
+        sessionId: 'session',
+        cols: terminal.viewWidth,
+        rows: terminal.viewHeight,
+        snapshot: snapshot,
+      );
+      expect(result.retained, same(entry));
+      expect(result.history!.debugSharedPrefixBytes(proof), bytes.length);
+      expect(result.history!.length, snapshot.length);
+    }
+
+    MobileTerminalReplayCache.capture(snapshot);
+    hit();
+    const repeats = 40;
+    final fullClock = Stopwatch()..start();
+    for (var i = 0; i < repeats; i++) {
+      expect(
+        MobileTerminalReplayCache.capture(snapshot)?.length,
+        snapshot.length,
+      );
+    }
+    fullClock.stop();
+    final deltaClock = Stopwatch()..start();
+    for (var i = 0; i < repeats; i++) {
+      hit();
+    }
+    deltaClock.stop();
+    debugPrintSynchronously(
+      'REPLAY_PROOF_BENCH repeats=$repeats full_bytes=${snapshot.length} '
+      'suffix_bytes=${suffix.length} shared_bytes=${bytes.length} '
+      'full_scan_copy_us=${fullClock.elapsedMicroseconds} '
+      'prefix_compare_suffix_us=${deltaClock.elapsedMicroseconds}',
+    );
   });
 
   test('preview is bounded to the same session and hides concealed text', () {
