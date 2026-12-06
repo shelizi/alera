@@ -1,18 +1,50 @@
 //! Draw the physical VT grid, never the natural width of a whole text row.
-use alera_gpui_desktop::vt_screen::{CellStyle, StyledRow};
+use alera_gpui_desktop::vt_screen::{CellStyle, StyledRow, TerminalCursorShape};
+use std::time::{Duration, Instant};
 use alera_gpui_desktop::terminal::{
-    estimate_terminal_viewport_with_cell_metrics, TerminalTabContextTarget, TerminalViewportProposal,
+    estimate_terminal_viewport_with_appearance, TerminalGridAppearance, TerminalTabContextTarget, TerminalViewportProposal,
 };
 use std::{cell::RefCell, rc::Rc};
+use gpui::prelude::*;
 use gpui::{
-    canvas, fill, point, px, rgb, size, App, Bounds, ContentMask, FontStyle, FontWeight,
+    canvas, fill, point, px, rgb, size, App, Bounds, ContentMask, Context, FontStyle, FontWeight,
     HighlightStyle, IntoElement, Pixels, ShapedLine, Styled, TextAlign, TextStyle, Window,
 };
 
+/// One repaint timer per window, armed only for a focused blinking cursor.
+/// A hidden/unfocused terminal is steady, and no PTY input or polling is
+/// triggered by the visual blink.
+#[derive(Default)]
+pub(super) struct CursorBlinkClock {
+    started: Option<Instant>,
+    waiting: bool,
+}
+
+impl CursorBlinkClock {
+    pub(super) fn phase<T: 'static>(&mut self, enabled: bool, cx: &mut Context<T>, clock_for: fn(&mut T) -> &mut Self) -> bool {
+        if !enabled { self.started = None; return true; }
+        let elapsed = self.started.get_or_insert_with(Instant::now).elapsed().as_millis();
+        if !self.waiting {
+            self.waiting = true;
+            let delay = Duration::from_millis((500 - elapsed % 500) as u64);
+            cx.spawn(async move |owner, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = owner.update(cx, |view, cx| {
+                    let clock = clock_for(view);
+                    clock.waiting = false;
+                    if clock.started.is_some() { cx.notify(); }
+                });
+            }).detach();
+        }
+        elapsed / 500 % 2 == 0
+    }
+}
+
 /// All terminal surfaces, PTY sizing and IME anchoring share this advance.
-pub(super) fn cell_width(window: &mut Window, family: &str, font_size: f32) -> f32 {
+pub(super) fn cell_width(window: &mut Window, family: &str, font_size: f32, appearance: TerminalGridAppearance) -> f32 {
     let mut style = window.text_style();
     style.font_family = family.to_owned().into();
+    style.font_weight = FontWeight(appearance.font_weight as f32);
     let line = window.text_system().shape_line(
         "0".into(), px(font_size), &[style.to_run(1)], None,
     );
@@ -27,6 +59,7 @@ pub(super) type ViewportObservations = Rc<RefCell<Vec<TerminalViewportProposal>>
 pub(super) fn viewport_probe(
     cell_width: f32,
     row_height: f32,
+    appearance: TerminalGridAppearance,
     publish: impl FnOnce(Option<(u16, u16)>, &mut App) + 'static,
 ) -> impl IntoElement {
     canvas(
@@ -35,7 +68,7 @@ pub(super) fn viewport_probe(
             let clip = window.content_mask().bounds;
             let width = f32::from(bounds.size.width.min(clip.size.width));
             let height = f32::from(bounds.size.height.min(clip.size.height));
-            publish(estimate_terminal_viewport_with_cell_metrics(width, height, cell_width, row_height), cx);
+            publish(estimate_terminal_viewport_with_appearance(width, height, cell_width, row_height, appearance), cx);
         },
     ).absolute().inset_0().size_full()
 }
@@ -45,8 +78,9 @@ pub(super) fn probe(
     observed: ViewportObservations,
     cell_width: f32,
     row_height: f32,
+    appearance: TerminalGridAppearance,
 ) -> impl IntoElement {
-    viewport_probe(cell_width, row_height, move |size, _| {
+    viewport_probe(cell_width, row_height, appearance, move |size, _| {
         if let (Some(target), Some((cols, rows))) = (target, size) {
             observed.borrow_mut().push(TerminalViewportProposal { target, cols, rows });
         }
@@ -93,8 +127,9 @@ fn shape(window: &mut Window, style: &TextStyle, cell_style: CellStyle, font_siz
     window.text_system().shape_line(text.to_owned().into(), px(font_size), &[run], None)
 }
 
-fn plan(row: &StyledRow, window: &mut Window, font_size: f32, cell_width: f32, background: u32, selected: bool) -> Vec<Draw> {
-    let text_style = window.text_style();
+fn plan(row: &StyledRow, window: &mut Window, font_size: f32, cell_width: f32, background: u32, selected: bool, appearance: TerminalGridAppearance) -> Vec<Draw> {
+    let mut text_style = window.text_style();
+    text_style.font_weight = FontWeight(appearance.font_weight as f32);
     let mut draws = Vec::new();
     let mut cell_index = 0;
     for span in &row.spans {
@@ -182,6 +217,21 @@ fn rect(window: &mut Window, bounds: Bounds<Pixels>, color: u32) {
     window.paint_quad(fill(bounds, rgb(color)));
 }
 
+/// Exact painted bounds, including scroll displacement and padding, are
+/// recorded per visible row; do not infer column from the window origin.
+#[derive(Clone,Default)]
+pub(super) struct RowHit(Rc<RefCell<Option<Bounds<Pixels>>>>);
+impl RowHit{
+    pub(super) fn column(&self,position:gpui::Point<Pixels>,cell_width:f32,columns:u16)->Option<u16>{
+        let bounds=self.0.borrow();
+        let bounds=bounds.as_ref()?;
+        if position.x<bounds.left() || position.x>=bounds.right()
+            || position.y<bounds.top() || position.y>=bounds.bottom() || cell_width<=0.0 {return None;}
+        let col=(f32::from(position.x-bounds.left())/cell_width).floor() as u16;
+        (col<columns).then_some(col)
+    }
+}
+
 pub(super) fn row(
     row: StyledRow,
     cell_width: f32,
@@ -189,15 +239,33 @@ pub(super) fn row(
     font_size: f32,
     background: u32,
     selected: bool,
+    appearance: TerminalGridAppearance,
+) -> impl IntoElement {
+    row_with_hit(row,cell_width,row_height,font_size,background,selected,appearance,None,None)
+}
+
+pub(super) fn row_with_hit(
+    mut row: StyledRow,
+    cell_width: f32,
+    row_height: f32,
+    font_size: f32,
+    background: u32,
+    selected: bool,
+    appearance: TerminalGridAppearance,
+    hit: Option<RowHit>,
+    word_highlight: Option<(std::ops::Range<u16>,u32)>,
 ) -> impl IntoElement {
     let width = row.columns as f32 * cell_width;
-    canvas(
+    let code_copy=row.code_copy.take();
+    let cursor_marker=row.cursor_marker;
+    let grid=canvas(
         move |bounds, window, _| {
+            if let Some(hit)=&hit { *hit.0.borrow_mut()=Some(bounds); }
             let clip = window.content_mask().bounds;
             if bounds.bottom() <= clip.top() || bounds.top() >= clip.bottom() {
                 Vec::new()
             } else {
-                plan(&row, window, font_size, cell_width, background, selected)
+                plan(&row, window, font_size, cell_width, background, selected, appearance)
             }
         },
         move |bounds, draws, window, cx: &mut App| {
@@ -208,6 +276,9 @@ pub(super) fn row(
                 if let Draw::Background { start, end, color } = *draw {
                     rect(window, Bounds::new(point(x(start), y), size(x(end)-x(start), h)), color);
                 }
+            }
+            if let Some((range,color))=&word_highlight {
+                rect(window,Bounds::new(point(x(range.start),y),size(x(range.end)-x(range.start),h)),*color);
             }
             for draw in draws {
                 match draw {
@@ -248,6 +319,32 @@ pub(super) fn row(
                     }
                 }
             }
+            if let Some(marker) = cursor_marker {
+                let thickness = px(2.0).min(h);
+                let cursor_bounds = match marker.shape {
+                    TerminalCursorShape::Bar => Some(Bounds::new(point(x(marker.column), y), size(thickness.min(px(cell_width)), h))),
+                    TerminalCursorShape::Underline => Some(Bounds::new(point(x(marker.column), y+h-thickness), size(px(cell_width * f32::from(marker.width)), thickness))),
+                    TerminalCursorShape::Block => None,
+                };
+                if let Some(bounds) = cursor_bounds {
+                    rect(window,bounds,marker.color);
+                }
+            }
         },
-    ).w(px(width)).h(px(row_height)).flex_shrink_0()
+    ).w(px(width)).h(px(row_height)).flex_shrink_0();
+    // Keep the button within the closing fence row, without adding a PTY
+    // row or changing grid/IME geometry. Clipboard writes require a click.
+    gpui::div().relative().w(px(width)).h(px(row_height)).flex_shrink_0().child(grid)
+        .children(code_copy.map(|code|{
+            gpui::div().id("copy-fenced-terminal-code").absolute().right_0().top_0()
+                .h(px(row_height)).px(px(6.0)).flex().items_center().rounded_sm()
+                .bg(rgb(crate::PANEL)).text_color(rgb(crate::TEXT)).text_size(px(10.0))
+                .border_1().border_color(rgb(crate::BORDER)).cursor_pointer().child("Copy code")
+                .on_mouse_down(gpui::MouseButton::Left,|_,_,cx|cx.stop_propagation())
+                .on_mouse_up(gpui::MouseButton::Left,|_,_,cx|cx.stop_propagation())
+                .on_click(move |_,_,cx|{
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
+                    cx.stop_propagation();
+                })
+        }))
 }

@@ -723,6 +723,15 @@ void main() {
       'values': {
         'terminal.fontFamily': 'Cascadia Code',
         'terminal.lineHeight': 1.6,
+        'terminal.fontWeight': 600,
+        'terminal.cursorOpacity': 0.5,
+        'terminal.paddingX': 24.0,
+        'terminal.paddingY': 8.0,
+        'terminal.showComposerByDefault': true,
+        'terminal.toolbarCorner': 'bottomLeft',
+        'terminal.wordSeparators': ':-',
+        'terminal.colorOverrides': {'foreground':'#abcdef','background':null,'cursor':'#ff0022','selection':null},
+        'terminal.loginShell': true,
         'terminal.cursorShape': 'bar',
         'terminal.cursorBlink': true,
         'terminal.themeName': 'Dracula',
@@ -754,6 +763,16 @@ void main() {
     final loaded = await repo.load();
     expect(loaded.terminal.fontFamily, 'Cascadia Code');
     expect(loaded.terminal.lineHeight, 1.6);
+    expect(loaded.terminal.fontWeight, 600);
+    expect(loaded.terminal.cursorOpacity, 0.5);
+    expect(loaded.terminal.paddingX, 24);
+    expect(loaded.terminal.paddingY, 8);
+    expect(loaded.terminal.showComposerByDefault, isTrue);
+    expect(loaded.terminal.toolbarCorner, TerminalToolbarCorner.bottomLeft);
+    expect(loaded.terminal.wordSeparators, ':-');
+    expect(loaded.terminal.colorOverrides.foreground, '#abcdef');
+    expect(loaded.terminal.colorOverrides.cursor, '#ff0022');
+    expect(loaded.terminal.loginShell, isTrue);
     expect(loaded.terminal.cursorShape, TerminalCursorShape.bar);
     expect(loaded.terminal.backgroundOpacity, 0.8);
     expect(loaded.terminal.clipboardOnSelect, isTrue);
@@ -783,7 +802,18 @@ void main() {
           'Structurally identical List values must not generate spurious CAS',
     );
     final changed = loaded.copyWith(
-      terminal: loaded.terminal.copyWith(lineHeight: 2.0),
+      terminal: loaded.terminal.copyWith(
+        lineHeight: 2.0,
+        fontWeight: 700,
+        cursorOpacity: 0.25,
+        paddingX: 16,
+        paddingY: 12,
+        showComposerByDefault: false,
+        toolbarCorner: TerminalToolbarCorner.topLeft,
+        wordSeparators: null,
+        colorOverrides: loaded.terminal.colorOverrides.copyWith(background:'#010203'),
+        loginShell: false,
+      ),
       editor: loaded.editor.copyWith(
         autosaveDelaySeconds: 10,
         quickOpenExcludedDirectories: ['node_modules', 'vendor'],
@@ -804,6 +834,15 @@ void main() {
             'expectedValue': ['node_modules', 'generated'],
             'value': ['node_modules', 'vendor'],
           },
+          {'path': 'terminal.fontWeight', 'expectedValue': 600, 'value': 700},
+          {'path': 'terminal.cursorOpacity', 'expectedValue': 0.5, 'value': 0.25},
+          {'path': 'terminal.paddingX', 'expectedValue': 24.0, 'value': 16.0},
+          {'path': 'terminal.paddingY', 'expectedValue': 8.0, 'value': 12.0},
+          {'path': 'terminal.showComposerByDefault', 'expectedValue': true, 'value': false},
+          {'path': 'terminal.toolbarCorner', 'expectedValue': 'bottomLeft', 'value': 'topLeft'},
+          {'path': 'terminal.wordSeparators', 'expectedValue': ':-', 'value': null},
+          {'path': 'terminal.colorOverrides', 'expectedValue': {'foreground':'#abcdef','background':null,'cursor':'#ff0022','selection':null}, 'value': {'foreground':'#abcdef','background':'#010203','cursor':'#ff0022','selection':null}},
+          {'path': 'terminal.loginShell', 'expectedValue': true, 'value': false},
         ],
       },
     ]);

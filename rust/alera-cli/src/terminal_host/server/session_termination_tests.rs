@@ -123,4 +123,7 @@ async fn running_processes_reports_empty_for_unknown_or_idle_session() {
 
     assert_eq!(response["ok"], true);
     assert_eq!(response["payload"]["processes"], json!([]));
+    let verified=request(&mut actor,&mut receiver,&mut inbox_receiver,"terminal.runningProcesses",
+        json!({"sessionId":"nonexistent-session","expectedWorkspaceId":"workspace","expectedTabId":"tab-1"})).await;
+    assert_eq!(verified["ok"],false,"unknown exact identity must never be reported idle");
 }

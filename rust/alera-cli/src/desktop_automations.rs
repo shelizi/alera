@@ -12,6 +12,28 @@ fn valid_id(s:&str)->bool{
 fn string(v:&Value,key:&str,max:usize)->Option<String>{
     v[key].as_str().map(|s|s.chars().filter(|c|!c.is_control()||matches!(c,'\n'|'\t')).take(max).collect())
 }
+fn catalog_identity(v:&Value)->Option<&str>{
+    v.as_str().filter(|s|valid_id(s))
+}
+fn effective_policy_projection(v:&Value)->Value{
+    let agent=&v["targetProfile"];
+    let project=&v["project"];
+    let agent=agent["profileId"].as_str().filter(|s|valid_id(s)).and_then(|id|{
+        if v["targetProfileId"]!=id{return None;}
+        Some(json!({"profileId":id,"mayActivateOrEditActive":agent["mayActivateOrEditActive"].as_bool()?,"mayExecute":agent["mayExecute"].as_bool()?}))
+    });
+    let project=project["projectId"].as_str().filter(|s|valid_id(s)).and_then(|id|Some(json!({
+        "projectId":id,"repoDeclared":project["repoDeclared"].as_bool()?,"localApproved":project["localApproved"].as_bool()?,"restrictive":project["restrictive"].as_bool()?
+    })));
+    json!({"targetProfileId":catalog_identity(&v["targetProfileId"]),"targetProfile":agent,"project":project})
+}
+fn catalog_row_with_policy(v:&Value,policy:&Value)->Option<Value>{
+    let mut row=catalog_row(v)?;
+    let projection=effective_policy_projection(policy);
+    if row["projectId"].is_null(){row["projectId"]=projection["project"]["projectId"].clone();}
+    if projection["targetProfileId"].is_string(){row["profileId"]=projection["targetProfileId"].clone();}
+    Some(row)
+}
 fn catalog_row(v:&Value)->Option<Value>{
     let id=v["id"].as_str().filter(|s|valid_id(s))?;
     let state=v["state"].as_str().filter(|s|matches!(*s,"draft"|"active"|"paused"|"blocked"|"archived"|"trashed"))?;
@@ -22,7 +44,10 @@ fn catalog_row(v:&Value)->Option<Value>{
     let target=v["target"].as_object()?;
     let schedule_kind=if schedule.contains_key("recurring"){"Recurring"}else if schedule.contains_key("oneTime"){"One-time"}else{return None;};
     let target_kind=if target.contains_key("existingTab"){"Existing tab"}else if target.contains_key("freshTab"){"Fresh tab"}else if target.contains_key("managedWorkspace"){"Managed workspace"}else{return None;};
+    let tags=v["tagIds"].as_array().into_iter().flatten().filter_map(catalog_identity).take(256).collect::<Vec<_>>();
+    let profile=target.values().find_map(|t|catalog_identity(&t["agent_profile_id"]).or_else(||catalog_identity(&t["agentProfileId"])));
     Some(json!({"id":id,"name":string(v,"name",256)?,"description":string(v,"description",512).unwrap_or_default(),
+        "slug":string(v,"slug",256).unwrap_or_default(),"projectId":catalog_identity(&v["projectId"]),"profileId":profile,"tagIds":tags,
         "state":state,"revision":revision,"approved":approved==Some(revision),"updatedAt":updated,
         "scheduleKind":schedule_kind,"targetKind":target_kind,"circuitOpened":v["circuitOpened"].as_bool().unwrap_or(false)}))
 }
@@ -103,12 +128,56 @@ async fn save(client:&mut RuntimeHostRpcClient,id:Option<&str>,revision:Option<i
     Ok(after)
 }
 
+// Expose an opaque review token, not the session/terminal identity.
+fn run_control_token(run:&Value)->Option<String>{
+    use sha2::{Digest,Sha256};
+    let identity:alera_core::runtime::AutomationTargetIdentity=serde_json::from_value(run["targetIdentity"].clone()).ok()?;
+    if identity.is_empty(){return None;}
+    let state=json!([run["id"],run["automationId"],run["status"],identity,run["cancelRequestedAt"],run["waitingExtensionUntil"]]);
+    Some(hex::encode(Sha256::digest(serde_json::to_vec(&state).ok()?)))
+}
+fn run_control_payload(raw:&Value,automation_id:&str,operation:&str,review:&Value)->Result<Value,String>{
+    let id=review["id"].as_str().filter(|s|valid_id(s)).ok_or_else(invalid)?;
+    if raw["automation"]["id"]!=automation_id{return Err(invalid());}
+    let run=raw["runs"].as_array().ok_or_else(invalid)?.iter()
+        .find(|r|r["id"]==id&&r["automationId"]==automation_id).ok_or_else(invalid)?;
+    let token=run_control_token(run).ok_or_else(invalid)?;
+    if review["controlToken"]!=token||!run["cancelRequestedAt"].is_null(){return Err(invalid());}
+    let status=run["status"].as_str().ok_or_else(invalid)?;
+    let mut payload=json!({"run":id,"targetIdentity":run["targetIdentity"]});
+    match operation{
+        "cancelRun" if matches!(status,"pending"|"dispatching"|"dispatched"|"waitingForUser")=>{},
+        "resumeWaiting" if status=="waitingForUser"=>{payload["waiting"]=json!(false);},
+        "extendWaiting" if status=="waitingForUser"=>{payload["seconds"]=json!(3600);},
+        _=>return Err(invalid()),
+    }
+    Ok(payload)
+}
+async fn control_run(client:&mut RuntimeHostRpcClient,id:&str,operation:&str)->Result<Value,String>{
+    let review=read_document()?;
+    let raw=client.request_value("automation.show",&json!({"id":id})).await.map_err(|_|invalid())?;
+    let payload=run_control_payload(&raw,id,operation,&review)?;
+    let request=match operation{"cancelRun"=>"automation.cancel","resumeWaiting"=>"automation.wait","extendWaiting"=>"automation.extend",_=>return Err(invalid())};
+    let result=client.request_value(request,&payload).await.map_err(|_|"Run control outcome unconfirmed; refresh before retrying".to_owned())?;
+    if result["id"]!=payload["run"]||result["automationId"]!=id{return Err(invalid());}
+    let confirmed=match operation{
+        "cancelRun"=>result["cancelRequestedAt"].is_string()||result["status"]=="cancelled",
+        "resumeWaiting"=>result["status"]=="dispatched",
+        "extendWaiting"=>result["status"]=="waitingForUser"&&result["waitingExtensionUntil"].is_string(),
+        _=>false,
+    };
+    if !confirmed{return Err(invalid());}
+    show(client,id).await
+}
+
 fn detail_projection(v:&Value)->Option<Value>{
-    let row=catalog_row(&v["automation"])?;
+    let row=catalog_row_with_policy(&v["automation"],&v["effectivePolicies"])?;
     let mut runs=Vec::new();let mut audit=Vec::new();let mut occurrences=Vec::new();
     for run in v["runs"].as_array()?.iter().take(100){
         if run["automationId"]!=row["id"]{return None;}
-        runs.push(json!({"number":run["number"].as_i64()?,"status":string(run,"status",64)?,
+        runs.push(json!({"id":run["id"].as_str().filter(|s|valid_id(s))?,"controlToken":run_control_token(run),
+            "cancelRequested":!run["cancelRequestedAt"].is_null(),"waitingExtensionUntil":string(run,"waitingExtensionUntil",64),
+            "number":run["number"].as_i64()?,"status":string(run,"status",64)?,
             "trigger":string(run,"trigger",64)?,"scheduledAt":string(run,"scheduledAt",64)?,
             "finishedAt":string(run,"finishedAt",64),"summary":string(run,"summary",512),"error":string(run,"error",512)}));
     }
@@ -124,7 +193,7 @@ fn detail_projection(v:&Value)->Option<Value>{
     Some(json!({"automation":row,"runs":runs,"audit":audit,"occurrences":occurrences,
         "prompt":string(&v["automation"],"promptTemplate",8192).unwrap_or_default(),
         "promptTruncated":v["automation"]["promptTemplate"].as_str().is_some_and(|s|s.chars().count()>8192),
-        "definition":editable_document(&v["automation"])}))
+        "definition":editable_document(&v["automation"]),"effectivePolicies":effective_policy_projection(&v["effectivePolicies"])}))
 }
 async fn show(client:&mut RuntimeHostRpcClient,id:&str)->Result<Value,String>{
     let value=client.request_value("automation.show",&json!({"id":id})).await.map_err(|_|invalid())?;
@@ -139,7 +208,7 @@ fn reviewed_change(row:&Value,operation:&str,revision:Option<i64>,updated:Option
             "runNow"=>matches!(row["state"].as_str(),Some("draft"|"active"|"paused"|"blocked"))&&row["circuitOpened"]!=true,
             "trash"=>matches!(row["state"].as_str(),Some("draft"|"active"|"paused"|"blocked")),
             "restore"=>row["state"]=="trashed",
-            "pause"=>row["state"]=="active",
+            "pause"|"pauseCancel"=>row["state"]=="active",
             "resume"=>matches!(row["state"].as_str(),Some("paused"|"draft"))&&row["approved"]==true&&row["circuitOpened"]!=true,
             _=>false
         }
@@ -173,27 +242,120 @@ async fn manual_run(client:&mut RuntimeHostRpcClient,before:&Value)->Result<Valu
     Ok(after)
 }
 
+fn portable_catalog_summary(bundle:&Value)->Result<Value,String>{
+    if bundle["schemaVersion"]!=alera_core::runtime::AUTOMATION_SCHEMA_VERSION{return Err("Unsupported automation catalog schema".into());}
+    let keys=alera_core::runtime::portable_automation_remap_keys(bundle)
+        .map_err(|e|e.to_string())?.ok_or_else(||"Expected a portable versioned automation catalog".to_owned())?;
+    let definitions=bundle["definitions"].as_array().ok_or_else(invalid)?;
+    let templates=bundle.get("templates").map(|v|v.as_array().map(Vec::len).ok_or_else(invalid)).transpose()?.unwrap_or(0);
+    let tags=bundle.get("tags").map(|v|v.as_array().map(Vec::len).ok_or_else(invalid)).transpose()?.unwrap_or(0);
+    if keys.len()>800||definitions.len()>200||templates>200||tags>200||serde_json::to_vec(bundle).map_err(|_|invalid())?.len()>128*1024{
+        return Err("Portable automation catalog exceeds native transfer limits".into());
+    }
+    Ok(json!({"keys":keys,"definitions":definitions.len(),"templates":templates,"tags":tags}))
+}
+async fn transfer(client:&mut RuntimeHostRpcClient,operation:&str)->Result<Value,String>{
+    match operation{
+        "export"=>{
+            let bundle=client.request_value("automation.export",&json!({})).await.map_err(|_|invalid())?;
+            portable_catalog_summary(&bundle)?;
+            Ok(json!({"bundle":bundle}))
+        }
+        "inspectImport"=>portable_catalog_summary(&read_document()?),
+        "import"=>{
+            let request=read_document()?;
+            let bundle=&request["bundle"];
+            let summary=portable_catalog_summary(bundle)?;
+            let keys=summary["keys"].as_array().ok_or_else(invalid)?;
+            let remap=request["remap"].as_object().ok_or_else(invalid)?;
+            if remap.len()!=keys.len()||!keys.iter().all(|key|key.as_str().and_then(|k|remap.get(k)).and_then(Value::as_str)
+                .is_some_and(|s|!s.trim().is_empty()&&s.len()<=512&&s==s.trim()&&!s.chars().any(char::is_control))){
+                return Err("Every portable key requires an explicit local ID".into());
+            }
+            let response=client.request_value("automation.import",&json!({"bundle":bundle,"remap":remap})).await
+                .map_err(|_|"Import not confirmed; refresh catalog before retrying (some entries may have been created)".to_owned())?;
+            let rows=response["items"].as_array().ok_or_else(invalid)?;
+            if rows.len()!=summary["definitions"].as_u64().unwrap_or(u64::MAX) as usize||rows.iter().any(|r|r["state"]!="draft"||!r["approvedRevision"].is_null()){
+                return Err("Import result could not be verified; refresh before retrying".into());
+            }
+            let items=rows.iter().map(catalog_row).collect::<Option<Vec<_>>>().ok_or_else(invalid)?;
+            Ok(json!({"imported":items.len(),"items":items}))
+        }
+        _=>Err(invalid()),
+    }
+}
+
+fn policy_fields(kind:&str)->Option<[&'static str;2]>{
+    match kind{"agent"=>Some(["mayActivateOrEditActive","mayExecute"]),"project"=>Some(["restrictive","localApproved"]),_=>None}
+}
+fn policy_projection(kind:&str,id:&str,raw:&Value)->Result<Value,String>{
+    let fields=policy_fields(kind).ok_or_else(invalid)?;
+    let id_key=if kind=="agent"{"profileId"}else{"projectId"};
+    if !valid_id(id)||raw[id_key]!=id{return Err(invalid());}
+    let mut policy=serde_json::Map::new();
+    for key in fields{policy.insert(key.into(),json!(raw[key].as_bool().ok_or_else(invalid)?));}
+    let declared=if kind=="project"{json!(raw["repoDeclared"].as_bool().ok_or_else(invalid)?)}else{Value::Null};
+    Ok(json!({"policyKind":kind,"id":id,"policy":policy,"repoDeclared":declared}))
+}
+fn policy_update_payload(kind:&str,id:&str,current:&Value,request:&Value)->Result<Value,String>{
+    let fields=policy_fields(kind).ok_or_else(invalid)?;
+    let object=request.as_object().ok_or_else(invalid)?;
+    if object.len()!=2||request["expected"]!=*current||current["policyKind"]!=kind||current["id"]!=id{return Err(invalid());}
+    let desired=request["policy"].as_object().ok_or_else(invalid)?;
+    if desired.len()!=2||fields.iter().any(|key|!desired.get(*key).is_some_and(Value::is_boolean)){return Err(invalid());}
+    let mut payload=json!({"kind":kind,"policy":desired});
+    payload[if kind=="agent"{"profileId"}else{"projectId"}]=json!(id);
+    Ok(payload)
+}
+async fn read_policy(client:&mut RuntimeHostRpcClient,kind:&str,id:&str)->Result<Value,String>{
+    let mut payload=json!({"kind":kind});
+    payload[if kind=="agent"{"profileId"}else{"projectId"}]=json!(id);
+    let raw=client.request_value("automation.policy",&payload).await.map_err(|_|invalid())?;
+    policy_projection(kind,id,&raw)
+}
+async fn policy_settings(client:&mut RuntimeHostRpcClient,operation:&str,id:&str)->Result<Value,String>{
+    let (kind,save)=match operation{"agentPolicy"=>("agent",false),"projectPolicy"=>("project",false),"saveAgentPolicy"=>("agent",true),"saveProjectPolicy"=>("project",true),_=>return Err(invalid())};
+    let current=read_policy(client,kind,id).await?;
+    if !save{return Ok(current);}
+    let request=read_document()?;
+    let payload=policy_update_payload(kind,id,&current,&request)?;
+    if current["policy"]==payload["policy"]{return Ok(current);}
+    let raw=client.request_value("automation.policy",&payload).await.map_err(|_|"Policy update not confirmed; reload before retrying".to_owned())?;
+    let saved=policy_projection(kind,id,&raw)?;
+    if saved["policy"]!=payload["policy"]{return Err(invalid());}
+    let confirmed=read_policy(client,kind,id).await?;
+    if confirmed["policy"]!=payload["policy"]{return Err(invalid());}
+    Ok(confirmed)
+}
+
 pub(super) async fn run(client:&mut RuntimeHostRpcClient,operation:&str,id:Option<&str>,revision:Option<i64>,updated:Option<&str>,include_trashed:bool)->Result<Value,String>{
+    if matches!(operation,"export"|"inspectImport"|"import"){return transfer(client,operation).await;}
     if operation=="save"{return save(client,id,revision,updated).await;}
     if operation=="list"{
         let value=client.request_value("automation.list",&json!({"includeTrashed":include_trashed})).await.map_err(|_|invalid())?;
         let items=value["items"].as_array().ok_or_else(invalid)?;
-        let rows=items.iter().take(200).map(catalog_row).collect::<Option<Vec<_>>>().ok_or_else(invalid)?;
+        let policies=value["effectivePolicies"].as_array();
+        let rows=items.iter().take(200).map(|item|{
+            let policy=policies.and_then(|rows|rows.iter().find(|p|p["automationId"]==item["id"])).unwrap_or(&Value::Null);
+            catalog_row_with_policy(item,policy)
+        }).collect::<Option<Vec<_>>>().ok_or_else(invalid)?;
         return Ok(json!({"items":rows,"total":items.len()}));
     }
     let id=id.filter(|s|valid_id(s)).ok_or_else(invalid)?;
+    if matches!(operation,"agentPolicy"|"projectPolicy"|"saveAgentPolicy"|"saveProjectPolicy"){return policy_settings(client,operation,id).await;}
+    if matches!(operation,"cancelRun"|"resumeWaiting"|"extendWaiting"){return control_run(client,id,operation).await;}
     let before=show(client,id).await?;
     if operation=="show"{return Ok(before);}
     if !reviewed_change(&before["automation"],operation,revision,updated){return Err(invalid());}
     if operation=="runNow"{return manual_run(client,&before).await;}
     if operation=="approve"&&before["definition"].is_null(){return Err(invalid());}
-    let request=match operation{"pause"=>"automation.pause","resume"=>"automation.resume","approve"=>"automation.approve","trash"=>"automation.trash","restore"=>"automation.restore",_=>return Err(invalid())};
+    let request=match operation{"pause"|"pauseCancel"=>"automation.pause","resume"=>"automation.resume","approve"=>"automation.approve","trash"=>"automation.trash","restore"=>"automation.restore",_=>return Err(invalid())};
     let mut payload=json!({"id":id,"expectedRevision":revision,"expectedUpdatedAt":updated,
         "expectedState":before["automation"]["state"]});
-    if operation=="pause"{payload["activeRuns"]=json!("continue-active");}
+    if matches!(operation,"pause"|"pauseCancel"){payload["activeRuns"]=json!(if operation=="pauseCancel"{"cancel-active"}else{"continue-active"});}
     if operation=="approve"{payload["revision"]=json!(revision);}
     let changed=client.request_value(request,&payload).await.map_err(|_|invalid())?;
-    let expected=match operation{"pause"=>"paused","trash"=>"trashed","restore"=>"draft",_=>"active"};
+    let expected=match operation{"pause"|"pauseCancel"=>"paused","trash"=>"trashed","restore"=>"draft",_=>"active"};
     if changed["id"]!=id||changed["state"]!=expected||changed["revision"].as_i64()!=revision{return Err(invalid());}
     let after=show(client,id).await?;
     if after["automation"]["state"]!=expected||after["automation"]["revision"].as_i64()!=revision||operation=="approve"&&after["automation"]["approved"]!=true{return Err(invalid());}
@@ -203,6 +365,75 @@ pub(super) async fn run(client:&mut RuntimeHostRpcClient,operation:&str,id:Optio
 mod tests{
     use super::*;
     fn fixture()->Value{json!({"id":"automation-1","name":"Review","description":"Fixture","state":"paused","revision":2,"approvedRevision":2,"updatedAt":"2026-12-06T00:00:00Z","schedule":{"recurring":{}},"target":{"freshTab":{}},"circuitOpened":false})}
+    #[test]fn policy_edit_is_bound_to_reviewed_identity_and_only_writable_booleans(){
+        let raw=json!({"projectId":"project-1","repoDeclared":true,"restrictive":false,"localApproved":false,"updatedAt":"now","private":"hidden"});
+        let current=policy_projection("project","project-1",&raw).unwrap();
+        assert_eq!(current["repoDeclared"],true);assert!(current.get("private").is_none());
+        let request=json!({"expected":current,"policy":{"restrictive":true,"localApproved":false}});
+        let payload=policy_update_payload("project","project-1",&current,&request).unwrap();
+        assert_eq!(payload["projectId"],"project-1");assert!(payload["policy"].get("repoDeclared").is_none());
+        assert!(policy_update_payload("project","project-2",&current,&request).is_err());
+        let mut changed=current.clone();changed["policy"]["localApproved"]=json!(true);
+        assert!(policy_update_payload("project","project-1",&changed,&request).is_err());
+        let mut injection=request.clone();injection["policy"]["repoDeclared"]=json!(true);
+        assert!(policy_update_payload("project","project-1",&current,&injection).is_err());
+        let raw=json!({"profileId":"profile-1","mayActivateOrEditActive":false,"mayExecute":false});
+        let current=policy_projection("agent","profile-1",&raw).unwrap();
+        let request=json!({"expected":current,"policy":{"mayActivateOrEditActive":false,"mayExecute":true}});
+        assert_eq!(policy_update_payload("agent","profile-1",&current,&request).unwrap()["policy"]["mayExecute"],true);
+        assert!(policy_projection("agent","other",&raw).is_err());
+        assert!(policy_projection("agent","profile-1",&json!({"profileId":"profile-1","mayExecute":true})).is_err());
+    }
+    #[test]fn policy_projection_and_catalog_filters_use_effective_identity_without_private_fields(){
+        let mut raw=fixture();raw["slug"]=json!("review-slug");raw["tagIds"]=json!(["tag-a","tag-b"]);
+        raw["target"]=json!({"freshTab":{"agent_profile_id":"fallback-profile"}});
+        let policy=json!({"targetProfileId":"resolved-profile","targetProfile":{"profileId":"resolved-profile","mayActivateOrEditActive":false,"mayExecute":true,"secret":"hidden"},
+            "project":{"projectId":"resolved-project","repoDeclared":true,"localApproved":false,"restrictive":true,"path":"hidden"}});
+        let row=catalog_row_with_policy(&raw,&policy).unwrap();
+        assert_eq!(row["profileId"],"resolved-profile");assert_eq!(row["projectId"],"resolved-project");
+        assert_eq!(row["slug"],"review-slug");assert_eq!(row["tagIds"],json!(["tag-a","tag-b"]));
+        let p=effective_policy_projection(&policy);assert_eq!(p["targetProfile"]["mayExecute"],true);
+        assert!(p["targetProfile"].get("secret").is_none());assert!(p["project"].get("path").is_none());
+        assert_eq!(catalog_row(&raw).unwrap()["profileId"],"fallback-profile");
+        assert!(effective_policy_projection(&Value::Null)["project"].is_null());
+        let mut mismatch=policy.clone();mismatch["targetProfile"]["profileId"]=json!("other");
+        assert!(effective_policy_projection(&mismatch)["targetProfile"].is_null());
+    }
+    #[test]fn run_controls_require_exact_current_bound_run_and_status(){
+        let run=json!({"id":"run-1","automationId":"automation-1","status":"waitingForUser","targetIdentity":{"workspaceId":"w","sessionId":"s"}});
+        let mut raw=json!({"automation":{"id":"automation-1"},"runs":[run]});
+        let review=json!({"id":"run-1","controlToken":run_control_token(&raw["runs"][0]).unwrap()});
+        assert_eq!(run_control_payload(&raw,"automation-1","resumeWaiting",&review).unwrap()["waiting"],false);
+        assert_eq!(run_control_payload(&raw,"automation-1","extendWaiting",&review).unwrap()["seconds"],3600);
+        assert_eq!(run_control_payload(&raw,"automation-1","cancelRun",&review).unwrap()["run"],"run-1");
+        assert!(run_control_payload(&raw,"another","cancelRun",&review).is_err());
+        raw["runs"][0]["targetIdentity"]["sessionId"]=json!("new-session");
+        assert!(run_control_payload(&raw,"automation-1","cancelRun",&review).is_err());
+        raw["runs"][0]["status"]=json!("success");
+        let review=json!({"id":"run-1","controlToken":run_control_token(&raw["runs"][0]).unwrap()});
+        assert!(run_control_payload(&raw,"automation-1","cancelRun",&review).is_err());
+        raw["runs"][0]["status"]=json!("dispatched");
+        let review=json!({"id":"run-1","controlToken":run_control_token(&raw["runs"][0]).unwrap()});
+        assert!(run_control_payload(&raw,"automation-1","resumeWaiting",&review).is_err());
+        assert!(run_control_payload(&raw,"automation-1","cancelRun",&review).is_ok());
+        raw["runs"][0]["cancelRequestedAt"]=json!("2026-12-06T00:00:00Z");
+        let review=json!({"id":"run-1","controlToken":run_control_token(&raw["runs"][0]).unwrap()});
+        assert!(run_control_payload(&raw,"automation-1","cancelRun",&review).is_err());
+        raw["runs"][0]["targetIdentity"]=Value::Null;
+        assert!(run_control_token(&raw["runs"][0]).is_none());
+    }
+    #[test]fn both_pause_choices_require_the_current_active_revision(){
+        let mut raw=fixture();
+        for operation in ["pause","pauseCancel"]{
+            assert!(!reviewed_change(&catalog_row(&raw).unwrap(),operation,Some(2),Some("2026-12-06T00:00:00Z")));
+        }
+        raw["state"]=json!("active");
+        let row=catalog_row(&raw).unwrap();
+        for operation in ["pause","pauseCancel"]{
+            assert!(reviewed_change(&row,operation,Some(2),Some("2026-12-06T00:00:00Z")));
+            assert!(!reviewed_change(&row,operation,Some(1),Some("2026-12-06T00:00:00Z")));
+        }
+    }
     #[test]fn only_reviewed_approved_revision_may_resume(){
         let row=catalog_row(&fixture()).unwrap();
         assert!(reviewed_change(&row,"resume",Some(2),Some("2026-12-06T00:00:00Z")));
@@ -243,7 +474,7 @@ mod tests{
     }
     #[test]fn detail_projection_does_not_forward_execution_identity(){
         let mut row=fixture();row["promptTemplate"]=json!("Review changes");
-        let d=detail_projection(&json!({"automation":row,"runs":[{"automationId":"automation-1","number":1,"status":"success","trigger":"manual","scheduledAt":"2026-12-06T00:00:00Z","targetIdentity":{"sessionId":"not returned"},"renderedPrompt":"not returned"}],"audit":[],"occurrences":[]})).unwrap();
+        let d=detail_projection(&json!({"automation":row,"runs":[{"id":"run-1","automationId":"automation-1","number":1,"status":"success","trigger":"manual","scheduledAt":"2026-12-06T00:00:00Z","targetIdentity":{"sessionId":"not returned"},"renderedPrompt":"not returned"}],"audit":[],"occurrences":[]})).unwrap();
         assert_eq!(d["runs"][0]["status"],"success");
         assert!(d["runs"][0].get("targetIdentity").is_none());
         assert!(d["runs"][0].get("renderedPrompt").is_none());

@@ -33,6 +33,7 @@ fn local_path(path: &str) -> bool {
             | "explorer.showIgnoredFiles"
             | "agents.quotaUnpinnedKeys"
             | "agents.builtinMcpEnabled"
+            | "terminal.loginShell"
             | crate::whisper_models::LOCAL_MODEL_PATH
     )
 }
@@ -79,6 +80,13 @@ fn default_value(path: &str) -> Result<Value> {
         "terminal.cursorBlink" => json!(false),
         "terminal.themeName" => json!("Alera Dark"),
         "terminal.backgroundOpacity" => json!(1.0),
+        "terminal.fontWeight" => json!(400),
+        "terminal.cursorOpacity" => json!(1.0),
+        "terminal.paddingX" | "terminal.paddingY" => json!(12.0),
+        "terminal.showComposerByDefault" => json!(false),
+        "terminal.toolbarCorner" => json!("topRight"),
+        "terminal.wordSeparators" | "terminal.loginShell" => Value::Null,
+        "terminal.colorOverrides" => json!({"foreground":null,"background":null,"cursor":null,"selection":null}),
         "terminal.tuiScrollSensitivity" => json!(1),
         "terminal.clipboardOnSelect" => json!(false),
         "editor.themeName" => json!("Alera"),
@@ -120,6 +128,7 @@ fn validate(path: &str, value: &Value) -> Result<()> {
         bail!("Unsupported or invalid extended portable setting");
     }
     let valid = match path {
+        "terminal.loginShell" => value.is_null() || value.is_boolean(),
         "general.language" => value.as_str().is_some_and(|s| {
             matches!(
                 s,
@@ -173,6 +182,7 @@ fn value_at(data: &Value, path: &str) -> Result<(Value, bool)> {
     let current = data.get(section).and_then(|s| s.get(field));
     let value = current.cloned().unwrap_or(default_value(path)?);
     validate(path, &value)?;
+    let value=if path=="terminal.colorOverrides"{crate::desktop_settings_contract::normalize_terminal_color_overrides(&value).context("Invalid terminal colors")?}else{value};
     Ok((value, current.is_some()))
 }
 
@@ -184,7 +194,7 @@ fn put_at(data: &mut Value, path: &str, value: Value) -> Result<()> {
     if !data.get(section).is_some_and(Value::is_object) {
         data[section] = json!({});
     }
-    data[section][field] = value;
+    data[section][field] = if path=="terminal.colorOverrides"{crate::desktop_settings_contract::normalize_terminal_color_overrides(&value).context("Invalid terminal colors")?}else{value};
     Ok(())
 }
 
@@ -225,7 +235,9 @@ fn settings_data_mut<'a>(document: &'a mut Value, portable: bool) -> &'a mut Val
 }
 
 fn equal_value(path: &str, a: &Value, b: &Value) -> bool {
-    if path == "terminal.fontSize" {
+    if path == "terminal.colorOverrides" {
+        crate::desktop_settings_contract::normalize_terminal_color_overrides(a)==crate::desktop_settings_contract::normalize_terminal_color_overrides(b)
+    } else if path == "terminal.fontSize" {
         a.as_f64() == b.as_f64()
     } else {
         a == b
@@ -288,7 +300,7 @@ async fn snapshot_in(tx: &mut sqlx::SqliteConnection) -> Result<Value> {
     // rather than disabling unrelated shared settings or coercing consent.
     let portable = parse_document(read_raw(tx, PORTABLE_KEY).await?, true)?;
     for path in SHARED_DESKTOP_PATHS {
-        let (value, exists) = if crate::desktop_settings_contract::shared_dictation_preference(path) {
+        let (value, exists) = if crate::desktop_settings_contract::shared_dictation_preference(path) || path=="terminal.colorOverrides" {
             match value_at(settings_data(&portable, true),path) {
                 Ok(value)=>value,
                 Err(_)=>continue,
@@ -621,6 +633,45 @@ mod tests {
                 .is_none(),
             "Local editor choice must never enter portable/cloud settings"
         );
+    }
+
+    #[tokio::test]
+    async fn terminal_color_overrides_share_classic_portable_map_and_reject_stale_drafts(){
+        let dir=tempfile::tempdir().unwrap();
+        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let native=RuntimeStore::open(dir.path()).await.unwrap();
+        let path="terminal.colorOverrides";
+        let empty=json!({"foreground":null,"background":null,"cursor":null,"selection":null});
+        assert_eq!(classic.desktop_shared_setting(path).await.unwrap(),empty);
+        let first=json!({"foreground":"ABCDEF","cursor":"#ff0022"});
+        let next=json!({"foreground":"#abcdef","background":"#010203","cursor":"#ff0022"});
+        native.desktop_shared_compare_and_set(path,&json!({}),&first).await.unwrap();
+        classic.desktop_shared_compare_and_set(path,&first,&next).await.unwrap();
+        assert!(native.desktop_shared_compare_and_set(path,&first,&empty).await.is_err());
+        let saved=classic.desktop_shared_setting(path).await.unwrap();
+        assert_eq!(saved,json!({"foreground":"#abcdef","background":"#010203","cursor":"#ff0022","selection":null}));
+        assert_eq!(classic.configuration_settings().await.unwrap()["terminal"]["colorOverrides"],saved);
+        assert!(native.desktop_shared_compare_and_set(path,&saved,&json!({"cursor":"oops"})).await.is_err());
+        native.desktop_shared_compare_and_set(path,&saved,&empty).await.unwrap();
+        assert_eq!(classic.desktop_shared_setting(path).await.unwrap(),empty);
+    }
+
+    #[tokio::test]
+    async fn login_shell_choice_is_shared_local_and_migrates_only_once(){
+        let dir=tempfile::tempdir().unwrap();
+        let classic=RuntimeStore::open(dir.path()).await.unwrap();
+        let gpui=RuntimeStore::open(dir.path()).await.unwrap();
+        let path="terminal.loginShell";
+        assert!(classic.desktop_shared_setting(path).await.unwrap().is_null());
+        classic.desktop_shared_seed_local(&json!({"terminal.loginShell":true})).await.unwrap();
+        gpui.desktop_shared_compare_and_set(path,&json!(true),&json!(false)).await.unwrap();
+        classic.desktop_shared_seed_local(&json!({"terminal.loginShell":true})).await.unwrap();
+        assert_eq!(classic.desktop_shared_setting(path).await.unwrap(),false);
+        assert!(classic.desktop_shared_compare_and_set(path,&json!(true),&Value::Null).await.is_err());
+        assert!(gpui.desktop_shared_compare_and_set(path,&json!(false),&json!("bash")).await.is_err());
+        assert!(classic.configuration_settings().await.unwrap()["terminal"].get("loginShell").is_none());
+        gpui.desktop_shared_compare_and_set(path,&json!(false),&Value::Null).await.unwrap();
+        assert!(classic.desktop_shared_setting(path).await.unwrap().is_null());
     }
 
     #[tokio::test]

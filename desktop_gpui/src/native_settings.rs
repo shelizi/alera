@@ -127,6 +127,12 @@ pub struct NativeSettings {
     /// is not shared, and Runtime Host retains PTY output by *bytes*.
     #[serde(default = "default_terminal_scrollback_lines")]
     pub terminal_scrollback_lines: u64,
+    /// Device-local preference, as in Classic; not part of cloud configuration.
+    #[serde(default = "default_show_pr_status")]
+    pub terminal_show_code_block_copy_button: bool,
+    /// Classic device-local close protection, enabled for older installations.
+    #[serde(default = "default_show_pr_status")]
+    pub terminal_confirm_close_running_processes: bool,
     /// Device-local Windows shell override. Never exposed as MCP/portable scalar.
     #[serde(default)]
     pub powershell7_executable_path: Option<String>,
@@ -187,6 +193,8 @@ impl Default for NativeSettings {
             auto_git_fetch_interval_minutes: 5,
             terminal_font_size: 13.0,
             terminal_scrollback_lines: default_terminal_scrollback_lines(),
+            terminal_show_code_block_copy_button: true,
+            terminal_confirm_close_running_processes: true,
             powershell7_executable_path: None,
             keep_alive_enabled: false,
             keep_runtime_open_on_quit: false,
@@ -227,7 +235,8 @@ impl NativeSettings {
         let mut required = Vec::new();
         for path in alera_core::desktop_settings_contract::SHARED_DESKTOP_PATHS {
             let Some(value) = values.get(path) else {
-                if path==alera_core::whisper_models::LOCAL_MODEL_PATH || alera_core::desktop_settings_contract::shared_dictation_preference(path) || matches!(
+                if path==alera_core::whisper_models::LOCAL_MODEL_PATH || alera_core::desktop_settings_contract::shared_dictation_preference(path)
+                    || alera_core::desktop_settings_contract::shared_terminal_appearance_preference(path) || path == "terminal.showComposerByDefault" || path == "terminal.loginShell" || matches!(
                     path,
                     "agents.quotaUnpinnedKeys"
                         | "editor.externalEditor"
@@ -284,6 +293,10 @@ impl NativeSettings {
             } else if path==alera_core::whisper_models::LOCAL_MODEL_PATH {
                 if !alera_core::whisper_models::valid_model_selection(value) {
                     return Err(io::Error::new(io::ErrorKind::InvalidData,"Invalid local Whisper model selection"));
+                }
+            } else if path=="terminal.loginShell" {
+                if !value.is_null() && !value.is_boolean(){
+                    return Err(io::Error::other("Invalid Host login shell choice"));
                 }
             } else if alera_core::desktop_settings_contract::extended_portable(path) {
                 if !alera_core::desktop_settings_contract::valid_extended_portable(path, value) {
@@ -667,6 +680,34 @@ impl NativeSettingsStore {
         let check = self.read()?;
         let actual = if notifications { check.pull_request_failure_notifications } else { check.show_pull_request_status };
         if actual != next { return Err(io::Error::other("Pull Request preference readback mismatch")); }
+        Ok(())
+    }
+
+    pub fn compare_and_set_terminal_close_confirmation(&self,expected:bool,next:bool)->io::Result<()>{
+        let _lock=self.lock()?;
+        let mut settings=self.read()?;
+        if settings.terminal_confirm_close_running_processes!=expected{
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists,"Terminal close preference changed"));
+        }
+        settings.terminal_confirm_close_running_processes=next;
+        self.persist(&settings)?;
+        if self.read()?.terminal_confirm_close_running_processes!=next{
+            return Err(io::Error::other("Terminal close preference readback mismatch"));
+        }
+        Ok(())
+    }
+
+    pub fn compare_and_set_terminal_code_copy(&self, expected: bool, next: bool) -> io::Result<()> {
+        let _lock=self.lock()?;
+        let mut settings=self.read()?;
+        if settings.terminal_show_code_block_copy_button!=expected {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists,"Code copy preference changed in another window"));
+        }
+        settings.terminal_show_code_block_copy_button=next;
+        self.persist(&settings)?;
+        if self.read()?.terminal_show_code_block_copy_button!=next {
+            return Err(io::Error::other("Code copy preference readback mismatch"));
+        }
         Ok(())
     }
 
@@ -1079,7 +1120,7 @@ mod tests {
         let mut state = NativeSettings::default();
         state.explorer_show_ignored = true;
         state.default_agent_profile_id = Some("managed_codex".to_owned());
-        let snapshot = json!({"values":{
+        let mut snapshot = json!({"values":{
             "general.language":"traditionalChinese",
             "general.autoGitFetchEnabled":false,
             "general.autoGitFetchIntervalMinutes":10,
@@ -1117,6 +1158,25 @@ mod tests {
             "keyboard.overrides":{"newTerminalTab":["Mod+F8"],"closeTab":[]},
             "keyboard.terminalPolicy":"terminalFirst"
         }});
+        // Avoid serde_json's recursive object macro expansion limit, and
+        // keep optional new Host fields covered by this complete fixture.
+        let additional = json!({
+            "terminal.fontWeight":600,
+            "terminal.cursorOpacity":0.5,
+            "terminal.paddingX":16.0,
+            "terminal.paddingY":8.0,
+            "terminal.showComposerByDefault":true,
+            "terminal.toolbarCorner":"bottomLeft",
+            "terminal.wordSeparators":":-",
+            "terminal.loginShell":true,
+            "aiDictation.enabled":false,
+            "aiDictation.transcriptionEngine":"localWhisper",
+            "aiDictation.language":null,
+            "aiDictation.rewriteMode":"off",
+            "aiDictation.timeoutSeconds":60
+        });
+        snapshot["values"].as_object_mut().unwrap().extend(additional.as_object().unwrap().clone());
+        snapshot["values"][alera_core::whisper_models::LOCAL_MODEL_PATH] = json!(alera_core::whisper_models::DEFAULT_MODEL);
         for path in alera_core::desktop_settings_contract::SHARED_DESKTOP_PATHS {
             assert!(
                 snapshot["values"].get(path).is_some(),
@@ -1517,6 +1577,22 @@ mod tests {
         assert!(!stored.context_is_search);
         assert!(!stored.context_is_references);
         assert!(!stored.context_is_pull_requests);
+    }
+
+    #[test]
+    fn busy_close_confirmation_defaults_to_protection_and_is_device_local(){
+        let dir=tempfile::tempdir().unwrap();
+        let store=NativeSettingsStore::new(dir.path());
+        let mut document=serde_json::to_value(NativeSettings::default()).unwrap();
+        document.as_object_mut().unwrap().remove("terminal_confirm_close_running_processes");
+        fs::write(dir.path().join(SETTINGS_FILENAME),serde_json::to_vec(&document).unwrap()).unwrap();
+        assert!(store.read().unwrap().terminal_confirm_close_running_processes);
+        assert!(!NativeSettings::writable("terminal.confirmCloseRunningProcesses"));
+        store.compare_and_set_terminal_close_confirmation(true,false).unwrap();
+        assert!(!store.read().unwrap().terminal_confirm_close_running_processes);
+        assert!(store.compare_and_set_terminal_close_confirmation(true,false).is_err());
+        store.compare_and_set_terminal_close_confirmation(false,true).unwrap();
+        assert!(store.read().unwrap().terminal_confirm_close_running_processes);
     }
 
     #[test]

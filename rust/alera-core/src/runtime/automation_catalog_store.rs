@@ -11,6 +11,43 @@ use super::{
     AutomationTag, AutomationTemplate, RuntimeStore,
 };
 
+/// Collect the explicit cross-runtime mappings required by a portable bundle.
+/// None denotes the older raw-ID import contract, not an incomplete mapping.
+pub fn portable_automation_remap_keys(bundle: &Value) -> Result<Option<std::collections::BTreeSet<String>>> {
+    let definitions=bundle["definitions"].as_array().ok_or_else(||anyhow!("automation definitions must be an array"))?;
+    let templates=bundle.get("templates").map(|v|v.as_array().ok_or_else(||anyhow!("automation templates must be an array"))).transpose()?;
+    let portable=definitions.is_empty()||definitions.iter().any(|d|d.get("projectKey").is_some()||d.get("tagKeys").is_some()
+        ||d["target"].as_object().is_some_and(|t|t.values().any(|v|["workspaceKey","sourceWorkspaceKey","profileKey","tabKey","conversationKey"].iter().any(|key|v.get(*key).is_some()))))
+        ||templates.is_some_and(|items|items.iter().any(|t|t.get("projectKey").is_some()||t.get("tagKeys").is_some()));
+    if !portable{return Ok(None);}
+    let mut keys=std::collections::BTreeSet::new();
+    let mut require=|object:&Value,field:&str|->Result<()>{
+        let value=object[field].as_str().filter(|s|!s.trim().is_empty()&&s.len()<=512).ok_or_else(||anyhow!("portable catalog requires {field}"))?;
+        keys.insert(value.to_owned());Ok(())
+    };
+    for d in definitions.iter().chain(templates.into_iter().flatten()){
+        if d.get("projectKey").is_some(){require(d,"projectKey")?;}
+        else if d["projectId"].as_str().is_some_and(|s|!s.trim().is_empty()){bail!("portable catalog contains a raw project ID");}
+    }
+    for d in definitions {
+        let target=d["target"].as_object().filter(|v|v.len()==1).ok_or_else(||anyhow!("invalid portable target"))?;
+        let (kind,details)=target.iter().next().ok_or_else(||anyhow!("missing portable target"))?;
+        match kind.as_str(){
+            "existingTab"=>{
+                require(details,"workspaceKey")?;require(details,"tabKey")?;
+                if details.get("conversationKey").is_some(){require(details,"conversationKey")?;}
+                else if ["conversationId","conversation_id"].iter().any(|k|details[*k].as_str().is_some_and(|s|!s.trim().is_empty())){
+                    bail!("old portable catalog lacks a conversation mapping; export again from an updated Host");
+                }
+            }
+            "freshTab"=>{require(details,"workspaceKey")?;require(details,"profileKey")?;}
+            "managedWorkspace"=>{require(details,"sourceWorkspaceKey")?;require(details,"profileKey")?;}
+            _=>bail!("unsupported portable target"),
+        }
+    }
+    Ok(Some(keys))
+}
+
 impl RuntimeStore {
     pub async fn list_automation_templates(&self) -> Result<Vec<AutomationTemplate>> {
         let rows = sqlx::query(
@@ -334,10 +371,14 @@ fn portable_definition(
             if let Some((kind, details)) = target.iter_mut().next() {
                 let key_prefix = format!("target-{index}");
                 if let Some(details) = details.as_object_mut() {
-                    details.remove("workspaceId");
-                    details.remove("tabId");
-                    let conversation_id = details.remove("conversationId");
-                    details.remove("agentProfileId");
+                    // Serde's enum variant fields historically use snake_case.
+                    // Remove both spellings; never export local target identity.
+                    let conversation_id = details.remove("conversation_id")
+                        .or_else(|| details.get("conversationId").cloned());
+                    for field in ["workspaceId","workspace_id","sourceWorkspaceId","source_workspace_id",
+                        "tabId","tab_id","conversationId","conversation_id","agentProfileId","agent_profile_id"] {
+                        details.remove(field);
+                    }
                     match kind.as_str() {
                         "existingTab" => {
                             details.insert(
@@ -482,4 +523,44 @@ fn remap_definition_target(
         } => *source_workspace_id = mapped,
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod portable_catalog_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn classic_and_native_enum_fields_are_compatible_and_export_omits_target_ids() {
+        let targets=[
+            json!({"existingTab":{"workspaceId":"private-workspace","tabId":"private-tab","conversationId":"private-conversation"}}),
+            json!({"freshTab":{"workspace_id":"private-workspace","agent_profile_id":"private-profile"}}),
+            json!({"managedWorkspace":{"sourceWorkspaceId":"private-workspace","sourceBranch":"main","nameTemplate":"auto-{{run.number}}","agentProfileId":"private-profile"}})
+        ];
+        let mut definitions=Vec::new();
+        for (index,target) in targets.into_iter().enumerate(){
+            let value=json!({"id":format!("test-{index}"),"name":"Fixture","slug":format!("fixture-{index}"),"promptTemplate":"Review",
+                "schedule":{"recurring":{"cron":"0 9 * * 1-5","timezone":"UTC","startAt":"2026-12-01T00:00:00Z","maxScheduledRuns":5}},
+                "target":target,"revision":1,"state":"draft","createdBy":{"kind":"localCli"},"modifiedBy":{"kind":"localCli"},
+                "createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"});
+            let definition:AutomationDefinition=serde_json::from_value(value).unwrap();
+            assert_eq!(definition.schedule.max_scheduled_runs(),Some(5));
+            let portable=portable_definition(definition,index,&BTreeMap::new(),&BTreeMap::new());
+            assert!(!portable["target"].to_string().contains("private-"));
+            definitions.push(portable);
+        }
+        let bundle=json!({"schemaVersion":"1","definitions":definitions});
+        let keys=portable_automation_remap_keys(&bundle).unwrap().unwrap();
+        assert_eq!(keys.len(),7);
+        assert!(keys.contains("target-0-conversation"));
+        assert!(keys.contains("target-2-profile"));
+    }
+
+    #[test]
+    fn incomplete_portable_target_cannot_fall_back_to_raw_id() {
+        let bundle=json!({"schemaVersion":"1","definitions":[{"target":{"freshTab":{"workspaceKey":"source","agent_profile_id":"old-local-id"}}}]});
+        assert!(portable_automation_remap_keys(&bundle).is_err());
+        let old_existing=json!({"schemaVersion":"1","definitions":[{"target":{"existingTab":{"workspaceKey":"source","tabKey":"tab","conversation_id":"old-local-conversation"}}}]});
+        assert!(portable_automation_remap_keys(&old_existing).is_err());
+    }
 }

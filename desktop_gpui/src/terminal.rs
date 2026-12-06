@@ -4,7 +4,7 @@
 use crate::runtime_bridge::RuntimeCliBridge;
 use crate::session::TerminalLayout;
 use crate::terminal_output_budget::TerminalParseBudget;
-use crate::vt_screen::{VtScreen, DEFAULT_SCROLLBACK_LINES};
+use crate::vt_screen::{CursorPresentation, TerminalCursorShape, VtScreen, VtWordSelection, DEFAULT_SCROLLBACK_LINES};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -805,6 +805,13 @@ impl RuntimeCliBridge {
         Ok(())
     }
 
+    /// Read-only inspection, bound to the same triple as verified close.
+    pub fn inspect_verified_terminal_close(&self,target:&TerminalTabContextTarget)->io::Result<TerminalCloseInspection>{
+        let mut args=verified_terminal_close_verb(&target.handle,target.workspace_id(),target.tab_id())?;
+        args[4]=OsString::from("--inspect-only");
+        parse_terminal_close_inspection(&self.terminal_json(&args)?,target)
+    }
+
     /// Close the exact Host-owned tab; never use a local detach as a close.
     pub fn close_verified_terminal(&self, target: &TerminalTabContextTarget) -> io::Result<()> {
         let args =
@@ -976,6 +983,34 @@ pub fn verified_agent_prompt_verb(
         OsString::from("--submit"),
     ]);
     Ok(args)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalCloseInspection{
+    Idle,
+    BusyAgent,
+    BusyProcesses(Vec<String>),
+    Unknown,
+}
+pub fn parse_terminal_close_inspection(value:&Value,target:&TerminalTabContextTarget)->io::Result<TerminalCloseInspection>{
+    let invalid=||io::Error::new(io::ErrorKind::InvalidData,"Host did not verify the exact close inspection");
+    if value["sessionId"].as_str()!=Some(target.handle.as_str())
+        || value["workspaceId"].as_str()!=Some(target.workspace_id())
+        || value["tabId"].as_str()!=Some(target.tab_id()) {return Err(invalid());}
+    let running=value["running"].as_bool().ok_or_else(invalid)?;
+    let working=value["agentWorking"].as_bool().ok_or_else(invalid)?;
+    if value["checked"].as_bool()!=Some(true){return Ok(TerminalCloseInspection::Unknown);}
+    let rows=value["processes"].as_array().ok_or_else(invalid)?;
+    if rows.len()>4096 || (!running&&(working||!rows.is_empty())){return Err(invalid());}
+    if working{return Ok(TerminalCloseInspection::BusyAgent);}
+    let mut names=Vec::new();
+    for row in rows{
+        let name=row["name"].as_str().filter(|name|!name.is_empty()).ok_or_else(invalid)?;
+        let name=name.chars().filter(|ch|!ch.is_control()).take(100).collect::<String>();
+        if !name.is_empty()&&!names.contains(&name)&&names.len()<12{names.push(name);}
+    }
+    if rows.is_empty(){Ok(TerminalCloseInspection::Idle)}
+    else{Ok(TerminalCloseInspection::BusyProcesses(names))}
 }
 
 /// Fixed action and exact Host IDs. Never assemble arbitrary process args.
@@ -2195,6 +2230,54 @@ pub fn estimate_terminal_viewport(
 pub const TERMINAL_PADDING_X: f32 = 12.0;
 pub const TERMINAL_PADDING_Y: f32 = 12.0;
 
+/// Resolve the same four portable overrides as Classic without modifying
+/// the generated ANSI palette, PTY parser, or any already-open session.
+pub fn terminal_theme_from_shared(values:&serde_json::Map<String,Value>)->crate::terminal_theme::TerminalTheme{
+    let name=values.get("terminal.themeName").and_then(Value::as_str).unwrap_or("Alera Dark");
+    let mut theme=*crate::terminal_theme::theme_for_name(name);
+    if let Some(colors)=values.get("terminal.colorOverrides").and_then(alera_core::desktop_settings_contract::normalize_terminal_color_overrides){
+        for (field,color) in [("foreground",&mut theme.foreground),("background",&mut theme.background),("cursor",&mut theme.cursor),("selection",&mut theme.selection)]{
+            if let Some(value)=colors[field].as_str().and_then(|hex|u32::from_str_radix(&hex[1..],16).ok()){*color=value;}
+        }
+    }
+    theme
+}
+
+/// Safe defaults match Classic and older Runtime Hosts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerminalGridAppearance {
+    pub font_weight: u16,
+    pub cursor_opacity: f32,
+    pub cursor_shape: TerminalCursorShape,
+    pub cursor_blink: bool,
+    pub padding_x: f32,
+    pub padding_y: f32,
+}
+impl Default for TerminalGridAppearance {
+    fn default() -> Self {
+        Self { font_weight: 400, cursor_opacity: 1.0, cursor_shape: TerminalCursorShape::Block, cursor_blink: false, padding_x: TERMINAL_PADDING_X, padding_y: TERMINAL_PADDING_Y }
+    }
+}
+impl TerminalGridAppearance {
+    pub fn from_shared(values: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let valid = |path: &str| values.get(path).filter(|value| alera_core::desktop_settings_contract::valid_extended_portable(path,value));
+        Self {
+            font_weight: valid("terminal.fontWeight").and_then(serde_json::Value::as_u64).unwrap_or(400) as u16,
+            cursor_opacity: valid("terminal.cursorOpacity").and_then(serde_json::Value::as_f64).unwrap_or(1.0) as f32,
+            cursor_shape: TerminalCursorShape::from_setting(valid("terminal.cursorShape").and_then(serde_json::Value::as_str)),
+            cursor_blink: valid("terminal.cursorBlink").and_then(serde_json::Value::as_bool).unwrap_or(false),
+            padding_x: valid("terminal.paddingX").and_then(serde_json::Value::as_f64).unwrap_or(TERMINAL_PADDING_X as f64) as f32,
+            padding_y: valid("terminal.paddingY").and_then(serde_json::Value::as_f64).unwrap_or(TERMINAL_PADDING_Y as f64) as f32,
+        }
+    }
+    pub fn cursor(self, phase_visible: bool) -> CursorPresentation {
+        CursorPresentation { shape: self.cursor_shape, opacity: self.cursor_opacity, phase_visible }
+    }
+    fn valid_padding(self) -> bool {
+        (0.0..=64.0).contains(&self.padding_x) && (0.0..=64.0).contains(&self.padding_y)
+    }
+}
+
 pub fn estimate_terminal_viewport_with_line_height(
     region_width_px: f32,
     region_height_px: f32,
@@ -2227,7 +2310,14 @@ pub fn estimate_terminal_viewport_with_cell_metrics(
     cell_width_px: f32,
     row_height_px: f32,
 ) -> Option<(u16, u16)> {
-    if !region_width_px.is_finite()
+    estimate_terminal_viewport_with_appearance(region_width_px, region_height_px, cell_width_px, row_height_px, TerminalGridAppearance::default())
+}
+
+pub fn estimate_terminal_viewport_with_appearance(
+    region_width_px: f32, region_height_px: f32, cell_width_px: f32, row_height_px: f32,
+    appearance: TerminalGridAppearance,
+) -> Option<(u16, u16)> {
+    if !appearance.valid_padding() || !region_width_px.is_finite()
         || !region_height_px.is_finite()
         || !cell_width_px.is_finite()
         || !row_height_px.is_finite()
@@ -2236,8 +2326,8 @@ pub fn estimate_terminal_viewport_with_cell_metrics(
     {
         return None;
     }
-    let columns = ((region_width_px - 2.0 * TERMINAL_PADDING_X) / cell_width_px).floor();
-    let lines = ((region_height_px - 2.0 * TERMINAL_PADDING_Y) / row_height_px).floor();
+    let columns = ((region_width_px - 2.0 * appearance.padding_x) / cell_width_px).floor();
+    let lines = ((region_height_px - 2.0 * appearance.padding_y) / row_height_px).floor();
     if columns < 20.0 || lines < 5.0 {
         return None;
     }
@@ -2290,7 +2380,14 @@ pub fn terminal_ime_anchor_with_cell_metrics(
     cell_width_px: f32,
     row_height_px: f32,
 ) -> Option<(f32, f32)> {
-    if !panel_width_px.is_finite()
+    terminal_ime_anchor_with_appearance(cursor, panel_width_px, panel_height_px, cell_width_px, row_height_px, TerminalGridAppearance::default())
+}
+
+pub fn terminal_ime_anchor_with_appearance(
+    cursor: (u16, u16), panel_width_px: f32, panel_height_px: f32,
+    cell_width_px: f32, row_height_px: f32, appearance: TerminalGridAppearance,
+) -> Option<(f32, f32)> {
+    if !appearance.valid_padding() || !panel_width_px.is_finite()
         || !panel_height_px.is_finite()
         || !cell_width_px.is_finite()
         || !row_height_px.is_finite()
@@ -2301,17 +2398,17 @@ pub fn terminal_ime_anchor_with_cell_metrics(
     {
         return None;
     }
-    let visible_cols = ((panel_width_px - 2.0 * TERMINAL_PADDING_X) / cell_width_px)
+    let visible_cols = ((panel_width_px - 2.0 * appearance.padding_x) / cell_width_px)
         .floor()
         .max(1.0);
-    let visible_rows = ((panel_height_px - 2.0 * TERMINAL_PADDING_Y) / row_height_px)
+    let visible_rows = ((panel_height_px - 2.0 * appearance.padding_y) / row_height_px)
         .floor()
         .max(1.0);
     let col = (cursor.1 as f32).min(visible_cols - 1.0);
     let row = (cursor.0 as f32).min(visible_rows - 1.0);
     Some((
-        (TERMINAL_PADDING_X + col * cell_width_px).min(panel_width_px - 2.0),
-        (TERMINAL_PADDING_Y + row * row_height_px).min(panel_height_px - 2.0),
+        (appearance.padding_x + col * cell_width_px).min(panel_width_px - 2.0),
+        (appearance.padding_y + row * row_height_px).min(panel_height_px - 2.0),
     ))
 }
 
@@ -2452,7 +2549,7 @@ impl TerminalAutoResizeGate {
 /// VT screen selection is a visible-row selection, not a shell command and
 /// not scrollback. Keeping a text snapshot prevents later Host redraws from
 /// silently changing what Copy means; a changed Host read cursor invalidates
-/// it. This first implementation selects whole rows, not character slices.
+/// it. Double-click selections additionally bind a physical word range to\n/// the exact VT view revision.
 #[derive(Debug, Clone)]
 pub struct TerminalLineSelection {
     target: TerminalTabContextTarget,
@@ -2461,6 +2558,7 @@ pub struct TerminalLineSelection {
     anchor_row: usize,
     current_row: usize,
     dragging: bool,
+    word: Option<VtWordSelection>,
 }
 
 impl TerminalLineSelection {
@@ -2484,6 +2582,7 @@ impl TerminalLineSelection {
             anchor_row: row,
             current_row: row,
             dragging: true,
+            word: None,
         })
     }
 
@@ -2491,8 +2590,21 @@ impl TerminalLineSelection {
         self.target == *target && self.output_cursor == cursor
     }
 
+    pub fn begin_word(target:TerminalTabContextTarget,output_cursor:Option<u64>,screen:&VtScreen,row:usize,column:u16,separators:Option<&str>)->Option<Self>{
+        let word=screen.word_at_visible_cell(row,column,separators)?;
+        Some(Self{target,output_cursor,rows:Vec::new(),anchor_row:row,current_row:row,dragging:true,word:Some(word)})
+    }
+
+    pub fn is_current_on_screen(&self,target:&TerminalTabContextTarget,cursor:Option<u64>,screen:&VtScreen)->bool{
+        self.is_current(target,cursor) && self.word.as_ref().is_none_or(|word|word.matches_screen(screen))
+    }
+
+    pub fn word_columns(&self,row:usize)->Option<std::ops::Range<u16>>{
+        self.word.as_ref()?.columns_at(row)
+    }
+
     pub fn extend(&mut self, row: usize) -> bool {
-        if !self.dragging || row >= self.rows.len() {
+        if self.word.is_some() || !self.dragging || row >= self.rows.len() {
             return false;
         }
         let changed = self.current_row != row;
@@ -2509,11 +2621,12 @@ impl TerminalLineSelection {
     }
 
     pub fn includes_row(&self, row: usize) -> bool {
-        (self.anchor_row.min(self.current_row)..=self.anchor_row.max(self.current_row))
+        self.word.is_none() && (self.anchor_row.min(self.current_row)..=self.anchor_row.max(self.current_row))
             .contains(&row)
     }
 
     pub fn selected_text(&self) -> String {
+        if let Some(word)=&self.word {return word.text.clone();}
         let from = self.anchor_row.min(self.current_row);
         let to = self.anchor_row.max(self.current_row);
         self.rows[from..=to]
@@ -3975,6 +4088,45 @@ mod tests {
         assert!(terminal_ime_anchor_with_cell_metrics(
             cursor, 820.0, 470.0, f32::NAN, 18.0
         ).is_none());
+    }
+
+    #[test]
+    fn shared_terminal_color_overrides_apply_to_live_vt_without_resetting_ansi(){
+        let mut values=serde_json::json!({"terminal.themeName":"Dracula","terminal.colorOverrides":{
+            "foreground":"#abcdef","background":"010203","cursor":"#ff0022","selection":"#334455"
+        }}).as_object().unwrap().clone();
+        let base=crate::terminal_theme::theme_for_name("Dracula");
+        let themed=terminal_theme_from_shared(&values);
+        assert_eq!((themed.foreground,themed.background,themed.cursor,themed.selection),(0xabcdef,0x010203,0xff0022,0x334455));
+        assert_eq!(themed.ansi,base.ansi);
+        let mut screen=VtScreen::new(5,40);
+        screen.feed("Default \x1b[31mRed\x1b[0m");
+        let rows=screen.styled_rows_themed_with_cursor_opacity(&themed,0.0);
+        assert!(rows[0].text.starts_with("Default Red"));
+        assert!(rows[0].spans.iter().any(|span|span.style.fg==themed.foreground && span.style.bg==themed.background));
+        assert!(rows[0].spans.iter().any(|span|span.style.fg==base.ansi[1]));
+        values.insert("terminal.colorOverrides".into(),serde_json::json!({}));
+        assert_eq!(terminal_theme_from_shared(&values),*base);
+        assert!(screen.contents().contains("Default Red"));
+        values.insert("terminal.colorOverrides".into(),serde_json::json!({"cursor":"invalid"}));
+        assert_eq!(terminal_theme_from_shared(&values),*base);
+    }
+
+    #[test]
+    fn shared_terminal_padding_changes_viewport_and_ime_together() {
+        let values=serde_json::json!({"terminal.fontWeight":700,"terminal.cursorOpacity":0.5,"terminal.paddingX":24.0,"terminal.paddingY":8.0});
+        let appearance=TerminalGridAppearance::from_shared(values.as_object().unwrap());
+        assert_eq!(appearance.font_weight,700);
+        assert_eq!(appearance.cursor_opacity,0.5);
+        assert_eq!(estimate_terminal_viewport_with_appearance(820.0,470.0,10.0,18.0,appearance),Some((77,25)));
+        assert_eq!(terminal_ime_anchor_with_appearance((3,9),820.0,470.0,10.0,18.0,appearance),Some((114.0,62.0)));
+        let zero=TerminalGridAppearance{padding_x:0.0,padding_y:0.0,..appearance};
+        assert_eq!(estimate_terminal_viewport_with_appearance(820.0,470.0,10.0,18.0,zero),Some((82,26)));
+        let invalid=TerminalGridAppearance{padding_x:f32::NAN,..appearance};
+        assert!(estimate_terminal_viewport_with_appearance(820.0,470.0,10.0,18.0,invalid).is_none());
+        assert!(terminal_ime_anchor_with_appearance((3,9),820.0,470.0,10.0,18.0,invalid).is_none());
+        let empty=serde_json::Map::new();
+        assert_eq!(TerminalGridAppearance::from_shared(&empty),TerminalGridAppearance::default());
     }
 
     #[test]
@@ -6487,6 +6639,32 @@ mod tests {
         );
         assert!(verified_terminal_close_verb("session-1", "", "tab-3").is_err());
         assert!(verified_terminal_close_verb("session-1", "workspace-2", "../tab").is_err());
+    }
+
+    #[test]
+    fn terminal_close_inspection_requires_verified_identity_and_distinguishes_busy(){
+        let target=TerminalTabContextTarget{
+            handle:"session-1".into(),workspace_id:"workspace-2".into(),tab_id:"tab-3".into(),
+            generation:1,workspace_generation:1,
+        };
+        let idle=serde_json::json!({"sessionId":"session-1","workspaceId":"workspace-2","tabId":"tab-3",
+            "running":true,"agentWorking":false,"checked":true,"processes":[]});
+        assert_eq!(parse_terminal_close_inspection(&idle,&target).unwrap(),TerminalCloseInspection::Idle);
+        let mut busy=idle.clone();
+        busy["agentWorking"]=serde_json::json!(true);
+        assert_eq!(parse_terminal_close_inspection(&busy,&target).unwrap(),TerminalCloseInspection::BusyAgent);
+        busy["agentWorking"]=serde_json::json!(false);
+        busy["processes"]=serde_json::json!([{"pid":42,"name":"cargo.exe"},{"pid":43,"name":"cargo.exe"}]);
+        assert_eq!(parse_terminal_close_inspection(&busy,&target).unwrap(),TerminalCloseInspection::BusyProcesses(vec!["cargo.exe".into()]));
+        busy["checked"]=serde_json::json!(false);
+        assert_eq!(parse_terminal_close_inspection(&busy,&target).unwrap(),TerminalCloseInspection::Unknown);
+        assert!(parse_terminal_close_inspection(&serde_json::json!({"processes":[]}),&target).is_err());
+        let mut wrong=idle.clone();wrong["tabId"]=serde_json::json!("other-tab");
+        assert!(parse_terminal_close_inspection(&wrong,&target).is_err());
+        let mut stopped=idle.clone();stopped["running"]=serde_json::json!(false);
+        assert_eq!(parse_terminal_close_inspection(&stopped,&target).unwrap(),TerminalCloseInspection::Idle);
+        stopped["agentWorking"]=serde_json::json!(true);
+        assert!(parse_terminal_close_inspection(&stopped,&target).is_err());
     }
 
     #[test]

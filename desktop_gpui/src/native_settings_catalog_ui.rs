@@ -5,7 +5,7 @@
 use super::*;
 use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use alera_gpui_desktop::settings_menu_catalog::{
-    matching_font_suggestions, settings_operational_action,
+    agent_hook_row_id, matching_font_suggestions, settings_operational_action,
     settings_support_counts, shared_setting_row_path, PreviewRow, SettingsOperationalAction,
     SettingsSection, SettingsSupportCounts, APP_LANGUAGE_CHOICES, EDITOR_SYNTAX_THEME_CHOICES,
     TERMINAL_THEME_CHOICES,
@@ -861,6 +861,7 @@ impl Workbench {
                 panel.child(div().p_2().text_xs().text_color(rgb(MUTED))
                     .child("Saving to Host; editing is locked until readback completes…"))
             })
+            .children(project_id.map(|id|self.render_automation_policy_settings("project",id,cx)))
             .when(!save_status.is_empty(), |panel| {
                 panel.child(
                     div()
@@ -1432,6 +1433,7 @@ impl Workbench {
         // Classic cursor-shape control is segmented; common font presets are
         // offered without inventing a fixed font catalog for this device.
         let options: &'static [(&'static str, &'static str)] = match path {
+            "terminal.toolbarCorner" => &[("topLeft","Top Left"),("topRight","Top Right"),("bottomLeft","Bottom Left"),("bottomRight","Bottom Right")],
             "terminal.cursorShape" => &[
                 ("block", "Block"),
                 ("bar", "Bar"),
@@ -1718,6 +1720,7 @@ impl Workbench {
                 .into_any_element();
         }
         let enabled = snapshot.switches.get(agent).copied().unwrap_or(false);
+        let platform_note=if agent=="fx"&&cfg!(windows){Some("fx lifecycle status is supported on macOS and Linux only; this changes the shared preference.")}else{None};
         div()
             .p_3()
             .bg(rgb(PANEL))
@@ -1732,6 +1735,8 @@ impl Workbench {
                         view.change_agent_hook_setting(agent, *next, cx);
                     })),
             )
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,row.detail)))
+            .children(platform_note.map(|note|div().text_xs().text_color(rgb(MUTED)).child(note)))
             .child(div().text_xs().text_color(rgb(MUTED)).child(
                 if self.agent_hook_ui_status.is_empty() {
                     format!(
@@ -1742,6 +1747,152 @@ impl Workbench {
                     self.agent_hook_ui_status.clone()
                 },
             ))
+            .into_any_element()
+    }
+
+    pub(super) fn terminal_color_draft(&self,cx:&App)->Option<serde_json::Value>{
+        use alera_core::desktop_settings_contract::{TERMINAL_COLOR_FIELDS,normalize_terminal_hex_color};
+        let mut colors=serde_json::Map::new();
+        for (field,input) in TERMINAL_COLOR_FIELDS.into_iter().zip(self.settings_terminal_color_inputs.iter()){
+            let text=input.read(cx).query().trim();
+            let value=if text.is_empty(){serde_json::Value::Null}else{serde_json::Value::String(normalize_terminal_hex_color(text)?)};
+            colors.insert(field.to_owned(),value);
+        }
+        Some(serde_json::Value::Object(colors))
+    }
+
+    pub(super) fn install_terminal_color_draft(&mut self,value:&serde_json::Value,cx:&mut Context<Self>){
+        use alera_core::desktop_settings_contract::{TERMINAL_COLOR_FIELDS,normalize_terminal_color_overrides};
+        let Some(colors)=normalize_terminal_color_overrides(value) else{return;};
+        let mut installed=true;
+        for (field,input) in TERMINAL_COLOR_FIELDS.into_iter().zip(self.settings_terminal_color_inputs.iter()){
+            installed &= input.update(cx,|input,cx|input.set_query(colors[field].as_str().unwrap_or(""),cx));
+        }
+        if installed{self.settings_terminal_color_base=Some(colors);}
+    }
+
+    fn save_terminal_colors(&mut self,reset:bool,window:&mut Window,cx:&mut Context<Self>){
+        const PATH:&str="terminal.colorOverrides";
+        if self.settings_section.as_deref()!=Some("terminal") || self.shared_catalog_state()!=CatalogHostState::Ready
+            || self.settings_terminal_color_base.as_ref()!=self.settings_extra_values.get(PATH){return;}
+        if !self.settings_terminal_color_inputs.iter().all(|input|input.update(cx,|input,cx|input.form_action_ready(window,cx))){return;}
+        let next=if reset{
+            serde_json::json!({"foreground":null,"background":null,"cursor":null,"selection":null})
+        }else{
+            let Some(value)=self.terminal_color_draft(cx) else{return;};value
+        };
+        if self.settings_extra_values.get(PATH)!=Some(&next){
+            // When resetting overrides, keep the draft consistent with the
+            // requested new value so successful readback can rebase it.
+            if reset {
+                for input in &self.settings_terminal_color_inputs {
+                    input.update(cx,|input,cx|input.set_query("",cx));
+                }
+            }
+            self.change_shared_desktop_setting(PATH,next,cx);
+        }else if reset{
+            self.install_terminal_color_draft(&next,cx);
+            cx.notify();
+        }
+    }
+
+    fn render_terminal_color_overrides(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement{
+        use alera_core::desktop_settings_contract::TERMINAL_COLOR_FIELDS;
+        let locale=self.settings_menu_locale;
+        let draft=self.terminal_color_draft(cx);
+        let stale=self.settings_terminal_color_base.as_ref()!=Some(confirmed);
+        let ready=!stale&&self.shared_catalog_state()==CatalogHostState::Ready;
+        let mut preview=self.settings_extra_values.clone();
+        if let Some(value)=draft.as_ref(){preview.insert("terminal.colorOverrides".into(),value.clone());}
+        let theme=alera_gpui_desktop::terminal::terminal_theme_from_shared(&preview);
+        let palette=[theme.foreground,theme.background,theme.cursor,theme.selection];
+        let labels=["Foreground Color","Background Color","Cursor Color","Selection Color"];
+        let mut panel=div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(locale,row.title)))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("Enter six-digit RGB. Blank restores the selected theme color."));
+        let clear_ids=["clear-terminal-foreground","clear-terminal-background","clear-terminal-cursor","clear-terminal-selection"];
+        for (index,_field) in TERMINAL_COLOR_FIELDS.into_iter().enumerate(){
+            let clear_id=clear_ids[index];
+            let input=self.settings_terminal_color_inputs[index].clone();
+            let is_valid=input.read(cx).query().trim().is_empty() || alera_core::desktop_settings_contract::normalize_terminal_hex_color(input.read(cx).query()).is_some();
+            panel=panel.child(div().flex().items_center().gap_2()
+                .child(div().w(px(18.)).h(px(18.)).rounded_sm().border_1().border_color(rgb(BORDER)).bg(rgb(palette[index])))
+                .child(div().flex_1().min_w_0().flex().flex_col().gap_1()
+                    .child(div().text_xs().child(tr(locale,labels[index])))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(if is_valid {format!("#{:06x}",palette[index])}else{"Invalid RGB".into()})))
+                .child(div().w(px(172.)).child(input))
+                .child(native_components::graph_review_action(clear_id,true,
+                    native_components::compact_action(clear_id,"Clear",true)
+                        .on_click(cx.listener(move|view,_,window,cx|{
+                            let input=view.settings_terminal_color_inputs[index].clone();
+                            if input.update(cx,|input,cx|input.form_action_ready(window,cx)){
+                                input.update(cx,|input,cx|input.set_query("",cx));cx.notify();
+                            }
+                        })))));
+        }
+        let dirty=draft.as_ref().is_some_and(|draft|draft!=confirmed);
+        panel.child(div().rounded_md().p_3().bg(rgb(theme.background)).text_color(rgb(theme.foreground)).flex().flex_col().gap_1()
+            .child(div().flex().items_center().gap_1().child("PS > echo Alera").child(div().w(px(8.)).h(px(14.)).bg(rgb(theme.cursor))))
+            .child(div().flex().items_center().gap_2().child(div().px_1().bg(rgb(theme.selection)).child("Selected text")).child(div().text_color(rgb(theme.ansi[2])).child("ANSI green"))))
+            .child(div().flex().flex_wrap().gap_2()
+                .child(native_components::graph_review_action("save-terminal-colors",ready&&dirty,
+                    native_components::compact_action("save-terminal-colors","Save",ready&&dirty)
+                        .on_click(cx.listener(|view,_,window,cx|view.save_terminal_colors(false,window,cx)))))
+                .child(native_components::graph_review_action("reset-terminal-colors",ready,
+                    native_components::compact_action("reset-terminal-colors","Use theme colors",ready)
+                        .on_click(cx.listener(|view,_,window,cx|view.save_terminal_colors(true,window,cx)))))
+                .child(native_components::compact_action("reload-terminal-colors","Reset draft",true)
+                    .on_click(cx.listener(|view,_,window,cx|{
+                        if view.settings_terminal_color_inputs.iter().all(|input|input.update(cx,|input,cx|input.form_action_ready(window,cx))){
+                            if let Some(current)=view.settings_extra_values.get("terminal.colorOverrides").cloned(){
+                                view.install_terminal_color_draft(&current,cx);
+                            }
+                        }
+                        cx.notify();
+                    }))))
+            .when(stale,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Colors changed in another client. Reset draft before saving.")))
+            .when(draft.is_none(),|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Enter a valid six-digit RGB value or leave blank.")))
+            .into_any_element()
+    }
+
+    fn render_word_separators_row(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement{
+        const PATH:&str="terminal.wordSeparators";
+        let draft=self.settings_word_separators_input.read(cx).query();
+        let candidate=if draft.trim().is_empty(){serde_json::Value::Null}else{serde_json::json!(draft)};
+        let stale=self.settings_word_separators_base.as_ref()!=Some(confirmed);
+        let valid=alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate);
+        let ready=!stale&&valid&&&candidate!=confirmed&&self.shared_catalog_state()==CatalogHostState::Ready;
+        let locale=self.settings_menu_locale;
+        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(locale,row.title)))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,row.detail)))
+            .child(self.settings_word_separators_input.clone())
+            .child(div().flex().items_center().gap_2()
+                .child(native_components::graph_review_action("terminal-word-separators-save",ready,
+                    native_components::compact_action("terminal-word-separators-save",tr(locale,"Save"),ready)
+                        .on_click(cx.listener(|view,_,window,cx|{
+                            if view.settings_section.as_deref()!=Some("terminal")||view.shared_catalog_state()!=CatalogHostState::Ready
+                                ||view.settings_word_separators_base.as_ref()!=view.settings_extra_values.get(PATH){return;}
+                            if !view.settings_word_separators_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
+                            let draft=view.settings_word_separators_input.read(cx).query();
+                            let candidate=if draft.trim().is_empty(){serde_json::Value::Null}else{serde_json::json!(draft)};
+                            if alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate)&&view.settings_extra_values.get(PATH)!=Some(&candidate){
+                                view.change_shared_desktop_setting(PATH,candidate,cx);
+                            }
+                        }))))
+                .child(native_components::graph_review_action("terminal-word-separators-reset",true,
+                    native_components::compact_action("terminal-word-separators-reset","Reset draft",true)
+                        .on_click(cx.listener(|view,_,window,cx|{
+                            if !view.settings_word_separators_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
+                            if let Some(current)=view.settings_extra_values.get(PATH).cloned(){
+                                if view.settings_word_separators_input.update(cx,|input,cx|input.set_query(current.as_str().unwrap_or(""),cx)){
+                                    view.settings_word_separators_base=Some(current);
+                                }
+                            }
+                            cx.notify();
+                        })))))
+            .when(stale,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Classic changed this setting. Reset draft before saving.")))
+            .when(!valid,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Maximum 1024 UTF-8 bytes, no control characters.")))
             .into_any_element()
     }
 
@@ -1825,6 +1976,24 @@ impl Workbench {
         if section == "application" && row.title == "Workspace Directory" {
             return Some(self.render_workspace_directory(cx));
         }
+        if section=="terminal"&&row.title=="Confirm Before Closing Busy Terminals"{
+            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+                .child(Switch::new("native-terminal-close-confirmation").label(tr(self.settings_menu_locale,row.title))
+                    .checked(self.native_settings.terminal_confirm_close_running_processes)
+                    .disabled(self.native_close_confirmation_busy||self.native_settings_store.is_none())
+                    .on_change(cx.listener(|view,checked,_,cx|view.change_native_terminal_close_confirmation(*checked,cx))))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,row.detail)))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_close_confirmation_status.clone())).into_any_element());
+        }
+        if section == "terminal" && row.title == "Show Code Block Copy Button" {
+            return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+                .child(Switch::new("native-terminal-code-copy").label(tr(self.settings_menu_locale,row.title))
+                    .checked(self.native_settings.terminal_show_code_block_copy_button)
+                    .disabled(self.native_code_copy_busy || self.native_settings_store.is_none())
+                    .on_change(cx.listener(|view,checked,_,cx|view.change_native_code_copy(*checked,cx))))
+                .child(div().text_xs().text_color(rgb(MUTED)).child("Copy complete fenced code blocks. This preference is device-local."))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(self.native_code_copy_status.clone())).into_any_element());
+        }
         if section == "terminal" && row.title == "PowerShell 7 Executable" {
             return Some(self.render_powershell_setting(cx));
         }
@@ -1895,19 +2064,23 @@ impl Workbench {
             Some(SettingsOperationalAction::TestAiDictation) => {
                 return Some(self.render_dictation_test_settings(cx));
             }
+            Some(SettingsOperationalAction::ReloadShellEnvironment)=>{
+                let ready=!cfg!(windows)&&!self.shell_environment_reload_busy&&self.runtime_bridge.is_some();
+                return Some(div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+                    .child(div().text_sm().child(tr(self.settings_menu_locale,row.title)))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(if cfg!(windows){"POSIX login-shell refresh is not supported on Windows."}else{row.detail}))
+                    .child(native_components::compact_action("reload-shell-environment","Reload",ready)
+                        .on_click(cx.listener(|view,_,_,cx|view.reload_host_shell_environment(cx))))
+                    .when(!self.shell_environment_reload_status.is_empty(),|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child(self.shell_environment_reload_status.clone())))
+                    .into_any_element());
+            }
             Some(SettingsOperationalAction::ConfigureNativeScrollback) => {
                 return Some(self.render_native_scrollback_setting(cx));
             }
             None => {}
         }
-        if section == "agents" {
-            match row.title {
-                "Codex Hooks" => return Some(self.render_agent_hook_toggle(row, "codex", cx)),
-                "Claude Code Hooks" => {
-                    return Some(self.render_agent_hook_toggle(row, "claude", cx));
-                }
-                _ => {}
-            }
+        if let Some(agent)=agent_hook_row_id(section,row.title){
+            return Some(self.render_agent_hook_toggle(row,agent,cx));
         }
         let path = shared_setting_row_path(section, row.title)?;
         if self.shared_catalog_state() != CatalogHostState::Ready {
@@ -1917,6 +2090,35 @@ impl Workbench {
             .native_settings
             .get(path)
             .or_else(|| self.settings_extra_values.get(path).cloned())?;
+        if path=="terminal.loginShell" {
+            let label=match value.as_bool(){Some(true)=>"On",Some(false)=>"Off",None=>"Host default"};
+            let mut controls=div().flex().flex_wrap().gap_2();
+            for (id,title,choice) in [
+                ("login-shell-default","Host default",serde_json::Value::Null),
+                ("login-shell-off","Off",serde_json::json!(false)),
+                ("login-shell-on","On",serde_json::json!(true)),
+            ]{
+                let ready=!cfg!(windows)&&value!=choice;
+                controls=controls.child(native_components::graph_review_action(id,ready,
+                    native_components::compact_action(id,title,ready)
+                        .on_click(cx.listener(move|view,_,_,cx|{
+                            if !cfg!(windows)&&view.settings_section.as_deref()==Some("terminal"){
+                                view.change_shared_desktop_setting("terminal.loginShell",choice.clone(),cx);
+                            }
+                        }))));
+            }
+            let content=div().p_3().flex().flex_col().gap_2()
+                .child(div().text_sm().child(format!("Current: {label}")))
+                .child(controls)
+                .child(div().text_xs().text_color(rgb(MUTED)).child(if cfg!(windows){"POSIX login shell is not applicable to Windows; PowerShell selection is unchanged."}else{"Applies to new sessions; existing sessions remain unchanged."}));
+            return Some(self.render_described_shared_control(row,content.into_any_element()));
+        }
+        if path=="terminal.colorOverrides" {
+            return Some(self.render_terminal_color_overrides(row,&value,cx));
+        }
+        if path == "terminal.wordSeparators" {
+            return Some(self.render_word_separators_row(row,&value,cx));
+        }
         if path == "aiDictation.language" {
             return Some(self.render_dictation_language_row(row, &value, cx));
         }
@@ -2006,6 +2208,9 @@ impl Workbench {
         let numeric = match path {
             "general.autoGitFetchIntervalMinutes" => Some((1.0, 1.0, 60.0)),
             "terminal.fontSize" => Some((1.0, 8.0, 32.0)),
+            "terminal.fontWeight" => Some((100.0, 100.0, 900.0)),
+            "terminal.cursorOpacity" => Some((0.05, 0.0, 1.0)),
+            "terminal.paddingX" | "terminal.paddingY" => Some((1.0, 0.0, 64.0)),
             "terminal.lineHeight" => Some((0.1, 0.8, 2.4)),
             "terminal.backgroundOpacity" => Some((0.05, 0.0, 1.0)),
             "terminal.tuiScrollSensitivity" => Some((1.0, 1.0, 10.0)),

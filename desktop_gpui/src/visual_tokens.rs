@@ -358,7 +358,8 @@ mod tests {
         assert!(!source.contains(r#".id("terminal-sessions-scroll")"#));
         assert!(source.contains("project-tree-session:{index}:{workspace_id}:{tab_id}:{handle}"));
         assert!(source.contains("reconcile_current_workspace_sessions"));
-        assert!(source.contains("close_verified_host_tab(target.clone(), cx)"));
+        assert!(compact.contains("close_verified_host_tab(target.clone(),false,cx)"));
+        assert!(compact.contains("close_verified_host_tab(target.clone(),true,cx)"));
         assert!(
             compact.contains("agent_state_summary_chips(agent_state_summary,agent_ui_locale,true,")
         );
@@ -799,7 +800,7 @@ mod tests {
         // every split gutter must inherit the active Terminal palette, not
         // accidentally fall back to the fixed dark Workbench canvas.
         let source = include_str!("main.rs");
-        assert!(source.contains("terminal_theme::theme_for_name("));
+        assert!(source.contains("terminal::terminal_theme_from_shared("));
         assert!(source.contains("terminal_theme_bg = terminal_theme.background"));
         let pane = source
             .split_once(r#".id("mixed-primary-pane")"#)
@@ -950,8 +951,8 @@ mod tests {
             .0;
         assert!(secondary_scroll.contains(".min_w_0()"));
         assert!(secondary_scroll.contains(".bg(rgb(terminal_theme_bg))"));
-        assert!(secondary_scroll.contains(".px_3()"));
-        assert!(secondary_scroll.contains(".py_3()"));
+        assert!(secondary_scroll.contains(".px(px(terminal_appearance.padding_x))"));
+        assert!(secondary_scroll.contains(".py(px(terminal_appearance.padding_y))"));
     }
 
     #[test]
@@ -1112,7 +1113,7 @@ mod tests {
         assert!(source.contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
         let probe = include_str!("native_terminal_grid_ui.rs");
         assert!(probe.contains("window.content_mask().bounds"));
-        assert!(probe.contains("estimate_terminal_viewport_with_cell_metrics(width, height, cell_width, row_height)"));
+        assert!(probe.contains("estimate_terminal_viewport_with_appearance(width, height, cell_width, row_height, appearance)"));
     }
 
     #[test]

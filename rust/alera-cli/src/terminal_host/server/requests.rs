@@ -651,6 +651,26 @@ impl ServerActor {
             "terminal.runningProcesses" => {
                 self.require_auth(client_id)?;
                 let session_id = self.require_session_id(payload)?;
+                // Legacy Classic callers retain the original payload. The
+                // Native inspection requires both exact owner IDs; a missing
+                // session or a timed-out sweep cannot be mistaken for idle.
+                if payload.get("expectedWorkspaceId").is_some() || payload.get("expectedTabId").is_some(){
+                    let session=self.sessions.get(&session_id).ok_or_else(||HostError::state("Terminal no longer exists"))?;
+                    if payload.get("expectedWorkspaceId").and_then(Value::as_str)!=Some(session.workspace_id.as_str())
+                        || payload.get("expectedTabId").and_then(Value::as_str)!=Some(session.tab_id.as_str()){
+                        return Err(HostError::state("Terminal inspection identity changed"));
+                    }
+                    let workspace=session.workspace_id.clone();
+                    let tab=session.tab_id.clone();
+                    let running=session.running();
+                    let shell=session.shell();
+                    let working=running && self.agent_presence.get(&session_id).is_some_and(|presence|presence.state.as_str()=="working");
+                    let processes=if !running || working {Some(Vec::new())}
+                        else if let Some(shell)=shell {crate::terminal_host::resources::inspect_session_running_processes(shell).await}
+                        else {None};
+                    return Ok(json!({"sessionId":session_id,"workspaceId":workspace,"tabId":tab,
+                        "running":running,"agentWorking":working,"checked":processes.is_some(),"processes":processes.unwrap_or_default()}));
+                }
                 let shell = self.sessions.get(&session_id).and_then(|s| s.shell());
                 let processes =
                     crate::terminal_host::resources::sweep_session_running_processes(shell).await;

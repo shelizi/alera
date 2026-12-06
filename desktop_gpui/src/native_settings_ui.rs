@@ -312,6 +312,72 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn reload_host_shell_environment(&mut self,cx:&mut Context<Self>){
+        if self.settings_section.as_deref()!=Some("terminal") || self.shell_environment_reload_busy || cfg!(windows){return;}
+        let Some(bridge)=self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok()) else{
+            self.shell_environment_reload_status="Runtime Host unavailable".into();cx.notify();return;
+        };
+        self.shell_environment_reload_busy=true;
+        self.shell_environment_reload_status="Reloading Host login shell environment…".into();
+        cx.spawn(async move|owner,cx|{
+            let result=cx.background_spawn(async move{bridge.reload_shell_environment()}).await;
+            let _=owner.update(cx,|view,cx|{
+                view.shell_environment_reload_busy=false;
+                view.shell_environment_reload_status=match result{
+                    Ok(value) if value["supported"]==true=>format!("Host reload finished: {} PATH entries, {} variables. Failed probes retain previous values.",value["pathEntryCount"],value["variableCount"]),
+                    Ok(_)=>"Login shell reload is not supported on this platform".into(),
+                    Err(_)=>"Host reload not confirmed; retry from Settings".into(),
+                };
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub(super) fn change_native_terminal_close_confirmation(&mut self,next:bool,cx:&mut Context<Self>){
+        if self.native_close_confirmation_busy{return;}
+        let expected=self.native_settings.terminal_confirm_close_running_processes;
+        if next==expected{return;}
+        let Some(store)=self.native_settings_store.clone() else{
+            self.native_close_confirmation_status="Native settings storage unavailable".into();cx.notify();return;
+        };
+        self.native_close_confirmation_busy=true;
+        cx.spawn(async move|view,cx|{
+            let result=cx.background_spawn(async move{store.compare_and_set_terminal_close_confirmation(expected,next)}).await;
+            let _=view.update(cx,|view,cx|{
+                view.native_close_confirmation_busy=false;
+                match result{
+                    Ok(())=>{view.native_settings.terminal_confirm_close_running_processes=next;view.native_close_confirmation_status="Saved on this device".into();},
+                    Err(error)=>view.native_close_confirmation_status=format!("Save refused: {error}; reopen Settings to retry"),
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub(super) fn change_native_code_copy(&mut self,next:bool,cx:&mut Context<Self>){
+        if self.native_code_copy_busy{return;}
+        let expected=self.native_settings.terminal_show_code_block_copy_button;
+        if next==expected{return;}
+        let Some(store)=self.native_settings_store.clone() else {
+            self.native_code_copy_status="Native settings storage unavailable".into();cx.notify();return;
+        };
+        self.native_code_copy_busy=true;
+        cx.spawn(async move|view,cx|{
+            let result=cx.background_spawn(async move{store.compare_and_set_terminal_code_copy(expected,next)}).await;
+            let _=view.update(cx,|view,cx|{
+                view.native_code_copy_busy=false;
+                match result{
+                    Ok(())=>{view.native_settings.terminal_show_code_block_copy_button=next;view.native_code_copy_status="Saved on this device".into();},
+                    Err(error)=>view.native_code_copy_status=format!("Save refused: {error}; reopen Settings to retry"),
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
     fn change_native_two_row_tabs(&mut self, next: bool, cx: &mut Context<Self>) {
         self.change_shared_desktop_setting("editor.twoRowTabs", serde_json::json!(next), cx);
     }
@@ -2538,7 +2604,7 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let integer = !matches!(
             path,
-            "terminal.fontSize" | "terminal.lineHeight" | "terminal.backgroundOpacity"
+            "terminal.fontSize" | "terminal.lineHeight" | "terminal.backgroundOpacity" | "terminal.cursorOpacity" | "terminal.paddingX" | "terminal.paddingY"
         );
         let label = gpui::SharedString::from(tr(self.settings_menu_locale, label));
         div()
@@ -3119,6 +3185,8 @@ impl Workbench {
                         self.agent_profile_mutation_status.clone()
                     },
                 ))
+                .children(selected_profile.as_deref().filter(|id|self.agent_profiles.iter().any(|p|p.id==*id))
+                    .map(|id|self.render_automation_policy_settings("agent",id,cx)))
                 .child(div().mt_3().text_sm().child("Local Agent executables (Classic parity)"))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(
                     "Choose an Agent, then set an absolute executable file path. Blank uses PATH. Native-only; does not change Classic or Host Profiles.",

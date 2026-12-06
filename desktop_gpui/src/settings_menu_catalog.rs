@@ -212,8 +212,8 @@ pub const SECTIONS: &[SettingsSection] = &[
             ]),
             group!("Desktop" => [
                 row!("Show Tray Icon", "Keep Alera in the notification area.", Toggle),
-                row!("Show Dock Badge", "Show the number of agents waiting for review.", Toggle),
-                row!("Show Tray Badge", "Show agent review count on the tray icon.", Toggle),
+                row!("Show Dock Badge", "Show agents needing attention on the Dock or Windows taskbar.", Toggle),
+                row!("Show Tray Badge", "Draw the count on the tray icon (Linux only in Classic). Windows uses the taskbar badge.", Toggle),
             ]),
             group!("Pull Requests" => [
                 row!("Show Pull Request Status", "Show review and CI state in the sidebar.", Toggle),
@@ -240,7 +240,20 @@ pub const SECTIONS: &[SettingsSection] = &[
         groups: &[
             group!("CLI And Skills" => [row!("All Alera Skills", "Install or update core agent skills.", Action), row!("Alera CLI Skill", "Agent instructions for the CLI.", Action)]),
             group!("Extra Skills" => [row!("Agent Profiles Skill", "Catalog and managed-profile instructions.", Action)]),
-            group!("Status Hooks" => [row!("Codex Hooks", "Managed status hooks.", Toggle), row!("Claude Code Hooks", "Managed status hooks.", Toggle)]),
+            group!("Status Hooks" => [
+                row!("Codex Hooks", "Use Alera-managed Codex runtime home with status hooks.", Toggle),
+                row!("Claude Code Hooks", "Use Alera-managed Claude Code config with status hooks.", Toggle),
+                row!("GitHub Copilot Hooks", "Use an Alera-managed GitHub Copilot home overlay.", Toggle),
+                row!("Cursor Hooks", "Use an Alera-managed Cursor agent plugin wrapper.", Toggle),
+                row!("Antigravity Hooks", "Install Alera-managed hooks for agy; disabling removes only managed entries.", Toggle),
+                row!("OpenCode Hooks", "Use an Alera-managed OpenCode config overlay with status plugin.", Toggle),
+                row!("OpenCode 2 Hooks", "Use an Alera-managed OpenCode 2 config overlay with the v2 status plugin.", Toggle),
+                row!("Pi Hooks", "Use an Alera-managed Pi agent overlay with status extension.", Toggle),
+                row!("Amp Hooks", "Use an Alera-managed Amp config overlay.", Toggle),
+                row!("Grok Build Hooks", "Install Alera-managed Grok build hooks in a dedicated global file.", Toggle),
+                row!("Devin Hooks", "Install Alera-managed Devin lifecycle hooks in its global config.", Toggle),
+                row!("fx Status", "Receive fx lifecycle status through local Herdr integration on macOS and Linux.", Toggle),
+            ]),
             group!("Behavior" => [
                 row!("Built-in Alera MCP", "Register alera-workbench for new Managed Codex and Claude sessions. Existing sessions must be restarted; other providers are not supported.", Toggle),
                 row!("Show Tab Titles in Sidebar", "Display agent tab titles in the project tree.", Toggle),
@@ -327,11 +340,11 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Appearance defaults for new terminal sessions.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Typography" => [row!("Font Family", "Typeface used in new terminal sessions.", Select), row!("Font Size", "Text size for new sessions.", Select), row!("Line Height", "Vertical spacing for terminal rows.", Select)]),
-            group!("Cursor" => [row!("Cursor Shape", "Caret style in new sessions.", Select), row!("Blinking Cursor", "Blink the cursor while focused.", Toggle)]),
-            group!("Appearance" => [row!("Theme Preset", "Built-in terminal colors.", Select), row!("Background Opacity", "Opacity of terminal background.", Select)]),
-            group!("Interaction" => [row!("TUI Scroll Speed", "Mouse wheel speed for terminal applications.", Select), row!("Copy On Select", "Copy selections automatically.", Toggle)]),
-            group!("Advanced" => [row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select)]),
+            group!("Typography" => [row!("Font Family", "Typeface used in new terminal sessions.", Select), row!("Font Size", "Text size for new sessions.", Select), row!("Font Weight", "Weight used for terminal text.", Select), row!("Line Height", "Vertical spacing for terminal rows.", Select)]),
+            group!("Cursor" => [row!("Cursor Shape", "Caret style in new sessions.", Select), row!("Blinking Cursor", "Blink the cursor while focused.", Toggle), row!("Cursor Opacity", "Opacity of the terminal cursor.", Select)]),
+            group!("Appearance" => [row!("Theme Preset", "Built-in terminal colors.", Select), row!("Background Opacity", "Opacity of terminal background.", Select), row!("Horizontal Padding", "Horizontal spacing around the terminal grid.", Select), row!("Vertical Padding", "Vertical spacing around the terminal grid.", Select), row!("Toolbar Corner", "Position the terminal toolbar in a viewport corner.", Select), row!("Color Overrides", "Custom Foreground Color, Background Color, Cursor Color and Selection Color.", Input)]),
+            group!("Interaction" => [row!("TUI Scroll Speed", "Mouse wheel speed for terminal applications.", Select), row!("Copy On Select", "Copy selections automatically.", Toggle), row!("Show Code Block Copy Button", "Show copy buttons on recognized terminal code blocks.", Toggle), row!("Show Terminal Composer By Default", "Open the prompt composer when a new terminal session starts.", Toggle), row!("Confirm Before Closing Busy Terminals", "Ask for confirmation before closing tabs with running processes or active agents.", Toggle)]),
+            group!("Advanced" => [row!("Use Login Shell", "Load POSIX login shell profile files for new sessions.", Select), row!("Reload Shell Environment", "Re-read the Host login shell PATH for new sessions.", Action), row!("PowerShell 7 Executable", "Windows pwsh.exe path.", Input), row!("Scrollback Lines", "Maximum terminal history.", Select), row!("Word Separators", "Characters that delimit a double-click word selection. Blank uses Classic defaults.", Input)]),
         ],
     },
     SettingsSection {
@@ -394,6 +407,15 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("editor", "External Editor") => "editor.externalEditor",
         ("terminal", "Font Family") => "terminal.fontFamily",
         ("terminal", "Font Size") => "terminal.fontSize",
+        ("terminal", "Show Terminal Composer By Default") => "terminal.showComposerByDefault",
+        ("terminal", "Toolbar Corner") => "terminal.toolbarCorner",
+        ("terminal", "Color Overrides") => "terminal.colorOverrides",
+        ("terminal", "Word Separators") => "terminal.wordSeparators",
+        ("terminal", "Use Login Shell") => "terminal.loginShell",
+        ("terminal", "Font Weight") => "terminal.fontWeight",
+        ("terminal", "Cursor Opacity") => "terminal.cursorOpacity",
+        ("terminal", "Horizontal Padding") => "terminal.paddingX",
+        ("terminal", "Vertical Padding") => "terminal.paddingY",
         ("terminal", "Line Height") => "terminal.lineHeight",
         ("terminal", "Cursor Shape") => "terminal.cursorShape",
         ("terminal", "Blinking Cursor") => "terminal.cursorBlink",
@@ -425,6 +447,19 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
 #[cfg(test)]
 mod shared_row_tests {
     use super::*;
+    #[test]
+    fn classic_hook_rows_match_all_canonical_agent_ids(){
+        let group=section("agents").unwrap().groups.iter().find(|g|g.title=="Status Hooks").unwrap();
+        let ids=group.rows.iter().map(|row|{
+            assert_eq!(settings_row_support("agents",row.title),SettingsRowSupport::Editable);
+            agent_hook_row_id("agents",row.title).expect("all hook rows have a Host key")
+        }).collect::<Vec<_>>();
+        let expected=alera_core::agent_descriptor::AGENT_DESCRIPTORS.iter().map(|d|d.id).collect::<Vec<_>>();
+        assert_eq!(ids,expected);
+        assert!(ids.iter().all(|id|agent_hook_setting_id_supported(id)));
+        assert!(!agent_hook_setting_id_supported("unknown"));
+        assert!(agent_hook_row_id("editor","Codex Hooks").is_none());
+    }
     #[test]
     fn s01_every_visible_classic_row_has_one_grounded_capability() {
         let mut totals = SettingsSupportCounts::default();
@@ -476,6 +511,7 @@ mod shared_row_tests {
             ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
             ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
             ("terminal", "Scrollback Lines", SettingsOperationalAction::ConfigureNativeScrollback),
+            ("terminal", "Reload Shell Environment", SettingsOperationalAction::ReloadShellEnvironment),
             ("textActions", "Text Actions", SettingsOperationalAction::ManageTextActions),
             ("editor", "Language Intelligence", SettingsOperationalAction::ManageLanguageServers),
             ("editor", "Check External Editor", SettingsOperationalAction::CheckExternalEditor),
@@ -596,11 +632,10 @@ mod shared_row_tests {
                         assert!(
                             shared_setting_row_path(section.id, row.title)
                                 .is_some_and(alera_core::desktop_settings_contract::cli_writable)
+                                || agent_hook_row_id(section.id,row.title).is_some()
                                 || matches!(
                                     (section.id, row.title),
                                     ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
-                                        | ("agents", "Codex Hooks")
-                                        | ("agents", "Claude Code Hooks")
                 | ("editor", "Default Code Open Target")
                 | ("editor", "Custom Executable")
                 | ("editor", "Open Workspaces in New Window")
@@ -614,7 +649,7 @@ mod shared_row_tests {
                 | ("aiAssist", "Agent Titles")
                 | ("aiAssist", "Agent Work Reports")
                 | ("aiAssist", "Speech Messages")
-                | ("terminal", "PowerShell 7 Executable")
+                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
                                 ),
                             "Catalog row is marked editable with no authorized handler: {} / {}",
                             section.id,
@@ -641,13 +676,30 @@ pub enum SettingsRowSupport {
     Unavailable,
 }
 
+/// Classic's exact hook preference keys. The Host still owns installation,
+/// removal and status reporting; UI writes only the existing boolean map.
+pub const AGENT_HOOK_ROWS: &[(&str,&str)] = &[
+    ("Codex Hooks","codex"),("Claude Code Hooks","claude"),
+    ("GitHub Copilot Hooks","copilot"),("Cursor Hooks","cursor"),
+    ("Antigravity Hooks","agy"),("OpenCode Hooks","opencode"),
+    ("OpenCode 2 Hooks","opencode2"),("Pi Hooks","pi"),
+    ("Amp Hooks","amp"),("Grok Build Hooks","grok"),
+    ("Devin Hooks","devin"),("fx Status","fx"),
+];
+pub fn agent_hook_row_id(section:&str,title:&str)->Option<&'static str>{
+    if section!="agents"{return None;}
+    AGENT_HOOK_ROWS.iter().find_map(|(name,id)|(*name==title).then_some(*id))
+}
+pub fn agent_hook_setting_id_supported(id:&str)->bool{
+    AGENT_HOOK_ROWS.iter().any(|(_,provider)|*provider==id)
+}
+
 pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
     if shared_setting_row_path(section, title).is_some()
+        || agent_hook_row_id(section,title).is_some()
         || matches!(
             (section, title),
             ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
-                | ("agents", "Codex Hooks")
-                | ("agents", "Claude Code Hooks")
                 | ("editor", "Default Code Open Target")
                 | ("editor", "Custom Executable")
                 | ("editor", "Open Workspaces in New Window")
@@ -661,7 +713,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
                 | ("aiAssist", "Agent Titles")
                 | ("aiAssist", "Agent Work Reports")
                 | ("aiAssist", "Speech Messages")
-                | ("terminal", "PowerShell 7 Executable")
+                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
         )
     {
         return SettingsRowSupport::Editable;
@@ -699,6 +751,7 @@ pub enum SettingsOperationalAction {
     ResetNativeKeyboardShortcuts,
     RefreshHostAgentProfiles,
     ConfigureNativeScrollback,
+    ReloadShellEnvironment,
     ManageTextActions,
     ManageLanguageServers,
     CheckExternalEditor,
@@ -742,6 +795,7 @@ pub fn settings_operational_action(
         ("aiDictation", "Local Whisper Models") => Some(SettingsOperationalAction::ManageWhisperModels),
         ("aiDictation", "Test AI Dictation") => Some(SettingsOperationalAction::TestAiDictation),
         ("aiDictation", "Remote Transcription") => Some(SettingsOperationalAction::ConfigureRemoteDictation),
+        ("terminal", "Reload Shell Environment") => Some(SettingsOperationalAction::ReloadShellEnvironment),
         ("terminal", "Scrollback Lines") => {
             Some(SettingsOperationalAction::ConfigureNativeScrollback)
         }

@@ -30,6 +30,46 @@ pub const TERMINAL_DEFAULT_BG: u32 = 0x15171b;
 const CURSOR_FOREGROUND: u32 = 0x15171b;
 const CURSOR_BACKGROUND: u32 = 0x93c5fd;
 
+/// User-selected visual cursor. Host VT visibility is still authoritative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TerminalCursorShape {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+impl TerminalCursorShape {
+    pub fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("bar") => Self::Bar,
+            Some("underline") => Self::Underline,
+            _ => Self::Block,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CursorPresentation {
+    pub shape: TerminalCursorShape,
+    pub opacity: f32,
+    pub phase_visible: bool,
+}
+
+impl CursorPresentation {
+    pub fn block(opacity: f32) -> Self {
+        Self { shape: TerminalCursorShape::Block, opacity, phase_visible: true }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CursorMarker {
+    pub shape: TerminalCursorShape,
+    pub column: u16,
+    pub width: u16,
+    pub color: u32,
+}
+
 /// Materialized terminal attributes, independent of GPUI. Colors are RGB,
 /// not escape sequences. Each style includes a cursor flag for testing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +109,10 @@ pub struct StyledRow {
     /// Physical VT columns, independent of fallback font metrics.
     pub columns: u16,
     pub cells: Vec<GridCell>,
+    /// A complete fenced block ending on this visible row, never a partial
+    /// TUI fragment. Only populated for display when copy buttons are on.
+    pub code_copy: Option<String>,
+    pub cursor_marker: Option<CursorMarker>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +121,50 @@ pub struct GridCell {
     pub width: u16,
     /// UTF-8 byte range, including all combining marks of this cell.
     pub range: Range<usize>,
+}
+
+/// Classic accepts backtick/tilde fences with up to four leading spaces
+/// and optional quote gutters. Return the exact prefix to strip from code.
+/// xterm's default separators, shared with the Classic frontend. A
+/// nonblank configured string replaces this set, just as in Classic.
+pub const CLASSIC_WORD_SEPARATORS: &str = " \t'\"│`|:;,()[]{}<>$\0";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VtWordSelection {
+    pub text: String,
+    pub columns: Vec<(usize, Range<u16>)>,
+    revision: u64,
+    offset: usize,
+    dimensions: (u16,u16),
+}
+
+impl VtWordSelection {
+    pub fn matches_screen(&self,screen:&VtScreen)->bool {
+        self.revision==screen.search_revision()
+            && self.offset==screen.scrollback_offset()
+            && self.dimensions==screen.dimensions()
+    }
+    pub fn columns_at(&self,row:usize)->Option<Range<u16>> {
+        self.columns.iter().find(|(index,_)|*index==row).map(|(_,range)|range.clone())
+    }
+}
+
+fn code_fence(text:&str)->Option<(&str,char,usize,&str)>{
+    let text=text.trim_end();
+    let mut pos=0;
+    for ch in text.chars().take(4){
+        if !matches!(ch,' '| '\t'){break;}
+        pos+=ch.len_utf8();
+    }
+    if let Some(ch)=text[pos..].chars().next().filter(|ch|matches!(ch,'│'|'┃'|'>')){
+        pos+=ch.len_utf8();
+        if text[pos..].starts_with(' '){pos+=1;}
+    }
+    let marker=text[pos..].chars().next()?;
+    if !matches!(marker,'`'|'~'){return None;}
+    let count=text[pos..].chars().take_while(|c|*c==marker).count();
+    if count<3{return None;}
+    Some((&text[..pos],marker,count,text[pos+count..].trim()))
 }
 
 fn indexed_rgb(index: u8) -> u32 {
@@ -145,11 +233,21 @@ fn color_rgb(color: Color, colors: &Colors, default: u32, theme: Option<&Termina
     }
 }
 
+fn blend_cursor_rgb(base: u32, cursor: u32, opacity: f32) -> u32 {
+    let alpha = if opacity.is_finite() { opacity.clamp(0.0, 1.0) } else { 1.0 };
+    [16,8,0].into_iter().fold(0, |rgb, shift| {
+        let a = ((base >> shift) & 255) as f32;
+        let b = ((cursor >> shift) & 255) as f32;
+        rgb | (((a + (b-a)*alpha).round() as u32) << shift)
+    })
+}
+
 fn cell_style(
     cell: &Cell,
     colors: &Colors,
     cursor: bool,
     theme: Option<&TerminalTheme>,
+    cursor_opacity: f32,
 ) -> CellStyle {
     let mut fg = color_rgb(
         cell.fg,
@@ -167,8 +265,8 @@ fn cell_style(
         std::mem::swap(&mut fg, &mut bg);
     }
     if cursor {
-        fg = theme.map_or(CURSOR_FOREGROUND, |theme| theme.background);
-        bg = theme.map_or(CURSOR_BACKGROUND, |theme| theme.cursor);
+        fg = blend_cursor_rgb(fg, theme.map_or(CURSOR_FOREGROUND, |theme| theme.background), cursor_opacity);
+        bg = blend_cursor_rgb(bg, theme.map_or(CURSOR_BACKGROUND, |theme| theme.cursor), cursor_opacity);
     }
     CellStyle {
         fg,
@@ -462,6 +560,10 @@ impl VtScreen {
     }
 
     pub fn search_row_text(&self, line: i32) -> Option<String> {
+        self.grid_row_text(line,false)
+    }
+
+    fn grid_row_text(&self, line: i32, preserve_trailing_cells: bool) -> Option<String> {
         let history = self.scrollback_available() as i32;
         if line < -history || line >= i32::from(self.rows) {
             return None;
@@ -482,8 +584,61 @@ impl VtScreen {
                 }
             }
         }
-        text.truncate(text.trim_end_matches(' ').len());
+        if !preserve_trailing_cells { text.truncate(text.trim_end_matches(' ').len()); }
         Some(text)
+    }
+
+    fn line_wraps(&self, line: i32) -> bool {
+        let history = self.scrollback_available() as i32;
+        line >= -history && line < i32::from(self.rows)
+            && self.terminal.grid()[Line(line)][Column(usize::from(self.cols.saturating_sub(1)))].flags.contains(Flags::WRAPLINE)
+    }
+
+    /// Match Classic's explicit Markdown fences, including quote gutters,
+    /// bounded history lookback and wrapped lines. Never copy an open fence.
+    fn visible_fenced_code_blocks(&self) -> Vec<(usize, String)> {
+        const MAX_SCAN: i32 = 600;
+        const MAX_BYTES: usize = 128 * 1024;
+        let top = -(self.scrollback_offset() as i32);
+        let end = top + i32::from(self.rows);
+        let first = (top - MAX_SCAN).max(-(self.scrollback_available() as i32));
+        let mut opening: Option<(i32, String, char, usize)> = None;
+        let mut result = Vec::new();
+        let mut total = 0usize;
+        for line in first..end {
+            if self.line_wraps(line-1) || self.line_wraps(line) { continue; }
+            let Some(text)=self.search_row_text(line) else { continue; };
+            let Some((prefix, marker, count, language)) = code_fence(&text) else { continue; };
+            if let Some((start, old_prefix, old_marker, old_count))=opening.as_ref() {
+                if marker==*old_marker && count>=*old_count && language.is_empty() {
+                    if line>=top && line>*start+1 && line-*start<=MAX_SCAN {
+                        // Claude's virtualized viewport marker means visible text
+                        // may be only a fragment; defer to canonical recovery.
+                        let suspect = ((line-8).max(first)..(line+13).min(end)).any(|i|self.search_row_text(i).is_some_and(|t|t.contains("Jump to bottom")));
+                        if !suspect {
+                            let mut code=String::new();
+                            let mut complete=true;
+                            for i in (*start+1)..line {
+                                let wrapped=self.line_wraps(i-1);
+                                let Some(text)=self.grid_row_text(i,self.line_wraps(i)) else {complete=false;break;};
+                                if i>*start+1 && !wrapped {code.push('\n');}
+                                let body=if wrapped {text.as_str()}else{text.strip_prefix(old_prefix.as_str()).unwrap_or(&text)};
+                                code.push_str(body);
+                                if code.len()>MAX_BYTES {complete=false;break;}
+                            }
+                            if complete && !code.trim().is_empty() && !code.contains("Jump to bottom") && total+code.len()<=MAX_BYTES {
+                                total+=code.len();result.push(((line-top) as usize,code));
+                            }
+                        }
+                    }
+                    opening=None;
+                    continue;
+                }
+                if language.is_empty(){continue;}
+            }
+            opening=Some((line,prefix.to_owned(),marker,count));
+        }
+        result
     }
 
     /// Start a search against the exact retained grid, not a fixed recent
@@ -573,7 +728,7 @@ impl VtScreen {
     /// Visible text snapshot only. Escape and OSC control sequences cannot
     /// become text; OSC52 is disabled at the engine configuration boundary.
     pub fn contents(&self) -> String {
-        let rows = self.styled_rows_inner(None, false);
+        let rows = self.styled_rows_inner(None, false, CursorPresentation::block(1.0));
         let mut lines: Vec<&str> = rows
             .iter()
             .map(|row| row.text.trim_end_matches(' '))
@@ -588,25 +743,96 @@ impl VtScreen {
     /// Skip wide continuation cells, retaining any combining marks in the
     /// leading cell. Row/span work is bounded by the local 200 x 512 preview.
     pub fn styled_rows(&self) -> Vec<StyledRow> {
-        self.styled_rows_inner(None, true)
+        self.styled_rows_inner(None, true, CursorPresentation::block(1.0))
+    }
+
+    /// Select a word using the physical VT cell under the pointer, not a
+    /// UTF-8 byte or character offset. Include visible soft-wrapped rows,
+    /// but never return an apparently complete word cut by the viewport.
+    pub fn word_at_visible_cell(&self,row:usize,column:u16,custom:Option<&str>)->Option<VtWordSelection>{
+        let rows=self.styled_rows();
+        let clicked=rows.get(row)?;
+        if column>=clicked.columns{return None;}
+        let top=-(self.scrollback_offset() as i32);
+        let mut first=row;
+        while first>0 && self.line_wraps(top+first as i32-1){first-=1;}
+        let mut last=row;
+        while last+1<rows.len() && self.line_wraps(top+last as i32){last+=1;}
+        let separators=custom.map(str::trim).filter(|s|!s.is_empty()).unwrap_or(CLASSIC_WORD_SEPARATORS);
+        let mut cells=Vec::new();
+        let mut hit=None;
+        for index in first..=last {
+            let current=&rows[index];
+            // Alacritty materializes unused cells as spaces. Do not
+            // mistake trailing blank padding for part of a custom word.
+            let end=if self.line_wraps(top+index as i32){current.text.len()}else{current.text.trim_end_matches(' ').len()};
+            for cell in &current.cells {
+                if cell.range.start>=end {break;}
+                let text=current.text.get(cell.range.clone())?;
+                if index==row && column>=cell.column && column<cell.column+cell.width {hit=Some(cells.len());}
+                cells.push((index,cell,text));
+            }
+        }
+        let hit=hit?;
+        let boundary=|text:&str|text.chars().next().is_none_or(|ch|separators.contains(ch));
+        // Match Classic getWordBoundary: the end stops before a separator;
+        // a click on a separator may select the word immediately to its left.
+        let mut start=hit;
+        while start>0 && !boundary(cells[start-1].2){start-=1;}
+        let mut end=hit;
+        while end<cells.len() && !boundary(cells[end].2){end+=1;}
+        if start==end{return None;}
+        if (start==0 && first==0 && self.line_wraps(top-1))
+            || (end==cells.len() && last+1==rows.len() && self.line_wraps(top+last as i32)) {return None;}
+        let mut text=String::new();
+        let mut columns:Vec<(usize,Range<u16>)>=Vec::new();
+        for &(index,cell,part) in &cells[start..end] {
+            text.push_str(part);
+            if text.len()>128*1024{return None;}
+            if let Some((previous,range))=columns.last_mut(){
+                if *previous==index {range.end=cell.column+cell.width;continue;}
+            }
+            columns.push((index,cell.column..cell.column+cell.width));
+        }
+        if text.trim().is_empty(){return None;}
+        Some(VtWordSelection{text,columns,revision:self.search_revision(),offset:self.scrollback_offset(),dimensions:self.dimensions()})
     }
 
     /// Reproject the same VT grid with a Classic theme. The PTY output and
     /// scrollback stay untouched, so selecting a theme is immediate and safe.
     pub fn styled_rows_themed(&self, theme: &TerminalTheme) -> Vec<StyledRow> {
-        self.styled_rows_inner(Some(theme), true)
+        self.styled_rows_themed_with_cursor_opacity(theme, 1.0)
     }
 
-    fn styled_rows_inner(&self, theme: Option<&TerminalTheme>, include_cells: bool) -> Vec<StyledRow> {
+    pub fn styled_rows_themed_with_cursor_opacity(&self, theme: &TerminalTheme, cursor_opacity: f32) -> Vec<StyledRow> {
+        self.styled_rows_inner(Some(theme), true, CursorPresentation::block(cursor_opacity))
+    }
+
+    pub fn styled_rows_for_display(&self, theme: &TerminalTheme, cursor_opacity: f32, copy_blocks: bool) -> Vec<StyledRow> {
+        self.styled_rows_with_cursor(theme, CursorPresentation::block(cursor_opacity), copy_blocks)
+    }
+
+    pub fn styled_rows_with_cursor(&self, theme: &TerminalTheme, cursor: CursorPresentation, copy_blocks: bool) -> Vec<StyledRow> {
+        let mut rows = self.styled_rows_inner(Some(theme), true, cursor);
+        if copy_blocks && rows.iter().any(|row|code_fence(&row.text).is_some_and(|(_,_,_,language)|language.is_empty())) {
+            for (index, code) in self.visible_fenced_code_blocks() {
+                if let Some(row)=rows.get_mut(index){row.code_copy=Some(code);}
+            }
+        }
+        rows
+    }
+
+    fn styled_rows_inner(&self, theme: Option<&TerminalTheme>, include_cells: bool, presentation: CursorPresentation) -> Vec<StyledRow> {
         let grid = self.terminal.grid();
         let colors = self.terminal.colors();
         let cursor = grid.cursor.point;
         let offset = self.terminal.grid().display_offset() as i32;
-        let show_cursor = offset == 0 && self.terminal.mode().contains(TermMode::SHOW_CURSOR);
+        let show_cursor = presentation.phase_visible && offset == 0 && self.terminal.mode().contains(TermMode::SHOW_CURSOR);
         (0..self.rows)
             .map(|row| {
                 let mut text = String::with_capacity(usize::from(self.cols) * 2);
                 let mut spans: Vec<StyleSpan> = Vec::new();
+                let mut cursor_marker = None;
                 let mut cells = if include_cells {
                     Vec::with_capacity(usize::from(self.cols))
                 } else {
@@ -622,7 +848,16 @@ impl VtScreen {
                         && (cursor.column.0 == usize::from(col)
                             || (cursor.column.0 == usize::from(col) + 1
                                 && cell.flags.contains(Flags::WIDE_CHAR)));
-                    let style = cell_style(cell, colors, is_cursor, theme);
+                    let block_opacity = if presentation.shape == TerminalCursorShape::Block { presentation.opacity } else { 0.0 };
+                    let style = cell_style(cell, colors, is_cursor, theme, block_opacity);
+                    if is_cursor && presentation.shape != TerminalCursorShape::Block && presentation.opacity > 0.0 {
+                        cursor_marker = Some(CursorMarker {
+                            shape: presentation.shape,
+                            column: col,
+                            width: if cell.flags.contains(Flags::WIDE_CHAR) { 2.min(self.cols-col) } else { 1 },
+                            color: blend_cursor_rgb(style.bg, theme.map_or(CURSOR_BACKGROUND, |theme| theme.cursor), presentation.opacity),
+                        });
+                    }
                     let start = text.len();
                     if cell.flags.contains(Flags::HIDDEN) {
                         text.push(' ');
@@ -655,7 +890,7 @@ impl VtScreen {
                         style,
                     });
                 }
-                StyledRow { text, spans, columns: self.cols, cells }
+                StyledRow { text, spans, columns: self.cols, cells, code_copy:None, cursor_marker }
             })
             .collect()
     }
@@ -884,6 +1119,102 @@ mod tests {
         assert_eq!(style_at(second, 2).fg, light.ansi[9]);
         assert_eq!(style_at(second, 3).fg, 0x112233);
         assert!(screen.contents().starts_with("aRBT"));
+    }
+
+    #[test]
+    fn fenced_copy_requires_complete_block_and_omits_fences(){
+        let theme=crate::terminal_theme::theme_for_name("Dracula");
+        let mut screen=VtScreen::new(8,40);
+        screen.feed("intro\r\n```rust\r\n    let x = 1;\r\n```\r\n~~~txt\r\nunfinished");
+        let rows=screen.styled_rows_for_display(theme,1.0,true);
+        assert_eq!(rows[3].code_copy.as_deref(),Some("    let x = 1;"));
+        assert_eq!(rows.iter().filter(|r|r.code_copy.is_some()).count(),1);
+        assert!(screen.styled_rows_for_display(theme,1.0,false).iter().all(|r|r.code_copy.is_none()));
+        let mut virtualized=VtScreen::new(8,40);
+        virtualized.feed("```rust\r\npartial();\r\n```\r\nJump to bottom");
+        assert!(virtualized.styled_rows_for_display(theme,1.0,true).iter().all(|r|r.code_copy.is_none()));
+        assert_eq!(code_fence("  > ~~~~ rust").unwrap(),("  > ",'~',4,"rust"));
+    }
+
+    #[test]
+    fn word_selection_uses_classic_delimiters_and_physical_wide_cells(){
+        let mut screen=VtScreen::new(5,40);
+        screen.feed("alpha-beta:中文e\u{0301} /tmp/test.rs");
+        let default=screen.word_at_visible_cell(0,3,None).unwrap();
+        assert_eq!(default.text,"alpha-beta");
+        assert_eq!(default.columns_at(0),Some(0..10));
+        assert!(default.matches_screen(&screen));
+        let custom=screen.word_at_visible_cell(0,7,Some("-: ")).unwrap();
+        assert_eq!(custom.text,"beta");
+        assert_eq!(custom.columns_at(0),Some(6..10));
+        // Clicking the second physical cell of a CJK glyph must resolve
+        // to the whole glyph and retain following combining characters.
+        let cjk=screen.word_at_visible_cell(0,12,None).unwrap();
+        assert_eq!(cjk.text,"中文e\u{0301}");
+        assert_eq!(cjk.columns_at(0),Some(11..16));
+        assert_eq!(screen.word_at_visible_cell(0,19,None).unwrap().text,"/tmp/test.rs");
+        assert!(screen.word_at_visible_cell(0,39,None).is_none());
+        assert!(screen.word_at_visible_cell(9,0,None).is_none());
+        screen.feed("!");
+        assert!(!default.matches_screen(&screen));
+    }
+
+    #[test]
+    fn word_selection_joins_soft_wrap_but_not_hard_newline(){
+        let mut screen=VtScreen::new(5,20);
+        screen.feed("0123456789abcdefghijklmnop\r\nnext");
+        let selected=screen.word_at_visible_cell(1,2,None).unwrap();
+        assert_eq!(selected.text,"0123456789abcdefghijklmnop");
+        assert_eq!(selected.columns,vec![(0,0..20),(1,0..6)]);
+        assert_eq!(screen.word_at_visible_cell(2,0,None).unwrap().text,"next");
+        screen.set_preview_size(6,22);
+        assert!(!selected.matches_screen(&screen));
+    }
+
+    #[test]
+    fn cursor_shapes_and_blink_phase_preserve_vt_text_and_colors() {
+        let theme=crate::terminal_theme::theme_for_name("Dracula");
+        let mut screen=VtScreen::new(5,20);
+        screen.feed("abc\x1b[2D");
+        let hidden=screen.styled_rows_with_cursor(theme, CursorPresentation{shape:TerminalCursorShape::Block,opacity:1.0,phase_visible:false}, false);
+        let block=screen.styled_rows_with_cursor(theme, CursorPresentation::block(1.0), false);
+        assert_eq!(block[0].text,hidden[0].text);
+        assert!(style_at(&block[0],1).cursor);
+        assert_eq!(style_at(&block[0],1).bg,theme.cursor);
+        assert!(!style_at(&hidden[0],1).cursor);
+        assert!(hidden[0].cursor_marker.is_none());
+        for shape in [TerminalCursorShape::Bar,TerminalCursorShape::Underline] {
+            let rows=screen.styled_rows_with_cursor(theme,CursorPresentation{shape,opacity:0.5,phase_visible:true},false);
+            let marker=rows[0].cursor_marker.unwrap();
+            assert_eq!((marker.shape,marker.column,marker.width),(shape,1,1));
+            assert_eq!(marker.color,blend_cursor_rgb(theme.background,theme.cursor,0.5));
+            assert_eq!(style_at(&rows[0],1).fg,style_at(&hidden[0],1).fg);
+            assert_eq!(style_at(&rows[0],1).bg,style_at(&hidden[0],1).bg);
+            let transparent=screen.styled_rows_with_cursor(theme,CursorPresentation{shape,opacity:0.0,phase_visible:true},false);
+            assert!(transparent[0].cursor_marker.is_none());
+        }
+        screen.feed("\x1b[?25l");
+        let rows=screen.styled_rows_with_cursor(theme,CursorPresentation{shape:TerminalCursorShape::Bar,opacity:1.0,phase_visible:true},false);
+        assert!(rows.iter().all(|r|r.cursor_marker.is_none() && r.spans.iter().all(|s|!s.style.cursor)));
+    }
+
+    #[test]
+    fn cursor_opacity_only_changes_the_visible_cursor_cell() {
+        let theme=crate::terminal_theme::theme_for_name("Dracula");
+        let mut screen=VtScreen::new(5,20);
+        screen.feed("abc");
+        let full=screen.styled_rows_themed_with_cursor_opacity(theme,1.0);
+        let transparent=screen.styled_rows_themed_with_cursor_opacity(theme,0.0);
+        let half=screen.styled_rows_themed_with_cursor_opacity(theme,0.5);
+        assert_eq!(full[0].text,transparent[0].text);
+        assert_eq!(style_at(&full[0],0),style_at(&half[0],0));
+        assert_eq!(style_at(&full[0],3).bg,theme.cursor);
+        assert_eq!(style_at(&transparent[0],3).bg,theme.background);
+        assert_eq!(style_at(&transparent[0],3).fg,theme.foreground);
+        assert_eq!(style_at(&half[0],3).bg,blend_cursor_rgb(theme.background,theme.cursor,0.5));
+        assert_ne!(style_at(&half[0],3).bg,theme.cursor);
+        screen.feed("\x1b[?25l");
+        assert!(!style_at(&screen.styled_rows_themed_with_cursor_opacity(theme,1.0)[0],3).cursor);
     }
 
     #[test]

@@ -21,6 +21,8 @@ struct DetachedTerminalView {
     focus: gpui::FocusHandle,
     feedback: Option<String>,
     last_title: String,
+    cursor_blink: native_terminal_grid_ui::CursorBlinkClock,
+    word_selection: Option<TerminalLineSelection>,
     last_proposed_viewport: std::rc::Rc<std::cell::Cell<Option<(u16, u16)>>>,
 }
 
@@ -568,6 +570,8 @@ impl DetachedTerminalView {
             focus,
             feedback: None,
             last_title: String::new(),
+            cursor_blink: Default::default(),
+            word_selection: None,
             last_proposed_viewport: Default::default(),
         }
     }
@@ -609,13 +613,41 @@ impl DetachedTerminalView {
         }
     }
 
+    fn select_word(&mut self,row:usize,column:u16,cx:&mut Context<Self>){
+        self.word_selection=self.owner.upgrade().and_then(|owner|{
+            let view=owner.read(cx);
+            let index=view.detached_live_index(&self.placement)?;
+            let tab=view.terminals.tabs.get(index)?;
+            let target=view.terminals.context_target_at(index)?;
+            let separators=view.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
+            TerminalLineSelection::begin_word(target,tab.next_cursor,&tab.screen,row,column,separators)
+        });
+        cx.notify();
+    }
+    fn finish_word_selection(&mut self,cx:&mut Context<Self>){
+        let completed=self.word_selection.as_mut().is_some_and(|selection|{
+            if !selection.is_dragging(){return false;}
+            selection.finish();true
+        });
+        let copy=completed&&self.owner.upgrade().is_some_and(|owner|{
+            owner.read(cx).settings_extra_values.get("terminal.clipboardOnSelect").and_then(serde_json::Value::as_bool)==Some(true)
+        });
+        if copy{self.copy_screen(cx);}
+        if completed{cx.notify();}
+    }
+
     fn copy_screen(&mut self, cx: &mut Context<Self>) {
         let text = self.owner.upgrade().and_then(|owner| {
             let view = owner.read(cx);
             let index = view.detached_index()?;
             let tab = view.terminals.tabs.get(index)?;
-            (view.detached_host_window.as_ref()?.placement == self.placement)
-                .then(|| tab.screen.contents())
+            if view.detached_host_window.as_ref()?.placement!=self.placement{return None;}
+            if let Some(selection)=self.word_selection.as_ref(){
+                let target=view.terminals.context_target_at(index)?;
+                return selection.is_current_on_screen(&target,tab.next_cursor,&tab.screen)
+                    .then(||selection.selected_text());
+            }
+            Some(tab.screen.contents())
         });
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -659,6 +691,8 @@ impl DetachedTerminalView {
                 })
                 .unwrap_or(false);
             if scrolled {
+                self.word_selection=None;
+                cx.notify();
                 return true;
             }
         }
@@ -724,11 +758,18 @@ impl Render for DetachedTerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut locale = UiLocale::default();
         let mut title = "Alera Terminal".to_owned();
-        let mut theme = alera_gpui_desktop::terminal_theme::theme_for_name("Alera Dark");
+        let mut theme = *alera_gpui_desktop::terminal_theme::theme_for_name("Alera Dark");
         let mut font_family = "JetBrains Mono".to_owned();
         let mut font_size = 13.0_f32;
         let mut line_height = 1.3_f32;
+        let appearance = self.owner.upgrade().map(|owner|
+            alera_gpui_desktop::terminal::TerminalGridAppearance::from_shared(&owner.read(cx).settings_extra_values)
+        ).unwrap_or_default();
+        let blink = appearance.cursor_blink && appearance.cursor_opacity > 0.0 && window.is_window_active()
+            && (self.input.read(cx).focus_handle(cx).is_focused(window) || self.focus.is_focused(window));
+        let phase = self.cursor_blink.phase(blink, cx, |view| &mut view.cursor_blink);
         let mut rows: Vec<StyledRow> = Vec::new();
+        let mut word_columns=Vec::new();
         let mut cursor = (0, 0);
         let mut connected = false;
         let mut original_exists = false;
@@ -736,12 +777,7 @@ impl Render for DetachedTerminalView {
         if let Some(owner) = self.owner.upgrade() {
             let view = owner.read(cx);
             locale = view.settings_menu_locale;
-            theme = alera_gpui_desktop::terminal_theme::theme_for_name(
-                view.settings_extra_values
-                    .get("terminal.themeName")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("Alera Dark"),
-            );
+            theme = alera_gpui_desktop::terminal::terminal_theme_from_shared(&view.settings_extra_values);
             font_family = view
                 .settings_extra_values
                 .get("terminal.fontFamily")
@@ -769,7 +805,11 @@ impl Render for DetachedTerminalView {
                         .host_title_snapshot(&self.placement.target)
                         .and_then(|snapshot| snapshot.title.clone())
                         .unwrap_or_else(|| tab.title.clone());
-                    rows = tab.screen.styled_rows_themed(theme);
+                    rows = tab.screen.styled_rows_with_cursor(&theme, appearance.cursor(phase), view.native_settings.terminal_show_code_block_copy_button);
+                    if let Some(selection)=self.word_selection.as_ref().filter(|selection|
+                        selection.is_current_on_screen(&self.placement.target,tab.next_cursor,&tab.screen)){
+                        word_columns=(0..rows.len()).map(|index|selection.word_columns(index)).collect::<Vec<_>>();
+                    }
                     cursor = tab.screen.cursor();
                     original_exists = true;
                     let target = &self.placement.target;
@@ -795,12 +835,12 @@ impl Render for DetachedTerminalView {
             self.last_title = caption;
         }
         let line_px = font_size * line_height;
-        let cell_width = native_terminal_grid_ui::cell_width(window, &font_family, font_size);
+        let cell_width = native_terminal_grid_ui::cell_width(window, &font_family, font_size, appearance);
         let viewport = window.viewport_size();
         let last_proposed_viewport = self.last_proposed_viewport.clone();
         let placement = self.placement.clone();
         let owner = self.owner.clone();
-        let probe = native_terminal_grid_ui::viewport_probe(cell_width, line_px, move |size, cx| {
+        let probe = native_terminal_grid_ui::viewport_probe(cell_width, line_px, appearance, move |size, cx| {
             let desired = if original_exists { size } else { None };
             if last_proposed_viewport.replace(desired) != desired {
                 cx.defer(move |cx| {
@@ -810,14 +850,15 @@ impl Render for DetachedTerminalView {
                 });
             }
         });
-        let anchor = terminal_ime_anchor_with_cell_metrics(
+        let anchor = alera_gpui_desktop::terminal::terminal_ime_anchor_with_appearance(
             cursor,
             f32::from(viewport.width),
             (f32::from(viewport.height) - 40.0).max(0.0),
             cell_width,
             line_px,
+            appearance,
         )
-        .unwrap_or((12.0, 12.0));
+        .unwrap_or((appearance.padding_x, appearance.padding_y));
         let input = self.input.clone();
         let status = if let Some(feedback) = self.feedback.as_ref() {
             tr(locale, feedback)
@@ -884,25 +925,29 @@ impl Render for DetachedTerminalView {
                     .min_w_0()
                     .overflow_x_scroll()
                     .overflow_y_scroll()
-                    .px_3()
-                    .py_3()
+                    .px(px(appearance.padding_x))
+                    .py(px(appearance.padding_y))
                     .key_context("AleraGpuiTerminalRaw")
                     .track_focus(&self.focus)
                     .font_family(font_family)
+                    .font_weight(gpui::FontWeight(appearance.font_weight as f32))
                     .text_size(px(font_size))
                     .whitespace_nowrap()
                     .on_mouse_down(
                         gpui::MouseButton::Left,
-                        cx.listener(|view, _, window, cx| {
+                        cx.listener(|view, event:&gpui::MouseDownEvent, window, cx| {
+                            if event.click_count!=2 {view.word_selection=None;cx.notify();}
                             window.focus(&view.input.read(cx).focus_handle(cx), cx)
                         }),
                     )
                     .on_mouse_up(
                         gpui::MouseButton::Left,
                         cx.listener(|view, _, window, cx| {
+                            view.finish_word_selection(cx);
                             window.focus(&view.input.read(cx).focus_handle(cx), cx)
                         }),
                     )
+                    .on_mouse_up_out(gpui::MouseButton::Left,cx.listener(|view,_,_,cx|view.finish_word_selection(cx)))
                     .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
                         if view.send_key(event, window, cx) {
                             cx.stop_propagation();
@@ -918,14 +963,26 @@ impl Render for DetachedTerminalView {
                             .child(input),
                     )
                     .children(rows.into_iter().enumerate().map(|(index, row)| {
+                        let word=word_columns.get(index).cloned().flatten();
+                        let hit=native_terminal_grid_ui::RowHit::default();
+                        let mouse_hit=hit.clone();
+                        let columns=row.columns;
                         div()
                             .id(("detached-terminal-row", index))
                             .whitespace_nowrap()
                             .flex_shrink_0()
                             .h(px(line_px))
                             .line_height(px(line_px))
-                            .child(native_terminal_grid_ui::row(
-                                row, cell_width, line_px, font_size, theme.background, false,
+                            .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|view,event:&gpui::MouseDownEvent,window,cx|{
+                                if event.click_count==2{
+                                    if let Some(column)=mouse_hit.column(event.position,cell_width,columns){
+                                        view.select_word(index,column,cx);
+                                        window.focus(&view.input.read(cx).focus_handle(cx),cx);
+                                    }
+                                }
+                            }))
+                            .child(native_terminal_grid_ui::row_with_hit(
+                                row, cell_width, line_px, font_size, theme.background, false, appearance,Some(hit),word.map(|range|(range,theme.selection)),
                             ))
                     })),
             )

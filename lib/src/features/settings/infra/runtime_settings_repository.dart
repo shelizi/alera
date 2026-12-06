@@ -25,6 +25,7 @@ class RuntimeSettingsRepository({
   bool _sharedExternalEditorAvailable = false;
   bool _sharedBuiltinMcpAvailable = false;
   Set<String> _sharedDictationPaths = const {};
+  Set<String> _sharedTerminalAppearancePaths = const {};
   String? _publishedAgentExecutablePaths;
 
   @override
@@ -35,6 +36,7 @@ class RuntimeSettingsRepository({
     _sharedExternalEditorAvailable = false;
     _sharedBuiltinMcpAvailable = false;
     _sharedDictationPaths = const {};
+    _sharedTerminalAppearancePaths = const {};
     // Never show a cached MCP state when the Host cannot confirm it.
     legacy = legacy.copyWith(
       agents: legacy.agents.copyWith(builtinMcpEnabled: null),
@@ -81,6 +83,19 @@ class RuntimeSettingsRepository({
         );
         sharedDesktop = _asMap(imported['values']);
         _sharedDesktopAvailable = true;
+        // Preserve the explicit legacy login-shell choice on first contact.
+        // A late Classic start must not overwrite GPUI's Host-owned value.
+        if (sharedDesktop.containsKey('terminal.loginShell')) {
+          try {
+            final shellSeed = _asMap(await client.runtimeRequest(
+              'desktopSettings.seedLocal',
+              {'values': {'terminal.loginShell': legacy.terminal.loginShell}},
+            ));
+            sharedDesktop = _asMap(shellSeed['values']);
+          } catch (_) {
+            sharedDesktop.remove('terminal.loginShell');
+          }
+        }
         // The external editor choice is local-only and never contains an
         // executable path. Seed it separately so older Hosts that lack this
         // reviewed enum continue to synchronize existing shared fields.
@@ -155,6 +170,10 @@ class RuntimeSettingsRepository({
       // preferences on Classic's existing portable save route.
       _sharedDictationPaths = {
         for (final path in _dictationSharedPaths)
+          if (sharedDesktop.containsKey(path)) path,
+      };
+      _sharedTerminalAppearancePaths = {
+        for (final path in _terminalAppearanceSharedPaths)
           if (sharedDesktop.containsKey(path)) path,
       };
       final payload = await client.runtimeRequest('runtimeSettings.get');
@@ -235,7 +254,7 @@ class RuntimeSettingsRepository({
   ) async {
     if (!_sharedDesktopAvailable) return;
     final changes = <Map<String, Object?>>[];
-    for (final path in [..._sharedDesktopPaths, ..._sharedDictationPaths]) {
+    for (final path in [..._sharedDesktopPaths, ..._sharedDictationPaths, ..._sharedTerminalAppearancePaths]) {
       if (path == 'editor.externalEditor' && !_sharedExternalEditorAvailable) {
         continue;
       }
@@ -371,7 +390,7 @@ class RuntimeSettingsRepository({
         _lastLoadedPortable,
         current,
         excludeShared: _sharedDesktopAvailable,
-        excludeDictationPaths: _sharedDictationPaths,
+        excludeDictationPaths: {..._sharedDictationPaths, ..._sharedTerminalAppearancePaths},
       );
       if (patch.isNotEmpty) {
         await client.runtimeRequest('configuration.settings.update', {
@@ -450,6 +469,18 @@ const _dictationSharedPaths = <String>[
   'aiDictation.localModelId',
 ];
 
+const _terminalAppearanceSharedPaths = <String>[
+  'terminal.fontWeight',
+  'terminal.cursorOpacity',
+  'terminal.paddingX',
+  'terminal.paddingY',
+  'terminal.showComposerByDefault',
+  'terminal.toolbarCorner',
+  'terminal.wordSeparators',
+  'terminal.colorOverrides',
+  'terminal.loginShell',
+];
+
 const _sharedDesktopPaths = <String>[
   'general.language',
   'general.autoGitFetchEnabled',
@@ -508,6 +539,20 @@ Object? _sharedDesktopValue(
   'general.showDockBadge' => settings.general.showDockBadge,
   'general.showTrayBadge' => settings.general.showTrayBadge,
   'terminal.fontFamily' => settings.terminal.fontFamily,
+  'terminal.fontWeight' => settings.terminal.fontWeight,
+  'terminal.cursorOpacity' => settings.terminal.cursorOpacity,
+  'terminal.paddingX' => settings.terminal.paddingX,
+  'terminal.paddingY' => settings.terminal.paddingY,
+  'terminal.showComposerByDefault' => settings.terminal.showComposerByDefault,
+  'terminal.toolbarCorner' => settings.terminal.toolbarCorner.name,
+  'terminal.wordSeparators' => settings.terminal.wordSeparators,
+  'terminal.colorOverrides' => <String,Object?>{
+    'foreground': normalizeTerminalHexColor(settings.terminal.colorOverrides.foreground),
+    'background': normalizeTerminalHexColor(settings.terminal.colorOverrides.background),
+    'cursor': normalizeTerminalHexColor(settings.terminal.colorOverrides.cursor),
+    'selection': normalizeTerminalHexColor(settings.terminal.colorOverrides.selection),
+  },
+  'terminal.loginShell' => settings.terminal.loginShell,
   'terminal.lineHeight' => settings.terminal.lineHeight,
   'terminal.cursorShape' => settings.terminal.cursorShape.name,
   'terminal.cursorBlink' => settings.terminal.cursorBlink,
@@ -638,6 +683,10 @@ AleraSettings _applySharedDesktopValues(
   final fontSize = values['terminal.fontSize'];
   final tabSize = values['editor.tabSize'];
   final lineHeight = values['terminal.lineHeight'];
+  final fontWeight = values['terminal.fontWeight'];
+  final cursorOpacity = values['terminal.cursorOpacity'];
+  final paddingX = values['terminal.paddingX'];
+  final paddingY = values['terminal.paddingY'];
   final backgroundOpacity = values['terminal.backgroundOpacity'];
   final scrollSensitivity = values['terminal.tuiScrollSensitivity'];
   final autosaveDelay = values['editor.autosaveDelaySeconds'];
@@ -689,6 +738,36 @@ AleraSettings _applySharedDesktopValues(
       fontFamily: values['terminal.fontFamily'] is String
           ? values['terminal.fontFamily'] as String
           : current.terminal.fontFamily,
+      fontWeight: fontWeight is int && fontWeight >= 100 && fontWeight <= 900
+          ? fontWeight : current.terminal.fontWeight,
+      cursorOpacity: cursorOpacity is num && cursorOpacity >= 0 && cursorOpacity <= 1
+          ? cursorOpacity.toDouble() : current.terminal.cursorOpacity,
+      paddingX: paddingX is num && paddingX >= 0 && paddingX <= 64
+          ? paddingX.toDouble() : current.terminal.paddingX,
+      paddingY: paddingY is num && paddingY >= 0 && paddingY <= 64
+          ? paddingY.toDouble() : current.terminal.paddingY,
+      showComposerByDefault: values['terminal.showComposerByDefault'] is bool
+          ? values['terminal.showComposerByDefault'] as bool
+          : current.terminal.showComposerByDefault,
+      toolbarCorner: values['terminal.toolbarCorner'] is String
+          ? TerminalToolbarCorner.values.firstWhere(
+              (item) => item.name == values['terminal.toolbarCorner'],
+              orElse: () => current.terminal.toolbarCorner,
+            )
+          : current.terminal.toolbarCorner,
+      wordSeparators: values.containsKey('terminal.wordSeparators') &&
+              (values['terminal.wordSeparators'] == null ||
+               values['terminal.wordSeparators'] is String)
+          ? values['terminal.wordSeparators'] as String?
+          : current.terminal.wordSeparators,
+      colorOverrides: values['terminal.colorOverrides'] is Map
+          ? TerminalColorOverrides.fromJson(_asMap(values['terminal.colorOverrides']))
+          : current.terminal.colorOverrides,
+      loginShell: values.containsKey('terminal.loginShell') &&
+              (values['terminal.loginShell'] == null ||
+               values['terminal.loginShell'] is bool)
+          ? values['terminal.loginShell'] as bool?
+          : current.terminal.loginShell,
       lineHeight: lineHeight is num && lineHeight >= 0.8 && lineHeight <= 2.4
           ? lineHeight.toDouble()
           : current.terminal.lineHeight,

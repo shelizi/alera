@@ -174,7 +174,7 @@ impl ServerActor {
             &tab.id,
             &session_id,
             payload,
-            self.config.login_shell,
+            self.effective_login_shell().await,
         )
         .await;
         if let Some(launch)=desktop_launch {
@@ -265,7 +265,7 @@ impl ServerActor {
             &tab.id,
             &session_id,
             payload,
-            self.config.login_shell,
+            self.effective_login_shell().await,
         )
         .await;
         // This optional proof changes only the wire representation of the
@@ -318,7 +318,7 @@ impl ServerActor {
             &tab.id,
             &session_id,
             payload,
-            self.config.login_shell,
+            self.effective_login_shell().await,
         )
         .await;
         let mut attachment = self

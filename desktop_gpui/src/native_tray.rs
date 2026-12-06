@@ -5,18 +5,21 @@ use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{cell::Cell, mem::size_of};
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, IUnknown, PCWSTR},
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Com::{CoCreateInstance,CoInitializeEx,CoUninitialize,CLSCTX_INPROC_SERVER,COINIT_APARTMENTTHREADED},
+        },
         UI::{
             Shell::{
                 DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
                 NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_SETVERSION,
-                NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
+                NIM_MODIFY, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4, ITaskbarList3, TaskbarList,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IsIconic, IsWindowVisible,
+                AppendMenuW, CreateIcon, DestroyIcon, CreatePopupMenu, DestroyMenu, GetCursorPos, IsIconic, IsWindowVisible,
                 LoadIconW, PostMessageW, RegisterWindowMessageW, SetForegroundWindow, ShowWindow,
                 TrackPopupMenu, HICON, MF_SEPARATOR, MF_STRING, SW_HIDE, SW_RESTORE, SW_SHOW,
                 TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONUP,
@@ -31,6 +34,7 @@ const SUBCLASS_ID: usize = 0x414c4552;
 const SHOW: i32 = 1;
 const QUIT: i32 = 2;
 const CONTROL_HIDE: usize = 2;
+const CONTROL_PRESENCE: usize = 3;
 // NIN_KEYSELECT is NIN_SELECT | NINF_KEY, absent from some SDK bindings.
 const KEY_SELECT: u32 = NIN_SELECT + 1;
 
@@ -41,6 +45,10 @@ struct Tray {
     callback: u32,
     control: u32,
     taskbar_created: u32,
+    taskbar_button_created: u32,
+    attention_count: usize,
+    taskbar_count: usize,
+    presence_pending: bool,
     desired: bool,
     installed: bool,
     quitting: bool,
@@ -78,10 +86,91 @@ fn notification(state: Tray) -> NOTIFYICONDATAW {
         hIcon: state.icon,
         ..Default::default()
     };
-    for (slot, ch) in data.szTip.iter_mut().take(127).zip("Alera".encode_utf16()) {
+    let tooltip=attention_tooltip(state.attention_count);
+    for (slot, ch) in data.szTip.iter_mut().take(127).zip(tooltip.encode_utf16()) {
         *slot = ch;
     }
     data
+}
+
+fn attention_tooltip(count:usize)->String{
+    match count{0=>"Alera".into(),1=>"1 agent needs attention".into(),n=>format!("{n} agents need attention")}
+}
+fn badge_label(count:usize)->String{
+    match count{0=>String::new(),1..=9=>count.to_string(),_=>"9+".into()}
+}
+// Match Classic's opaque red number tile and 9+ cap. Fixed 16x16 BGRA
+// avoids a GDI font/DC allocation and a taskbar-sized icon is scaled by Shell.
+fn badge_pixels(count:usize)->Option<[u8;16*16*4]>{
+    const DIGITS:[[u8;5];10]=[
+        [7,5,5,5,7],[2,6,2,2,7],[7,1,7,4,7],[7,1,7,1,7],[5,5,7,1,1],
+        [7,4,7,1,7],[7,4,7,5,7],[7,1,1,1,1],[7,5,7,5,7],[7,5,7,1,7]
+    ];
+    if count==0{return None;}
+    let mut pixels=[0u8;16*16*4];
+    for pixel in pixels.chunks_exact_mut(4){pixel.copy_from_slice(&[0x2c,0x28,0xc0,0xff]);}
+    let label=badge_label(count);
+    let width=label.len()*8-2;
+    let left=(16-width)/2;
+    for (index,character) in label.bytes().enumerate(){
+        let glyph=if character==b'+'{[0,2,7,2,0]}else{DIGITS[(character-b'0') as usize]};
+        for (y,bits) in glyph.into_iter().enumerate(){
+            for x in 0..3{
+                if bits&(1<<(2-x))==0{continue;}
+                for dy in 0..2{for dx in 0..2{
+                    let pos=((3+y*2+dy)*16+left+index*8+x*2+dx)*4;
+                    pixels[pos..pos+4].copy_from_slice(&[255,255,255,255]);
+                }}
+            }
+        }
+    }
+    Some(pixels)
+}
+fn update_taskbar_overlay(hwnd:HWND,count:usize){
+    unsafe{
+        // GPUI may already own the apartment; balance only a successful
+        // COM initialization on this thread.
+        let initialized=CoInitializeEx(None,COINIT_APARTMENTTHREADED).is_ok();
+        let result:windows::core::Result<ITaskbarList3>=CoCreateInstance(&TaskbarList,None::<&IUnknown>,CLSCTX_INPROC_SERVER);
+        if let Ok(taskbar)=result{
+            if taskbar.HrInit().is_ok(){
+                let description=attention_tooltip(count).encode_utf16().chain([0]).collect::<Vec<_>>();
+                if let Some(pixels)=badge_pixels(count){
+                    let mask=[0u8;32];
+                    if let Ok(icon)=CreateIcon(None,16,16,1,32,mask.as_ptr(),pixels.as_ptr()){
+                        let _=taskbar.SetOverlayIcon(hwnd,icon,PCWSTR(description.as_ptr()));
+                        // Shell copies the icon; the caller owns this handle.
+                        let _=DestroyIcon(icon);
+                    }
+                }else{
+                    let _=taskbar.SetOverlayIcon(hwnd,HICON::default(),w!(""));
+                }
+            }
+            drop(taskbar);
+        }
+        if initialized{CoUninitialize();}
+    }
+}
+fn apply_presence(){
+    let Some(mut state)=current()else{return;};
+    state.presence_pending=false;
+    set(state);
+    if state.quitting{return;}
+    if state.installed{unsafe{let _=Shell_NotifyIconW(NIM_MODIFY,&notification(state));}}
+    update_taskbar_overlay(state.hwnd,state.taskbar_count);
+}
+/// Update the real Windows tooltip and taskbar overlay, not the persisted
+/// preference. Use the owning message loop to keep callbacks out of GPUI.
+pub(super) fn set_presence(attention_count:usize,show_badge:bool){
+    let Some(mut state)=current()else{return;};
+    if state.quitting{return;}
+    let taskbar_count=if show_badge{attention_count}else{0};
+    if state.attention_count==attention_count&&state.taskbar_count==taskbar_count{return;}
+    state.attention_count=attention_count;state.taskbar_count=taskbar_count;
+    if !state.presence_pending{
+        state.presence_pending=unsafe{PostMessageW(Some(state.hwnd),state.control,WPARAM(CONTROL_PRESENCE),LPARAM(0)).is_ok()};
+    }
+    set(state);
 }
 
 fn restore(hwnd: HWND) -> bool {
@@ -167,7 +256,8 @@ pub(super) fn install(window: &Window) -> Result<(), String> {
         let callback = RegisterWindowMessageW(w!("Alera.Native.Tray.Callback"));
         let control = RegisterWindowMessageW(w!("Alera.Native.Tray.Control"));
         let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
-        if callback == 0 || control == 0 || taskbar_created == 0 {
+        let taskbar_button_created = RegisterWindowMessageW(w!("TaskbarButtonCreated"));
+        if callback == 0 || control == 0 || taskbar_created == 0 || taskbar_button_created == 0 {
             return Err("Cannot register Native tray messages".into());
         }
         if !SetWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID, 0).as_bool() {
@@ -179,6 +269,10 @@ pub(super) fn install(window: &Window) -> Result<(), String> {
             callback,
             control,
             taskbar_created,
+            taskbar_button_created,
+            attention_count:0,
+            taskbar_count:0,
+            presence_pending:false,
             desired: true,
             installed: false,
             quitting: false,
@@ -317,12 +411,15 @@ unsafe extern "system" fn subclass(
             match wparam.0 {
                 0 => apply_visibility(false),
                 1 => apply_visibility(true),
+                CONTROL_PRESENCE => apply_presence(),
                 CONTROL_HIDE if can_hide(state.installed, state.quitting) => {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
                 _ => {}
             }
             return LRESULT(0);
+        } else if message == state.taskbar_button_created {
+            if !state.quitting{apply_presence();}
         } else if message == state.taskbar_created {
             // Explorer discarded the old icon. Restore a hidden main window
             // if reinstall fails, exactly as Classic does.
@@ -333,6 +430,7 @@ unsafe extern "system" fn subclass(
             } else if !state.quitting {
                 recover_if_hidden(hwnd);
             }
+            if !state.quitting{apply_presence();}
             return LRESULT(0);
         }
     }
@@ -341,7 +439,22 @@ unsafe extern "system" fn subclass(
 
 #[cfg(test)]
 mod tests {
-    use super::can_hide;
+    use super::{can_hide,attention_tooltip,badge_label,badge_pixels};
+
+    #[test]
+    fn classic_desktop_badge_caps_display_and_preserves_actual_tooltip(){
+        assert_eq!(attention_tooltip(0),"Alera");
+        assert_eq!(attention_tooltip(1),"1 agent needs attention");
+        assert_eq!(attention_tooltip(27),"27 agents need attention");
+        assert_eq!(badge_label(9),"9");assert_eq!(badge_label(10),"9+");
+        assert!(badge_pixels(0).is_none());
+        assert_eq!(badge_pixels(10),badge_pixels(99));
+        for count in 1..=10{
+            let pixels=badge_pixels(count).unwrap();
+            assert!(pixels.chunks_exact(4).all(|p|p[3]==255));
+            assert!(pixels.chunks_exact(4).any(|p|p==[255,255,255,255]));
+        }
+    }
 
     #[test]
     fn close_hides_only_with_an_installed_tray_and_no_quit() {

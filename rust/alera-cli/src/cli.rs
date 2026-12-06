@@ -361,6 +361,9 @@ pub struct TerminalCloseVerifiedArgs {
     pub expected_tab_id: String,
     #[arg(long)]
     pub confirm_close: bool,
+    /// Read-only busy-session inspection; never terminates a PTY.
+    #[arg(long, conflicts_with = "confirm_close")]
+    pub inspect_only: bool,
 }
 
 #[derive(Debug, Args)]
@@ -688,13 +691,15 @@ pub enum DesktopSettingsAction {
     AgentHooksGet,
     /// Read the existing Host's workspace storage root and revision only.
     WorkspaceDirectoryGet,
+    /// Re-read the existing Host login-shell environment; never return environment values.
+    ShellEnvironmentReload,
     /// Read local identity and disabled cloud-push policy; no cloud access.
     AccountStatus,
     /// Read existing Host local gateway, paired devices and pending offers.
     MobileStatus,
     /// Review and pause/resume existing local automation definitions.
     Automations {
-        #[arg(long, value_parser = ["list","show","pause","resume","save","approve","runNow","trash","restore"])] operation: String,
+        #[arg(long, value_parser = ["list","show","pause","pauseCancel","resume","save","approve","runNow","cancelRun","resumeWaiting","extendWaiting","trash","restore","export","inspectImport","import","agentPolicy","projectPolicy","saveAgentPolicy","saveProjectPolicy"])] operation: String,
         #[arg(long)] id: Option<String>,
         #[arg(long)] revision: Option<i64>,
         #[arg(long)] updated: Option<String>,

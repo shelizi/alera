@@ -138,6 +138,37 @@ impl Workbench {
             }
             return;
         }
+        if let Some(input) = self.install_terminal_tool(pane, target, kind, cx) {
+            window.focus(&input.read(cx).focus_handle(cx), cx);
+        }
+    }
+
+    /// Only call after the Host has confirmed creation and the exact new
+    /// tab has been placed in its originating pane. Never reopen an
+    /// already-closed Composer on a settings refresh or tab switch.
+    pub(super) fn open_default_composer_for_created_terminal(
+        &mut self, identity: &WorkbenchTabIdentity, cx: &mut Context<Self>,
+    ) {
+        if self.settings_shared_error.is_some()
+            || self.settings_extra_values.get("terminal.showComposerByDefault").and_then(serde_json::Value::as_bool) != Some(true)
+            || self.settings_section.is_some() || self.quick_open.is_some()
+            || self.explorer_action.is_some() || self.sidebar_options_modal_open
+            || self.global_agent_inspector.is_some() || !self.split_input_handoff_ready(cx)
+            || self.terminal_tool.as_ref().is_some_and(|tool| tool.input.read(cx).composing())
+        { return; }
+        let WorkbenchTabIdentity::Host(target) = identity else { return; };
+        let pane = self.mixed_panes.focused_pane();
+        if self.terminal_tool_target(pane).as_ref() != Some(target)
+            || self.composer_drafts.iter().any(|draft| draft.target == *target)
+        { return; }
+        // Installing the overlay does not write to the PTY or seize focus
+        // from another window. Explicit toolbar/shortcut still focuses it.
+        let _ = self.install_terminal_tool(pane, target.clone(), TerminalToolKind::Composer, cx);
+    }
+
+    fn install_terminal_tool(
+        &mut self, pane: PaneSlot, target: TerminalTabContextTarget, kind: TerminalToolKind, cx: &mut Context<Self>,
+    ) -> Option<Entity<QuickOpenInput>> {
         let input = match kind {
             TerminalToolKind::Search => cx.new(|cx| {
                 QuickOpenInput::with_placeholder(
@@ -158,7 +189,7 @@ impl Workbench {
                     draft.input.clone()
                 } else {
                     if self.composer_drafts.len() >= alera_gpui_desktop::terminal::MAX_OPEN_TABS {
-                        return;
+                        return None;
                     }
                     let input = cx.new(|cx| {
                         QuickOpenInput::terminal_composer(
@@ -234,8 +265,8 @@ impl Workbench {
         if let Some(tool) = self.terminal_tool.as_mut() {
             tool.observation = Some(observation);
         }
-        window.focus(&input.read(cx).focus_handle(cx), cx);
         cx.notify();
+        Some(input)
     }
 
     fn close_terminal_tool(&mut self, ticket: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -837,7 +868,27 @@ impl Workbench {
         Some(panel.into_any_element())
     }
 
-    pub(super) fn render_terminal_tool_buttons(
+    /// Classic toolbarCorner controls actual viewport positioning rather than
+    /// a separate fixed tab-strip setting. Do not cover an open Search/Composer.
+    pub(super) fn render_terminal_corner_tools(
+        &self, pane: PaneSlot, cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let WorkbenchTabIdentity::Host(target) = self.mixed_panes.active_in(pane)? else { return None; };
+        if self.terminal_panes.secondary.is_some()
+            || !self.terminals.context_target_is_live(target) || self.host_tab_is_detached(target)
+            || self.terminal_tool.as_ref().is_some_and(|tool|tool.pane==pane && self.current_terminal_tool(tool.ticket).is_some())
+        { return None; }
+        let corner = self.settings_extra_values.get("terminal.toolbarCorner").and_then(serde_json::Value::as_str);
+        let left = matches!(corner,Some("topLeft"|"bottomLeft"));
+        let bottom = matches!(corner,Some("bottomLeft"|"bottomRight"));
+        Some(div().absolute()
+            .when(left,|panel|panel.left(px(8.0))).when(!left,|panel|panel.right(px(8.0)))
+            .when(bottom,|panel|panel.bottom(px(8.0))).when(!bottom,|panel|panel.top(px(8.0)))
+            .bg(rgb(PANEL)).border_1().border_color(rgb(BORDER)).rounded_md()
+            .child(self.render_terminal_tool_buttons(pane,cx)).into_any_element())
+    }
+
+    fn render_terminal_tool_buttons(
         &self,
         pane: PaneSlot,
         cx: &mut Context<Self>,

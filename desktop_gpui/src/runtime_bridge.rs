@@ -614,7 +614,7 @@ impl RuntimeCliBridge {
                                     && s.bytes().all(|b| b.is_ascii_alphanumeric()
                                         || matches!(b, b'-' | b'_' | b'.' | b':')))
                         })
-                    && args[4] == OsString::from("--confirm-close")
+                    && matches!(args[4].to_str(),Some("--confirm-close"|"--inspect-only"))
             },
             _ => false,
         };
@@ -771,7 +771,7 @@ impl RuntimeCliBridge {
     }
 
     pub fn automations(&self,operation:&str,id:Option<&str>,review:Option<&Value>,include_trashed:bool)->io::Result<Value>{
-        if !matches!(operation,"list"|"show"|"pause"|"resume"|"approve"|"trash"|"restore"){return Err(io::Error::other("Invalid Automation operation"));}
+        if !matches!(operation,"list"|"show"|"pause"|"pauseCancel"|"resume"|"approve"|"trash"|"restore"){return Err(io::Error::other("Invalid Automation operation"));}
         let mut args=vec![OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)];
         if let Some(id)=id{validate_catalog_identifier(id)?;args.push(OsString::from(format!("--id={id}")));}
         if let Some(review)=review{
@@ -781,6 +781,35 @@ impl RuntimeCliBridge {
         }
         if include_trashed{args.push(OsString::from("--include-trashed"));}
         self.desktop_settings_command(&args)
+    }
+
+    pub fn automation_policy_settings(&self,kind:&str,id:&str,request:Option<&Value>)->io::Result<Value>{
+        validate_catalog_identifier(id)?;
+        let operation=match(kind,request.is_some()){
+            ("agent",false)=>"agentPolicy",("project",false)=>"projectPolicy",("agent",true)=>"saveAgentPolicy",("project",true)=>"saveProjectPolicy",
+            _=>return Err(io::Error::other("Invalid automation policy scope")),
+        };
+        let bytes=request.map(serde_json::to_vec).transpose()?;
+        let response=self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation),OsString::from(format!("--id={id}"))],bytes.as_deref())?;
+        if response["id"]!=id||response["policyKind"]!=kind{return Err(io::Error::other("Automation policy identity mismatch"));}
+        if let Some(request)=request{if response["policy"]!=request["policy"]{return Err(io::Error::other("Automation policy result not confirmed"));}}
+        Ok(response)
+    }
+
+    pub fn automation_run_action(&self,operation:&str,id:&str,review:&Value)->io::Result<Value>{
+        if !matches!(operation,"cancelRun"|"resumeWaiting"|"extendWaiting"){return Err(io::Error::other("Invalid run control"));}
+        validate_catalog_identifier(id)?;
+        let run_id=review["id"].as_str().ok_or_else(||io::Error::other("Missing run ID"))?;
+        validate_catalog_identifier(run_id)?;
+        let token=review["controlToken"].as_str().filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or_else(||io::Error::other("Missing run review token"))?;
+        let bytes=serde_json::to_vec(&serde_json::json!({"id":run_id,"controlToken":token}))?;
+        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation),OsString::from(format!("--id={id}"))],Some(&bytes))
+    }
+
+    pub fn automation_transfer(&self,operation:&str,request:Option<&Value>)->io::Result<Value>{
+        if !matches!(operation,"export"|"inspectImport"|"import"){return Err(io::Error::other("Invalid automation transfer operation"));}
+        let bytes=request.map(serde_json::to_vec).transpose()?;
+        self.desktop_settings_command_with_input(&[OsString::from("automations"),OsString::from("--operation"),OsString::from(operation)],bytes.as_deref())
     }
 
     pub fn run_automation_now(&self,id:&str,review:&Value,options:&Value)->io::Result<Value>{
@@ -824,6 +853,10 @@ impl RuntimeCliBridge {
         let mut args = vec![OsString::from("mobile-device-action"),OsString::from("--action"),OsString::from(action),OsString::from("--id"),OsString::from(id)];
         if let Some(name) = name { args.push(OsString::from(format!("--name={name}"))); }
         self.desktop_settings_command(&args)
+    }
+
+    pub fn reload_shell_environment(&self)->io::Result<Value>{
+        self.desktop_settings_command(&[OsString::from("shell-environment-reload")])
     }
 
     pub fn workspace_directory_snapshot(&self) -> io::Result<Value> {
@@ -1236,7 +1269,11 @@ impl RuntimeCliBridge {
                 .read_to_end(&mut bytes)?;
             Ok(bytes)
         });
-        let timeout=if args.first().and_then(|arg|arg.to_str())==Some("skill-install"){Duration::from_secs(190)}else{PROBE_TIMEOUT};
+        let timeout=match args.first().and_then(|arg|arg.to_str()){
+            Some("skill-install")=>Duration::from_secs(190),
+            Some("shell-environment-reload")=>Duration::from_secs(35),
+            _=>PROBE_TIMEOUT,
+        };
         let status = match wait_with_timeout(&mut child, timeout) {
             Ok(status) => status,
             Err(error) => {
@@ -2600,7 +2637,17 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
                 && v["name"].is_string() && v["revision"].as_i64().is_some_and(|r|r>=0)
                 && v["updatedAt"].is_string() && v["approved"].is_boolean() && v["circuitOpened"].is_boolean()
                 && matches!(v["state"].as_str(),Some("draft"|"active"|"paused"|"blocked"|"archived"|"trashed"));
-            (response["items"].as_array().is_some_and(|a|a.len()<=200&&a.iter().all(row)&&response["total"].as_u64().is_some_and(|t|t>=a.len() as u64)))
+            let policy=response.as_object().is_some_and(|o|o.len()==4)
+                &&response["id"].as_str().is_some_and(|id|validate_catalog_identifier(id).is_ok())
+                &&response["policy"].as_object().is_some_and(|p|p.len()==2&&match response["policyKind"].as_str(){
+                    Some("agent")=>response["repoDeclared"].is_null()&&["mayActivateOrEditActive","mayExecute"].iter().all(|k|p.get(*k).is_some_and(Value::is_boolean)),
+                    Some("project")=>response["repoDeclared"].is_boolean()&&["restrictive","localApproved"].iter().all(|k|p.get(*k).is_some_and(Value::is_boolean)),
+                    _=>false,
+                });
+            policy||(response["bundle"].is_object()&&response["bundle"]["schemaVersion"]=="1"&&response["bundle"]["definitions"].is_array())
+                || (response["keys"].as_array().is_some_and(|a|a.len()<=800&&a.iter().all(Value::is_string))&&["definitions","templates","tags"].iter().all(|k|response[*k].as_u64().is_some_and(|n|n<=200)))
+                || (response["items"].as_array().is_some_and(|a|a.len()<=200&&a.iter().all(row)&&response["imported"].as_u64()==Some(a.len() as u64)))
+                || (response["items"].as_array().is_some_and(|a|a.len()<=200&&a.iter().all(row)&&response["total"].as_u64().is_some_and(|t|t>=a.len() as u64)))
                 || (row(&response["automation"])&&response["runs"].as_array().is_some_and(|a|a.len()<=100)
                     &&response["audit"].as_array().is_some_and(|a|a.len()<=100)&&response["occurrences"].as_array().is_some_and(|a|a.len()<=6))
         },
@@ -2637,6 +2684,10 @@ fn validate_desktop_settings_response(verb: Option<&str>, response: &Value) -> i
                 && response.as_object().is_some_and(|o| o.len() == 6),
             _ => false,
         },
+        Some("shell-environment-reload")=>response.as_object().is_some_and(|o|o.len()==3)
+            && response["supported"].is_boolean() && response["pathEntryCount"].as_u64().is_some()
+            && response["variableCount"].as_u64().is_some()
+            && (response["supported"]==true || (response["pathEntryCount"]==0 && response["variableCount"]==0)),
         Some("workspace-directory-get" | "workspace-directory-set") => {
             response.as_object().is_some_and(|object| object.len() == 2)
                 && response["revision"].as_i64().is_some_and(|revision| revision >= 0)

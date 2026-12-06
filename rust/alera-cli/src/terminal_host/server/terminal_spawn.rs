@@ -378,7 +378,7 @@ impl ServerActor {
             .take_terminal_restart_state(&session_id, &workspace.id, &tab.id, max_bytes)
             .await;
         let default_launch =
-            default_terminal_launch(&launch_directory, self.config.login_shell).await;
+            default_terminal_launch(&launch_directory, self.effective_login_shell().await).await;
         self.start_new_terminal_session(
             session_id.clone(),
             workspace.id,

@@ -125,19 +125,27 @@ impl<'a> AutomationCatalogTransferHandler<'a> {
             .cloned()
             .unwrap_or_else(|| payload.clone());
         let remap = payload.get("remap").cloned().unwrap_or_else(|| json!({}));
-        let mut remap: BTreeMap<String, String> = serde_json::from_value(remap)
+        let remap: BTreeMap<String, String> = serde_json::from_value(remap)
             .map_err(|error| HostError::format(format!("invalid automation remap: {error}")))?;
+        let portable_keys=alera_core::runtime::portable_automation_remap_keys(&bundle_value)
+            .map_err(|error|HostError::format(error.to_string()))?;
         let bundle_value = normalize_portable_import(bundle_value, &remap)?;
-        // Portable keys have already been resolved to local ids. Preserve
-        // those ids through the store's legacy remap path as identity maps.
-        for value in remap.values().cloned().collect::<Vec<_>>() {
-            remap.entry(value.clone()).or_insert(value);
-        }
+        // Portable mappings are already local IDs. Use an independent identity
+        // map, never the source-key map: a destination can equal another source
+        // key and must not be remapped to that key's unrelated destination.
+        let store_remap=if let Some(keys)=portable_keys {
+            let mut identities=BTreeMap::new();
+            for key in keys {
+                let id=remap_value(&remap,&key,"target")?;
+                identities.insert(id.clone(),id);
+            }
+            identities
+        }else{remap.clone()};
         let bundle: AutomationImportBundle = serde_json::from_value(bundle_value)
             .map_err(|error| HostError::format(format!("invalid automation catalog: {error}")))?;
         let imported = self
             .runtime_store
-            .import_automation_catalog(bundle, &remap, actor.clone())
+            .import_automation_catalog(bundle, &store_remap, actor.clone())
             .await
             .map_err(|error| HostError::state(error.to_string()))?;
         self.runtime_store
@@ -300,6 +308,17 @@ fn normalize_portable_import(
             let conversation_key = details
                 .remove("conversationKey")
                 .and_then(|value| value.as_str().map(str::to_string));
+            // Legacy portable exports could retain snake_case identities. If a
+            // portable key is present, discard both spellings before remapping.
+            for (present, fields) in [
+                (workspace_key.is_some(), ["workspaceId","workspace_id"]),
+                (source_workspace_key.is_some(), ["sourceWorkspaceId","source_workspace_id"]),
+                (tab_key.is_some(), ["tabId","tab_id"]),
+                (profile_key.is_some(), ["agentProfileId","agent_profile_id"]),
+                (conversation_key.is_some(), ["conversationId","conversation_id"]),
+            ] {
+                if present { for field in fields { details.remove(field); } }
+            }
             match kind.as_str() {
                 "existingTab" => {
                     if let Some(workspace_key) = workspace_key {
@@ -535,6 +554,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(imported.value["items"], json!([]));
+        assert!(!imported.automations_active);
+    }
+
+    #[tokio::test]
+    async fn portable_import_resolves_colliding_source_and_destination_once() {
+        let dir=tempfile::tempdir().unwrap();
+        let store=RuntimeStore::open(dir.path()).await.unwrap();
+        let handler=AutomationCatalogTransferHandler::new(&store);
+        let actor=AutomationActor{kind:AutomationActorKind::LocalCli,id:None,label:None};
+        let bundle=json!({"schemaVersion":"1","definitions":[{
+            "id":"source-definition","slug":"source","name":"Fixture","promptTemplate":"Review",
+            "schedule":{"recurring":{"cron":"0 9 * * 1-5","timezone":"UTC"}},
+            "target":{"freshTab":{"workspaceKey":"target-0-workspace","profileKey":"target-0-profile",
+                "workspace_id":"old-workspace","agent_profile_id":"old-profile"}},
+            "state":"active","revision":5,"approvedRevision":5,
+            "createdBy":{"kind":"localCli"},"modifiedBy":{"kind":"localCli"},
+            "createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"
+        }]});
+        let imported=handler.import(&json!({"bundle":bundle,"remap":{
+            "target-0-workspace":"target-0-profile","target-0-profile":"local-profile"
+        }}),actor).await.unwrap();
+        let item=&imported.value["items"][0];
+        assert_eq!(item["target"]["freshTab"]["workspace_id"],"target-0-profile");
+        assert_eq!(item["target"]["freshTab"]["agent_profile_id"],"local-profile");
+        assert_eq!(item["state"],"draft");
+        assert!(item["approvedRevision"].is_null());
         assert!(!imported.automations_active);
     }
 

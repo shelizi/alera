@@ -141,18 +141,22 @@ fn verified_terminal_close_parses_exact_identity_and_explicit_ack() {
             assert_eq!(close.expected_workspace_id, "workspace-2");
             assert_eq!(close.expected_tab_id, "tab-3");
             assert!(close.confirm_close);
+            assert!(!close.inspect_only);
         }
         _ => panic!("wrong explicit close command"),
     }
     assert!(Cli::try_parse_from([
-        "alera",
-        "terminal",
-        "--no-start",
-        "close-verified",
-        "--handle=session-1",
-        "--expected-workspace-id=workspace-2"
-    ])
-    .is_err());
+        "alera", "terminal", "--no-start","close-verified",
+        "--handle=session-1","--expected-workspace-id=workspace-2"
+    ]).is_err());
+    let inspect=["alera","terminal","--no-start","close-verified","--handle=session-1",
+        "--expected-workspace-id=workspace-2","--expected-tab-id=tab-3","--inspect-only"];
+    let parsed=Cli::try_parse_from(inspect).unwrap();
+    assert!(matches!(parsed.command,Command::Terminal(crate::cli::TerminalCommand{
+        action:crate::cli::TerminalAction::CloseVerified(ref close),..
+    }) if close.inspect_only&&!close.confirm_close));
+    let mut conflicting=inspect.to_vec();conflicting.push("--confirm-close");
+    assert!(Cli::try_parse_from(conflicting).is_err());
 }
 
 #[test]

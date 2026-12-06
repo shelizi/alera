@@ -103,12 +103,36 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         print_value(&result, command.output.json, "Desktop Runtime quit result");
         return 0;
     }
-    let Some(mut client) = (match RuntimeHostRpcClient::connect(&runtime_path).await {
+    // Desktop lifecycle controls must use the same authenticated human role as Classic.
+    // The CLI role can be resolved as a managed agent for managed runs.
+    let human_control=matches!(&command.action,DesktopSettingsAction::Automations{operation,..}
+        if matches!(operation.as_str(),"cancelRun"|"resumeWaiting"|"extendWaiting"|"pauseCancel"|"pause"|"agentPolicy"|"projectPolicy"|"saveAgentPolicy"|"saveProjectPolicy"));
+    let connection=if human_control{RuntimeHostRpcClient::connect_native_ui_app(&runtime_path).await}
+        else{RuntimeHostRpcClient::connect(&runtime_path).await};
+    let Some(mut client) = (match connection {
         Ok(client) => client,
         Err(error) => return print_error(error),
     }) else {
         return print_error("Existing Alera Runtime Host is not running");
     };
+    if matches!(&command.action,DesktopSettingsAction::ShellEnvironmentReload){
+        if cfg!(windows){
+            print_value(&json!({"supported":false,"pathEntryCount":0,"variableCount":0}),command.output.json,"Login shell reload is not supported on Windows");
+            return 0;
+        }
+        return match client.request_value_with_deadline("shellEnvironment.reload",&json!({}),30_000).await{
+            Ok(data)=>{
+                match (data["pathEntryCount"].as_u64(),data["variableCount"].as_u64()){
+                    (Some(path_count),Some(variable_count))=>{
+                        print_value(&json!({"supported":true,"pathEntryCount":path_count,"variableCount":variable_count}),command.output.json,"Host shell environment reload completed");
+                        0
+                    }
+                    _=>print_error("Invalid shell environment reload result"),
+                }
+            }
+            Err(_)=>print_error("Host shell environment reload not confirmed"),
+        };
+    }
     if let DesktopSettingsAction::Automations { operation,id,revision,updated,include_trashed } = &command.action {
         return match desktop_automations::run(&mut client,operation,id.as_deref(),*revision,updated.as_deref(),*include_trashed).await {
             Ok(value)=>{print_value(&value,command.output.json,"Automation data ready");0},
@@ -196,7 +220,7 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         DesktopSettingsAction::SidebarOrderGet
         | DesktopSettingsAction::SidebarSortSet { .. }
         | DesktopSettingsAction::SidebarOrderMove { .. } => unreachable!("handled above"),
-        DesktopSettingsAction::WorkspaceDirectoryGet | DesktopSettingsAction::WorkspaceDirectorySet { .. } => unreachable!("handled above"),
+        DesktopSettingsAction::WorkspaceDirectoryGet | DesktopSettingsAction::WorkspaceDirectorySet { .. } | DesktopSettingsAction::ShellEnvironmentReload => unreachable!("handled above"),
         DesktopSettingsAction::RuntimeQuit { .. } | DesktopSettingsAction::AutoArchiveIdle { .. }
         | DesktopSettingsAction::AccountStatus | DesktopSettingsAction::MobileStatus
         | DesktopSettingsAction::MobileGatewaySet { .. } | DesktopSettingsAction::MobileDeviceAction { .. }

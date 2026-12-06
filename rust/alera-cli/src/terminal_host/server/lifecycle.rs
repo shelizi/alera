@@ -62,6 +62,14 @@ impl ServerActor {
         Ok(json!({"persistent": true}))
     }
 
+    /// A saved desktop choice wins over stale full configure messages and
+    /// survives Host restart. A null/missing value retains the existing
+    /// launch-time Host configuration for older Classic clients.
+    pub(super) async fn effective_login_shell(&self)->bool{
+        self.runtime_store.desktop_shared_setting("terminal.loginShell").await
+            .ok().and_then(|value|value.as_bool()).unwrap_or(self.config.login_shell)
+    }
+
     pub(super) async fn apply_config(&mut self, config: TerminalHostConfig) {
         self.config = TerminalHostConfig {
             persistent: self.config.persistent,

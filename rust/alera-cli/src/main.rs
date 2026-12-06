@@ -495,11 +495,23 @@ async fn run_terminal_command(command: TerminalCommand) -> i32 {
                 !s.is_empty() && s.len() <= 128 && s.bytes().all(|b|
                     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
             };
-            if !args.confirm_close || !valid(&args.handle)
+            if (!args.confirm_close && !args.inspect_only) || !valid(&args.handle)
                 || !valid(&args.expected_workspace_id) || !valid(&args.expected_tab_id)
             {
                 eprintln!("Verified close requires exact Session, Workspace and Tab IDs and --confirm-close");
                 return USAGE_EXIT_CODE;
+            }
+            if args.inspect_only {
+                // Older Hosts return only processes; the Native caller must
+                // reject that as an unverified inspection, not an idle result.
+                return match client.request_value("terminal.runningProcesses", &json!({
+                    "sessionId": args.handle,
+                    "expectedWorkspaceId": args.expected_workspace_id,
+                    "expectedTabId": args.expected_tab_id,
+                })).await {
+                    Ok(value) => { print_value(&value,command.output.json,"Verified terminal close inspection"); 0 }
+                    Err(error) => print_error(error),
+                };
             }
             // The existing Host terminate contract verifies ownership and
             // rejects transferred tabs without their original receipt/lease.
