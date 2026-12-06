@@ -2,7 +2,7 @@
 //! This contract is intentionally free of the runtime/sqlite feature so the
 //! Native frontend, CLI and Host can all depend on one Rust Core vocabulary.
 //! Adding a path requires a Rust owner/validator and Classic migration test.
-pub const SHARED_DESKTOP_PATHS: [&str; 36] = [
+pub const SHARED_DESKTOP_PATHS: [&str; 42] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -39,11 +39,17 @@ pub const SHARED_DESKTOP_PATHS: [&str; 36] = [
     "agents.quotaUnpinnedKeys",
     "keyboard.overrides",
     "keyboard.terminalPolicy",
+    "aiDictation.enabled",
+    "aiDictation.transcriptionEngine",
+    "aiDictation.language",
+    "aiDictation.rewriteMode",
+    "aiDictation.timeoutSeconds",
+    crate::whisper_models::LOCAL_MODEL_PATH,
 ];
 
 /// CLI/Agent-facing writes stay narrower than owner-backed Classic Settings.
 /// An Agent cannot silently disable destructive confirmation switches.
-pub const CLI_WRITABLE_PATHS: [&str; 33] = [
+pub const CLI_WRITABLE_PATHS: [&str; 39] = [
     "general.language",
     "general.autoGitFetchEnabled",
     "general.autoGitFetchIntervalMinutes",
@@ -77,6 +83,12 @@ pub const CLI_WRITABLE_PATHS: [&str; 33] = [
     "agents.quotaUnpinnedKeys",
     "keyboard.overrides",
     "keyboard.terminalPolicy",
+    "aiDictation.enabled",
+    "aiDictation.transcriptionEngine",
+    "aiDictation.language",
+    "aiDictation.rewriteMode",
+    "aiDictation.timeoutSeconds",
+    crate::whisper_models::LOCAL_MODEL_PATH,
 ];
 
 /// Already-Classic-portable, reviewed non-secret UI fields.
@@ -108,7 +120,16 @@ pub fn valid_quota_unpinned_keys(value: &serde_json::Value) -> bool {
     })
 }
 
+/// These existing Classic portable preferences contain no audio, endpoints,
+/// credentials, consent, or device-specific installed model state.
+pub fn shared_dictation_preference(path: &str) -> bool {
+    matches!(path,
+        "aiDictation.enabled" | "aiDictation.transcriptionEngine" |
+        "aiDictation.language" | "aiDictation.rewriteMode" | "aiDictation.timeoutSeconds")
+}
+
 pub fn extended_portable(path: &str) -> bool {
+    if shared_dictation_preference(path) { return true; }
     matches!(
         path,
         "general.showTrayIcon"
@@ -137,6 +158,13 @@ pub fn extended_portable(path: &str) -> bool {
 /// Readback contract is available to Native even without the SQLite runtime.
 pub fn valid_extended_portable(path: &str, value: &serde_json::Value) -> bool {
     match path {
+        "aiDictation.enabled" => value.is_boolean(),
+        "aiDictation.transcriptionEngine" => value.as_str().is_some_and(|v|matches!(v,
+            "localWhisper"|"codexSubscription"|"openAiCompatible"|"systemOnDevice"|"systemRecognition")),
+        "aiDictation.language" => value.is_null() || value.as_str().is_some_and(|v|
+            !v.is_empty() && v.len()<=64 && v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))),
+        "aiDictation.rewriteMode" => value.as_str().is_some_and(|v|matches!(v,"off"|"cleanUp"|"summarize")),
+        "aiDictation.timeoutSeconds" => value.as_u64().is_some_and(|v|(5..=300).contains(&v)),
         "keyboard.overrides" => valid_keyboard_overrides(value),
         "keyboard.terminalPolicy" => value
             .as_str()
@@ -264,7 +292,9 @@ pub fn cli_set_value_allowed(path: &str, value: &serde_json::Value) -> bool {
         valid_keyboard_overrides(value)
             && serde_json::to_vec(value)
                 .is_ok_and(|bytes| bytes.len() <= MAX_KEYBOARD_CLI_VALUE_BYTES)
-    } else if path == "keyboard.terminalPolicy" {
+    } else if path == crate::whisper_models::LOCAL_MODEL_PATH {
+        crate::whisper_models::valid_model_selection(value)
+    } else if path == "keyboard.terminalPolicy" || shared_dictation_preference(path) {
         valid_extended_portable(path, value)
     } else {
         !value.is_array() && !value.is_object()
@@ -414,6 +444,41 @@ mod tests {
             "editor.quickOpenExcludedDirectories",
             &serde_json::json!(["../escape"])
         ));
+    }
+
+    #[test]
+    fn dictation_preferences_are_exactly_reviewed_nonsecret_portable_fields() {
+        use serde_json::json;
+        for (path,value) in [
+            ("aiDictation.enabled",json!(true)),
+            ("aiDictation.transcriptionEngine",json!("systemOnDevice")),
+            ("aiDictation.transcriptionEngine",json!("openAiCompatible")),
+            ("aiDictation.language",json!("zh-Hant-TW")),
+            ("aiDictation.language",json!(null)),
+            ("aiDictation.rewriteMode",json!("cleanUp")),
+            ("aiDictation.timeoutSeconds",json!(300)),
+        ] {
+            assert!(SHARED_DESKTOP_PATHS.contains(&path));
+            assert!(extended_portable(path));
+            assert!(cli_set_value_allowed(path,&value));
+        }
+        for (path,value) in [
+            ("aiDictation.enabled",json!("true")),
+            ("aiDictation.transcriptionEngine",json!("custom")),
+            ("aiDictation.language",json!("../secret")),
+            ("aiDictation.language",json!("")),
+            ("aiDictation.rewriteMode",json!("execute")),
+            ("aiDictation.timeoutSeconds",json!(301)),
+        ] { assert!(!cli_set_value_allowed(path,&value)); }
+        assert!(cli_set_value_allowed(crate::whisper_models::LOCAL_MODEL_PATH,&json!("whisper-small")));
+        assert!(!extended_portable(crate::whisper_models::LOCAL_MODEL_PATH));
+        assert!(!cli_set_value_allowed(crate::whisper_models::LOCAL_MODEL_PATH,&json!("../private")));
+        for path in ["aiDictation.remoteConsentVersion","aiDictation.systemRecognitionConsentVersion",
+            "aiDictation.remoteBaseUrl","aiDictation.apiToken","aiDictation.audioPath"] {
+            assert!(!shared_dictation_preference(path));
+            assert!(!cli_writable(path));
+            assert!(!SHARED_DESKTOP_PATHS.contains(&path));
+        }
     }
 
     #[test]

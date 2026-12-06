@@ -1,20 +1,58 @@
-//! In-document Find/Replace, using the shared native IME input and search model.
+//! In-document Find/Replace. Keep the ordinary Find bar compact, and
+//! compile advanced patterns only when the active text/query/options change.
 use super::*;
 use crate::quick_open_ui::QuickOpenInput;
-use alera_gpui_desktop::editor_search::EditorSearch;
-use gpui_kit::component::{button::Button, Sizable as _};
+use alera_gpui_desktop::{editor_search::EditorFindPattern, project_search::ContentSearchOptions};
+use gpui_kit::component::{button::Button, Selectable as _, Sizable as _};
 
 actions!(
     alera_gpui_editor_find,
-    [ShowFind, FindNext, FindPrevious, HideFind, FocusFindInput]
+    [
+        ShowFind,
+        ShowReplace,
+        FindNext,
+        FindPrevious,
+        HideFind,
+        FocusFindInput
+    ]
 );
 
 pub(super) fn bind_find_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-f", ShowFind, Some("AleraGpuiEditorSurface")),
         KeyBinding::new("cmd-f", ShowFind, Some("AleraGpuiEditorSurface")),
-        KeyBinding::new("ctrl-h", ShowFind, Some("AleraGpuiEditorSurface")),
-        KeyBinding::new("cmd-alt-f", ShowFind, Some("AleraGpuiEditorSurface")),
+        KeyBinding::new("ctrl-h", ShowReplace, Some("AleraGpuiEditorSurface")),
+        KeyBinding::new("cmd-alt-f", ShowReplace, Some("AleraGpuiEditorSurface")),
+        KeyBinding::new("f3", FindNext, Some("AleraGpuiEditorSurface")),
+        KeyBinding::new("shift-f3", FindPrevious, Some("AleraGpuiEditorSurface")),
+        // Kit's Input keymap is more specific than the outer editor surface.
+        KeyBinding::new("ctrl-f", ShowFind, Some("AleraKitEditor > Input")),
+        KeyBinding::new("cmd-f", ShowFind, Some("AleraKitEditor > Input")),
+        KeyBinding::new("ctrl-h", ShowReplace, Some("AleraKitEditor > Input")),
+        KeyBinding::new("cmd-alt-f", ShowReplace, Some("AleraKitEditor > Input")),
+        KeyBinding::new("f3", FindNext, Some("AleraKitEditor > Input")),
+        KeyBinding::new("shift-f3", FindPrevious, Some("AleraKitEditor > Input")),
+        KeyBinding::new("ctrl-f", ShowFind, Some("AleraGpuiEditorFind > Input")),
+        KeyBinding::new("cmd-f", ShowFind, Some("AleraGpuiEditorFind > Input")),
+        KeyBinding::new("ctrl-h", ShowReplace, Some("AleraGpuiEditorFind > Input")),
+        KeyBinding::new(
+            "cmd-alt-f",
+            ShowReplace,
+            Some("AleraGpuiEditorFind > Input"),
+        ),
+        KeyBinding::new("f3", FindNext, Some("AleraGpuiEditorFind > Input")),
+        KeyBinding::new(
+            "shift-f3",
+            FindPrevious,
+            Some("AleraGpuiEditorFind > Input"),
+        ),
+        KeyBinding::new("enter", FindNext, Some("AleraGpuiEditorFind > Input")),
+        KeyBinding::new(
+            "shift-enter",
+            FindPrevious,
+            Some("AleraGpuiEditorFind > Input"),
+        ),
+        KeyBinding::new("escape", HideFind, Some("AleraGpuiEditorFind > Input")),
         KeyBinding::new("enter", FindNext, Some("AleraGpuiEditorFind")),
         KeyBinding::new("shift-enter", FindPrevious, Some("AleraGpuiEditorFind")),
         KeyBinding::new("escape", HideFind, Some("AleraGpuiEditorFind")),
@@ -23,17 +61,28 @@ pub(super) fn bind_find_keys(cx: &mut App) {
     ]);
 }
 
+struct FindSnapshot {
+    instance: u64,
+    query: String,
+    options: ContentSearchOptions,
+    text: String,
+    pattern: Result<Arc<EditorFindPattern>, String>,
+    matches: Vec<Range<usize>>,
+}
+
 pub(super) struct EditorFindUi {
     query: Entity<QuickOpenInput>,
     replacement: Entity<QuickOpenInput>,
     visible: bool,
-    case_sensitive: bool,
+    replace_visible: bool,
+    options: ContentSearchOptions,
+    snapshot: Option<FindSnapshot>,
 }
 
 impl EditorFindUi {
     pub(super) fn new(cx: &mut Context<NativeEditor>) -> Self {
-        let query = cx.new(QuickOpenInput::new);
-        let replacement = cx.new(QuickOpenInput::new);
+        let query = cx.new(|cx| QuickOpenInput::with_placeholder("Find in File", cx));
+        let replacement = cx.new(|cx| QuickOpenInput::with_placeholder("Replace with", cx));
         for input in [&query, &replacement] {
             cx.observe(input, |_, _, cx| cx.notify()).detach();
         }
@@ -41,40 +90,90 @@ impl EditorFindUi {
             query,
             replacement,
             visible: false,
-            case_sensitive: false,
+            replace_visible: false,
+            options: ContentSearchOptions::classic(),
+            snapshot: None,
         }
     }
 
-    fn search(&self, cx: &App) -> EditorSearch {
-        EditorSearch::new(self.query.read(cx).query(), self.case_sensitive)
+    fn refresh(&mut self, instance: u64, text: &str, cx: &App) -> &FindSnapshot {
+        let query = self.query.read(cx).query();
+        if self.snapshot.as_ref().is_none_or(|snapshot| {
+            snapshot.instance != instance
+                || snapshot.query != query
+                || snapshot.options != self.options
+                || snapshot.text != text
+        }) {
+            let pattern = EditorFindPattern::new(query, self.options)
+                .map(Arc::new)
+                .map_err(|error| error.to_string());
+            let matches = pattern
+                .as_ref()
+                .map(|pattern| pattern.matches_text(text))
+                .unwrap_or_default();
+            self.snapshot = Some(FindSnapshot {
+                instance,
+                query: query.to_owned(),
+                options: self.options,
+                text: text.to_owned(),
+                pattern,
+                matches,
+            });
+        }
+        self.snapshot.as_ref().expect("find snapshot initialized")
     }
 
     fn composing(&self, window: &mut Window, cx: &mut App) -> bool {
-        [&self.query, &self.replacement].into_iter().any(|input| {
-            !input.update(cx, |input, cx| input.form_action_ready(window, cx))
-        })
+        !self
+            .query
+            .update(cx, |input, cx| input.form_action_ready(window, cx))
+            || (self.replace_visible
+                && !self
+                    .replacement
+                    .update(cx, |input, cx| input.form_action_ready(window, cx)))
     }
 }
 
 impl NativeEditor {
     fn find_ready(&self, window: &mut Window, cx: &mut App) -> bool {
-        self.tabs
-            .document()
-            .is_some_and(|doc| doc.marked().is_none())
-            && !self.kit_has_pending_input(cx) && !self.find.composing(window, cx)
+        self.find.visible
+            && self
+                .tabs
+                .document()
+                .is_some_and(|doc| doc.marked().is_none())
+            && !self.kit_has_pending_input(cx)
+            && !self.find.composing(window, cx)
     }
 
     pub(super) fn show_find(&mut self, _: &ShowFind, window: &mut Window, cx: &mut Context<Self>) {
-        // Hidden search fields may still have a pending programmatic value
-        // update. Mount them first rather than blocking Ctrl+F indefinitely.
-        if self.kit_has_pending_input(cx) || self.tabs.document().is_none_or(|doc| doc.marked().is_some())
+        self.open_find(false, window, cx);
+    }
+
+    pub(super) fn show_replace(
+        &mut self,
+        _: &ShowReplace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_find(true, window, cx);
+    }
+
+    fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kit_has_pending_input(cx)
+            || self
+                .tabs
+                .document()
+                .is_none_or(|doc| doc.marked().is_some())
             || (self.find.visible && !self.find_ready(window, cx))
         {
             return;
         }
         self.stop_drag();
         self.find.visible = true;
-        window.focus(&self.find.query.focus_handle(cx), cx);
+        self.find.replace_visible = replace;
+        self.find
+            .query
+            .update(cx, |input, cx| input.focus_native_form(window, cx));
         cx.notify();
     }
 
@@ -82,8 +181,27 @@ impl NativeEditor {
         if !self.find_ready(window, cx) {
             return;
         }
-        self.find.visible = false;
+        self.reset_find();
         window.focus(&self.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    pub(super) fn reset_find(&mut self) {
+        self.find.visible = false;
+        self.find.replace_visible = false;
+        self.find.snapshot = None;
+    }
+
+    fn toggle_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.find_ready(window, cx) {
+            return;
+        }
+        self.find.replace_visible = !self.find.replace_visible;
+        if !self.find.replace_visible {
+            self.find
+                .query
+                .update(cx, |input, cx| input.focus_native_form(window, cx));
+        }
         cx.notify();
     }
 
@@ -97,12 +215,19 @@ impl NativeEditor {
             return;
         }
         let query = self.find.query.focus_handle(cx);
-        let target = if query.is_focused(window) {
-            self.find.replacement.focus_handle(cx)
+        if query.is_focused(window) {
+            if self.find.replace_visible {
+                self.find
+                    .replacement
+                    .update(cx, |input, cx| input.focus_native_form(window, cx));
+            } else {
+                window.focus(&self.focus_handle(cx), cx);
+            }
         } else {
-            query
-        };
-        window.focus(&target, cx);
+            self.find
+                .query
+                .update(cx, |input, cx| input.focus_native_form(window, cx));
+        }
     }
 
     pub(super) fn find_next(&mut self, _: &FindNext, window: &mut Window, cx: &mut Context<Self>) {
@@ -119,37 +244,76 @@ impl NativeEditor {
     }
 
     fn navigate_match(&mut self, previous: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // Classic only handles F3 when the search bar is active.
         if !self.find_ready(window, cx) {
             return;
         }
-        let search = self.find.search(cx);
-        let result = if previous {
-            search.find_previous(self.doc_mut())
+        let Some(instance) = self.active_tab_instance() else {
+            return;
+        };
+        let Some(doc) = self.tabs.document() else {
+            return;
+        };
+        let selection = doc.selection();
+        let snapshot = self.find.refresh(instance, doc.content(), cx);
+        let found = if previous {
+            snapshot
+                .matches
+                .iter()
+                .rev()
+                .find(|range| range.end <= selection.start)
+                .or_else(|| snapshot.matches.last())
         } else {
-            search.find_next(self.doc_mut())
+            snapshot
+                .matches
+                .iter()
+                .find(|range| range.start >= selection.end)
+                .or_else(|| snapshot.matches.first())
+        }
+        .cloned();
+        if let Err(error) = &snapshot.pattern {
+            self.status = format!("Find rejected: {error}");
+            cx.notify();
+            return;
+        }
+        let Some(range) = found else {
+            self.status = "No matching text".into();
+            cx.notify();
+            return;
         };
-        self.status = match result {
-            Ok(Some(_)) => "Selected search match".into(),
-            Ok(None) => "No matching text".into(),
-            Err(error) => format!("Find rejected: {error}"),
-        };
+        if self.doc_mut().set_selection(range).is_err() {
+            return;
+        }
+        self.status = "Selected search match".into();
         self.sync_kit_after_document_action(window, cx);
         self.navigated(cx);
     }
 
     fn replace_match(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // Recheck at dispatch time: a queued click may outlive the last tab
-        // or arrive after native IME composition has started in any input.
-        let composing = self.kit_has_pending_input(cx) || self.find.composing(window, cx);
-        let search = self.find.search(cx);
+        if !self.find.replace_visible || !self.find_ready(window, cx) {
+            return;
+        }
+        let Some(instance) = self.active_tab_instance() else {
+            return;
+        };
+        let Some(doc) = self.tabs.document() else {
+            return;
+        };
+        let search = match self
+            .find
+            .refresh(instance, doc.content(), cx)
+            .pattern
+            .clone()
+        {
+            Ok(search) => search,
+            Err(error) => {
+                self.status = format!("Find rejected: {error}");
+                cx.notify();
+                return;
+            }
+        };
         let replacement = self.find.replacement.read(cx).query().to_owned();
-        let result = replace_document(
-            self.tabs.document_mut(),
-            &search,
-            &replacement,
-            all,
-            composing,
-        );
+        let result = replace_document(self.tabs.document_mut(), &search, &replacement, all, false);
         match result {
             Ok(0) => {
                 self.status = "No selected matching text to replace".into();
@@ -165,28 +329,59 @@ impl NativeEditor {
         }
     }
 
+    fn toggle_find_option(&mut self, option: u8, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.find_ready(window, cx) {
+            return;
+        }
+        match option {
+            0 => self.find.options.case_sensitive = !self.find.options.case_sensitive,
+            1 => self.find.options.whole_word = !self.find.options.whole_word,
+            2 => self.find.options.regex = !self.find.options.regex,
+            _ => return,
+        }
+        cx.notify();
+    }
+
     pub(super) fn render_find_toolbar(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         if !self.find.visible {
-            // Classic's Find/Replace is an on-demand overlay, not a
-            // permanent row stealing space from both narrow Editor panes.
-            // Ctrl+F and the compact status-row Search button open it.
             return div()
                 .id("editor-find-collapsed")
-                .h(px(0.0))
+                .h(px(0.))
                 .into_any_element();
         }
-        let search = self.find.search(cx);
-        let matches = search.matches(self.doc());
-        let current = matches
+        let Some(instance) = self.active_tab_instance() else {
+            self.reset_find();
+            return div().h(px(0.)).into_any_element();
+        };
+        let Some(doc) = self.tabs.document() else {
+            return div().h(px(0.)).into_any_element();
+        };
+        let selection = doc.selection();
+        let snapshot = self.find.refresh(instance, doc.content(), cx);
+        let current = snapshot
+            .matches
             .iter()
-            .position(|range| *range == self.doc().selection());
+            .position(|range| *range == selection);
+        let count = snapshot.matches.len();
+        let error = snapshot.pattern.as_ref().err().cloned();
+        let label = if snapshot.query.is_empty() {
+            String::new()
+        } else if error.is_some() {
+            "Invalid pattern".into()
+        } else if count == 0 {
+            "No results".into()
+        } else {
+            format!("{} / {count}", current.map_or(0, |index| index + 1))
+        };
         let ready = self.find_ready(window, cx);
-        let navigable = ready && !matches.is_empty();
-        let replaceable = ready && current.is_some();
+        let navigable = ready && error.is_none() && count > 0;
+        let replaceable = navigable && current.is_some();
+        let options = self.find.options;
+        let replace_visible = self.find.replace_visible;
         div()
             .key_context("AleraGpuiEditorFind")
             .flex()
@@ -200,83 +395,151 @@ impl NativeEditor {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap_2()
-                    .child("Find")
+                    .gap_1()
+                    .child(
+                        icon_button(
+                            "find-toggle-replace",
+                            if replace_visible {
+                                UiIcon::ChevronDown
+                            } else {
+                                UiIcon::ChevronRight
+                            },
+                            "Toggle Replace (Ctrl+H)",
+                            replace_visible,
+                        )
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.toggle_replace(window, cx)),
+                        ),
+                    )
                     .child(
                         div()
-                            .min_w(px(160.0))
+                            .min_w(px(110.))
                             .flex_1()
                             .child(self.find.query.clone()),
                     )
                     .child(
-                        find_button("find-previous", "Previous", navigable).on_click(
+                        find_button("find-case", "Aa", ready)
+                            .selected(options.case_sensitive)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_find_option(0, window, cx)
+                            })),
+                    )
+                    .child(
+                        find_button("find-word", "Ab", ready)
+                            .selected(options.whole_word)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_find_option(1, window, cx)
+                            })),
+                    )
+                    .child(
+                        find_button("find-regex", ".*", ready)
+                            .selected(options.regex)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_find_option(2, window, cx)
+                            })),
+                    )
+                    .child(div().text_xs().text_color(rgb(MUTED_TEXT)).child(label))
+                    .child(
+                        icon_button(
+                            "find-previous",
+                            UiIcon::ChevronUp,
+                            "Previous Match (Shift+F3)",
+                            false,
+                        )
+                        .disabled(!navigable)
+                        .on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.navigate_match(true, window, cx)
                             }),
                         ),
                     )
-                    .child(find_button("find-next", "Next", navigable).on_click(
-                        cx.listener(|this, _, window, cx| this.navigate_match(false, window, cx)),
-                    ))
                     .child(
-                        find_button(
-                            "find-case",
-                            if self.find.case_sensitive {
-                                "Match Case: On"
-                            } else {
-                                "Match Case: Off"
-                            },
-                            ready,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.find_ready(window, cx) {
-                                this.find.case_sensitive = !this.find.case_sensitive;
-                                cx.notify();
-                            }
-                        })),
-                    )
-                    .child(format!(
-                        "{} / {}",
-                        current.map_or(0, |index| index + 1),
-                        matches.len()
-                    ))
-                    .child(find_button("find-close", "Close", ready).on_click(
-                        cx.listener(|this, _, window, cx| this.hide_find(&HideFind, window, cx)),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child("Replace")
-                    .child(
-                        div()
-                            .min_w(px(160.0))
-                            .flex_1()
-                            .child(self.find.replacement.clone()),
+                        icon_button("find-next", UiIcon::ChevronDown, "Next Match (F3)", false)
+                            .disabled(!navigable)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.navigate_match(false, window, cx)
+                            })),
                     )
                     .child(
-                        find_button("find-replace", "Replace Current", replaceable).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.replace_match(false, window, cx)
-                            }),
-                        ),
-                    )
-                    .child(
-                        find_button("find-replace-all", "Replace All", navigable).on_click(
-                            cx.listener(|this, _, window, cx| this.replace_match(true, window, cx)),
-                        ),
+                        icon_button("find-close", UiIcon::Close, "Close Search", false)
+                            .disabled(!ready)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.hide_find(&HideFind, window, cx)
+                            })),
                     ),
             )
+            .when(replace_visible, |bar| {
+                bar.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .min_w(px(110.))
+                                .flex_1()
+                                .child(self.find.replacement.clone()),
+                        )
+                        .child(
+                            find_button("find-replace", "Replace Current", replaceable).on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.replace_match(false, window, cx)
+                                }),
+                            ),
+                        )
+                        .child(
+                            find_button("find-replace-all", "Replace All", navigable).on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.replace_match(true, window, cx)
+                                }),
+                            ),
+                        ),
+                )
+            })
+            .when_some(error, |bar, error| {
+                bar.child(div().text_xs().text_color(rgb(MUTED_TEXT)).child(error))
+            })
             .into_any_element()
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_find_state(&self, cx: &App) -> (bool, bool, usize, bool) {
+        let _ = cx;
+        (
+            self.find.visible,
+            self.find.replace_visible,
+            self.find.snapshot.as_ref().map_or(0, |s| s.matches.len()),
+            self.find
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.pattern.is_err()),
+        )
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_find_input(&self, replacement: bool) -> Entity<QuickOpenInput> {
+        if replacement {
+            self.find.replacement.clone()
+        } else {
+            self.find.query.clone()
+        }
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_find_toggle(&mut self, option: u8, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_find_option(option, window, cx);
+    }
+
+    #[cfg(feature = "kit-interaction-smoke")]
+    pub fn smoke_replace_match(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.replace_match(all, window, cx);
     }
 }
 
 fn replace_document(
     document: Option<&mut EditorDocument>,
-    search: &EditorSearch,
+    search: &EditorFindPattern,
     replacement: &str,
     all: bool,
     input_composing: bool,
@@ -300,7 +563,11 @@ fn replace_document(
 }
 
 fn find_button(id: &'static str, label: &'static str, enabled: bool) -> Button {
-    Button::new(id).outline().small().label(label).disabled(!enabled)
+    Button::new(id)
+        .outline()
+        .small()
+        .label(label)
+        .disabled(!enabled)
 }
 
 #[cfg(test)]
@@ -315,7 +582,7 @@ mod tests {
         let doc = tabs.document_mut().unwrap();
         doc.replace(None, "猫 cat cat").unwrap();
         doc.set_selection(0..0).unwrap();
-        let search = EditorSearch::new("cat", true);
+        let search = EditorFindPattern::new("cat", ContentSearchOptions::default()).unwrap();
         assert_eq!(
             replace_document(Some(doc), &search, "犬", false, false).unwrap(),
             0
@@ -351,7 +618,7 @@ mod tests {
         let mut doc = EditorDocument::scratch(root.path()).unwrap();
         doc.replace(None, "cat cat").unwrap();
         doc.set_selection(0..3).unwrap();
-        let search = EditorSearch::new("cat", true);
+        let search = EditorFindPattern::new("cat", ContentSearchOptions::default()).unwrap();
         for document_composing in [false, true] {
             if document_composing {
                 doc.replace_and_mark(None, "cat", Some(3..3)).unwrap();

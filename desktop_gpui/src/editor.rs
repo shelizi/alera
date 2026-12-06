@@ -15,6 +15,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 #[path = "editor_scratch.rs"]
 mod scratch_recovery;
+#[path = "editor_comments.rs"]
+mod comments;
 
 pub const MAX_EDITOR_BYTES: usize = 256 * 1024;
 
@@ -597,6 +599,18 @@ impl EditorDocument {
             self.desired_column = None;
         }
         Ok(changed)
+    }
+
+    /// Toggle the selected lines as a single transferable Undo transaction.
+    pub fn toggle_comments(&mut self) -> io::Result<bool> {
+        if self.marked.is_some() {
+            return Err(io::Error::new(io::ErrorKind::WouldBlock, "Finish IME composition first"));
+        }
+        let Some(path) = self.path() else { return Ok(false); };
+        let Some((text, selection)) = comments::toggle_comments(path, &self.content, self.selection()) else {
+            return Ok(false);
+        };
+        self.apply_editor_snapshot(&text, selection, self.selection_reversed())
     }
 
     pub fn select_offset(&mut self, offset: usize) -> io::Result<()> {
@@ -1327,6 +1341,40 @@ pub fn edge_scroll_offset(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_toggle_is_one_undo_edit_and_keeps_reversed_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("example.rs");
+        let original = "    中文\r\nsecond\r\n";
+        fs::write(&path, original).unwrap();
+        let mut doc = EditorDocument::open(temp.path(), &path).unwrap();
+        doc.apply_editor_selection(0..original.len(), true).unwrap();
+        assert!(doc.toggle_comments().unwrap());
+        assert_eq!(doc.content(), "    // 中文\r\n// second\r\n");
+        assert!(doc.selection_reversed());
+        assert_eq!(doc.history_depth(), (1, 0));
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(doc.undo());
+        assert_eq!(doc.content(), original);
+        assert_eq!(doc.selection(), 0..original.len());
+        assert!(doc.selection_reversed());
+        assert!(doc.redo());
+        assert!(doc.toggle_comments().unwrap());
+        assert_eq!(doc.content(), original);
+    }
+
+    #[test]
+    fn comment_toggle_refuses_ime_preedit() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("example.py");
+        fs::write(&path, "print(1)").unwrap();
+        let mut doc = EditorDocument::open(temp.path(), &path).unwrap();
+        doc.replace_and_mark(None, "ㄓ", Some(1..1)).unwrap();
+        let before = doc.content().to_owned();
+        assert_eq!(doc.toggle_comments().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(doc.content(), before);
+    }
 
     #[test]
     fn search_hit_navigation_snaps_graphemes_and_preserves_contents() {

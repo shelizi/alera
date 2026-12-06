@@ -16,6 +16,10 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use crate::cli::{AiAssistAction, AiAssistCommand, AiCommitMessageArgs};
 use crate::runtime_host_client::RuntimeHostRpcClient;
+#[path = "ai_text_action_commands.rs"]
+mod text_actions;
+#[path = "ai_native_settings.rs"]
+mod native_settings;
 
 const MAX_OUTPUT_BYTES: u64 = 64 * 1024;
 const MAX_ERROR_BYTES: u64 = 4096;
@@ -189,6 +193,14 @@ pub(crate) async fn terminate_agent_process_tree(child: &mut tokio::process::Chi
 async fn call_read_only_agent_with_controller<R: AsyncRead + Unpin>(
     plan: AgentPlan,
     prompt: String,
+    controller: R,
+) -> Result<String> {
+    clean_message(&call_read_only_agent_raw(plan, prompt, controller).await?)
+}
+
+async fn call_read_only_agent_raw<R: AsyncRead + Unpin>(
+    plan: AgentPlan,
+    prompt: String,
     mut controller: R,
 ) -> Result<String> {
     // The prompt already contains the entire bounded staged diff. Running in a
@@ -346,14 +358,24 @@ async fn call_read_only_agent_with_controller<R: AsyncRead + Unpin>(
     if !result.success() {
         bail!("Configured AI Agent failed; verify its login and settings");
     }
-    clean_message(&String::from_utf8(bytes).context("AI Agent returned invalid text encoding")?)
+    String::from_utf8(bytes).context("AI Agent returned invalid text encoding")
 }
 
 async fn run_command(command: AiAssistCommand) -> Result<Value> {
     if !command.no_start || !command.output.json {
         bail!("AI Commit requires --no-start and --json");
     }
-    let AiAssistAction::CommitMessage(args) = command.action;
+    let runtime = crate::runtime_dir(&command.runtime);
+    let args = match command.action {
+        AiAssistAction::CommitMessage(args) => args,
+        AiAssistAction::Settings => return native_settings::get(&runtime).await,
+        AiAssistAction::SettingsEdit { expected_revision } => return native_settings::edit(&runtime, expected_revision, tokio::io::stdin()).await,
+        AiAssistAction::SummaryModelTest { confirm_test } => return native_settings::test_summary_model(&runtime, confirm_test, tokio::io::stdin()).await,
+        AiAssistAction::TextActions => return text_actions::list(&runtime).await,
+        AiAssistAction::TextActionsSettings => return text_actions::settings::get(&runtime).await,
+        AiAssistAction::TextActionsEdit { expected_revision } => return text_actions::settings::edit(&runtime, expected_revision, tokio::io::stdin()).await,
+        AiAssistAction::TextAction { action_id } => return text_actions::run(&runtime, &action_id, tokio::io::stdin()).await,
+    };
     let AiCommitMessageArgs {
         workspace,
         expected_branch,
@@ -369,7 +391,6 @@ async fn run_command(command: AiAssistCommand) -> Result<Value> {
     {
         bail!("AI Commit requires an exact reviewed HEAD and index SHA");
     }
-    let runtime = crate::runtime_dir(&command.runtime);
     let mut host = RuntimeHostRpcClient::connect(&runtime)
         .await?
         .ok_or_else(|| {
@@ -432,7 +453,7 @@ pub(crate) async fn run(command: AiAssistCommand) -> i32 {
         }
         Err(error) => {
             // No staged patch, prompt, process stderr or secret in error logs.
-            eprintln!("Native AI Commit refused: {error}");
+            eprintln!("Native AI Assist refused: {error}");
             1
         }
     }

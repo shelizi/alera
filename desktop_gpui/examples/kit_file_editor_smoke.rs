@@ -197,6 +197,310 @@ fn step(index: usize, model: &Entity<Harness>, window: &mut Window, cx: &mut App
         19 => {
             check(right.read(cx).smoke_kit_state().is_none() && right.read(cx).document().content() == "a\r\nb\nc",
                 "mixed line endings use lossless legacy fallback")?;
+            let comments = file.with_file_name("comments.rs");
+            std::fs::write(&comments, "  中文\r\nsecond\r\nthird").unwrap();
+            right.update(cx, |editor, cx| editor.open_in_place(file.parent().unwrap(), &comments, cx))
+                .map_err(|error| error.to_string())?;
+        }
+        20 => {
+            let state = right.read(cx).smoke_kit_state().ok_or("comment Kit state absent")?;
+            window.focus(&right.read(cx).focus_handle(cx), cx);
+            let end = "  中文\nsecond\n".len();
+            state.update(cx, |state, cx| state.set_selected_range_with_direction(0..end, true, cx));
+        }
+        21 => key(window, cx, "ctrl-/"),
+        22 => {
+            let doc = right.read(cx).document();
+            check(doc.content() == "  // 中文\r\n// second\r\nthird" && doc.selection_reversed()
+                && doc.history_depth() == (1, 0), "Ctrl+/ toggles selected lines in one document transaction")?;
+            let state = right.read(cx).smoke_kit_state().unwrap();
+            check(state.read(cx).value().as_ref() == "  // 中文\n// second\nthird", "Kit mirrors comment result")?;
+            key(window, cx, "ctrl-z");
+        }
+        23 => {
+            check(right.read(cx).document().content() == "  中文\r\nsecond\r\nthird", "Ctrl+Z restores comment edit")?;
+            key(window, cx, "ctrl-y");
+        }
+        24 => {
+            check(right.read(cx).document().content() == "  // 中文\r\n// second\r\nthird", "Ctrl+Y restores comment edit")?;
+            key(window, cx, "ctrl-/");
+        }
+        25 => {
+            check(right.read(cx).document().content() == "  中文\r\nsecond\r\nthird", "Ctrl+/ uncomments selected lines")?;
+            check(std::fs::read_to_string(file.with_file_name("comments.rs")).unwrap() == "  中文\r\nsecond\r\nthird", "comment action does not write disk")?;
+        }
+        26 => {
+            let outline = file.with_file_name("outline.rs");
+            std::fs::write(&outline, "// fn fake() {}\r\nstruct Thing {}\r\nimpl Thing {\r\n    fn 工作() {}\r\n}\r\nfn main() {}").unwrap();
+            right.update(cx, |editor, cx| editor.open_in_place(file.parent().unwrap(), &outline, cx))
+                .map_err(|error| error.to_string())?;
+        }
+        27 => {
+            window.focus(&right.read(cx).focus_handle(cx), cx);
+            key(window, cx, "ctrl-shift-o");
+        }
+        28..=34 => {},
+        35 => {
+            let symbols = right.read(cx).smoke_outline_symbols();
+            check(symbols == vec![("Thing".to_owned(), 2, 0), ("Thing".to_owned(), 3, 0),
+                ("工作".to_owned(), 4, 1), ("main".to_owned(), 6, 0)],
+                "native outline lists nested symbols, ignoring comments")?;
+            right.update(cx, |editor, cx| editor.smoke_navigate_outline(2, window, cx));
+        }
+        36 => {
+            let doc = right.read(cx).document();
+            check(doc.cursor() == doc.content().find("工作").unwrap() && doc.history_depth() == (0, 0),
+                "outline navigation lands on UTF-8 symbol without Undo entry")?;
+            check(right.read(cx).focus_handle(cx).is_focused(window), "outline navigation restores editor focus")?;
+            let state = right.read(cx).smoke_kit_state().unwrap();
+            let end = state.read(cx).text().len();
+            state.update(cx, |state, cx| state.set_selected_range_with_direction(end..end, false, cx));
+            state.update(cx, |state, cx| EntityInputHandler::replace_text_in_range(state, None, "\nfn unsaved_symbol() {}", window, cx));
+        }
+        37..=44 => {},
+        45 => {
+            let symbols = right.read(cx).smoke_outline_symbols();
+            check(symbols.last() == Some(&("unsaved_symbol".to_owned(), 7, 0)),
+                "outline refresh sees unsaved Kit edits")?;
+            check(!std::fs::read_to_string(file.with_file_name("outline.rs")).unwrap().contains("unsaved_symbol"),
+                "outline refresh does not write source file")?;
+            key(window, cx, "ctrl-shift-o");
+        }
+        46 => {
+            check(right.read(cx).smoke_outline_symbols().is_empty(), "outline closes and drops cached symbols")?;
+        }
+        47 => {
+            let jump = file.with_file_name("jump.rs");
+            let text = (1..=1200).map(|line| format!("// 第{line}行 🦀\r\n")).collect::<String>();
+            std::fs::write(&jump, &text).unwrap();
+            right.update(cx, |editor, cx| editor.open_in_place(file.parent().unwrap(), &jump, cx))
+                .map_err(|error| error.to_string())?;
+        }
+        48 => {
+            window.focus(&right.read(cx).focus_handle(cx), cx);
+            key(window, cx, "ctrl-g");
+        }
+        49 => {
+            let input = right.read(cx).smoke_go_to_line_input().ok_or("Go to Line did not open")?;
+            check(input.read(cx).focus_handle(cx).is_focused(window), "Ctrl+G opens and focuses Go to Line")?;
+            input.update(cx, |input, cx| input.set_value("0", window, cx));
+            key(window, cx, "enter");
+        }
+        50 => {
+            let input = right.read(cx).smoke_go_to_line_input().ok_or("invalid line closed Go to Line")?;
+            check(right.read(cx).document().line_column().0 == 1200, "invalid zero leaves caret unchanged")?;
+            input.update(cx, |input, cx| input.set_value("9999", window, cx));
+            key(window, cx, "enter");
+        }
+        51 => {
+            let input = right.read(cx).smoke_go_to_line_input().ok_or("out-of-range line closed Go to Line")?;
+            check(right.read(cx).document().line_column().0 == 1200, "out-of-range line leaves caret unchanged")?;
+            input.update(cx, |input, cx| input.set_value(" 900 ", window, cx));
+            key(window, cx, "enter");
+        }
+        52 => {
+            let doc = right.read(cx).document();
+            check(doc.line_column() == (899, 0) && doc.history_depth() == (0, 0), "Go to Line moves to exact CRLF line start without Undo")?;
+            check(right.read(cx).smoke_go_to_line_input().is_none() && right.read(cx).focus_handle(cx).is_focused(window),
+                "Go to Line closes and restores editor focus")?;
+            let visible = right.read(cx).smoke_visible_rows(cx).ok_or("Go to Line viewport missing")?;
+            check(visible.contains(&899), "Go to Line scrolls the requested line into view")?;
+            key(window, cx, "ctrl-g");
+        }
+        53 => {
+            let input = right.read(cx).smoke_go_to_line_input().ok_or("Go to Line did not reopen")?;
+            input.update(cx, |input, cx| EntityInputHandler::replace_text_in_range(input, None, "1201", window, cx));
+            check(input.read(cx).value().as_ref() == "1201", "Go to Line reopens with previous text selected")?;
+            key(window, cx, "enter");
+        }
+        54 => {
+            let doc = right.read(cx).document();
+            check(doc.cursor() == doc.content().len() && doc.line_column() == (1200, 0), "Go to Line reaches trailing empty line")?;
+            check(doc.history_depth() == (0, 0) && !doc.is_dirty(), "Go to Line does not edit source")?;
+            key(window, cx, "ctrl-g");
+        }
+        55 => {
+            let input = right.read(cx).smoke_go_to_line_input().ok_or("Go to Line did not reopen for escape")?;
+            input.update(cx, |input, cx| input.set_value("2", window, cx));
+            key(window, cx, "escape");
+        }
+        56 => {
+            check(right.read(cx).smoke_go_to_line_input().is_none() && right.read(cx).document().line_column() == (1200, 0)
+                && right.read(cx).focus_handle(cx).is_focused(window), "Escape closes Go to Line without navigation")?;
+            key(window, cx, "ctrl-g");
+        }
+        57 => {
+            check(right.read(cx).smoke_go_to_line_input().is_some(), "Go to Line active before tab switch")?;
+            let old = right.read(cx).active_tab_instance().unwrap();
+            let other = right.read(cx).tab_instances().into_iter().find(|(id, _)| *id != old).ok_or("other tab missing")?.0;
+            check(right.update(cx, |editor, cx| editor.activate_tab_instance(other, cx)), "tab switch while Go to Line open")?;
+        }
+        58 => {
+            check(right.read(cx).smoke_go_to_line_input().is_none(), "tab change invalidates Go to Line owner")?;
+        }
+        59 => {
+            let find_file = file.with_file_name("find.rs");
+            let source = "cat Cat scatter cat_1 cat-2\r\nid=12 id=34\r\n";
+            std::fs::write(&find_file, source).unwrap();
+            right.update(cx, |editor, cx| editor.open_in_place(file.parent().unwrap(), &find_file, cx))
+                .map_err(|error| error.to_string())?;
+        }
+        60 => {
+            window.focus(&right.read(cx).focus_handle(cx), cx);
+            key(window, cx, "ctrl-f");
+        }
+        61 => {
+            check(right.read(cx).smoke_find_state(cx) == (true, false, 0, false), "Ctrl+F opens compact Find only")?;
+            let input = right.read(cx).smoke_find_input(false);
+            check(input.read(cx).focus_handle(cx).is_focused(window), "Find input receives focus")?;
+            check(input.update(cx, |input, cx| input.set_query("cat", cx)), "Find query accepted")?;
+        }
+        62 => {
+            check(right.read(cx).smoke_find_state(cx).2 == 5, "literal Find counts all five matches")?;
+            key(window, cx, "f3");
+        }
+        63 => {
+            check(right.read(cx).document().selection() == (0..3), "F3 wraps from EOF to first match")?;
+            key(window, cx, "f3");
+        }
+        64 => {
+            check(right.read(cx).document().selection() == (4..7), "F3 selects next match")?;
+            key(window, cx, "shift-f3");
+        }
+        65 => {
+            check(right.read(cx).document().selection() == (0..3), "Shift+F3 selects previous match")?;
+            key(window, cx, "shift-f3");
+        }
+        66 => {
+            let doc = right.read(cx).document();
+            let last = doc.content().rfind("cat-2").unwrap();
+            check(doc.selection() == (last..last+3), "Shift+F3 wraps to last match")?;
+            right.update(cx, |editor, cx| editor.smoke_find_toggle(1, window, cx));
+        }
+        67 => {
+            check(right.read(cx).smoke_find_state(cx).2 == 3, "Whole word excludes embedded and underscore matches")?;
+            right.update(cx, |editor, cx| editor.smoke_find_toggle(0, window, cx));
+        }
+        68 => {
+            check(right.read(cx).smoke_find_state(cx).2 == 2, "Case-sensitive whole word finds exact case")?;
+            right.update(cx, |editor, cx| {
+                editor.smoke_find_toggle(0, window, cx);
+                editor.smoke_find_toggle(1, window, cx);
+            });
+            key(window, cx, "ctrl-h");
+        }
+        69 => {
+            check(right.read(cx).smoke_find_state(cx).1, "Ctrl+H expands Replace row")?;
+            right.update(cx, |editor, cx| editor.smoke_find_toggle(2, window, cx));
+            let query = right.read(cx).smoke_find_input(false);
+            query.update(cx, |input, cx| input.set_query("(", cx));
+            let replacement = right.read(cx).smoke_find_input(true);
+            replacement.update(cx, |input, cx| input.set_query("value:$1", cx));
+        }
+        70 => {
+            check(right.read(cx).smoke_find_state(cx) == (true, true, 0, true), "Invalid regex reports error without matches")?;
+            right.update(cx, |editor, cx| editor.smoke_replace_match(true, window, cx));
+            check(!right.read(cx).document().is_dirty(), "Invalid regex cannot replace text")?;
+            let query = right.read(cx).smoke_find_input(false);
+            query.update(cx, |input, cx| input.set_query(r"id=(\d+)", cx));
+        }
+        71 => {
+            check(right.read(cx).smoke_find_state(cx) == (true, true, 2, false), "Corrected regex refreshes match count")?;
+            key(window, cx, "f3");
+        }
+        72 => {
+            let doc = right.read(cx).document();
+            check(&doc.content()[doc.selection()] == "id=12", "Regex F3 selects exact capture match")?;
+            right.update(cx, |editor, cx| editor.smoke_replace_match(false, window, cx));
+        }
+        73 => {
+            let doc = right.read(cx).document();
+            check(doc.content() == "cat Cat scatter cat_1 cat-2\r\nvalue:12 id=34\r\n"
+                && doc.history_depth() == (1, 0), "Replace Current expands capture in one Undo entry")?;
+            check(right.read(cx).smoke_find_state(cx).2 == 1, "Find cache refreshes after replacement")?;
+            right.update(cx, |editor, cx| editor.smoke_replace_match(true, window, cx));
+        }
+        74 => {
+            let doc = right.read(cx).document();
+            check(doc.content() == "cat Cat scatter cat_1 cat-2\r\nvalue:12 value:34\r\n"
+                && doc.history_depth() == (2, 0), "Replace All expands remaining captures and preserves CRLF")?;
+            check(right.read(cx).smoke_find_state(cx).2 == 0, "Find cache clears exhausted matches")?;
+            check(std::fs::read_to_string(file.with_file_name("find.rs")).unwrap()
+                == "cat Cat scatter cat_1 cat-2\r\nid=12 id=34\r\n", "Find replace never writes source before Save")?;
+            let query = right.read(cx).smoke_find_input(false);
+            window.focus(&query.read(cx).focus_handle(cx), cx);
+            key(window, cx, "escape");
+        }
+        75 => {
+            check(right.read(cx).smoke_find_state(cx) == (false, false, 0, false)
+                && right.read(cx).focus_handle(cx).is_focused(window), "Escape closes Find and restores editor focus")?;
+            key(window, cx, "ctrl-z");
+        }
+        76 => {
+            check(right.read(cx).document().content().ends_with("value:12 id=34\r\n"), "Undo restores Replace All")?;
+            key(window, cx, "ctrl-z");
+        }
+        77 => {
+            check(right.read(cx).document().content().ends_with("id=12 id=34\r\n")
+                && !right.read(cx).document().is_dirty(), "Undo restores Replace Current")?;
+            let selection = right.read(cx).document().selection();
+            key(window, cx, "f3");
+            check(right.read(cx).document().selection() == selection, "F3 is inactive with Find closed")?;
+        }
+        78 => {
+            let action_file = file.with_file_name("text-action.rs");
+            std::fs::write(&action_file, "before 中文🦀 after\r\nend\r\n").unwrap();
+            right.update(cx, |editor, cx| editor.open_in_place(file.parent().unwrap(), &action_file, cx))
+                .map_err(|error| error.to_string())?;
+        }
+        79 => {
+            window.focus(&right.read(cx).focus_handle(cx), cx);
+            let input = right.read(cx).smoke_kit_state().ok_or("Text Action Kit state absent")?;
+            input.update(cx, |input, cx| input.set_selected_range_with_direction(7..17, true, cx));
+            check(right.update(cx, |editor, cx| editor.smoke_prepare_text_action(window, cx)),
+                "Text Action captures live UTF-8 selection")?;
+        }
+        80 => {
+            check(right.read(cx).smoke_text_action_pending(), "Text Action fixture awaiting result")?;
+            right.update(cx, |editor, cx| editor.smoke_finish_text_action("hello\nworld", window, cx));
+        }
+        81 => {
+            let doc = right.read(cx).document();
+            check(doc.content() == "before hello\r\nworld after\r\nend\r\n" && doc.history_depth() == (1, 0),
+                "Text Action result replaces only selection with CRLF and one Undo")?;
+            check(std::fs::read_to_string(file.with_file_name("text-action.rs")).unwrap() == "before 中文🦀 after\r\nend\r\n",
+                "Text Action does not write source before Save")?;
+            key(window, cx, "ctrl-z");
+        }
+        82 => {
+            let doc = right.read(cx).document();
+            check(doc.content() == "before 中文🦀 after\r\nend\r\n" && doc.selection_reversed(),
+                "Text Action Undo restores original content and reverse selection")?;
+            check(right.update(cx, |editor, cx| editor.smoke_prepare_text_action(window, cx)),
+                "Second Text Action captures original selection")?;
+        }
+        83 => {
+            let input = right.read(cx).smoke_kit_state().unwrap();
+            input.update(cx, |input, cx| input.set_selected_range_with_direction(0..6, false, cx));
+            right.update(cx, |editor, cx| editor.smoke_finish_text_action("WRONG", window, cx));
+        }
+        84 => {
+            let doc = right.read(cx).document();
+            check(doc.content() == "before 中文🦀 after\r\nend\r\n" && doc.history_depth() == (0, 1),
+                "Text Action rejects result after changed selection")?;
+            check(!right.read(cx).smoke_text_action_pending(), "Stale Text Action session cleared")?;
+            check(right.update(cx, |editor, cx| editor.smoke_prepare_text_action(window, cx)),
+                "Text Action captures new selection")?;
+            let old = right.read(cx).active_tab_instance().unwrap();
+            let other = right.read(cx).tab_instances().into_iter().find(|(id, _)| *id != old).ok_or("other tab missing")?.0;
+            check(right.update(cx, |editor, cx| editor.activate_tab_instance(other, cx)),
+                "Switch tab while Text Action is running")?;
+            let before = right.read(cx).document().content().to_owned();
+            right.update(cx, |editor, cx| editor.smoke_finish_text_action("WRONG", window, cx));
+            check(right.read(cx).document().content() == before, "Text Action never changes a different tab")?;
+        }
+        85 => {
+            check(!right.read(cx).smoke_text_action_pending(), "Tab switch cancels Text Action")?;
         }
         _ => return Err("unexpected fixture step".into()),
     }
@@ -269,7 +573,7 @@ fn main() {
         }).expect("create isolated hidden editor window");
         handle.update(cx, |_, window, _| window.resize(size(px(1000.), px(600.)))).unwrap();
         cx.spawn(async move |cx| {
-            let end = if scroll { SCROLL_ROWS.len() } else { 19 };
+            let end = if scroll { SCROLL_ROWS.len() } else { 85 };
             for index in 0..=end {
                 cx.background_executor().timer(Duration::from_millis(100)).await;
                 match handle.update(cx, |_, window, cx| if scroll { scroll_step(index, &model, window, cx) } else { step(index, &model, window, cx) }) {

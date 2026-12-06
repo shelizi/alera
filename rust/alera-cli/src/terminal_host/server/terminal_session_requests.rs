@@ -368,6 +368,27 @@ impl ServerActor {
         Ok(())
     }
 
+    /// Private desktop-created terminal recovery state overrides an old
+    /// client's default shell on fresh spawn/restart only. Resolve before
+    /// teardown; a live attachment never requires the executable on disk.
+    async fn apply_saved_desktop_shell(&self, stored:Option<&WorkspaceTabRecord>, workspace_id:&str, launch:&mut TerminalHostLaunch)->HostResult<()> {
+        let Some(tab)=stored else{return Ok(());};
+        let Some(value)=tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY) else{return Ok(());};
+        if tab.kind!="terminal" || tab.workspace_id!=workspace_id {
+            return Err(HostError::state("Saved desktop shell owner mismatch"));
+        }
+        let executable=value.as_str().ok_or_else(||HostError::state("Invalid saved desktop shell"))?.to_owned();
+        let workspace=self.runtime_store.find_workspace(workspace_id).await.map_err(|error|HostError::state(error.to_string()))?
+            .ok_or_else(||HostError::state("Saved desktop shell workspace is missing"))?;
+        let selected=tokio::task::spawn_blocking(move ||
+            alera_core::windows_terminal_shell::restore_windows_terminal_shell(&executable,std::path::Path::new(&workspace.path)))
+            .await.map_err(|error|HostError::state(error.to_string()))?
+            .map_err(|error|HostError::state(error.to_string()))?;
+        launch.shell=selected.executable.to_str().ok_or_else(||HostError::state("Saved shell path is not UTF-8"))?.to_owned();
+        launch.arguments=selected.arguments;
+        Ok(())
+    }
+
     pub(super) async fn create_or_attach(
         &mut self,
         client_id: u64,
@@ -388,12 +409,8 @@ impl ServerActor {
         }
         self.verify_terminal_attachment_owner(&session_id, &workspace_id, &tab_id)
             .await?;
-        if let Some(tab) = self
-            .runtime_store
-            .find_workspace_tab(&tab_id)
-            .await
-            .map_err(|error| HostError::state(error.to_string()))?
-        {
+        let stored_tab=TerminalAttachPersistence::new(&self.runtime_store).find_tab(&tab_id).await?;
+        if let Some(tab)=stored_tab.as_ref() {
             if tab.payload["lastTerminalTabTransfer"].is_object() && view_lease_id.is_none() {
                 return Err(HostError::state(
                     "Transferred Terminal requires a per-window viewLeaseId; this older client cannot safely attach.",
@@ -438,13 +455,19 @@ impl ServerActor {
             self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
                 .await?;
         }
+        // Recover a verified existing Worker without minting a replacement.
+        if recoverable && !self.sessions.contains_key(&session_id)
+            && stored_tab.as_ref().is_some_and(|tab|tab.payload.get(alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY).is_some()) {
+            self.recover_only_existing_worker_for_observation(&session_id,&workspace_id,&tab_id).await?;
+            return self.attach_running_terminal(client_id,&session_id,view_lease_id,resume_cursor);
+        }
+        let mut launch = TerminalHostLaunch::from_json(&Value::Object(
+            require_object(payload.get("launch"), "launch")?.clone(),
+        ))?;
+        self.apply_saved_desktop_shell(stored_tab.as_ref(),&workspace_id,&mut launch).await?;
         let (initial_scrollback, initial_output_stream_bytes) = self
             .take_terminal_restart_state(&session_id, &workspace_id, &tab_id, max_bytes)
             .await;
-
-        let launch = TerminalHostLaunch::from_json(&Value::Object(
-            require_object(payload.get("launch"), "launch")?.clone(),
-        ))?;
         let cols = int_or(payload, "cols", 80) as u16;
         let rows = int_or(payload, "rows", 24) as u16;
         self.start_new_terminal_session(
@@ -501,12 +524,8 @@ impl ServerActor {
         // original project cannot destroy the still-running PTY.
         // A transferred PTY cannot be replaced by an unaudited new process
         // generation while its original transfer receipt is still authoritative.
-        if let Some(stored) = self
-            .runtime_store
-            .find_workspace_tab(&tab_id)
-            .await
-            .map_err(|error| HostError::state(error.to_string()))?
-        {
+        let stored_tab=TerminalAttachPersistence::new(&self.runtime_store).find_tab(&tab_id).await?;
+        if let Some(stored)=stored_tab.as_ref() {
             if stored.payload["lastTerminalTabTransfer"].is_object() {
                 return Err(HostError::state(
                     "Transferred Terminal cannot restart until its original PTY generation is authoritatively resolved. The existing process was preserved.",
@@ -515,9 +534,10 @@ impl ServerActor {
         }
         self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
             .await?;
-        let launch = TerminalHostLaunch::from_json(&Value::Object(
+        let mut launch = TerminalHostLaunch::from_json(&Value::Object(
             require_object(payload.get("launch"), "launch")?.clone(),
         ))?;
+        self.apply_saved_desktop_shell(stored_tab.as_ref(),&workspace_id,&mut launch).await?;
         let cols = int_or(payload, "cols", 80) as u16;
         let rows = int_or(payload, "rows", 24) as u16;
 

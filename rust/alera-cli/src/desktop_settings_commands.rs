@@ -30,9 +30,59 @@ fn native_pin_projection(record: &Value) -> Option<Value> {
 // small isolated offline test harness; no duplicated production logic.
 #[path = "agent_hook_cas_contract.rs"]
 mod hook_cas_contract;
+#[path = "desktop_runtime_quit.rs"]
+mod runtime_quit;
+#[path = "desktop_account_mobile.rs"]
+mod account_mobile;
 use hook_cas_contract::{
     native_agent_hook_cas_payload, native_agent_hook_cas_readback, native_agent_hooks_projection,
 };
+
+fn workspace_directory_projection(value: &Value) -> Option<Value> {
+    let revision = value.get("revision")?.as_i64().filter(|revision| *revision >= 0)?;
+    let directory = value.get("workspaceDirectory")?;
+    if !directory.is_null() && !directory.as_str().is_some_and(|path| !path.trim().is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control)) {
+        return None;
+    }
+    Some(json!({"revision": revision, "workspaceDirectory": directory}))
+}
+
+fn workspace_directory_value(value: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(value).ok()?;
+    match value {
+        Value::Null => Some(Value::Null),
+        Value::String(path) if path.len() <= 4096 && !path.chars().any(char::is_control) => {
+            let trimmed = path.trim();
+            Some(if trimmed.is_empty() { Value::Null } else { json!(trimmed) })
+        }
+        _ => None,
+    }
+}
+
+async fn workspace_directory_command(client: &mut RuntimeHostRpcClient, action: &DesktopSettingsAction, output_json: bool) -> i32 {
+    let (request, payload, expected) = match action {
+        DesktopSettingsAction::WorkspaceDirectoryGet => ("runtimeSettings.get", json!({}), None),
+        DesktopSettingsAction::WorkspaceDirectorySet { expected_revision, value } => {
+            if *expected_revision < 0 || *expected_revision == i64::MAX {
+                return print_error("Invalid runtime settings revision");
+            }
+            let Some(value) = workspace_directory_value(value) else {
+                return print_error("Invalid workspace directory");
+            };
+            ("runtimeSettings.update", json!({"expectedRevision": expected_revision, "workspaceDirectory": value}), Some((*expected_revision + 1, value)))
+        }
+        _ => unreachable!("not a workspace directory command"),
+    };
+    let result = client.request_value(request, &payload).await.ok().and_then(|value| workspace_directory_projection(&value));
+    let Some(result) = result else { return print_error("Workspace directory unavailable or changed; refresh and retry"); };
+    if let Some((revision, value)) = expected {
+        if result["revision"] != revision || result["workspaceDirectory"] != value {
+            return print_error("Workspace directory write not confirmed; refresh and retry");
+        }
+    }
+    print_value(&result, output_json, "Workspace directory ready");
+    0
+}
 
 pub async fn run(command: DesktopSettingsCommand) -> i32 {
     if !command.no_start {
@@ -40,12 +90,63 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         return USAGE_EXIT_CODE;
     }
     let runtime_path = runtime_dir(&command.runtime);
+    if let DesktopSettingsAction::RuntimeQuit { force_instance } = &command.action {
+        let result = runtime_quit::prepare(&runtime_path, force_instance.as_deref()).await;
+        print_value(&result, command.output.json, "Desktop Runtime quit result");
+        return 0;
+    }
     let Some(mut client) = (match RuntimeHostRpcClient::connect(&runtime_path).await {
         Ok(client) => client,
         Err(error) => return print_error(error),
     }) else {
         return print_error("Existing Alera Runtime Host is not running");
     };
+    if let DesktopSettingsAction::MobilePairingCreate {expected,name,endpoint,minutes} = &command.action {
+        use std::io::IsTerminal;
+        if !command.output.json || std::io::stdout().is_terminal() {
+            return print_error("Pairing creation requires a private desktop JSON pipe");
+        }
+        return match account_mobile::pairing_create(&mut client,expected,name.as_deref(),endpoint.as_deref(),*minutes).await {
+            Ok(value) => { print_value(&value,true,""); 0 },
+            Err(error) => print_error(error),
+        };
+    }
+    let local_mobile = match &command.action {
+        DesktopSettingsAction::AccountStatus => Some(account_mobile::account_status(&mut client).await),
+        DesktopSettingsAction::MobileStatus => Some(account_mobile::read_mobile(&mut client).await),
+        DesktopSettingsAction::MobileGatewaySet { expected, enabled } => Some(account_mobile::toggle_gateway(&mut client, expected, *enabled).await),
+        DesktopSettingsAction::MobileGatewayConfigure {expected,mode,host,port,netbird} => Some(account_mobile::configure_gateway(&mut client,expected,mode,host.as_deref(),*port,netbird).await),
+        DesktopSettingsAction::MobileDeviceAction { action, id, name } => Some(account_mobile::device_action(&mut client, action, id, name.as_deref()).await),
+        _ => None,
+    };
+    if let Some(result) = local_mobile {
+        return match result {
+            Ok(value) => { print_value(&value, command.output.json, "Local account/mobile settings ready"); 0 },
+            Err(error) => print_error(error),
+        };
+    }
+    if let DesktopSettingsAction::AutoArchiveIdle { expected_days, workspace_ids } = &command.action {
+        let ids: Vec<String> = match serde_json::from_str(workspace_ids) {
+            Ok(ids) => ids,
+            Err(_) => return print_error("Invalid idle archive candidate list"),
+        };
+        if !(1..=36_500).contains(expected_days) || ids.len() > 32 || ids.iter().any(|id| id.is_empty() || id.len() > 128 || id.chars().any(char::is_control)) {
+            return print_error("Invalid idle archive candidates");
+        }
+        let response = match client.request_value("workspace.autoArchiveIdle", &json!({"expectedDays":expected_days,"workspaceIds":ids})).await {
+            Ok(value) => value,
+            Err(_) => return print_error("Idle archive unavailable"),
+        };
+        let Some(archived) = response["archivedWorkspaceIds"].as_array() else { return print_error("Invalid idle archive response"); };
+        if archived.len() > ids.len() || archived.iter().any(|id| !id.as_str().is_some_and(|id| ids.iter().any(|requested| requested == id))) {
+            return print_error("Invalid idle archive response");
+        }
+        print_value(&json!({"archivedWorkspaceIds":archived}), command.output.json, "Idle archive complete");
+        return 0;
+    }
+    if matches!(&command.action, DesktopSettingsAction::WorkspaceDirectoryGet | DesktopSettingsAction::WorkspaceDirectorySet { .. }) {
+        return workspace_directory_command(&mut client, &command.action, command.output.json).await;
+    }
     if matches!(
         &command.action,
         DesktopSettingsAction::SidebarOrderGet
@@ -63,6 +164,11 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         DesktopSettingsAction::SidebarOrderGet
         | DesktopSettingsAction::SidebarSortSet { .. }
         | DesktopSettingsAction::SidebarOrderMove { .. } => unreachable!("handled above"),
+        DesktopSettingsAction::WorkspaceDirectoryGet | DesktopSettingsAction::WorkspaceDirectorySet { .. } => unreachable!("handled above"),
+        DesktopSettingsAction::RuntimeQuit { .. } | DesktopSettingsAction::AutoArchiveIdle { .. }
+        | DesktopSettingsAction::AccountStatus | DesktopSettingsAction::MobileStatus
+        | DesktopSettingsAction::MobileGatewaySet { .. } | DesktopSettingsAction::MobileDeviceAction { .. }
+        | DesktopSettingsAction::MobileGatewayConfigure { .. } | DesktopSettingsAction::MobilePairingCreate { .. } => unreachable!("handled above"),
         DesktopSettingsAction::Get => ("desktopSettings.get", json!({})),
         DesktopSettingsAction::AgentHooksGet => ("runtimeSettings.get", json!({})),
         DesktopSettingsAction::AgentHooksCas {
@@ -341,6 +447,21 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
 mod tests {
     use clap::Parser;
     use serde_json::json;
+
+    #[test]
+    fn workspace_directory_projection_and_value_match_classic() {
+        let snapshot = super::workspace_directory_projection(&json!({
+            "revision": 42, "workspaceDirectory": "D:\\Workspaces",
+            "aiTextGeneration": {"token": "not for desktop output"}
+        })).unwrap();
+        assert_eq!(snapshot, json!({"revision": 42, "workspaceDirectory": "D:\\Workspaces"}));
+        assert_eq!(super::workspace_directory_value("\"  \"").unwrap(), json!(null));
+        assert_eq!(super::workspace_directory_value("null").unwrap(), json!(null));
+        assert_eq!(super::workspace_directory_value("\" D:\\\\Workspaces \"").unwrap(), json!("D:\\Workspaces"));
+        assert!(super::workspace_directory_value("\"a\\nb\"").is_none());
+        assert!(super::workspace_directory_value("true").is_none());
+        assert!(super::workspace_directory_projection(&json!({"revision": 1})).is_none());
+    }
 
     #[test]
     fn native_cli_pin_projection_never_exposes_agent_or_transfer_payload() {

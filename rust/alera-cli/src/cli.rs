@@ -99,6 +99,68 @@ pub enum Command {
     /// Explicit, read-only AI Commit generation using existing Host settings.
     #[command(name = "ai-assist")]
     AiAssist(AiAssistCommand),
+    /// Download one reviewed Classic Whisper model into the local shared store.
+    #[command(name="whisper-model-download",hide=true)]
+    WhisperModelDownload {
+        #[arg(long)]
+        model:String,
+        #[arg(long)]
+        confirm_download:bool,
+        #[arg(long)]
+        stdin_lease:bool,
+    },
+
+    /// Narrow local desktop remote speech configuration. Only an existing Host.
+    #[command(name="native-remote-dictation-settings",hide=true)]
+    NativeRemoteDictationSettings {
+        #[command(flatten)] runtime:RuntimeDirArgs,
+        #[arg(long)] save:bool,
+    },
+
+    /// Explicit Native credential update using a bounded private stdin frame.
+    #[command(name="native-remote-dictation-credential",hide=true)]
+    NativeRemoteDictationCredential {
+        #[command(flatten)] runtime:RuntimeDirArgs,
+        #[arg(long)] confirm_credential:bool,
+    },
+
+    /// Reviewed speech-message processing via the existing local Host.
+    #[command(name="native-speech-processing",hide=true)]
+    NativeSpeechProcessing {
+        #[command(flatten)] runtime:RuntimeDirArgs,
+        #[arg(long)] confirm_processing:bool,
+    },
+
+    /// Explicit reviewed remote audio via the existing local Host.
+    #[command(name="native-remote-dictation",hide=true)]
+    NativeRemoteDictation {
+        #[command(flatten)] runtime:RuntimeDirArgs,
+        #[arg(long)] confirm_remote:bool,
+    },
+
+    /// Local-only reviewed Whisper PCM transcription, never a remote engine.
+    #[command(name="native-local-dictation",hide=true)]
+    NativeLocalDictation {
+        #[arg(long)] probe:bool,
+        #[arg(long)] model:String,
+        #[arg(long)] language:Option<String>,
+        #[arg(long)] confirm_transcription:bool,
+    },
+    #[cfg(all(debug_assertions,feature="isolated-host-conformance"))]
+    #[command(name="native-local-dictation-fixture",hide=true)]
+    NativeLocalDictationFixture {
+        #[arg(long)] probe:bool,
+        #[arg(long)] model:String,
+    },
+
+    // Loopback-only synthetic transfer; not compiled into production.
+    #[cfg(all(debug_assertions,feature="isolated-host-conformance"))]
+    #[command(name="whisper-model-fixture-download",hide=true)]
+    WhisperModelFixtureDownload {
+        #[arg(long)] model:String,
+        #[arg(long)] fixture_root:std::path::PathBuf,
+        #[arg(long)] port:u16,
+    },
 
     /// Inter-agent orchestration: messaging, task DAG, dispatch, gates, coordinator.
     Orchestration(OrchestrationCommand),
@@ -210,6 +272,9 @@ pub struct TerminalCreateArgs {
     /// Only initialize a workspace with no persisted tabs.
     #[arg(long = "if-empty")]
     pub if_empty: bool,
+    /// Desktop-only Windows shell preference: auto or an exact local pwsh.exe.
+    #[arg(long = "desktop-shell")]
+    pub desktop_shell: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -621,6 +686,63 @@ pub enum DesktopSettingsAction {
     /// Read only Host-enabled Agent Hook switches (no Runtime settings,
     /// AI Assist data, provider credentials or change authority).
     AgentHooksGet,
+    /// Read the existing Host's workspace storage root and revision only.
+    WorkspaceDirectoryGet,
+    /// Read local identity and disabled cloud-push policy; no cloud access.
+    AccountStatus,
+    /// Read existing Host local gateway, paired devices and pending offers.
+    MobileStatus,
+    /// Change only the reviewed gateway's enabled state.
+    MobileGatewaySet {
+        #[arg(long)]
+        expected: String,
+        #[arg(long, action = clap::ArgAction::Set)]
+        enabled: bool,
+    },
+    /// Configure local connection mode and interface with Host validation.
+    MobileGatewayConfigure {
+        #[arg(long)] expected: String,
+        #[arg(long, value_parser = ["loopback", "lan", "tailscale", "netbird", "manual"])] mode: String,
+        #[arg(long)] host: Option<String>,
+        #[arg(long)] port: u16,
+        #[arg(long, value_parser = ["ip", "dns", "interface"])] netbird: String,
+    },
+    /// Generate a one-time local pairing grant, for the Native desktop pipe.
+    MobilePairingCreate {
+        #[arg(long)] expected: String,
+        #[arg(long)] name: Option<String>,
+        #[arg(long)] endpoint: Option<String>,
+        #[arg(long)] minutes: u16,
+    },
+    /// Manage one reviewed local device or offer.
+    MobileDeviceAction {
+        #[arg(long, value_parser = ["cancel", "revoke", "delete", "rename"])]
+        action: String,
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Apply the owner's existing inactivity policy without closing tabs or processes.
+    AutoArchiveIdle {
+        #[arg(long)]
+        expected_days: i64,
+        #[arg(long)]
+        workspace_ids: String,
+    },
+    /// Clean desktop quit; never stops a persistent Host.
+    RuntimeQuit {
+        /// Only supplied after confirming the exact busy Host instance.
+        #[arg(long)]
+        force_instance: Option<String>,
+    },
+    /// Change the root used for future linked workspaces (JSON string or null).
+    WorkspaceDirectorySet {
+        #[arg(long)]
+        expected_revision: i64,
+        #[arg(long)]
+        value: String,
+    },
     /// Compare-and-set one Hook provider using the already-running Host's
     /// atomic runtimeSettings expectedRevision; never submit a full Settings
     /// object or permit an unobserved toggle.

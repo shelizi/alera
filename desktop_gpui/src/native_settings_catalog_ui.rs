@@ -1414,6 +1414,14 @@ impl Workbench {
                 ("underline", "Underline"),
             ],
             "editor.externalEditor" => &[("zed", "Zed"), ("vscode", "Visual Studio Code")],
+            "aiDictation.transcriptionEngine" => &[
+                ("localWhisper", "Local Whisper"),
+                ("codexSubscription", "Codex subscription (remote)"),
+                ("openAiCompatible", "OpenAI-compatible (remote)"),
+                ("systemOnDevice", "System on-device"),
+                ("systemRecognition", "System recognition (may be online)"),
+            ],
+            "aiDictation.rewriteMode" => &[("off","Off"),("cleanUp","Clean Up"),("summarize","Summarize")],
             "terminal.fontFamily" => &[
                 ("JetBrains Mono", "JetBrains Mono"),
                 ("Cascadia Code", "Cascadia Code"),
@@ -1422,6 +1430,38 @@ impl Workbench {
             ],
             _ => &[],
         };
+        if matches!(path,"aiDictation.transcriptionEngine"|"aiDictation.rewriteMode") {
+            let expected=selected.to_owned();
+            let mut controls=div().flex().flex_wrap().gap_1();
+            for (index,(value,caption)) in options.iter().enumerate() {
+                let value=*value;
+                let expected=expected.clone();
+                let probe=match value {
+                    "localWhisper"=>"dictation-engine-whisper",
+                    "codexSubscription"=>"dictation-engine-codex",
+                    "openAiCompatible"=>"dictation-engine-openai",
+                    "systemOnDevice"=>"dictation-engine-on-device",
+                    "systemRecognition"=>"dictation-engine-system",
+                    "off"=>"dictation-processing-off",
+                    "cleanUp"=>"dictation-processing-cleanup",
+                    _=>"dictation-processing-summarize",
+                };
+                controls=controls.child(native_components::graph_review_action(probe,selected!=value,
+                    native_components::choice_button(format!("dictation-choice-{path}-{index}"),tr(locale,caption),selected==value,selected!=value)
+                        .on_click(cx.listener(move |view,_,_,cx| {
+                            if view.settings_section.as_deref()==Some("aiDictation") && view.shared_catalog_state()==CatalogHostState::Ready
+                                && view.settings_extra_values.get(path).and_then(serde_json::Value::as_str)==Some(expected.as_str()) {
+                                view.change_shared_desktop_setting(path,serde_json::json!(value),cx);
+                            }
+                        }))));
+            }
+            return div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+                .child(div().text_sm().child(tr(locale,row.title)))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,row.detail)))
+                .child(controls)
+                .child(div().text_xs().text_color(rgb(MUTED)).child("Shared preference only. Engine availability, microphone access and remote consent are checked separately before any recording."))
+                .into_any_element();
+        }
         if path == "editor.externalEditor" {
             return div()
                 .rounded_lg().bg(rgb(PANEL)).p_3().flex().flex_col().gap_2()
@@ -1681,6 +1721,49 @@ impl Workbench {
             .into_any_element()
     }
 
+    fn render_dictation_language_row(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement {
+        const PATH:&str="aiDictation.language";
+        let text=self.settings_dictation_language_input.read(cx).query().trim();
+        let candidate=if text.is_empty(){serde_json::Value::Null}else{serde_json::json!(text)};
+        let stale=self.settings_dictation_language_base.as_ref()!=Some(confirmed);
+        let valid=alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate);
+        let ready=!stale && valid && &candidate!=confirmed && self.shared_catalog_state()==CatalogHostState::Ready;
+        let locale=self.settings_menu_locale;
+        div().p_3().bg(rgb(PANEL)).flex().flex_col().gap_2()
+            .child(div().text_sm().child(tr(locale,row.title)))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,row.detail)))
+            .child(self.settings_dictation_language_input.clone())
+            .child(div().flex().items_center().gap_2()
+                .child(native_components::graph_review_action("dictation-language-save",ready,
+                    native_components::compact_action("dictation-language-save",tr(locale,"Save"),ready)
+                    .on_click(cx.listener(|view,_,window,cx| {
+                        if view.settings_section.as_deref()!=Some("aiDictation") || view.shared_catalog_state()!=CatalogHostState::Ready
+                            || view.settings_dictation_language_base.as_ref()!=view.settings_extra_values.get(PATH) { return; }
+                        if !view.settings_dictation_language_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
+                        let draft=view.settings_dictation_language_input.read(cx).query().trim();
+                        let candidate=if draft.is_empty(){serde_json::Value::Null}else{serde_json::json!(draft)};
+                        if alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate)
+                            && view.settings_extra_values.get(PATH)!=Some(&candidate) {
+                            view.change_shared_desktop_setting(PATH,candidate,cx);
+                        }
+                    }))))
+                .child(native_components::graph_review_action("dictation-language-reset",true,
+                    native_components::compact_action("dictation-language-reset","Reset draft",true)
+                        .on_click(cx.listener(|view,_,window,cx| {
+                            if !view.settings_dictation_language_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
+                            if let Some(current)=view.settings_extra_values.get(PATH).cloned() {
+                                let text=current.as_str().unwrap_or("");
+                                if view.settings_dictation_language_input.update(cx,|input,cx|input.set_query(text,cx)) {
+                                    view.settings_dictation_language_base=Some(current);
+                                }
+                            }
+                            cx.notify();
+                        })))))
+            .when(stale,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Classic changed the saved locale. Reset draft before saving.")))
+            .when(!valid,|panel|panel.child(div().text_xs().text_color(rgb(MUTED)).child("Use a language code or locale such as zh-TW, or leave blank.")))
+            .into_any_element()
+    }
+
     fn render_connected_settings_row(
         &self,
         section: &'static str,
@@ -1688,10 +1771,52 @@ impl Workbench {
         row_index: usize,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
+        if matches!(section, "account" | "mobileDevices") {
+            return Some(self.render_account_mobile_row(row.title, cx));
+        }
+        if section == "aiAssist" && matches!(row.title, "Generation" | "Commit Messages" | "Merge Conflicts" | "Pull Request Details" | "Reading Diffs" | "Workspace Identity" | "Agent Titles" | "Agent Work Reports" | "Speech Messages") {
+            return Some(self.render_ai_assist_settings_row(row.title, cx));
+        }
         if section == "application" && row.title == "App Language" {
             return Some(self.render_settings_language_row(row, cx));
         }
+        if section == "application" && matches!(row.title, "Show Pull Request Status" | "Notify When Checks Fail") {
+            return Some(self.render_pull_request_setting(row.title == "Notify When Checks Fail", cx));
+        }
+        if section == "application" && row.title == "Log Level" {
+            return Some(self.render_diagnostics_log_level(cx));
+        }
+        if section == "application" && row.title == "Keep Runtime Open When App Quits" {
+            return Some(self.render_runtime_quit_setting(cx));
+        }
+        if section == "application" && row.title == "Keep Computer Awake" {
+            return Some(self.render_keep_alive_setting(cx));
+        }
+        if section == "application" && row.title == "Workspace Directory" {
+            return Some(self.render_workspace_directory(cx));
+        }
+        if section == "terminal" && row.title == "PowerShell 7 Executable" {
+            return Some(self.render_powershell_setting(cx));
+        }
+        if section == "editor" && matches!(row.title, "Default Code Open Target" | "Custom Executable" | "Open Workspaces in New Window" | "Auto-open New Workspaces Externally") {
+            return Some(self.render_external_editor_local_row(row.title, cx));
+        }
         match settings_operational_action(section, row.title) {
+            Some(SettingsOperationalAction::ReadLocalAccount | SettingsOperationalAction::ManageLocalMobile) => {
+                return Some(self.render_account_mobile_row(row.title, cx));
+            }
+            Some(SettingsOperationalAction::SweepIdleWorkspaces) => {
+                return Some(self.render_archive_sweep_setting(cx));
+            }
+            Some(SettingsOperationalAction::CheckNativeUpdates) => {
+                return Some(self.render_native_updates(cx));
+            }
+            Some(SettingsOperationalAction::OpenLogsFolder) => {
+                return Some(self.render_diagnostics_action(false, cx));
+            }
+            Some(SettingsOperationalAction::ExportDiagnostics) => {
+                return Some(self.render_diagnostics_action(true, cx));
+            }
             Some(SettingsOperationalAction::ManageProjects) => {
                 return Some(self.render_project_management_setting(cx));
             }
@@ -1709,6 +1834,24 @@ impl Workbench {
             }
             Some(SettingsOperationalAction::RefreshHostAgentProfiles) => {
                 return Some(self.render_host_agent_profiles_setting(cx));
+            }
+            Some(SettingsOperationalAction::CheckExternalEditor) => {
+                return Some(self.render_external_editor_local_row(row.title,cx));
+            }
+            Some(SettingsOperationalAction::ManageLanguageServers) => {
+                return Some(self.render_language_server_settings(cx));
+            }
+            Some(SettingsOperationalAction::ManageTextActions) => {
+                return Some(self.render_text_action_settings(cx));
+            }
+            Some(SettingsOperationalAction::ManageWhisperModels) => {
+                return Some(self.render_whisper_models(cx));
+            }
+            Some(SettingsOperationalAction::ConfigureRemoteDictation) => {
+                return Some(self.render_remote_dictation_settings(cx));
+            }
+            Some(SettingsOperationalAction::TestAiDictation) => {
+                return Some(self.render_dictation_test_settings(cx));
             }
             Some(SettingsOperationalAction::ConfigureNativeScrollback) => {
                 return Some(self.render_native_scrollback_setting(cx));
@@ -1732,6 +1875,24 @@ impl Workbench {
             .native_settings
             .get(path)
             .or_else(|| self.settings_extra_values.get(path).cloned())?;
+        if path == "aiDictation.language" {
+            return Some(self.render_dictation_language_row(row, &value, cx));
+        }
+        if path == "aiDictation.enabled" {
+            let enabled=value.as_bool()?;
+            let locale=self.settings_menu_locale;
+            let control=div().p_3().flex().items_center().gap_2()
+                .child(div().flex_1().text_sm().child(if enabled {"Enabled in shared settings"}else{"Disabled in shared settings"}))
+                .child(native_components::graph_review_action("dictation-toggle",true,
+                    native_components::compact_action("dictation-toggle",if enabled {"Disable"}else{"Enable"},true)
+                        .on_click(cx.listener(move |view,_,_,cx| {
+                            if view.settings_section.as_deref()==Some("aiDictation") && view.shared_catalog_state()==CatalogHostState::Ready
+                                && view.settings_extra_values.get("aiDictation.enabled").and_then(serde_json::Value::as_bool)==Some(enabled) {
+                                view.change_shared_desktop_setting("aiDictation.enabled",serde_json::json!(!enabled),cx);
+                            }
+                        }))));
+            return Some(self.render_described_shared_control(row,control.into_any_element()));
+        }
         if path == "editor.quickOpenExcludedDirectories" {
             return value
                 .as_array()
@@ -1808,6 +1969,7 @@ impl Workbench {
             "terminal.tuiScrollSensitivity" => Some((1.0, 1.0, 10.0)),
             "editor.tabSize" => Some((1.0, 1.0, 8.0)),
             "editor.autosaveDelaySeconds" => Some((1.0, 1.0, 60.0)),
+            "aiDictation.timeoutSeconds" => Some((5.0, 5.0, 300.0)),
             _ => None,
         };
         if let Some((step, min, max)) = numeric {

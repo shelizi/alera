@@ -42,6 +42,12 @@ use crate::terminal_host::runtime_build_info;
 
 use super::ServerActor;
 
+/// Identity of the exact Host process, invalidated on replacement.
+pub(super) fn app_quit_instance() -> &'static str {
+    static INSTANCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    INSTANCE.get_or_init(|| uuid::Uuid::new_v4().to_string())
+}
+
 impl ServerActor {
     /// Payload of `status.get`: versions, advertised capabilities and live
     /// counts.
@@ -117,6 +123,7 @@ impl ServerActor {
             "crashReportingEnabled": crate::terminal_host::diagnostics::sentry_reporting::is_enabled(),
             "authenticated": true,
             "persistent": self.config.persistent,
+            "appQuitInstance": app_quit_instance(),
             "activeSessions": self.sessions.values().filter(|session| session.running()).count(),
             "activeAgents": self.agent_presence_items().as_array().map_or(0, Vec::len),
             "activePushSubscriptions": self.account_push.active_subscriptions,

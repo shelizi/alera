@@ -31,6 +31,141 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
+  test('two Classic stores cannot write the same partial model', () async {
+    final client = _HangingClient();
+    final first = AiDictationModelStore(
+      clientFactory: () => client,
+      supportDirectory: () async => directory,
+      modelCatalog: [model],
+      installCoreMlEncoder: false,
+    );
+    var secondRequests = 0;
+    final second = _store(directory, model, (_) async {
+      secondRequests++;
+      return http.Response.bytes(bytes, HttpStatus.ok);
+    });
+    final pending = first.download(id: model.id);
+    final canceled = expectLater(
+      pending,
+      throwsA(isA<AiDictationDownloadCancelled>()),
+    );
+    await client.started.future;
+    await expectLater(second.download(id: model.id), throwsStateError);
+    await expectLater(second.remove(model.id), throwsStateError);
+    expect(secondRequests, 0);
+    await first.cancelDownload(model.id);
+    await canceled;
+    await second.download(id: model.id);
+    expect(secondRequests, 1);
+    expect(await second.isInstalled(model.id), isTrue);
+  });
+
+  test('Classic lock interoperates with native OS lock probe', () async {
+    final probe = Platform.environment['ALERA_TEST_WHISPER_LOCK_PROBE'];
+    if (probe == null) return;
+    final known = AiDictationModel(
+      id: 'whisper-tiny',
+      label: 'Fixture',
+      description: 'Fixture',
+      fileName: model.fileName,
+      sha256: model.sha256,
+      uri: model.uri,
+      sizeBytes: model.sizeBytes,
+    );
+    final client = _HangingClient();
+    final store = AiDictationModelStore(
+      clientFactory: () => client,
+      supportDirectory: () async => directory,
+      modelCatalog: [known],
+      installCoreMlEncoder: false,
+    );
+    Future<void> check(bool busy) async {
+      final result = await Process.run(
+        probe,
+        ['--ignored', '--exact', 'whisper_models::tests::whisper_lock_probe'],
+        environment: {
+          'ALERA_TEST_WHISPER_LOCK_ROOT': directory.path,
+          'ALERA_TEST_WHISPER_LOCK_BUSY': busy ? '1' : '0',
+        },
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    }
+
+    final pending = store.download(id: known.id);
+    final canceled = expectLater(
+      pending,
+      throwsA(isA<AiDictationDownloadCancelled>()),
+    );
+    await client.started.future;
+    await check(true);
+    await store.cancelDownload(known.id);
+    await canceled;
+    await check(false);
+  });
+
+  test(
+    'authoritative selection and active model access prevent removal',
+    () async {
+      final tiny = AiDictationModel(
+        id: 'whisper-tiny',
+        label: 'Fixture Tiny',
+        description: 'Fixture',
+        fileName: model.fileName,
+        sha256: model.sha256,
+        uri: model.uri,
+        sizeBytes: model.sizeBytes,
+      );
+      final base = AiDictationModel(
+        id: 'whisper-base',
+        label: 'Fixture Base',
+        description: 'Fixture',
+        fileName: model.fileName,
+        sha256: model.sha256,
+        uri: model.uri,
+        sizeBytes: model.sizeBytes,
+      );
+      var selected = tiny.id;
+      var reachable = true;
+      final store = AiDictationModelStore(
+        clientFactory: () =>
+            MockClient((_) async => http.Response.bytes(bytes, HttpStatus.ok)),
+        supportDirectory: () async => directory,
+        modelCatalog: [tiny, base],
+        installCoreMlEncoder: false,
+        readSelectedModel: () async {
+          if (!reachable) throw StateError('Host unavailable');
+          return selected;
+        },
+      );
+      final path = await store.download(id: tiny.id);
+      final neighbor = File(
+        '${File(path).parent.path}${Platform.pathSeparator}keep.txt',
+      );
+      await neighbor.writeAsString('preserve');
+      await expectLater(store.remove(tiny.id), throwsStateError);
+      expect(await File(path).exists(), isTrue);
+      selected = base.id;
+      reachable = false;
+      await expectLater(store.remove(tiny.id), throwsStateError);
+      expect(await File(path).exists(), isTrue);
+      reachable = true;
+      final entered = Completer<void>();
+      final done = Completer<void>();
+      final inference = store.withModelAccess(tiny.id, () async {
+        entered.complete();
+        await done.future;
+      });
+      await entered.future;
+      await expectLater(store.remove(tiny.id), throwsStateError);
+      expect(await File(path).exists(), isTrue);
+      done.complete();
+      await inference;
+      await store.remove(tiny.id);
+      expect(await File(path).exists(), isFalse);
+      expect(await neighbor.readAsString(), 'preserve');
+    },
+  );
+
   test('downloads and atomically installs a verified model', () async {
     final store = _store(
       directory,

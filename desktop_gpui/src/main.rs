@@ -41,7 +41,24 @@ mod native_project_sidebar_modal_ui;
 mod native_sidebar_view_options;
 mod native_review_links;
 mod native_settings_catalog_ui;
+mod native_text_action_settings_ui;
+mod native_ai_assist_settings_ui;
+mod native_semantic_navigation_ui;
+mod native_external_editor_ui;
+mod native_powershell_ui;
 mod native_settings_ui;
+mod native_workspace_directory_ui;
+#[path = "../../rust/src/api/keep_alive.rs"]
+mod keep_alive_backend;
+mod native_keep_alive_ui;
+mod native_runtime_quit_ui;
+mod native_diagnostics;
+mod native_diagnostics_ui;
+mod native_updates_ui;
+mod native_pull_request_ui;
+mod native_archive_sweep_ui;
+mod native_account_mobile_ui;
+mod native_whisper_models_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
@@ -53,6 +70,9 @@ mod native_workbench_shortcuts;
 mod native_keyboard_settings_ui;
 mod native_command_palette_ui;
 mod native_terminal_tools_ui;
+mod native_microphone;
+mod native_local_dictation_ui;
+mod native_remote_dictation_ui;
 mod native_workspace_replace_ui;
 mod quick_open_ui;
 mod win_ime;
@@ -285,6 +305,8 @@ actions!(
         OpenGlobalAgentHistory,
         RunContentSearch,
         FindTextReferences,
+        GoToDefinition,
+        GoToImplementation,
         ExplorerCopy,
         ExplorerCut,
         ExplorerPaste,
@@ -1108,6 +1130,9 @@ struct Workbench {
     references_error: Option<String>,
     references_truncated: bool,
     references_request: u64,
+    semantic_navigation: native_semantic_navigation_ui::SemanticNavigationUi,
+    external_editor_ui: native_external_editor_ui::ExternalEditorUi,
+    powershell_ui: native_powershell_ui::PowerShellUi,
     review_browser_url: Option<String>,
     review_browser_error: Option<String>,
     git_snapshot: Option<GitSnapshot>,
@@ -1327,6 +1352,15 @@ struct Workbench {
     native_settings_store: Option<NativeSettingsStore>,
     native_settings: NativeSettings,
     native_settings_error: Option<String>,
+    keep_alive_busy: bool,
+    keep_alive_active: bool,
+    keep_alive_status: String,
+    runtime_quit: native_runtime_quit_ui::RuntimeQuitUi,
+    diagnostics_ui: native_diagnostics_ui::DiagnosticsUi,
+    native_updates_ui: native_updates_ui::NativeUpdatesUi,
+    pull_request_ui: native_pull_request_ui::PullRequestUi,
+    archive_sweep_ui: native_archive_sweep_ui::ArchiveSweepUi,
+    account_mobile_ui: native_account_mobile_ui::AccountMobileUi,
     native_scrollback_busy: bool,
     native_scrollback_status: String,
     history_sync_snapshot: Option<HistorySyncSnapshot>,
@@ -1356,6 +1390,8 @@ struct Workbench {
     settings_shared_last_refresh: Instant,
     settings_shared_error: Option<String>,
     settings_menu_search: Entity<QuickOpenInput>,
+    text_action_settings: native_text_action_settings_ui::TextActionSettingsUi,
+    ai_assist_settings: native_ai_assist_settings_ui::AiAssistSettingsUi,
     /// Prevent Host locale/placeholder refreshes from resetting the content scroll.
     settings_menu_last_query: String,
     settings_shortcut_search: Entity<QuickOpenInput>,
@@ -1368,6 +1404,12 @@ struct Workbench {
     settings_font_family_input: Entity<QuickOpenInput>,
     /// Last authoritative Host font, used to preserve unsaved edits on refresh.
     settings_font_family_last_synced: String,
+    /// Saved locale and explicit draft for shared AI Dictation preferences.
+    settings_dictation_language_input: Entity<QuickOpenInput>,
+    settings_dictation_language_base: Option<serde_json::Value>,
+    workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi,
+    remote_dictation:native_remote_dictation_ui::RemoteDictationUi,
+    whisper_models: native_whisper_models_ui::WhisperModelsUi,
     /// Queried once from GPUI's platform text system on first Terminal Settings visit.
     settings_terminal_fonts: Option<Vec<String>>,
     last_auto_git_fetch: Instant,
@@ -1499,6 +1541,7 @@ struct Workbench {
     terminal_panes: TerminalPaneLayout,
     terminal_input: Entity<QuickOpenInput>,
     terminal_tool: Option<native_terminal_tools_ui::NativeTerminalTool>,
+    local_dictation: native_local_dictation_ui::LocalDictationUi,
     terminal_tool_ticket: u64,
     composer_drafts: Vec<native_terminal_tools_ui::NativeComposerDraft>,
     secondary_terminal_input: Entity<QuickOpenInput>,
@@ -1608,17 +1651,43 @@ impl Workbench {
         }
     }
 
-    fn click_explorer_file(
-        &mut self,
-        path: &Path,
-        _permanent: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn prepare_explorer_file_open(&mut self, path: &Path) {
         self.explorer_context_menu = None;
         self.explorer_selection = Some(path.to_path_buf());
         self.explorer_delete_confirmed = false;
         self.explorer_delete_pending = None;
+    }
+
+    fn click_explorer_file(
+        &mut self,
+        path: &Path,
+        permanent: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_explorer_file_open(path);
+        if self.request_explorer_code_open(path, permanent, window, cx) {
+            return;
+        }
+        self.click_explorer_file_internal(path, window, cx);
+    }
+
+    /// The explicit Open in Alera action and preview promotion must never
+    /// honor the implicit external-editor preference.
+    fn open_explorer_file_in_alera(
+        &mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        self.cancel_implicit_code_open();
+        self.prepare_explorer_file_open(path);
+        self.click_explorer_file_internal(path, window, cx);
+    }
+
+    fn click_explorer_file_internal(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Classic's ordinary file activation is editable. Keep existing dirty
         // buffers and pane ownership; never create a read-only duplicate.
         if self.focus_detached_editor_path(path, None, cx).is_some() {
@@ -2115,7 +2184,7 @@ impl Workbench {
             ExplorerMenuAction::Paste => self.paste_explorer_clipboard(cx),
             ExplorerMenuAction::OpenInAlera => {
                 if let Some(path) = self.explorer_selection.clone() {
-                    self.click_explorer_file(&path, true, window, cx);
+                    self.open_explorer_file_in_alera(&path, window, cx);
                 }
             }
             ExplorerMenuAction::OpenDefaultApplication => {
@@ -3316,6 +3385,10 @@ impl Workbench {
                     .get("editor.externalEditor")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned);
+                if let Some(editor) = selected_editor.as_ref() {
+                    self.open_local_external_files(vec![relative], editor.clone(), false, cx);
+                    return;
+                }
                 cx.spawn(async move |view, cx| {
                     let result = cx
                         .background_spawn(async move {
@@ -3417,6 +3490,7 @@ impl Workbench {
     }
 
     fn pump_git_watch(&mut self, cx: &mut Context<Self>) {
+        self.pump_semantic_freshness(cx);
         let changes = self
             .git_watch_service
             .as_mut()
@@ -4529,39 +4603,7 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
-                let root = self.model.root().to_path_buf();
-                let generation = self.workspace_generation;
-                self.git_action_status = "Opening changed files in configured external editor...".into();
-                cx.spawn(async move |view, cx| {
-                    let result = cx.background_spawn(async move {
-                        let mut opened = 0usize;
-                        for relative in paths {
-                            if alera_gpui_desktop::git_external_open::checked_workspace_file(
-                                &root, &relative,
-                            ).is_err() {
-                                continue;
-                            }
-                            alera_gpui_desktop::git_external_open::launch_mcp_external_editor(
-                                &root, &relative, &editor, None, None,
-                            )?;
-                            opened += 1;
-                        }
-                        if opened == 0 {
-                            Err("No changed files exist on disk to open externally".to_owned())
-                        } else {
-                            Ok(opened)
-                        }
-                    }).await;
-                    view.update(cx, |view, cx| {
-                        if view.workspace_generation != generation { return; }
-                        view.git_action_status = match result {
-                            Ok(count) => format!("Opened {count} changed files in external editor"),
-                            Err(error) => format!("Could not open changed files: {error}"),
-                        };
-                        cx.notify();
-                    }).ok();
-                }).detach();
-                cx.notify();
+                self.open_local_external_files(paths, editor, true, cx);
             }
             GitSourceControlMenuAction::StashSave => {
                 self.confirm_sensitive_git_action(ConfirmGitAction::StashSave, cx);
@@ -6019,10 +6061,10 @@ impl Workbench {
     fn find_text_references_action(
         &mut self,
         _: &FindTextReferences,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.find_text_references(cx);
+        self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx);
     }
 
     fn toggle_file_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -6037,6 +6079,7 @@ impl Workbench {
             self.cancel_explorer_action(cx);
             window.close_dialog(cx);
         }
+        self.cancel_implicit_code_open();
         let input = cx.new(QuickOpenInput::new);
         self.quick_open_selected_index = 0;
         self.quick_open_selection_query.clear();
@@ -6047,6 +6090,7 @@ impl Workbench {
             }
             let query = observed.read(cx).query().to_owned();
             if view.quick_open_selection_query != query {
+                view.cancel_implicit_code_open();
                 view.quick_open_selection_query = query;
                 view.quick_open_selected_index = 0;
                 view.quick_open_results_scroll.scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
@@ -6268,6 +6312,7 @@ impl Workbench {
     /// No LSP provider is connected yet; this cannot distinguish definitions,
     /// comments, strings, shadowing or language-specific symbols.
     fn find_text_references(&mut self, cx: &mut Context<Self>) {
+        self.semantic_navigation.reset();
         self.open_references_panel(cx);
         let Some(owner) = self.focused_editor() else {
             self.references_error =
@@ -6640,6 +6685,15 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if let Ok(path) = hit.checked_path() {
+            let source = native_external_editor_ui::CodeOpenSource::Search {
+                hit: hit.clone(), ticket: self.content_request,
+                inputs: self.content_search_input_snapshot(cx),
+            };
+            if self.request_default_code_open(&path, source, false, window, cx) {
+                return;
+            }
+        }
         self.open_checked_search_hit(hit, window, cx);
     }
 
@@ -6665,7 +6719,8 @@ impl Workbench {
         hit: &WorktreeContentMatch,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        self.cancel_implicit_code_open();
         let path = match hit.checked_path() {
             Ok(path) => path,
             Err(error) => {
@@ -6673,7 +6728,7 @@ impl Workbench {
                     "Search result is unavailable: {error}; rerun search"
                 ));
                 cx.notify();
-                return;
+                return false;
             }
         };
         let owner = hit.root.clone();
@@ -6685,14 +6740,14 @@ impl Workbench {
             self.switch_workspace(owner.clone(), cx);
             if self.model.root() != owner {
                 cx.notify();
-                return;
+                return false;
             }
         }
-        if self.focus_detached_editor_path(&path, Some((line, column)), cx).is_some() {
-            return;
+        if let Some(opened) = self.focus_detached_editor_path(&path, Some((line, column)), cx) {
+            return opened;
         }
         if let Some((pane, instance)) = self.editor_instance_for_path(&path, cx) {
-            if !self.focus_editor_instance(pane, instance, cx) { return; }
+            if !self.focus_editor_instance(pane, instance, cx) { return false; }
             self.release_primary_center_overlays(pane);
             self.explorer_preview_active = false;
         } else {
@@ -6701,7 +6756,7 @@ impl Workbench {
                     "Search result belongs to this worktree but could not be opened; rerun search",
                 );
                 cx.notify();
-                return;
+                return false;
             }
             self.open_editor(cx);
         }
@@ -6711,18 +6766,25 @@ impl Workbench {
         }) else {
             self.model.set_status("Search result could not activate its exact Native Editor");
             cx.notify();
-            return;
+            return false;
         };
-        match editor.update(cx, |editor, cx| {
+        let opened = match editor.update(cx, |editor, cx| {
             editor.navigate_to_content_hit_in_window(&path, line, column, window, cx)
         }) {
-            Ok(()) => window.focus(&editor.read(cx).focus_handle(cx), cx),
-            Err(error) => self.model.set_status(format!(
-                "Cannot navigate to search result {line}:{column}: {error}; rerun search"
-            )),
-        }
+            Ok(()) => {
+                window.focus(&editor.read(cx).focus_handle(cx), cx);
+                true
+            }
+            Err(error) => {
+                self.model.set_status(format!(
+                    "Cannot navigate to search result {line}:{column}: {error}; rerun search"
+                ));
+                false
+            }
+        };
         self.persist_session();
         cx.notify();
+        opened
     }
 
     fn editor_dirty(&self, cx: &mut Context<Self>) -> bool {
@@ -7199,8 +7261,9 @@ impl Workbench {
                         view.worktree_create_input = None;
                         view.worktree_create_root = None;
                         view.worktree_create_from_existing = false;
-                        view.switch_workspace(path, cx);
+                        view.switch_workspace(path.clone(), cx);
                         view.refresh_worktrees(cx);
+                        view.auto_open_created_workspace(&path, cx);
                     }
                     Err(error) => {
                         view.worktree_error = Some(error.to_string());
@@ -7543,6 +7606,7 @@ impl Workbench {
         self.content_truncated = false;
         self.content_searched_query.clear();
         self.content_request = self.content_request.wrapping_add(1);
+        self.semantic_navigation.reset();
         self.references_request = self.references_request.wrapping_add(1);
         self.references_symbol = None;
         self.clear_reference_search_matches();
@@ -7702,6 +7766,7 @@ impl Workbench {
         // Terminal preview tabs are local UI state, never PTY owners. Drop
         // them on workspace changes to prevent cross-project output leakage.
         // Existing Host sessions remain alive and under Host ownership.
+        self.cancel_local_dictation(cx);
         self.terminal_tool = None;
         self.composer_drafts.clear();
         self.terminals = TerminalDock::for_workspace(self.workspace_generation);
@@ -9190,13 +9255,24 @@ impl Workbench {
         .into();
         self.model.set_status(self.terminals.status.clone());
         cx.notify();
+        let shell_setting = self.native_settings.powershell7_executable_path.clone();
+        let shell_store = self.native_settings_store.clone();
         cx.spawn(async move |view, cx| {
             let result = cx
                 .background_spawn(async move {
                     // New Terminal or intentional Workspace selection may
                     // start the CLI Host and register an existing checkout.
                     // Passive refresh/read/write never start a Host or PTY.
-                    if initial_only {
+                    if cfg!(windows) && agent_id.is_none() {
+                        if let Some(store)=shell_store {
+                            let saved=store.read().map_err(alera_gpui_desktop::terminal_bootstrap::HostCreateFailure::NotSubmitted)?;
+                            if saved.powershell7_executable_path!=shell_setting {
+                                return Err(alera_gpui_desktop::terminal_bootstrap::HostCreateFailure::NotSubmitted(
+                                    std::io::Error::other("PowerShell setting changed in another window; reopen settings")));
+                            }
+                        }
+                        bridge.create_workbench_desktop_shell_tracked(&root,shell_setting.as_deref().unwrap_or("auto"),initial_only)
+                    } else if initial_only {
                         bridge.ensure_initial_workbench_terminal_tracked(&root)
                     } else {
                         bridge.create_workbench_terminal_tracked(
@@ -9567,6 +9643,9 @@ impl Workbench {
                         // A failed list must not mark every PTY stopped or
                         // erase the old VT preview. The Host may restart
                         // and re-expose the same running Session later.
+                        if !view.terminals.session_list_is_stale() {
+                            native_diagnostics::record(native_diagnostics::Level::Warning, "runtime.session_list_failed");
+                        }
                         view.terminals.note_session_list_failure();
                         view.agent_notification_delivery.on_host_reconnected();
                         // A stale Host list cannot substantiate a live
@@ -13959,7 +14038,7 @@ impl Render for Workbench {
         } else if let Some(error) = references_error {
             error
         } else if reference_symbol.is_none() {
-            "Select a symbol in an Editor and choose Find Text References (Shift+F12).".to_owned()
+            "Select a symbol in an Editor and choose Find References (Shift+F12).".to_owned()
         } else if reference_count == 0 {
             "No textual occurrences found in saved workspace files.".to_owned()
         } else {
@@ -14288,6 +14367,8 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::open_global_agent_history_action))
             .on_action(cx.listener(Self::run_content_search_action))
             .on_action(cx.listener(Self::find_text_references_action))
+            .on_action(cx.listener(Self::go_to_definition_action))
+            .on_action(cx.listener(Self::go_to_implementation_action))
             .on_action(cx.listener(Self::explorer_copy_action))
             .on_action(cx.listener(Self::explorer_cut_action))
             .on_action(cx.listener(Self::explorer_paste_action))
@@ -15093,7 +15174,8 @@ impl Render for Workbench {
                                     }),
                             )
                             ))
-                            .when(self.right_sidebar_view == RightSidebarView::References, |sidebar| sidebar.child(
+                            .when(self.right_sidebar_view == RightSidebarView::References && self.semantic_navigation.visible(), |sidebar| sidebar.child(self.render_semantic_navigation(cx)))
+                            .when(self.right_sidebar_view == RightSidebarView::References && !self.semantic_navigation.visible(), |sidebar| sidebar.child(
                                 div()
                                     .id("right-references-panel")
                                     .flex_1()
@@ -15122,9 +15204,9 @@ impl Render for Workbench {
                                                 }))
                                             .child(icon_button(
                                                 "references-run", UiIcon::Search,
-                                                "Find text references at Editor cursor (Shift+F12)", references_loading,
-                                            ).on_click(cx.listener(|this, _, _, cx| {
-                                                this.find_text_references(cx);
+                                                "Find References at Editor cursor (Shift+F12)", references_loading,
+                                            ).on_click(cx.listener(|this, _, window, cx| {
+                                                this.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx);
                                             })))
                                             .child(icon_button(
                                                 "references-clear", UiIcon::Close, "Clear References", false,
@@ -16415,7 +16497,7 @@ impl Render for Workbench {
                                                                 this.release_primary_center_overlays(PaneSlot::Primary);
                                                                 if event.click_count() >= 2 && transient {
                                                                     if let Some(path) = this.model.selected_path().map(PathBuf::from) {
-                                                                        this.click_explorer_file(&path, true, window, cx);
+                                                                        this.open_explorer_file_in_alera(&path, window, cx);
                                                                     }
                                                                 } else {
                                                                     this.mixed_panes.focus_pane(PaneSlot::Primary);
@@ -17837,6 +17919,7 @@ impl Render for Workbench {
                                                                 let workspace_drop_visible = visible_worktree_ids.clone();
                                                                 let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
                                                                 let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
+                                                                let pr_badge = (!workspace_archived).then(|| this.render_workspace_pull_request_badge(&target, entry.branch.as_deref())).flatten();
                                                                 let label = metadata.map(|workspace| workspace.name.clone())
                                                                     .unwrap_or_else(|| entry.branch.unwrap_or_else(|| {
                                                                         if entry.detached { "Detached HEAD".into() } else { "Unnamed".into() }
@@ -17892,6 +17975,7 @@ impl Render for Workbench {
                                                                                 },
                                                                             )
                                                                             .child(label))
+                                                                        .children(pr_badge)
                                                                         .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
                                                                         .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
                                                                 )
@@ -18457,7 +18541,8 @@ fn install_native_windows_app_identity() {
 
 /// Opt-in cold-start phase timings. Normal releases never emit these logs,
 /// and no workspace path, Session ID or Agent message is included.
-fn trace_native_startup(started: Instant, stage: &str) {
+fn trace_native_startup(started: Instant, stage: &'static str) {
+    native_diagnostics::record(native_diagnostics::Level::Debug, stage);
     if std::env::var_os("ALERA_GPUI_STARTUP_TRACE").is_some() {
         eprintln!(
             "ALERA_GPUI_STARTUP stage={stage} elapsed_ms={}",
@@ -18575,6 +18660,18 @@ fn main() {
             Some("Native state directory unavailable".into()),
         ),
     };
+    if !graph_smoke {
+        if let Some(store) = session_store.as_ref() {
+            native_diagnostics::init(store.state_dir().join("logs"), native_settings.diagnostics_log_level);
+            native_diagnostics::record(native_diagnostics::Level::Info, "app.started");
+            if native_settings_error.is_some() {
+                native_diagnostics::record(native_diagnostics::Level::Warning, "settings.load_failed");
+            }
+            if runtime_bridge.is_none() {
+                native_diagnostics::record(native_diagnostics::Level::Warning, "runtime.cli_missing");
+            }
+        }
+    }
     // Do not spawn Git just to find a PR link before the Native window opens.
     // The review URL is discovered on a background worker after first paint.
     let initial_review_url: Option<String> = None;
@@ -18861,6 +18958,10 @@ fn main() {
                         });
                         cx.observe(&settings_font_family_input, |_, _, cx| cx.notify())
                             .detach();
+                        let settings_dictation_language_input = cx.new(|cx| {
+                            QuickOpenInput::with_placeholder("en-US · blank = automatic", cx)
+                        });
+                        cx.observe(&settings_dictation_language_input, |_, _, cx| cx.notify()).detach();
                         // GPUI only repaints an observed child by default. The
                         // Classic primary action label depends on message text:
                         // refresh the parent whenever the commit input changes.
@@ -19024,6 +19125,9 @@ fn main() {
                             references_error: None,
                             references_truncated: false,
                             references_request: 0,
+                            semantic_navigation: native_semantic_navigation_ui::SemanticNavigationUi::new(cx),
+                            external_editor_ui: native_external_editor_ui::ExternalEditorUi::new(cx),
+                            powershell_ui: native_powershell_ui::PowerShellUi::new(cx),
                             review_browser_url: initial_review_url,
                             review_browser_error: None,
                             git_snapshot: None,
@@ -19234,6 +19338,15 @@ fn main() {
                             native_settings_store,
                             native_settings,
                             native_settings_error,
+                            keep_alive_busy: false,
+                            keep_alive_active: false,
+                            keep_alive_status: String::new(),
+                            runtime_quit: Default::default(),
+                            diagnostics_ui: Default::default(),
+                            native_updates_ui: Default::default(),
+                            pull_request_ui: Default::default(),
+                            archive_sweep_ui: Default::default(),
+                            account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
                             native_scrollback_busy: false,
                             native_scrollback_status: String::new(),
                             history_sync_snapshot: None,
@@ -19272,6 +19385,8 @@ fn main() {
                                 .unwrap_or_else(Instant::now),
                             settings_shared_error: None,
                             settings_menu_search,
+                            text_action_settings: native_text_action_settings_ui::TextActionSettingsUi::new(cx),
+                            ai_assist_settings: native_ai_assist_settings_ui::AiAssistSettingsUi::new(cx),
                             settings_menu_last_query: String::new(),
                             settings_shortcut_search,
                             keyboard_settings: Default::default(),
@@ -19280,6 +19395,11 @@ fn main() {
                             settings_exclusion_input,
                             settings_font_family_input,
                             settings_font_family_last_synced: String::new(),
+                            settings_dictation_language_input,
+                            settings_dictation_language_base: None,
+                            workspace_directory_ui: native_workspace_directory_ui::WorkspaceDirectoryUi::new(cx),
+                            remote_dictation:native_remote_dictation_ui::RemoteDictationUi::new(cx),
+                            whisper_models: Default::default(),
                             settings_terminal_fonts: None,
                             last_auto_git_fetch: Instant::now(),
                             agent_profiles: Vec::new(),
@@ -19428,6 +19548,7 @@ fn main() {
                             terminal_panes: TerminalPaneLayout::default(),
                             terminal_input,
                             terminal_tool: None,
+                            local_dictation: Default::default(),
                             terminal_tool_ticket: 0,
                             composer_drafts: Vec::new(),
                             secondary_terminal_input,
@@ -19530,7 +19651,10 @@ fn main() {
                         // All visible form controls now own their composition
                         // cancellation through the standard Input / Textarea adapter.
                         if graph_smoke { return; }
+                        view.restore_keep_alive(cx);
                         view.start_terminal_polling(cx);
+                        view.start_pull_request_monitor(cx);
+                        view.start_archive_sweep(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the
                         // first 1.5s housekeeping session-list tick.
@@ -19576,30 +19700,26 @@ fn main() {
             )
             .expect("create native GPUI desktop window");
             trace_native_startup(startup_started, "native_window_created");
-            #[cfg(windows)]
             if !graph_smoke {
                 let owner = _view.downgrade();
                 if let Err(error) = _handle.update(cx, |_, window, cx| {
+                    #[cfg(windows)]
                     if let Err(error) = native_tray::install(window) {
                         eprintln!("Alera Native: system tray unavailable: {error}");
                     }
-                    window.on_window_should_close(cx, move |_, cx| {
+                    window.on_window_should_close(cx, move |window, cx| {
+                        #[cfg(windows)]
                         let hide = native_tray::request_hide_on_close();
+                        #[cfg(not(windows))]
+                        let hide = false;
                         if let Some(owner) = owner.upgrade() {
-                            owner.update(cx, |view, cx| {
+                            return owner.update(cx, |view, cx| {
                                 view.persist_session();
                                 view.save_mixed_pane_layout(cx);
+                                if hide { false } else { view.request_runtime_quit(window, cx) }
                             });
                         }
-                        if hide {
-                            false
-                        } else {
-                            native_tray::shutdown();
-                            // Explicit Quit (or closing without a tray) exits
-                            // the application, including detached windows.
-                            cx.quit();
-                            true
-                        }
+                        !hide
                     });
                 }) {
                     eprintln!("Alera Native: could not bind tray lifecycle: {error}");

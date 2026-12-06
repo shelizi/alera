@@ -439,7 +439,7 @@ pub fn external_document_format(path: &Path) -> bool {
         | "zip" | "7z" | "rar" | "gz" | "tar" | "exe" | "dll")
 }
 
-fn read_preview(path: &Path) -> io::Result<String> {
+pub(crate) fn read_preview(path: &Path) -> io::Result<String> {
     if external_document_format(path) {
         return Err(io::Error::new(io::ErrorKind::InvalidData,
             "This file format requires a system application"));
