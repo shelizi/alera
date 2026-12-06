@@ -45,6 +45,8 @@ class _Files implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitFileCompare => false;
   @override
+  bool get supportsWorkspaceGitFileLatest => false;
+  @override
   bool get supportsWorkspaceGitBlame => false;
   @override
   bool get supportsWorkspaceTextRename => false;

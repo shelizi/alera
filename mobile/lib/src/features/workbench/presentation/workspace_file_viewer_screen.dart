@@ -17,6 +17,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_direc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_latest_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_blame_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_content_location_view.dart';
@@ -34,6 +35,7 @@ enum _FilePreviewAction {
   diff,
   history,
   compareBranch,
+  compareLatest,
   blame,
   copyPath,
   reload,
@@ -736,6 +738,18 @@ class _WorkspaceFileViewerScreenState
             ),
           ),
         );
+      case _FilePreviewAction.compareLatest:
+        final client = _currentSource();
+        if (client == null || !client.supportsWorkspaceGitFileLatest) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => WorkspaceGitFileLatestScreen(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+            ),
+          ),
+        );
       case _FilePreviewAction.compareBranch:
         final client = _currentSource();
         if (client == null || !client.supportsWorkspaceGitFileCompare) return;
@@ -843,6 +857,16 @@ class _WorkspaceFileViewerScreenState
                           dense: true,
                           leading: Icon(Icons.history),
                           title: Text('View File History'),
+                        ),
+                      ),
+                    if (client?.supportsWorkspaceGitFileLatest == true &&
+                        isMobileGitFileHistoryPath(widget.relativePath))
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.compareLatest,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.difference_outlined),
+                          title: Text('Compare With Latest Git Revision'),
                         ),
                       ),
                     if (client?.supportsWorkspaceGitFileCompare == true &&

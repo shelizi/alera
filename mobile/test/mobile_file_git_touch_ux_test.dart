@@ -122,6 +122,41 @@ class _Host implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceGitFileCompare => fileCompare;
+  bool fileLatest = false;
+  bool changedLatest = false;
+  final latestReads = <(String, bool, String?)>[];
+  @override
+  bool get supportsWorkspaceGitFileLatest => fileLatest;
+  @override
+  Future<MobileGitFileLatestComparison> compareWorkspaceGitFileLatest(
+    String workspaceId, {
+    required String relativePath,
+    bool fullContext = false,
+    MobileGitFileLatestComparison? expected,
+  }) async {
+    expect(workspaceId, 'workspace');
+    latestReads.add((relativePath, fullContext, expected?.headOid));
+    return MobileGitFileLatestComparison(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      headOid: changedLatest ? 'c' * 40 : 'a' * 40,
+      revisionOid: changedLatest ? 'd' * 40 : 'b' * 40,
+      revisionSubject: changedLatest
+          ? 'Updated revision'
+          : 'Latest file change',
+      diff: MobileGitFileDiffContent(
+        status: MobileGitFileCompareStatus.modified,
+        patch: '@@ -1 +1 @@\n-old\n+working\n',
+        truncated: false,
+        fullContext: fullContext,
+        branchBytes: 4,
+        worktreeBytes: 8,
+        worktreeSha256: 'e' * 64,
+      ),
+    );
+  }
+
   bool gitBlame = false;
   bool staleBlame = false;
   bool wrongBlameCommit = false;
@@ -705,6 +740,59 @@ Future<void> _openFileActions(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'latest Git revision opens directly, shows file revision distinct from HEAD and pins context',
+    (tester) async {
+      final host = _Host()..fileLatest = true;
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Compare With Latest Git Revision'));
+      expect(host.latestReads.single, ('src/nested/leaf.dart', false, null));
+      expect(find.text('Latest file change'), findsOneWidget);
+      expect(find.text('Revision bbbbbbbb · HEAD aaaaaaaa'), findsOneWidget);
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(host.latestReads.last, ('src/nested/leaf.dart', true, 'a' * 40));
+      expect(
+        tester
+            .widget<MobileGitPatchView>(find.byType(MobileGitPatchView))
+            .fullContext,
+        isTrue,
+      );
+      host.changedLatest = true;
+      await _tap(tester, find.byTooltip('Show patch context'));
+      expect(
+        find.textContaining('Latest revision unavailable'),
+        findsOneWidget,
+      );
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      await _tap(tester, find.byTooltip('Refresh latest revision'));
+      expect(host.latestReads.last, ('src/nested/leaf.dart', false, null));
+      expect(find.text('Revision dddddddd · HEAD cccccccc'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'viewer exposes direct latest comparison only on a capable Host',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      await _tap(tester, find.byTooltip('File actions'));
+      expect(find.text('Compare With Latest Git Revision'), findsNothing);
+      await _tap(tester, find.text('Copy relative path'));
+      host.fileLatest = true;
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Compare With Latest Git Revision'));
+      expect(host.latestReads.single, ('src/nested/leaf.dart', false, null));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'Git blame distinguishes working edits, switches to HEAD and opens the exact commit',
     (tester) async {

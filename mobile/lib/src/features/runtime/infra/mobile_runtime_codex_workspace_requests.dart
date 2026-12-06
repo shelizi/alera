@@ -14,6 +14,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitBranchRemoteClient,
         MobileWorkspaceGitFileHistoryClient,
         MobileWorkspaceGitFileCompareClient,
+        MobileWorkspaceGitFileLatestClient,
         MobileWorkspaceGitBlameClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
@@ -1232,6 +1233,46 @@ mixin MobileRuntimeCodexWorkspaceRequests
   @override
   bool get supportsWorkspaceGitFileCompare =>
       runtimeCapabilities.contains(mobileWorkspaceGitFileCompareCapability);
+
+  @override
+  bool get supportsWorkspaceGitFileLatest =>
+      supportsWorkspaceGitFileCompare &&
+      runtimeCapabilities.contains(mobileWorkspaceGitFileLatestCapability);
+
+  @override
+  Future<MobileGitFileLatestComparison> compareWorkspaceGitFileLatest(
+    String workspaceId, {
+    required String relativePath,
+    bool fullContext = false,
+    MobileGitFileLatestComparison? expected,
+  }) async {
+    if (!supportsWorkspaceGitFileLatest) {
+      throw UnsupportedError(
+        'Update the paired Host for latest file revision.',
+      );
+    }
+    if (workspaceId.isEmpty ||
+        !isMobileGitFileHistoryPath(relativePath) ||
+        (expected != null &&
+            (expected.workspaceId != workspaceId ||
+                expected.relativePath != relativePath))) {
+      throw ArgumentError('Invalid file revision scope.');
+    }
+    return MobileGitFileLatestComparison.fromJson(
+      await requestMap('mobile.workspaceGit.fileCompare', {
+        'mode': 'latest',
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'fullContext': fullContext,
+        if (expected != null) 'expectedInstanceId': expected.instanceId,
+        if (expected != null) 'expectedHeadOid': expected.headOid,
+      }, const Duration(minutes: 2)),
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      fullContext: fullContext,
+      expected: expected,
+    );
+  }
 
   @override
   bool get supportsWorkspaceGitBlame =>

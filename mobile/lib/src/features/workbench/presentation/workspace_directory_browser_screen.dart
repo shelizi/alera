@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_latest_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_blame_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_directory_breadcrumb.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_create_folder_dialog.dart';
@@ -34,6 +35,7 @@ enum _ExplorerAction {
   diff,
   history,
   compareBranch,
+  compareLatest,
   blame,
   rename,
   move,
@@ -412,6 +414,14 @@ class _WorkspaceDirectoryBrowserScreenState
                       'View File History',
                     ),
                   if (!entry.isDirectory &&
+                      client.supportsWorkspaceGitFileLatest &&
+                      isMobileGitFileHistoryPath(entry.relativePath))
+                    item(
+                      _ExplorerAction.compareLatest,
+                      Icons.difference_outlined,
+                      'Compare With Latest Git Revision',
+                    ),
+                  if (!entry.isDirectory &&
                       client.supportsWorkspaceGitFileCompare &&
                       isMobileGitFileHistoryPath(entry.relativePath))
                     item(
@@ -527,6 +537,16 @@ class _WorkspaceDirectoryBrowserScreenState
           await _openFile(
             entry.relativePath,
             shortcut: WorkspaceFileShortcut.edit,
+          );
+        case _ExplorerAction.compareLatest:
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => WorkspaceGitFileLatestScreen(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: entry.relativePath,
+              ),
+            ),
           );
         case _ExplorerAction.compareBranch:
           await Navigator.of(context).push<void>(
