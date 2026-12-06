@@ -16,6 +16,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_text_find_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_content_location_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
@@ -31,6 +32,7 @@ enum _FilePreviewAction {
   recovery,
   diff,
   history,
+  compareBranch,
   copyPath,
   reload,
 }
@@ -720,6 +722,18 @@ class _WorkspaceFileViewerScreenState
         );
       case _FilePreviewAction.reload:
         _reload();
+      case _FilePreviewAction.compareBranch:
+        final client = _currentSource();
+        if (client == null || !client.supportsWorkspaceGitFileCompare) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => WorkspaceGitFileCompareScreen(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+              relativePath: widget.relativePath,
+            ),
+          ),
+        );
     }
   }
 
@@ -815,6 +829,16 @@ class _WorkspaceFileViewerScreenState
                           dense: true,
                           leading: Icon(Icons.history),
                           title: Text('View File History'),
+                        ),
+                      ),
+                    if (client?.supportsWorkspaceGitFileCompare == true &&
+                        isMobileGitFileHistoryPath(widget.relativePath))
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.compareBranch,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.compare_arrows),
+                          title: Text('Compare With Branch'),
                         ),
                       ),
                     const PopupMenuItem(

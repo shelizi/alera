@@ -45,6 +45,8 @@ mod mobile_workspace_git_archive;
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_file_history.rs"]
 mod mobile_workspace_git_file_history;
+#[path = "mobile_workspace_git_file_compare.rs"]
+mod mobile_workspace_git_file_compare;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
 #[path = "mobile_workspace_content_search.rs"]
@@ -314,6 +316,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitFileHistory => {
             mobile_workspace_git_file_history::read(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitFileCompare => {
+            mobile_workspace_git_file_compare::read(&runtime_store, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitCompare => {
             read_mobile_workspace_git_comparison(&runtime_store, payload).await

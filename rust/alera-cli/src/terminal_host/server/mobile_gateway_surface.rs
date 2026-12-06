@@ -116,6 +116,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_HISTORY_MUTATE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_TAG_HISTORY_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_FILE_HISTORY_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_FILE_COMPARE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_ARCHIVE_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_PREVIEW_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_STASH_MANAGE_CAPABILITY,
@@ -213,6 +214,8 @@ mod mobile_codex_file_surface_tests {
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceGit.history"));
         assert!(mobile_request_allowed("mobile.workspaceGit.fileHistory"));
+        assert!(mobile_request_allowed("mobile.workspaceGit.fileCompare"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_FILE_COMPARE_CAPABILITY));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_GIT_FILE_HISTORY_CAPABILITY));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY));
         assert!(

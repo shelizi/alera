@@ -56,6 +56,72 @@ class _Host implements MobileRuntimeClient {
   bool wrongHistoryPatch = false;
   @override
   bool get supportsWorkspaceGitFileHistory => fileHistory;
+  bool fileCompare = false;
+  bool wrongFileCompare = false;
+  bool staleFileCompare = false;
+  final fileCompareCatalogReads = <String>[];
+  final fileCompareReads = <(String, String, bool, String, bool)>[];
+  @override
+  Future<MobileGitFileCompareCatalog> loadWorkspaceGitFileCompareBranches(
+    String workspaceId, {
+    required String relativePath,
+  }) async {
+    expect(workspaceId, 'workspace');
+    fileCompareCatalogReads.add(relativePath);
+    return MobileGitFileCompareCatalog(
+      workspaceId: workspaceId,
+      instanceId: 'instance',
+      relativePath: relativePath,
+      currentBranch: 'main',
+      branches: [
+        MobileGitFileCompareBranch(
+          name: 'main',
+          remote: false,
+          commitId: 'a' * 40,
+        ),
+        MobileGitFileCompareBranch(
+          name: 'origin/topic',
+          remote: false,
+          commitId: 'b' * 40,
+        ),
+        MobileGitFileCompareBranch(
+          name: 'origin/topic',
+          remote: true,
+          commitId: 'c' * 40,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<MobileGitFileComparison> compareWorkspaceGitFile(
+    MobileGitFileCompareCatalog catalog,
+    MobileGitFileCompareBranch branch, {
+    bool fullContext = false,
+  }) async {
+    fileCompareReads.add((
+      catalog.relativePath,
+      branch.name,
+      branch.remote,
+      branch.commitId,
+      fullContext,
+    ));
+    if (staleFileCompare) throw StateError('Branch changed');
+    return MobileGitFileComparison(
+      catalog: catalog,
+      branch: wrongFileCompare ? catalog.branches.first : branch,
+      status: MobileGitFileCompareStatus.modified,
+      patch: '@@ -1 +1 @@\n-branch\n+saved file\n',
+      truncated: false,
+      fullContext: fullContext,
+      branchBytes: 7,
+      worktreeBytes: 11,
+      worktreeSha256: 'd' * 64,
+    );
+  }
+
+  @override
+  bool get supportsWorkspaceGitFileCompare => fileCompare;
   @override
   bool get supportsWorkspaceContentSearch => true;
   @override
@@ -543,6 +609,82 @@ Future<void> _openFileActions(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'compare file with exact remote branch, search and full context',
+    (tester) async {
+      final host = _Host()..fileCompare = true;
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Compare With Branch'));
+      expect(host.fileCompareCatalogReads, ['src/nested/leaf.dart']);
+      expect(find.text('Branch version → saved working file'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'origin/topic');
+      await tester.pumpAndSettle();
+      expect(find.text('main'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'origin/topic'), findsNWidgets(2));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('file-compare-true-origin/topic')),
+      );
+      expect(host.fileCompareReads.single, (
+        'src/nested/leaf.dart',
+        'origin/topic',
+        true,
+        'c' * 40,
+        false,
+      ));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(find.text('Modified in working file'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(host.fileCompareReads.last, (
+        'src/nested/leaf.dart',
+        'origin/topic',
+        true,
+        'c' * 40,
+        true,
+      ));
+      expect(
+        tester
+            .widget<MobileGitPatchView>(find.byType(MobileGitPatchView))
+            .fullContext,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'viewer compare rejects wrong branch receipt and stale selected tip',
+    (tester) async {
+      final host = _Host()
+        ..fileCompare = true
+        ..wrongFileCompare = true;
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Compare With Branch'));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('file-compare-true-origin/topic')),
+      );
+      expect(find.textContaining('Comparison unavailable'), findsOneWidget);
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      await _tap(tester, find.text('Back to branches'));
+      host.wrongFileCompare = false;
+      host.staleFileCompare = true;
+      await _tap(tester, find.byKey(const ValueKey('file-compare-false-main')));
+      expect(find.textContaining('Comparison unavailable'), findsOneWidget);
+      await _tap(tester, find.text('Back to branches'));
+      host.staleFileCompare = false;
+      await _tap(tester, find.byTooltip('Refresh branches'));
+      await _tap(tester, find.byKey(const ValueKey('file-compare-false-main')));
+      expect(find.byType(MobileGitPatchView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'file history opens from Explorer, pages and compares exact merge parent',
     (tester) async {

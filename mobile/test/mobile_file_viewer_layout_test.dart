@@ -29,6 +29,8 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceFileDiff => true;
   @override
   bool get supportsWorkspaceGitFileHistory => false;
+  @override
+  bool get supportsWorkspaceGitFileCompare => false;
 
   MobileWorkspaceFileRange range(String path) {
     final bytes = utf8.encode('# Heading\n\nReadable body.\n');

@@ -52,7 +52,7 @@ pub(super) async fn read(runtime_store: &RuntimeStore, payload: &Value) -> HostR
     .await
 }
 
-fn validate_path(path: &str) -> HostResult<()> {
+pub(super) fn validate_path(path: &str) -> HostResult<()> {
     if path.is_empty()
         || path.len() > 4096
         || path.contains(['\\', ':'])
@@ -91,7 +91,7 @@ fn git_error(error: git2::Error) -> HostError {
 /// Tree objects, not working files, are read. A path that becomes a
 /// directory or disappears is treated as absent as a file. Blob identity
 /// and mode detect content changes, adds/deletes and executable-bit changes.
-fn file_entry<'repo>(
+pub(super) fn file_entry<'repo>(
     repo: &'repo Repository,
     mut tree: Tree<'repo>,
     path: &str,

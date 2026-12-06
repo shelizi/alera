@@ -2,6 +2,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:flutter/material.dart';
@@ -93,6 +94,25 @@ class _WorkspaceFileDiffScreenState
         overflow: TextOverflow.ellipsis,
       ),
       actions: [
+        if (ref
+                    .watch(hostConnectionControllerProvider(widget.hostId))
+                    .value
+                    ?.supportsWorkspaceGitFileCompare ==
+                true &&
+            isMobileGitFileHistoryPath(widget.relativePath))
+          IconButton(
+            tooltip: 'Compare With Branch',
+            icon: const Icon(Icons.compare_arrows),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => WorkspaceGitFileCompareScreen(
+                  hostId: widget.hostId,
+                  workspaceId: widget.workspaceId,
+                  relativePath: widget.relativePath,
+                ),
+              ),
+            ),
+          ),
         if (ref
                     .watch(hostConnectionControllerProvider(widget.hostId))
                     .value

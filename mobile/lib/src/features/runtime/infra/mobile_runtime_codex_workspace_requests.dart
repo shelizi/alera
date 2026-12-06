@@ -13,6 +13,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitBranchWorktreeClient,
         MobileWorkspaceGitBranchRemoteClient,
         MobileWorkspaceGitFileHistoryClient,
+        MobileWorkspaceGitFileCompareClient,
         MobileWorkspaceGitDiscardClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
@@ -1226,6 +1227,64 @@ mixin MobileRuntimeCodexWorkspaceRequests
       supportsWorkspaceGitBranchHistory &&
       supportsWorkspaceGitCompare &&
       runtimeCapabilities.contains(mobileWorkspaceGitFileHistoryCapability);
+
+  @override
+  bool get supportsWorkspaceGitFileCompare =>
+      runtimeCapabilities.contains(mobileWorkspaceGitFileCompareCapability);
+
+  @override
+  Future<MobileGitFileCompareCatalog> loadWorkspaceGitFileCompareBranches(
+    String workspaceId, {
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceGitFileCompare) {
+      throw UnsupportedError(
+        'Update the paired Host for file branch comparisons.',
+      );
+    }
+    if (workspaceId.isEmpty || !isMobileGitFileHistoryPath(relativePath)) {
+      throw ArgumentError('Invalid workspace or file path.');
+    }
+    return MobileGitFileCompareCatalog.fromJson(
+      await requestMap('mobile.workspaceGit.fileCompare', {
+        'mode': 'branches',
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+      }, const Duration(minutes: 2)),
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+    );
+  }
+
+  @override
+  Future<MobileGitFileComparison> compareWorkspaceGitFile(
+    MobileGitFileCompareCatalog catalog,
+    MobileGitFileCompareBranch branch, {
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitFileCompare) {
+      throw UnsupportedError(
+        'Update the paired Host for file branch comparisons.',
+      );
+    }
+    if (!catalog.contains(branch) ||
+        !isMobileGitFileHistoryPath(catalog.relativePath)) {
+      throw ArgumentError('Select a reviewed branch and file.');
+    }
+    return MobileGitFileComparison.fromJson(
+      await requestMap('mobile.workspaceGit.fileCompare', {
+        'mode': 'compare',
+        'workspaceId': catalog.workspaceId,
+        'relativePath': catalog.relativePath,
+        'expectedInstanceId': catalog.instanceId,
+        'branch': branch.toJson(),
+        'fullContext': fullContext,
+      }, const Duration(minutes: 2)),
+      catalog: catalog,
+      branch: branch,
+      fullContext: fullContext,
+    );
+  }
 
   @override
   Future<MobileGitFileHistoryPage> loadWorkspaceGitFileHistory(

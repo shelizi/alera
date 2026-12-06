@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_compare_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_directory_breadcrumb.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_create_folder_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
@@ -31,6 +32,7 @@ enum _ExplorerAction {
   edit,
   diff,
   history,
+  compareBranch,
   rename,
   move,
   duplicate,
@@ -407,6 +409,14 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.history,
                       'View File History',
                     ),
+                  if (!entry.isDirectory &&
+                      client.supportsWorkspaceGitFileCompare &&
+                      isMobileGitFileHistoryPath(entry.relativePath))
+                    item(
+                      _ExplorerAction.compareBranch,
+                      Icons.compare_arrows,
+                      'Compare With Branch',
+                    ),
                   if (textCandidate && client.supportsWorkspaceTextEdit)
                     item(
                       _ExplorerAction.edit,
@@ -507,6 +517,16 @@ class _WorkspaceDirectoryBrowserScreenState
           await _openFile(
             entry.relativePath,
             shortcut: WorkspaceFileShortcut.edit,
+          );
+        case _ExplorerAction.compareBranch:
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => WorkspaceGitFileCompareScreen(
+                hostId: widget.hostId,
+                workspaceId: widget.workspaceId,
+                relativePath: entry.relativePath,
+              ),
+            ),
           );
         case _ExplorerAction.duplicate:
           await _openFile(
