@@ -13,6 +13,8 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_session_
 import 'package:alera_mobile/src/features/terminal/application/terminal_tab_session.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
 import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scrollback.dart';
+import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_output_search.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_output_search_screen.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_shortcut_palette.dart';
@@ -169,35 +171,51 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         Positioned(
           top: AleraTokens.spaceXs,
           right: AleraTokens.spaceXs,
-          child: Column(
-            children: <Widget>[
-              AleraIconButton(
-                tooltip: _refreshing
-                    ? 'Refreshing Terminal'
-                    : 'Refresh Terminal',
-                icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
-                backgroundColor: AleraTokens.surfaceElevated,
-                borderColor: AleraTokens.borderSubtle,
-                onPressed: _refreshing ? null : _refreshTerminal,
-              ),
-              const SizedBox(height: AleraTokens.spaceXs),
-              AleraIconButton(
-                tooltip: inputMode == TerminalInputMode.compose
-                    ? 'Switch To Direct Input'
-                    : 'Switch To Compose Input',
-                icon: inputMode == TerminalInputMode.compose
-                    ? Icons.keyboard_alt_outlined
-                    : Icons.bolt,
-                backgroundColor: inputMode == TerminalInputMode.direct
-                    ? AleraTokens.accentSubtle
-                    : AleraTokens.surfaceElevated,
-                borderColor: AleraTokens.borderSubtle,
-                onPressed: ref
-                    .read(
-                      terminalInputModeControllerProvider(widget.tabId)
-                          .notifier,
-                    )
-                    .toggle,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (session is AsyncData<TerminalTabSession>) ...[
+                AleraIconButton(
+                  tooltip: 'Search Terminal',
+                  icon: Icons.search,
+                  backgroundColor: AleraTokens.surfaceElevated,
+                  borderColor: AleraTokens.borderSubtle,
+                  onPressed: () =>
+                      unawaited(_surfaceKey.currentState?.openOutputSearch()),
+                ),
+                const SizedBox(width: AleraTokens.spaceXs),
+              ],
+              Column(
+                children: <Widget>[
+                  AleraIconButton(
+                    tooltip: _refreshing
+                        ? 'Refreshing Terminal'
+                        : 'Refresh Terminal',
+                    icon: _refreshing ? AleraIcons.loading : AleraIcons.refresh,
+                    backgroundColor: AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: _refreshing ? null : _refreshTerminal,
+                  ),
+                  const SizedBox(height: AleraTokens.spaceXs),
+                  AleraIconButton(
+                    tooltip: inputMode == TerminalInputMode.compose
+                        ? 'Switch To Direct Input'
+                        : 'Switch To Compose Input',
+                    icon: inputMode == TerminalInputMode.compose
+                        ? Icons.keyboard_alt_outlined
+                        : Icons.bolt,
+                    backgroundColor: inputMode == TerminalInputMode.direct
+                        ? AleraTokens.accentSubtle
+                        : AleraTokens.surfaceElevated,
+                    borderColor: AleraTokens.borderSubtle,
+                    onPressed: ref
+                        .read(
+                          terminalInputModeControllerProvider(widget.tabId)
+                              .notifier,
+                        )
+                        .toggle,
+                  ),
+                ],
               ),
             ],
           ),
@@ -391,6 +409,10 @@ class const _TerminalSurface({
 class _TerminalSurfaceState extends State<_TerminalSurface> {
   late Terminal _terminal;
   final TerminalController _controller = TerminalController();
+  GlobalKey<TerminalViewState> _terminalViewKey =
+      GlobalKey<TerminalViewState>();
+  MobileTerminalOutputHit? _locatedHit;
+  bool _searchOpen = false;
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode(debugLabel: 'MobileTerminal');
   final ValueNotifier<TerminalRestoreProgress?> _restoreProgress =
@@ -443,6 +465,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         _batcher?.droppedLiveOutput == false &&
         _batcher?.debugRestoring == false;
     _batcher?.dispose();
+    _locatedHit =
+        null; // Retained emulator listeners must not touch disposed UI.
     if (!retain ||
         !cache.put(widget.tabId, generation, _withLivePrefix(candidate))) {
       _terminal.dispose();
@@ -525,6 +549,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _invalidateReplayCandidate();
     _replayCacheGeneration = null;
     _suppressedViewportSize = null;
+    _clearLocatedHit();
     _controller.clearSelection();
     final next =
         retained ??
@@ -581,6 +606,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       // A local clear/write or another out-of-band emulator mutation is not
       // part of the confirmed Host snapshot.
       if (!_writingVerifiedOutput) _invalidateReplayCandidate();
+      final located = _locatedHit;
+      if (mounted && located != null && located.resolve(next) == null) {
+        _clearLocatedHit();
+      }
     });
     if (!identical(previous, next)) previous?.dispose();
     if (notify) {
@@ -715,12 +744,182 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
     final restoreFocus = _focusNode.hasFocus;
     _suppressedViewportSize = (_terminal.viewWidth, _terminal.viewHeight);
-    setState(() => _viewGeneration += 1);
+    setState(() {
+      _viewGeneration += 1;
+      _terminalViewKey = GlobalKey<TerminalViewState>();
+    });
     await WidgetsBinding.instance.endOfFrame;
     if (mounted && restoreFocus) {
       _focusNode.requestFocus();
     }
   }
+
+  void _clearLocatedHit() {
+    if (_locatedHit == null) return;
+    _locatedHit = null;
+    _controller.clearSearchHighlights();
+  }
+
+  Future<void> openOutputSearch() async {
+    if (_searchOpen || !mounted) return;
+    if (_restoreProgress.value != null || _batcher?.debugRestoring == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Wait for terminal history to finish restoring'),
+        ),
+      );
+      return;
+    }
+    _searchOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final hit = await Navigator.of(context).push<MobileTerminalOutputHit>(
+        MaterialPageRoute(
+          builder: (_) => TerminalOutputSearchScreen(
+            search: (query, {required caseSensitive}) {
+              if (!mounted ||
+                  _restoreProgress.value != null ||
+                  _batcher?.debugRestoring == true) {
+                throw StateError('Terminal history unavailable');
+              }
+              return searchMobileTerminalOutput(
+                _terminal,
+                query,
+                caseSensitive: caseSensitive,
+              );
+            },
+          ),
+        ),
+      );
+      if (!mounted || hit == null) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      _locateOutput(hit);
+    } finally {
+      _searchOpen = false;
+    }
+  }
+
+  void _locateOutput(MobileTerminalOutputHit hit) {
+    final range = hit.resolve(_terminal);
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    if (range == null ||
+        render == null ||
+        !render.attached ||
+        _scrollController.positions.length != 1 ||
+        !_scrollController.position.hasContentDimensions ||
+        !render.lineHeight.isFinite ||
+        render.lineHeight <= 0 ||
+        _restoreProgress.value != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Output changed or was evicted. Search again.'),
+        ),
+      );
+      return;
+    }
+    _controller.clearSelection();
+    _locatedHit = hit;
+    _controller.setSearchHighlights(_terminal.buffer, [range]);
+    final position = _scrollController.position;
+    final target =
+        range.begin.y * render.lineHeight - position.viewportDimension / 3;
+    position.jumpTo(
+      target
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble(),
+    );
+  }
+
+  Future<void> _copyOutput({bool match = false}) async {
+    final selection = _controller.selectionFor(_terminal.buffer);
+    final hit = _locatedHit;
+    final text = match
+        ? (hit != null && hit.resolve(_terminal) != null ? hit.text : null)
+        : selection == null
+        ? null
+        : copyableMobileTerminalSelection(_terminal, selection);
+    if (text == null || text.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Output unavailable, concealed, or selection too large',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Terminal text copied')));
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not copy terminal text')),
+        );
+      }
+    }
+  }
+
+  void _jumpToLatest() {
+    _clearLocatedHit();
+    _controller.clearSelection();
+    if (_scrollController.positions.length == 1 &&
+        _scrollController.position.hasContentDimensions) {
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    }
+  }
+
+  Widget _outputControls() => ListenableBuilder(
+    listenable: Listenable.merge([_controller, _scrollController]),
+    builder: (context, _) {
+      final selected = _controller.selectionFor(_terminal.buffer) != null;
+      final located = _locatedHit != null;
+      final away =
+          _scrollController.positions.length == 1 &&
+          _scrollController.position.hasContentDimensions &&
+          _scrollController.position.extentAfter > 8;
+      if (!selected && !located && !away) return const SizedBox.shrink();
+      return Material(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(8),
+        elevation: 2,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected || located) ...[
+              IconButton(
+                tooltip: selected
+                    ? 'Copy terminal selection'
+                    : 'Copy located match',
+                icon: const Icon(Icons.copy),
+                onPressed: () => unawaited(_copyOutput(match: !selected)),
+              ),
+              IconButton(
+                tooltip: 'Clear terminal selection',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  _clearLocatedHit();
+                  _controller.clearSelection();
+                },
+              ),
+            ],
+            IconButton(
+              tooltip: 'Latest output',
+              icon: const Icon(Icons.vertical_align_bottom),
+              onPressed: _jumpToLatest,
+            ),
+          ],
+        ),
+      );
+    },
+  );
 
   bool _canSwipeTab() =>
       widget.inputMode == TerminalInputMode.compose &&
@@ -756,26 +955,36 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
               valueListenable: _restoreProgress,
               builder: (context, progress, _) => progress != null
                   ? _TerminalRestoreState(progress: progress)
-                  : _withTabSwipe(
-                      TerminalView(
-                        _terminal,
-                        key: ValueKey<int>(_viewGeneration),
-                        shortcuts: clipboardTerminalShortcuts,
-                        shiftOverridesMouseReporting: true,
-                        controller: _controller,
-                        scrollController: _scrollController,
-                        focusNode: _focusNode,
-                        // Compose mode keeps the terminal read-only so tapping it
-                        // scrolls instead of raising the soft keyboard; direct
-                        // mode streams keys.
-                        readOnly: !direct,
-                        autofocus: direct && _viewGeneration == 0,
-                        backgroundOpacity: 0,
-                        textStyle: const TerminalStyle(
-                          fontFamily: AleraTokens.monoFontFamily,
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _withTabSwipe(
+                          TerminalView(
+                            _terminal,
+                            key: _terminalViewKey,
+                            shortcuts: clipboardTerminalShortcuts,
+                            shiftOverridesMouseReporting: true,
+                            controller: _controller,
+                            scrollController: _scrollController,
+                            focusNode: _focusNode,
+                            // Compose mode keeps the terminal read-only so tapping it
+                            // scrolls instead of raising the soft keyboard; direct
+                            // mode streams keys.
+                            readOnly: !direct,
+                            autofocus: direct && _viewGeneration == 0,
+                            backgroundOpacity: 0,
+                            textStyle: const TerminalStyle(
+                              fontFamily: AleraTokens.monoFontFamily,
+                            ),
+                            padding: const .all(AleraTokens.spaceSm),
+                          ),
                         ),
-                        padding: const .all(AleraTokens.spaceSm),
-                      ),
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: _outputControls(),
+                        ),
+                      ],
                     ),
             ),
           ),
