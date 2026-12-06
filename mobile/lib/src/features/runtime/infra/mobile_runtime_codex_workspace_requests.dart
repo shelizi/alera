@@ -533,6 +533,34 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceTextCreate =>
       runtimeCapabilities.contains(mobileWorkspaceTextCreateCapability);
 
+  bool get supportsWorkspaceDirectoryCreate =>
+      runtimeCapabilities.contains(mobileWorkspaceDirectoryCreateCapability);
+
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  }) async {
+    if (!supportsWorkspaceDirectoryCreate) {
+      throw UnsupportedError('Update the paired runtime to create folders.');
+    }
+    if (utf8.encode(relativeDirectory).length > 4096 ||
+        name.isEmpty ||
+        utf8.encode(name).length > 255) {
+      throw ArgumentError('Invalid directory path or name length.');
+    }
+    final response = await requestMap(
+      'mobile.workspaceDirectory.create',
+      <String, Object?>{
+        'workspaceId': workspaceId,
+        'relativeDirectory': relativeDirectory,
+        'name': name,
+      },
+      const Duration(seconds: 30),
+    );
+    return response.requiredString('relativePath');
+  }
+
   bool get supportsWorkspaceTextRename =>
       runtimeCapabilities.contains(mobileWorkspaceTextRenameCapability);
 

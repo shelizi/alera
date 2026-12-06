@@ -380,6 +380,8 @@ const String mobileWorkspaceDirectoryBrowseCapability =
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';
 const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
+const String mobileWorkspaceDirectoryCreateCapability =
+    'mobileWorkspaceDirectoryCreateV1';
 const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
@@ -418,6 +420,12 @@ abstract interface class MobileTerminalAttachmentOutput {
 
 const int defaultTerminalCols = 80;
 const int defaultTerminalRows = 24;
+
+/// Optional local memory-pressure hook. This does not detach a live PTY or
+/// invalidate an authenticated in-flight response needed by the current view.
+abstract interface class MobileTerminalCacheControl {
+  void discardTerminalSnapshotCache();
+}
 
 abstract interface class MobileTerminalClient {
   Stream<MobileRuntimeEvent> get events;
@@ -503,6 +511,12 @@ abstract interface class MobileCodexWorkspaceClient {
   });
   bool get supportsWorkspaceTextEdit;
   bool get supportsWorkspaceTextCreate;
+  bool get supportsWorkspaceDirectoryCreate;
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  });
   bool get supportsWorkspaceTextRename;
   bool get supportsWorkspaceTextMove;
   Future<String> moveWorkspaceText({

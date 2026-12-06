@@ -46,6 +46,8 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextCreate => true;
   @override
+  bool get supportsWorkspaceDirectoryCreate => false;
+  @override
   bool get supportsWorkspaceTextTrash => textMutations;
   @override
   bool get supportsWorkspaceTextEdit => textMutations;
@@ -621,10 +623,7 @@ void main() {
       expect(find.text('Recoverable files'), findsNothing);
       await _tap(tester, find.byKey(const ValueKey('src')));
       await _tap(tester, find.byKey(const ValueKey('src/nested')));
-      expect(
-        find.byKey(const ValueKey('folder-crumb-src/nested')),
-        findsOneWidget,
-      );
+      expect(find.byTooltip('/src/nested'), findsOneWidget);
       expect(host.directories.last, ('src/nested', false));
       expect(navigator.currentState!.canPop(), isTrue);
       await _edge(tester, right: true);
@@ -634,12 +633,15 @@ void main() {
       expect(host.directories.last, ('', false));
       await _tap(tester, find.byKey(const ValueKey('src')));
       await _tap(tester, find.byKey(const ValueKey('src/nested')));
-      await _tap(tester, find.byKey(const ValueKey('folder-crumb-src')));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('mobile-folder-ancestor-src')),
+      );
       expect(host.directories.last, ('src', false));
-      await _tap(tester, find.byTooltip('File browser options'));
+      await _tap(tester, find.byTooltip('Folder actions'));
       await _tap(tester, find.text('Show hidden files'));
       expect(host.directories.last, ('src', true));
-      await _tap(tester, find.text('Files'));
+      await _tap(tester, find.byKey(const ValueKey('mobile-folder-ancestor-')));
       expect(host.directories.last, ('', true));
       await _edge(tester);
       expect(find.text('Home'), findsOneWidget);

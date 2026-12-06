@@ -172,6 +172,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceContentStart,
     WorkspaceContentNext,
     WorkspaceDirectoryList,
+    WorkspaceDirectoryCreate,
     WorkspaceFileRead,
     WorkspaceFileWrite,
     WorkspaceFileCreate,
@@ -411,6 +412,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         }
         "mobile.workspaceFile.write" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileWrite),
+        ),
+        "mobile.workspaceDirectory.create" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCreate),
         ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
@@ -925,6 +929,7 @@ mod tests {
         for request in [
             "mobile.workspaceFile.write",
             "mobile.workspaceFile.create",
+            "mobile.workspaceDirectory.create",
             "mobile.workspaceFile.rename",
             "mobile.workspaceFile.move",
             "mobile.workspaceFile.trash",

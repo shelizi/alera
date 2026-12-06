@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_parse_budget.dart';
 import 'package:flutter/scheduler.dart';
 
 /// Coalesces terminal output into one write per frame.
@@ -13,14 +14,26 @@ import 'package:flutter/scheduler.dart';
 /// Chunks are kept whole in a queue rather than concatenated into one growing
 /// buffer: a single buffer forces a full copy plus a substring on every drain,
 /// which makes draining a backlog quadratic in its size.
-class TerminalOutputBatcher({
-  required final void Function(String text) write,
-  this.onRestoreProgress,
-  final int maxCharsPerFrame = _defaultMaxCharsPerFrame,
-  final int maxPendingChars = _defaultMaxPendingChars,
-  final Duration minFlushInterval = _defaultMinFlushInterval,
-  this.scheduleFrame,
-}) {
+class TerminalOutputBatcher {
+  TerminalOutputBatcher({
+    required this.write,
+    this.onRestoreProgress,
+    this.maxCharsPerFrame = _defaultMaxCharsPerFrame,
+    this.maxPendingChars = _defaultMaxPendingChars,
+    this.minFlushInterval = _defaultMinFlushInterval,
+    this.scheduleFrame,
+    bool adaptiveRestoreBudget = true,
+    this.measureRestoreWrite,
+  }) : assert(maxCharsPerFrame >= 2),
+       _restoreBudget = adaptiveRestoreBudget
+           ? TerminalRestoreParseBudget(maxChars: maxCharsPerFrame)
+           : null;
+
+  final void Function(String text) write;
+  final int maxCharsPerFrame;
+  final int maxPendingChars;
+  final Duration minFlushInterval;
+
   static const int _defaultMaxCharsPerFrame = 64 * 1024;
   static const int _defaultMaxPendingChars = 512 * 1024;
   static const Duration _defaultMinFlushInterval = Duration(milliseconds: 33);
@@ -33,12 +46,21 @@ class TerminalOutputBatcher({
   /// Injected only by tests, which capture and drive frame requests by hand.
   final void Function(void Function() callback)? scheduleFrame;
 
+  /// Test seam for deterministic parse-cost samples. Production measures the
+  /// synchronous historical write, including any emulator-side work.
+  final Duration Function(void Function() write)? measureRestoreWrite;
+  final TerminalRestoreParseBudget? _restoreBudget;
+  final Stopwatch _restoreWriteClock = Stopwatch();
+
+  int get debugRestoreFrameBudget => _restoreBudget?.chars ?? maxCharsPerFrame;
+
   final Queue<_PendingOutputChunk> _pending = Queue<_PendingOutputChunk>();
   final Stopwatch _sinceFlushRequest = Stopwatch();
   int _pendingChars = 0;
   int _pendingLiveChars = 0;
   int _restoreTotalChars = 0;
   int _restoreWrittenChars = 0;
+  bool _decodingSnapshot = false;
   bool _flushScheduled = false;
   bool _disposed = false;
   bool _droppedLiveOutput = false;
@@ -49,7 +71,7 @@ class TerminalOutputBatcher({
   /// A replay cache must never claim a prefix containing dropped live output.
   bool get droppedLiveOutput => _droppedLiveOutput;
 
-  bool get debugRestoring => _restoreTotalChars > 0;
+  bool get debugRestoring => _decodingSnapshot || _restoreTotalChars > 0;
 
   /// Test-only evidence that a partial drain advances inside the original
   /// string instead of allocating a fresh tail after every frame.
@@ -72,8 +94,37 @@ class TerminalOutputBatcher({
       return;
     }
     _restoreTotalChars += text.length;
-    _publishRestoreProgress();
+    if (!_decodingSnapshot) _publishRestoreProgress();
     _enqueue(text, source: .restore);
+  }
+
+  /// Hold the local UTF-8 suffix and bounded live output until the stable
+  /// historical prefix is decoded. No output can overtake that prefix.
+  void beginSnapshotDecode(int byteCount) {
+    if (_disposed) return;
+    assert(_pending.isEmpty && !debugRestoring);
+    _decodingSnapshot = true;
+    onRestoreProgress?.call(
+      TerminalRestoreProgress(writtenChars: 0, totalChars: byteCount),
+    );
+  }
+
+  /// The local decoder may already have queued the trailing historical
+  /// scalar(s). Prepend the worker's prefix, rather than replacing them.
+  void finishSnapshotDecode(String text) {
+    if (_disposed || !_decodingSnapshot) return;
+    _decodingSnapshot = false;
+    if (text.isNotEmpty) {
+      _restoreTotalChars += text.length;
+      _pending.addFirst(_PendingOutputChunk(text, .restore));
+      _pendingChars += text.length;
+    }
+    if (_restoreTotalChars > 0) {
+      _publishRestoreProgress();
+    } else {
+      onRestoreProgress?.call(null);
+    }
+    if (_pending.isNotEmpty) _schedule();
   }
 
   void _enqueue(String text, {required _OutputSource source}) {
@@ -114,7 +165,15 @@ class TerminalOutputBatcher({
   }
 
   void _schedule() {
-    if (_flushScheduled || _disposed) {
+    if (_flushScheduled || _disposed || _decodingSnapshot) {
+      return;
+    }
+    // History is already bounded by the Host and the per-frame work limit.
+    // Drain on consecutive display frames rather than adding the live
+    // output cadence floor to every chunk of a restore. No extra PTY
+    // attachment, memory retention or larger frame budget is necessary.
+    if (_pending.first.source == _OutputSource.restore) {
+      _requestFrame();
       return;
     }
     // History is already bounded by the Host and the per-frame work limit.
@@ -162,23 +221,37 @@ class TerminalOutputBatcher({
     _flushTimer?.cancel();
     _flushTimer = null;
     _flushScheduled = false;
-    if (_disposed || _pending.isEmpty) {
+    if (_disposed || _decodingSnapshot || _pending.isEmpty) {
       return;
     }
-    final frame = StringBuffer();
+    // Avoid a StringBuffer allocation/copy on the common single-chunk
+    // snapshot path. Only concatenate when several chunks share one write.
+    String? firstPart;
+    StringBuffer? combined;
+    void append(String part) {
+      if (firstPart == null) {
+        firstPart = part;
+      } else {
+        (combined ??= StringBuffer(firstPart!)).write(part);
+      }
+    }
+
     // A replay is not a live PTY request. Never mix historical and live
     // commands in one emulator write, even when both fit the frame budget.
     final source = _pending.first.source;
+    final budget = source == _OutputSource.restore
+        ? debugRestoreFrameBudget
+        : maxCharsPerFrame;
     var written = 0;
     var restoreWritten = 0;
     while (_pending.isNotEmpty &&
         _pending.first.source == source &&
-        written < maxCharsPerFrame) {
+        written < budget) {
       final chunk = _pending.first;
-      final remaining = maxCharsPerFrame - written;
+      final remaining = budget - written;
       if (chunk.remaining <= remaining) {
         final available = chunk.remaining;
-        frame.write(chunk.remainingText);
+        append(chunk.remainingText);
         final restore = chunk.source == _OutputSource.restore;
         _consume(chunk, available);
         written += available;
@@ -192,7 +265,7 @@ class TerminalOutputBatcher({
         break;
       }
       final consumed = cutoff - chunk.head;
-      frame.write(chunk.text.substring(chunk.head, cutoff));
+      append(chunk.text.substring(chunk.head, cutoff));
       final restore = chunk.source == _OutputSource.restore;
       _consume(chunk, consumed);
       written += consumed;
@@ -201,7 +274,25 @@ class TerminalOutputBatcher({
       }
     }
     if (written > 0) {
-      write(frame.toString());
+      final text = combined?.toString() ?? firstPart!;
+      final adaptive = source == _OutputSource.restore ? _restoreBudget : null;
+      if (adaptive == null) {
+        write(text);
+      } else {
+        final measure = measureRestoreWrite;
+        final Duration elapsed;
+        if (measure != null) {
+          elapsed = measure(() => write(text));
+        } else {
+          _restoreWriteClock
+            ..reset()
+            ..start();
+          write(text);
+          _restoreWriteClock.stop();
+          elapsed = _restoreWriteClock.elapsed;
+        }
+        adaptive.record(written: written, elapsed: elapsed);
+      }
     }
     _advanceRestore(restoreWritten);
     if (_pending.isNotEmpty) {
@@ -244,7 +335,8 @@ class TerminalOutputBatcher({
     _pendingLiveChars = 0;
     // A batcher discarded mid-restore has to take its own cover down: nothing
     // else clears it, and the emulator it belonged to is already gone.
-    final restoring = _restoreTotalChars > 0;
+    final restoring = debugRestoring;
+    _decodingSnapshot = false;
     _restoreTotalChars = 0;
     _restoreWrittenChars = 0;
     if (restoring) {

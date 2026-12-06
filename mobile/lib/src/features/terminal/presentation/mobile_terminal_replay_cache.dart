@@ -1,43 +1,59 @@
-import 'dart:typed_data';
-
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
+import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:xterm2/xterm.dart';
 
-/// A small, route-owned cache of already parsed *safe history*. No provider,
+/// A small, bounded cache of already parsed *safe history*. No provider,
 /// PTY subscription, controller, focus node or widget is retained here.
 ///
-/// Rich terminal state (OSC, alternate screen, mouse, synchronized updates,
-/// queries, incomplete control/UTF-8 sequences) is deliberately not cached.
-/// It must be replayed from a fresh emulator. Text and complete SGR color
-/// sequences are deterministic when replayed at the same cell geometry.
+/// Complete, allowlisted display operations (including alternate screen,
+/// cursor movement and mouse modes) can retain their actual parser state.
+/// External effects, queries, timers, and incomplete streams cannot.
 class MobileTerminalReplayCache extends ChangeNotifier {
-  static const maxEntries = 2;
+  static const maxEntries = 8;
   static const maxSnapshotBytes = 512 * 1024;
   static const maxCellsPerEntry = 200000;
+  static const maxTotalSnapshotBytes = 1024 * 1024;
+  static const maxTotalCellUnits = 400000;
 
-  final _entries = <String, MobileTerminalReplayEntry>{};
+  final _entries = <Object, _ReplayCacheSlot>{};
+  final _retiredSources = Expando<bool>();
+  int _retainedBytes = 0;
+  int _retainedCellUnits = 0;
   int _generation = 0;
   bool _disposed = false;
 
   int get generation => _generation;
   int get length => _entries.length;
+  int get retainedBytes => _retainedBytes;
+  int get retainedCellUnits => _retainedCellUnits;
+
+  MobileTerminalReplayEntry? _remove(Object tabId) {
+    final slot = _entries.remove(tabId);
+    if (slot == null) return null;
+    _retainedBytes -= slot.entry.snapshot.length;
+    _retainedCellUnits -= slot.cellUnits;
+    return slot.entry;
+  }
 
   /// A bounded, non-interactive historical preview. This never lends the
   /// emulator to a view before the authenticated attachment is verified.
   String? previewText({
-    required String tabId,
+    required Object tabId,
     required Object? source,
     required String? sessionId,
   }) {
-    final entry = _entries[tabId];
+    final entry = _entries[tabId]?.entry;
     if (_disposed ||
         entry == null ||
         source == null ||
+        _retiredSources[source] == true ||
         !identical(entry.source, source) ||
         entry.sessionId != sessionId) {
       return null;
     }
-    final lines = entry.terminal.mainBuffer.lines;
+    // A TUI's inactive main buffer is not the currently displayed screen.
+    final lines = entry.terminal.buffer.lines;
     final visibleRows = entry.rows < 64 ? entry.rows : 64;
     final start = lines.length > visibleRows ? lines.length - visibleRows : 0;
     final result = <String>[];
@@ -67,117 +83,83 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     return result.skip(result.length > 12 ? result.length - 12 : 0).join('\n');
   }
 
-  /// Validate only a small raw snapshot before it can become a cache entry.
-  /// This scanner never needs to allocate a decoded copy or run a regexp.
+  /// A complete, small snapshot must pass the same incremental scanner as
+  /// live output. No decoded copy or regular expression is needed.
   static bool isReplaySafe(List<int> bytes) {
     if (bytes.isEmpty || bytes.length > maxSnapshotBytes) return false;
-    for (var i = 0; i < bytes.length;) {
-      final byte = bytes[i++];
-      if (byte == 0x1b) {
-        // Only complete CSI SGR: colors and text rendition. Other escapes
-        // may have side effects or mutate geometry/interaction modes.
-        if (i >= bytes.length || bytes[i++] != 0x5b) return false;
-        final parametersStart = i;
-        while (i < bytes.length &&
-            ((bytes[i] >= 0x30 && bytes[i] <= 0x39) ||
-                bytes[i] == 0x3b ||
-                bytes[i] == 0x3a)) {
-          if (++i - parametersStart > 128) return false;
-        }
-        if (i >= bytes.length || bytes[i++] != 0x6d) return false;
-      } else if (byte == 0x09 ||
-          byte == 0x0a ||
-          byte == 0x0d ||
-          (byte >= 0x20 && byte <= 0x7e)) {
-        continue;
-      } else {
-        // Exact, complete Unicode scalars. In particular reject C1 controls,
-        // invalid encodings, overlong forms, and truncated decoder prefixes.
-        final int count;
-        final int minimum;
-        int scalar;
-        if (byte >= 0xc2 && byte <= 0xdf) {
-          count = 1;
-          minimum = 0x80;
-          scalar = byte & 0x1f;
-        } else if (byte >= 0xe0 && byte <= 0xef) {
-          count = 2;
-          minimum = 0x800;
-          scalar = byte & 0x0f;
-        } else if (byte >= 0xf0 && byte <= 0xf4) {
-          count = 3;
-          minimum = 0x10000;
-          scalar = byte & 0x07;
-        } else {
-          return false;
-        }
-        if (i + count > bytes.length) return false;
-        for (var j = 0; j < count; j++) {
-          final continuation = bytes[i++];
-          if (continuation < 0x80 || continuation > 0xbf) return false;
-          scalar = (scalar << 6) | (continuation & 0x3f);
-        }
-        if (scalar < minimum ||
-            scalar > 0x10ffff ||
-            (scalar >= 0xd800 && scalar <= 0xdfff) ||
-            (scalar >= 0x80 && scalar <= 0x9f)) {
-          return false;
-        }
-      }
-    }
-    return true;
+    final scanner = TerminalReplaySafetyScanner();
+    return scanner.add(bytes) && scanner.isComplete;
   }
 
-  /// Copy once, so the proof remains immutable even for a legacy/fake client.
-  static Uint8List? capture(List<int> bytes) => isReplaySafe(bytes)
-      ? Uint8List.fromList(bytes).asUnmodifiableView()
-      : null;
+  /// Copy only once at the initial safe boundary, even for mutable legacy
+  /// or fake clients. Later matches extend the immutable proof by suffix.
+  static MobileTerminalReplayHistory? capture(List<int> bytes) =>
+      isReplaySafe(bytes) ? MobileTerminalReplayHistory._capture(bytes) : null;
 
-  MobileTerminalReplayEntry? take({
-    required String tabId,
+  /// Retire an old entry or transfer its emulator after confirming identity,
+  /// geometry and the exact byte prefix. The already scanned prefix never
+  /// needs another ANSI/UTF-8 safety scan or copy on a hit.
+  ({MobileTerminalReplayEntry? retained, MobileTerminalReplayHistory? history})
+  prepare({
+    required Object tabId,
     required Object? source,
     required String sessionId,
     required int? cols,
     required int? rows,
-    required Uint8List? snapshot,
+    required List<int> snapshot,
+    bool allowReuse = true,
   }) {
-    final entry = _entries.remove(tabId);
-    if (entry == null) return null;
-    if (!_disposed &&
-        source != null &&
+    final entry = _remove(tabId);
+    if (_disposed ||
+        source == null ||
+        _retiredSources[source] == true ||
+        cols == null ||
+        rows == null ||
+        snapshot.isEmpty ||
+        snapshot.length > maxSnapshotBytes) {
+      entry?.terminal.dispose();
+      return (retained: null, history: null);
+    }
+    if (allowReuse &&
+        entry != null &&
         identical(source, entry.source) &&
         sessionId == entry.sessionId &&
         cols == entry.cols &&
         rows == entry.rows &&
-        snapshot != null &&
-        snapshot.length >= entry.snapshot.length &&
-        _startsWith(snapshot, entry.snapshot)) {
-      return entry;
+        entry.snapshot._matchesPrefix(snapshot)) {
+      // A complete cached prefix ends at ground state. A fresh scanner can
+      // therefore start at its exact boundary, without a temporary slice.
+      final scanner = TerminalReplaySafetyScanner();
+      if (scanner.add(snapshot, start: entry.snapshot.length) &&
+          scanner.isComplete) {
+        return (
+          retained: entry,
+          history: entry.snapshot._appendRange(snapshot, entry.snapshot.length),
+        );
+      }
+      // The prefix matched but the suffix is unsafe. A full safety scan
+      // cannot make it safe; the caller still replays the entire snapshot.
+      entry.terminal.dispose();
+      return (retained: null, history: null);
     }
-    entry.terminal.dispose();
-    return null;
-  }
-
-  static bool _startsWith(Uint8List bytes, Uint8List prefix) {
-    if (identical(bytes, prefix)) return true;
-    for (var i = 0; i < prefix.length; i++) {
-      if (bytes[i] != prefix[i]) return false;
-    }
-    return true;
+    entry?.terminal.dispose();
+    return (retained: null, history: capture(snapshot));
   }
 
   /// Ownership transfers only on success. An old surface cannot reinsert
-  /// after workspace close, connection invalidation, or route disposal.
-  bool put(String tabId, int generation, MobileTerminalReplayEntry entry) {
+  /// after tab close, connection invalidation, or memory pressure.
+  bool put(Object tabId, int generation, MobileTerminalReplayEntry entry) {
     if (_disposed ||
         generation != _generation ||
+        _retiredSources[entry.source] == true ||
         entry.terminal.viewWidth != entry.cols ||
         entry.terminal.viewHeight != entry.rows ||
-        entry.snapshot.length > maxSnapshotBytes ||
-        !_withinCellBudget(entry.terminal)) {
+        entry.snapshot.length > maxSnapshotBytes) {
       return false;
     }
-    final old = _entries.remove(tabId);
+    final cellUnits = _measureCellUnits(entry.terminal);
+    if (cellUnits == null || cellUnits > maxTotalCellUnits) return false;
+    final old = _remove(tabId);
     old?.terminal.dispose();
     entry.terminal.onOutput = null;
     entry.terminal.onResize = null;
@@ -187,32 +169,94 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     entry.terminal.onClipboardStore = (_, _) {};
     entry.terminal.onClipboardQuery = (_) => null;
     entry.terminal.clearListeners();
-    _entries[tabId] = entry;
-    while (_entries.length > maxEntries) {
-      _entries.remove(_entries.keys.first)!.terminal.dispose();
+    _entries[tabId] = _ReplayCacheSlot(entry, cellUnits);
+    _retainedBytes += entry.snapshot.length;
+    _retainedCellUnits += cellUnits;
+    while (_entries.length > maxEntries ||
+        _retainedBytes > maxTotalSnapshotBytes ||
+        _retainedCellUnits > maxTotalCellUnits) {
+      _remove(_entries.keys.first)!.terminal.dispose();
     }
     return true;
   }
 
-  static bool _withinCellBudget(Terminal terminal) {
+  static int? _measureCellUnits(Terminal terminal) {
     var cells = 0;
+    var ringUnits = 0;
     for (final buffer in [terminal.mainBuffer, terminal.altBuffer]) {
-      // Count allocated line widths, not just the current view width:
-      // reflowed/compacted scrollback may have different line lengths.
+      // Each backing cell has four 32-bit words. Count the larger of
+      // allocated and logical width, plus an estimated 8-byte pointer for
+      // every reserved ring slot (including empty ones).
+      ringUnits += (buffer.lines.maxLength + 1) ~/ 2;
       for (var i = 0; i < buffer.lines.length; i++) {
-        cells += buffer.lines[i].length;
-        if (cells > maxCellsPerEntry) return false;
+        final line = buffer.lines[i];
+        final allocated = line.data.length ~/ 4;
+        cells += allocated > line.length ? allocated : line.length;
+        if (cells > maxCellsPerEntry) return null;
       }
     }
-    return true;
+    return cells + ringUnits;
+  }
+
+  /// Invalidate removed/replaced tabs without discarding other detached
+  /// emulators. Bump the generation so an old active surface cannot reinsert
+  /// an entry after the tab's ownership changed.
+  void invalidateTabs(Iterable<Object> tabIds) {
+    if (_disposed) return;
+    final ids = tabIds.toSet();
+    if (ids.isEmpty) return;
+    _generation++;
+    for (final id in ids) {
+      _remove(id)?.terminal.dispose();
+    }
+    notifyListeners();
+  }
+
+  /// A disconnected client can never lend or retain another emulator.
+  /// Retiring a source does not keep a strong reference to it.
+  void invalidateSource(Object source, {bool retire = false}) {
+    if (_disposed) return;
+    if (retire) _retiredSources[source] = true;
+    final ids = _entries.entries
+        .where((item) => identical(item.value.entry.source, source))
+        .map((item) => item.key)
+        .toList();
+    _generation++;
+    for (final id in ids) {
+      _remove(id)?.terminal.dispose();
+    }
+    notifyListeners();
+  }
+
+  /// Reconcile detached entries after reopening a workspace: tabs may have
+  /// been closed or replaced on the Host while its route was absent.
+  void reconcileWorkspace(
+    String hostId,
+    String workspaceId,
+    Map<String, String?> sessions,
+  ) {
+    if (_disposed) return;
+    final stale = <Object>[];
+    for (final item in _entries.entries) {
+      final key = item.key;
+      if (key is (String, String, String) &&
+          key.$1 == hostId &&
+          key.$2 == workspaceId &&
+          sessions[key.$3] != item.value.entry.sessionId) {
+        stale.add(key);
+      }
+    }
+    invalidateTabs(stale);
   }
 
   void _clearEntries() {
     _generation++;
-    for (final entry in _entries.values) {
-      entry.terminal.dispose();
+    for (final slot in _entries.values) {
+      slot.entry.terminal.dispose();
     }
     _entries.clear();
+    _retainedBytes = 0;
+    _retainedCellUnits = 0;
   }
 
   void clear() {
@@ -229,6 +273,12 @@ class MobileTerminalReplayCache extends ChangeNotifier {
   }
 }
 
+class _ReplayCacheSlot {
+  const _ReplayCacheSlot(this.entry, this.cellUnits);
+  final MobileTerminalReplayEntry entry;
+  final int cellUnits;
+}
+
 class MobileTerminalReplayEntry {
   const MobileTerminalReplayEntry({
     required this.source,
@@ -237,12 +287,133 @@ class MobileTerminalReplayEntry {
     required this.rows,
     required this.snapshot,
     required this.terminal,
+    this.scrollAnchor,
   });
 
   final Object source;
   final String sessionId;
   final int cols;
   final int rows;
-  final Uint8List snapshot;
+  final MobileTerminalReplayHistory snapshot;
   final Terminal terminal;
+  final MobileTerminalScrollAnchor? scrollAnchor;
+}
+
+/// A weak anchor into the exact retained main buffer, not a guessed offset
+/// into a different snapshot. The line may move as new output appends or the
+/// bounded ring drops older lines. If it no longer exists, follow the tail.
+class MobileTerminalScrollAnchor {
+  MobileTerminalScrollAnchor._(
+    this._line,
+    this._fraction,
+    this._cols,
+    this._rows,
+    this._scrollGeneration,
+  );
+
+  final WeakReference<BufferLine> _line;
+  final double _fraction;
+  final int _cols;
+  final int _rows;
+  final int _scrollGeneration;
+
+  static MobileTerminalScrollAnchor? capture(
+    Terminal terminal,
+    double pixels,
+    double maxExtent,
+    double viewport,
+  ) {
+    if (terminal.isUsingAltBuffer ||
+        !pixels.isFinite ||
+        !maxExtent.isFinite ||
+        !viewport.isFinite ||
+        maxExtent <= 1 ||
+        pixels >= maxExtent - 1 ||
+        pixels < 0) {
+      return null;
+    }
+    final lines = terminal.mainBuffer.lines;
+    if (lines.length == 0) return null;
+    final lineHeight = (maxExtent + viewport) / lines.length;
+    if (!lineHeight.isFinite || lineHeight <= 0) return null;
+    final row = pixels / lineHeight;
+    final index = row.floor();
+    if (index < 0 || index >= lines.length) return null;
+    return MobileTerminalScrollAnchor._(
+      WeakReference(lines[index]),
+      row - index,
+      terminal.viewWidth,
+      terminal.viewHeight,
+      terminal.mainBuffer.forceScrollToBottomGeneration,
+    );
+  }
+
+  double? resolve(Terminal terminal, double maxExtent, double viewport) {
+    if (terminal.isUsingAltBuffer ||
+        terminal.viewWidth != _cols ||
+        terminal.viewHeight != _rows ||
+        terminal.mainBuffer.forceScrollToBottomGeneration !=
+            _scrollGeneration ||
+        !maxExtent.isFinite ||
+        !viewport.isFinite ||
+        maxExtent <= 0) {
+      return null;
+    }
+    final line = _line.target;
+    final lines = terminal.mainBuffer.lines;
+    if (line == null ||
+        !line.attached ||
+        line.index < 0 ||
+        line.index >= lines.length ||
+        !identical(lines[line.index], line)) {
+      return null;
+    }
+    final lineHeight = (maxExtent + viewport) / lines.length;
+    if (!lineHeight.isFinite || lineHeight <= 0) return null;
+    return ((line.index + _fraction) * lineHeight).clamp(0.0, maxExtent);
+  }
+}
+
+/// An immutable byte-exact proof stored as bounded independent chunks.
+/// No caller-owned writable buffers are retained. Keeping verified chunks
+/// means extending a small suffix does not allocate/copy a large prefix.
+/// Periodic compaction prevents unbounded metadata or fragmented comparisons.
+class MobileTerminalReplayHistory {
+  MobileTerminalReplayHistory._(this._bytes);
+
+  static const maxChunks = TerminalSnapshotBytes.maxChunks;
+  final TerminalSnapshotBytes _bytes;
+  int get length => _bytes.length;
+
+  static MobileTerminalReplayHistory _capture(List<int> bytes) =>
+      MobileTerminalReplayHistory._(TerminalSnapshotBytes.copyOf(bytes));
+
+  bool _matchesPrefix(List<int> bytes) => _bytes.isPrefixOf(bytes);
+
+  MobileTerminalReplayHistory _appendRange(List<int> bytes, int start) {
+    final added = bytes.length - start;
+    if (added == 0) return this;
+    if (added > MobileTerminalReplayCache.maxSnapshotBytes - length) {
+      throw StateError('Terminal replay history exceeds its byte budget.');
+    }
+    // The confirmed transport bytes already own an immutable full snapshot.
+    // Reuse the same object, rather than keeping a parallel copy for the UI.
+    if (start == length && bytes is TerminalSnapshotBytes) {
+      return MobileTerminalReplayHistory._(bytes);
+    }
+    return MobileTerminalReplayHistory._(
+      _bytes.append(start == 0 ? bytes : bytes.sublist(start)),
+    );
+  }
+
+  /// Only called for incrementally validated and fully drained live bytes.
+  MobileTerminalReplayHistory appendVerifiedLive(List<int> bytes) =>
+      _appendRange(bytes, 0);
+
+  @visibleForTesting
+  int get debugChunkCount => _bytes.debugChunkCount;
+
+  @visibleForTesting
+  int debugSharedPrefixBytes(MobileTerminalReplayHistory other) =>
+      _bytes.debugSharedPrefixBytes(other._bytes);
 }

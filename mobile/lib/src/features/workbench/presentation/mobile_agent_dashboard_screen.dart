@@ -7,6 +7,9 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_provider
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_dashboard_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
@@ -64,13 +67,23 @@ class _MobileAgentDashboardScreenState
     }
   }
 
-  List<MobileAgentDashboardGroup> _groups(WorkspaceListData data) =>
-      buildMobileAgentDashboard(
+  WorkspaceListData? _indexedSnapshot;
+  MobileAgentDashboardIndex? _dashboardIndex;
+  List<MobileAgentDashboardGroup> _groups(
+    WorkspaceListData data, [
+    String query = '',
+  ]) {
+    if (!identical(_indexedSnapshot, data)) {
+      _indexedSnapshot = data;
+      _dashboardIndex = MobileAgentDashboardIndex(
         workspaces: data.workspaces,
         projects: data.projects,
         presence: data.agentPresence,
         pinnedTerminalTabs: data.pinnedTerminalTabs,
       );
+    }
+    return _dashboardIndex!.search(query);
+  }
 
   MobileAgentDashboardEntry? _current(MobileAgentDashboardEntry observed) {
     final data = ref
@@ -130,13 +143,14 @@ class _MobileAgentDashboardScreenState
     bool canSteer,
     bool canPin,
     Future<void> Function() refresh,
+    bool verified,
   ) {
     final allGroups = _groups(data);
     final all = allGroups.expand((group) => group.entries).toList();
     _view.reconcile(all);
     final visible = _view.visibleGroups(
-      allGroups,
-      query: query,
+      _groups(data, query),
+      query: '',
       needsReviewOnly: _needsYou,
       showHidden: _showHidden,
     );
@@ -148,7 +162,7 @@ class _MobileAgentDashboardScreenState
     final needsReviewCount = all.where((entry) => entry.needsReview).length;
     final total = groups.fold(0, (sum, group) => sum + group.entries.length);
     Widget tile(MobileAgentDashboardEntry entry) => _AgentDashboardTile(
-      key: ValueKey(entry.identity),
+      key: ValueKey(_dashboardRowKey(entry)),
       entry: entry,
       hidden: _view.isHidden(entry),
       unread: _view.isUnread(entry),
@@ -232,19 +246,40 @@ class _MobileAgentDashboardScreenState
             if (!_collapsed.contains(group.kind)) ...group.entries,
           ],
       ];
-      return RefreshIndicator(
-        onRefresh: refresh,
-        child: ListView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          itemCount: rows.isEmpty ? 1 : rows.length,
-          itemBuilder: (context, index) {
-            if (rows.isEmpty) return empty();
-            return switch (rows[index]) {
-              MobileAgentDashboardGroup group => header(group, collapse: true),
-              MobileAgentDashboardEntry entry => tile(entry),
-              _ => const SizedBox.shrink(),
-            };
-          },
+      final viewKey = MobileSearchIndex.terms(query).join(' ');
+      return MobileListViewport(
+        key: ValueKey((widget.hostId, data.source, viewKey)),
+        scope: (widget.hostId, MobileListKind.agents),
+        source: data.source,
+        viewKey: viewKey,
+        verified: verified,
+        labels: rows.length > MobileListVisitCache.maxLabels
+            ? null
+            : [
+                for (final row in rows)
+                  if (row is MobileAgentDashboardEntry)
+                    MobileListLabel(title: row.workspace.name)
+                  else if (row is MobileAgentDashboardGroup)
+                    MobileListLabel(title: _groupLabel(row.kind), header: true),
+              ],
+        builder: (scroll) => RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView.builder(
+            controller: scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount: rows.isEmpty ? 1 : rows.length,
+            itemBuilder: (context, index) {
+              if (rows.isEmpty) return empty();
+              return switch (rows[index]) {
+                MobileAgentDashboardGroup group => header(
+                  group,
+                  collapse: true,
+                ),
+                MobileAgentDashboardEntry entry => tile(entry),
+                _ => const SizedBox.shrink(),
+              };
+            },
+          ),
         ),
       );
     }
@@ -822,11 +857,19 @@ class _MobileAgentDashboardScreenState
   Widget build(BuildContext context) {
     final provider = workspaceListControllerProvider(widget.hostId);
     final snapshot = ref.watch(provider);
-    final data = snapshot.asData?.value;
-    final client = ref
-        .watch(workspaceClientProvider(widget.hostId))
-        .asData
-        ?.value;
+    final data = snapshot.value;
+    final clientState = ref.watch(workspaceClientProvider(widget.hostId));
+    final client = clientState is AsyncData && !clientState.isLoading
+        ? clientState.value
+        : null;
+    final sameSource =
+        data != null && client != null && identical(data.source, client);
+    final showList = sameSource && !snapshot.hasError;
+    final verified = showList && snapshot is AsyncData && !snapshot.isLoading;
+    if (!showList) {
+      _indexedSnapshot = null;
+      _dashboardIndex = null;
+    }
     final terminal = ref
         .watch(terminalClientProvider(widget.hostId))
         .asData
@@ -845,7 +888,7 @@ class _MobileAgentDashboardScreenState
     final canLaunch =
         client?.supportsWorkspaceMutations == true &&
         client?.supportsIdempotentAgentProfileLaunch == true &&
-        data != null &&
+        verified &&
         data.workspaces.any(
           (workspace) => !workspace.isArchived && workspace.status == 'active',
         );
@@ -898,7 +941,7 @@ class _MobileAgentDashboardScreenState
           ),
           IconButton(
             tooltip: 'Refresh agents',
-            onPressed: refresh,
+            onPressed: snapshot.isLoading ? null : refresh,
             icon: const Icon(AleraIcons.refresh),
           ),
         ],
@@ -934,31 +977,51 @@ class _MobileAgentDashboardScreenState
               ),
             ),
             Expanded(
-              child: switch (snapshot) {
-                AsyncError(:final error) => AleraEmptyState(
-                  title: 'Dashboard unavailable',
-                  message: error.toString(),
-                  icon: AleraIcons.cloudOff,
-                  action: FilledButton(
-                    onPressed: refresh,
-                    child: const Text('Retry'),
-                  ),
-                ),
-                AsyncData(:final value) => ValueListenableBuilder(
-                  valueListenable: _query,
-                  builder: (context, text, _) {
-                    return _dashboardContent(
-                      value,
-                      text.text,
-                      canInterrupt,
-                      canSteer,
-                      canPin,
-                      refresh,
-                    );
-                  },
-                ),
-                _ => const Center(child: CircularProgressIndicator()),
-              },
+              child: snapshot.hasError
+                  ? AleraEmptyState(
+                      title: 'Dashboard unavailable',
+                      message: snapshot.error.toString(),
+                      icon: AleraIcons.cloudOff,
+                      action: FilledButton(
+                        onPressed: refresh,
+                        child: const Text('Retry'),
+                      ),
+                    )
+                  : showList
+                  ? ValueListenableBuilder(
+                      valueListenable: _query,
+                      builder: (context, text, _) => Column(
+                        children: [
+                          if (!verified)
+                            const LinearProgressIndicator(minHeight: 2),
+                          Expanded(
+                            child: IgnorePointer(
+                              ignoring: !verified,
+                              child: _dashboardContent(
+                                data,
+                                text.text,
+                                canInterrupt && verified,
+                                canSteer && verified,
+                                canPin && verified,
+                                refresh,
+                                verified,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ValueListenableBuilder(
+                      valueListenable: _query,
+                      builder: (context, text, _) => MobileCachedListPreview(
+                        scope: (widget.hostId, MobileListKind.agents),
+                        source: client,
+                        viewKey: MobileSearchIndex.terms(text.text).join(' '),
+                        fallback: const Center(
+                          child: CircularProgressIndicator(),
+                        ),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -966,6 +1029,12 @@ class _MobileAgentDashboardScreenState
     );
   }
 }
+
+Object _dashboardRowKey(Object row) => switch (row) {
+  MobileAgentDashboardGroup group => ('group', group.kind),
+  MobileAgentDashboardEntry entry => ('agent', entry.identity),
+  _ => row,
+};
 
 String _groupLabel(WorkspaceAgentGroupKind kind) => switch (kind) {
   .waiting => 'Waiting for input',

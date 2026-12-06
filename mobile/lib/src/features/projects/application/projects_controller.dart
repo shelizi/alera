@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/features/projects/domain/project_management_mod
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_selection_order.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'projects_controller.g.dart';
@@ -12,33 +13,53 @@ class const ProjectManagementSnapshot({
   required final List<ProjectSummary> projects,
   required final List<ProjectCloneJob> cloneJobs,
   required final bool supported,
+  final Object? source,
 });
 
 @riverpod
 class ProjectsController extends _$ProjectsController {
-  StreamSubscription<Object?>? _eventsSubscription;
-
   @override
   Future<ProjectManagementSnapshot> build(String hostId) async {
-    final client = await watchHostConnection(ref, hostId);
-    _eventsSubscription ??= client.events.listen((event) {
-      if (event.name == 'projectsChanged' ||
-          event.name == 'workspacesChanged' ||
-          event.name == 'projectCloneJobsChanged' ||
-          event.name == 'projectConfigsChanged') {
-        ref.invalidateSelf();
-      }
+    var active = true;
+    final gate = MobileListRefreshGate(() {
+      if (active && ref.mounted) ref.invalidateSelf();
     });
-    ref.onDispose(() => unawaited(_eventsSubscription?.cancel()));
-    final projects = await client.listProjects();
-    final jobs = client.supportsProjectManagement
-        ? await client.listProjectCloneJobs()
-        : const <ProjectCloneJob>[];
-    return ProjectManagementSnapshot(
-      projects: sortProjectsForSelection(projects),
-      cloneJobs: jobs,
-      supported: client.supportsProjectManagement,
-    );
+    ref.onDispose(() {
+      active = false;
+      gate.dispose();
+    });
+    final client = await watchHostConnection(ref, hostId);
+    if (active && ref.mounted) {
+      final subscription = client.events.listen((event) {
+        if (active &&
+            ref.mounted &&
+            const {
+              'projectsChanged',
+              'workspacesChanged',
+              'projectCloneJobsChanged',
+              'projectConfigsChanged',
+            }.contains(event.name)) {
+          gate.changed(coalesce: event.name == 'projectCloneJobsChanged');
+        }
+      });
+      ref.onDispose(subscription.cancel);
+    }
+    try {
+      final (projects, jobs) = await (
+        client.listProjects(),
+        client.supportsProjectManagement
+            ? client.listProjectCloneJobs()
+            : Future.value(const <ProjectCloneJob>[]),
+      ).wait;
+      return ProjectManagementSnapshot(
+        projects: sortProjectsForSelection(projects),
+        cloneJobs: jobs,
+        supported: client.supportsProjectManagement,
+        source: client,
+      );
+    } finally {
+      gate.settled();
+    }
   }
 
   Future<ProjectRegistrationResult> registerProject({

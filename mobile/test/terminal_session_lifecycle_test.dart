@@ -13,6 +13,50 @@ import 'support/fake_terminal_client.dart';
 
 void main() {
   test(
+    'concurrent explicit reconnects share one attach and foreground probe',
+    () async {
+      final client = FakeTerminalClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Terminal 1')];
+      final lifecycle = ControlledAppLifecycle(.resumed);
+      var connections = 0;
+      final gate = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async {
+            connections++;
+            if (connections > 1) await gate.future;
+            return client;
+          }),
+          appLifecycleControllerProvider.overrideWith(() => lifecycle),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(client.dispose);
+      final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+      final sub = container.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await container.read(provider.future);
+      final notifier = container.read(provider.notifier);
+      final first = notifier.reconnect();
+      final second = notifier.reconnect();
+      final third = notifier.reconnect();
+      await _waitUntil(() => connections == 2);
+      lifecycle.setLifecycleState(.inactive);
+      lifecycle.setLifecycleState(.resumed);
+      await pumpEventQueue();
+      expect(client.probeCount, 0);
+      gate.complete();
+      await Future.wait([first, second, third]);
+      expect(connections, 2);
+      expect(client.attachments, hasLength(2));
+      expect(container.read(provider), isA<AsyncData<TerminalTabSession>>());
+      await notifier.reconnect();
+      expect(connections, 3);
+      expect(client.attachments, hasLength(3));
+    },
+  );
+
+  test(
     'A late foreground probe failure does not reattach after backgrounding',
     () async {
       final probe = Completer<void>();

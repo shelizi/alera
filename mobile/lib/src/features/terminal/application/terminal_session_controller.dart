@@ -69,6 +69,7 @@ class TerminalSessionController extends _$TerminalSessionController {
   // revision does not. A stale close click cannot borrow a later attachment.
   int _attachmentRevision = 0;
   Completer<void>? _recoveryCompletion;
+  Future<void>? _explicitReconnect;
   MobileTerminalClient? _pendingRecoveryClient;
   // Null until the terminal has been laid out. Claiming a viewport resizes the
   // live PTY, so a guess here is a resize to a size nobody is looking at.
@@ -209,7 +210,9 @@ class TerminalSessionController extends _$TerminalSessionController {
   /// round trip separates the two cases, and a connection that answers is
   /// still delivering output, so nothing needs re-attaching.
   Future<void> _recoverIfConnectionLost(MobileTerminalClient client) async {
+    if (_recovering || _explicitReconnect != null || _initialAttaching) return;
     final epoch = _lifecycleEpoch;
+    final revision = _attachmentRevision;
     try {
       await client.probeConnection().timeout(_foregroundProbeTimeout);
       return;
@@ -217,6 +220,9 @@ class TerminalSessionController extends _$TerminalSessionController {
       if (_disposed ||
           !identical(_client, client) ||
           epoch != _lifecycleEpoch ||
+          revision != _attachmentRevision ||
+          _recovering ||
+          _explicitReconnect != null ||
           ref.read(appLifecycleControllerProvider) !=
               AppLifecycleState.resumed) {
         return;
@@ -517,7 +523,17 @@ class TerminalSessionController extends _$TerminalSessionController {
     }
   }
 
-  Future<void> reconnect() async {
+  Future<void> reconnect() {
+    final pending = _explicitReconnect;
+    if (pending != null) return pending;
+    final run = _reconnectOnce();
+    _explicitReconnect = run;
+    return run.whenComplete(() {
+      if (identical(_explicitReconnect, run)) _explicitReconnect = null;
+    });
+  }
+
+  Future<void> _reconnectOnce() async {
     if (_disposed) {
       _logger.warning('ignoring terminal reconnect after controller disposal');
       return;

@@ -626,6 +626,7 @@ void main() {
         ),
       ];
       client.emitEvent('workspaceTabsChanged');
+      await tester.pump(const Duration(milliseconds: 120));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Pin Agent to top'), findsOneWidget);
       // Another desktop pin arrives before the phone has observed it.

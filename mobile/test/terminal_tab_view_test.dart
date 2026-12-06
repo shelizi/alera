@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -5,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.d
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_session_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -358,6 +360,100 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('worker preserves split UTF-8 and live query order', (
+    tester,
+  ) async {
+    final decoded = Completer<String>();
+    final history = '${'a' * (70 * 1024)}\r\nOLD\x1b[6n';
+    final scalar = utf8.encode('😀');
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = [...utf8.encode(history), ...scalar.take(2)];
+    var calls = 0;
+    String? expectedPrefix;
+    final directions = <int>[];
+    await _pumpTab(
+      tester,
+      client,
+      settle: false,
+      decodeSnapshot: (bytes, end) {
+        calls++;
+        expectedPrefix = decodeTerminalSnapshotPrefix(bytes, end);
+        return decoded.future;
+      },
+      onSwipeTab: directions.add,
+    );
+    expect(calls, 1);
+    expect(find.text('Restoring terminal'), findsOneWidget);
+    expect(find.byType(TerminalView), findsNothing);
+    client.emitOutput(
+      'session-tab-1',
+      Uint8List.fromList([...scalar.skip(2), ...utf8.encode('LIVE\x1b[6n')]),
+    );
+    await tester.pump();
+    expect(client.writes, isEmpty);
+    // A large history must not trap the user on the loading screen.
+    await tester.timedDrag(
+      find.text('Restoring terminal'),
+      const Offset(-140, 0),
+      const Duration(milliseconds: 400),
+    );
+    expect(directions, [1]);
+    expect(find.byType(TerminalView), findsNothing);
+    decoded.complete(expectedPrefix!);
+    await _drainRestore(tester);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    final text = _terminalOf(tester).buffer.getText();
+    expect(text, contains('OLD😀LIVE'));
+    expect(text, isNot(contains('�')));
+    expect(client.writes, hasLength(1));
+  });
+
+  testWidgets('replacement ignores an obsolete large decode', (tester) async {
+    final decoded = Completer<String>();
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = utf8.encode('old-' * (20 * 1024));
+    await _pumpTab(
+      tester,
+      client,
+      settle: false,
+      decodeSnapshot: (_, _) => decoded.future,
+    );
+    expect(find.text('Restoring terminal'), findsOneWidget);
+    client.emitOutput(
+      'session-tab-1',
+      Uint8List.fromList(utf8.encode('replacement 中文')),
+      replacesScrollback: true,
+    );
+    await _drainRestore(tester);
+    decoded.complete('OBSOLETE');
+    await tester.pumpAndSettle();
+    expect(_terminalOf(tester).buffer.getText(), contains('replacement 中文'));
+    expect(_terminalOf(tester).buffer.getText(), isNot(contains('OBSOLETE')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('failed worker uses the same local decode as fallback', (
+    tester,
+  ) async {
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = utf8.encode(
+        '${'a' * (70 * 1024)}\r\nfallback 中文😀',
+      );
+    await _pumpTab(
+      tester,
+      client,
+      settle: false,
+      decodeSnapshot: (_, _) async => throw StateError('worker failed'),
+    );
+    await _drainRestore(tester);
+    expect(_terminalOf(tester).buffer.getText(), contains('fallback 中文😀'));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('replacement snapshot resets incomplete old UTF-8 prefix', (
     tester,
   ) async {
@@ -491,22 +587,29 @@ Future<void> _pumpTab(
   WidgetTester tester,
   FakeTerminalClient client, {
   bool settle = true,
+  TerminalSnapshotDecoder? decodeSnapshot,
+  ValueChanged<int>? onSwipeTab,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         terminalClientProvider('host-1').overrideWith((ref) async => client),
         workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        terminalSnapshotDecoderProvider.overrideWithValue(
+          decodeSnapshot ??
+              (bytes, end) async => decodeTerminalSnapshotPrefix(bytes, end),
+        ),
         accessoryLayoutRepositoryProvider.overrideWithValue(
           MemoryAccessoryLayoutRepository(),
         ),
       ],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: Scaffold(
           body: TerminalTabView(
             hostId: 'host-1',
             workspaceId: 'workspace-1',
             tabId: 'tab-1',
+            onSwipeTab: onSwipeTab,
           ),
         ),
       ),

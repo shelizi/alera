@@ -19,7 +19,7 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
       return;
     }
     _disposed = true;
-    _terminalSnapshotCache.clear();
+    _clearTerminalSnapshotCache();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();

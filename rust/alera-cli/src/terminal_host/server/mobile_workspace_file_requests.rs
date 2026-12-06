@@ -5,7 +5,8 @@ use git2::{Delta, DiffFormat, DiffOptions, Index, Oid, Repository, Status, Statu
 use alera_core::runtime::{RuntimeStore, Workspace};
 use alera_core::workspace_files::{
     DEFAULT_QUICK_OPEN_EXCLUDED_DIRECTORIES, MAX_REMOTE_EDIT_BYTES, WorkspaceFileErrorKind,
-    WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_text_from_root,
+    WorkspaceFileRoot, WorkspaceQuickOpenSession, create_workspace_directory_from_root,
+    create_workspace_text_from_root,
     is_protected_workspace_path, list_workspace_directory_from_root, list_workspace_text_trash,
     move_workspace_text_from_root, move_workspace_text_to_trash, open_workspace_file_root,
     open_workspace_text_trash, read_workspace_file_range_from_root,
@@ -243,6 +244,9 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceFileWrite => {
             write_mobile_workspace_text(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceDirectoryCreate => {
+            create_mobile_workspace_directory(&runtime_store, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceFileCreate => {
             create_mobile_workspace_text(&runtime_store, payload).await
         }
@@ -422,6 +426,38 @@ async fn list_mobile_workspace_directory(
             "hasMore": page.has_more,
             "nextOffset": offset + page.entries.len(),
         }))
+    })
+    .await
+}
+
+async fn create_mobile_workspace_directory(
+    runtime_store: &RuntimeStore,
+    payload: &Value,
+) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
+    let directory = payload.get("relativeDirectory").and_then(Value::as_str)
+        .ok_or_else(|| HostError::format("Relative directory must be a string"))?
+        .to_owned();
+    let name = require_string_key(payload, "name")?;
+    if directory.len() > 4096 || name.len() > 255 {
+        return Err(HostError::format("Directory path or name exceeds the limit"));
+    }
+    let roots = known_workspace_paths(runtime_store).await?;
+    spawn_blocking_workspace("Create workspace directory", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots)?;
+        let path = create_workspace_directory_from_root(&root, &directory, &name)
+            .map_err(|error| {
+                if error.kind == WorkspaceFileErrorKind::Conflict {
+                    HostError::conflict(
+                        "mobile_workspace_directory_exists",
+                        error.to_string(),
+                        json!({"relativeDirectory": directory, "name": name}),
+                    )
+                } else {
+                    workspace_file_error(error)
+                }
+            })?;
+        Ok(json!({"relativePath": path}))
     })
     .await
 }

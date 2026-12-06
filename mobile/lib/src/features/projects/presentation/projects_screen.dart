@@ -17,6 +17,8 @@ import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -190,12 +192,28 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(projectsControllerProvider(host.id));
+    final connection = ref.watch(hostConnectionControllerProvider(host.id));
+    final source =
+        connection is AsyncData &&
+            !connection.isLoading &&
+            connection.value?.isConnectionUsable == true
+        ? connection.value
+        : null;
+    final snapshot = state.value;
+    final sameSource =
+        snapshot != null &&
+        (snapshot.source == null
+            ? state is AsyncData && !state.isLoading
+            : identical(snapshot.source, source));
+    final verified = sameSource && state is AsyncData && !state.isLoading;
+    final showList = sameSource && !state.hasError && snapshot.supported;
     final canSleep =
+        verified &&
         ref
-            .watch(workspaceClientProvider(host.id))
-            .value
-            ?.supportsWorkspaceMutations ==
-        true;
+                .watch(workspaceClientProvider(host.id))
+                .value
+                ?.supportsWorkspaceMutations ==
+            true;
     final projects = state.value?.projects ?? const <ProjectSummary>[];
     final query = _query.text.trim().toLowerCase();
     final visible = projects
@@ -263,120 +281,167 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
           child: switch (state) {
             AsyncData(value: final snapshot) when !snapshot.supported =>
               const _UnsupportedState(),
-            AsyncData(value: final snapshot) => RefreshIndicator(
-              onRefresh: () async {
-                if (_busy) return;
-                ref.invalidate(projectsControllerProvider(host.id));
-                await ref.read(projectsControllerProvider(host.id).future);
-              },
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                slivers: <Widget>[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      child: AleraSearchField(
-                        controller: _query,
-                        hintText: 'Search projects',
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                  ),
-                  if (!_selecting && !_busy && snapshot.cloneJobs.isNotEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AleraTokens.spaceLg,
-                        AleraTokens.spaceLg,
-                        AleraTokens.spaceLg,
-                        0,
-                      ),
-                      sliver: SliverList.list(
-                        children: <Widget>[
-                          for (final job in snapshot.cloneJobs.take(5))
-                            _CloneJobCard(
-                              job: job,
-                              onCancel: job.isActive
-                                  ? () => ref
-                                        .read(
-                                          projectsControllerProvider(host.id)
-                                              .notifier,
-                                        )
-                                        .cancelClone(job.id)
-                                  : null,
-                              onOpen: job.workspaceId == null
-                                  ? null
-                                  : () => _openWorkspace(
-                                      context,
-                                      ref,
-                                      job.workspaceId!,
-                                    ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  if (snapshot.projects.isEmpty)
-                    const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _EmptyProjects(),
-                    )
-                  else if (visible.isEmpty)
-                    const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(child: Text('No matching projects')),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.only(
-                        top: AleraTokens.spaceMd,
-                        bottom: AleraTokens.spaceXxl * 3,
-                      ),
-                      sliver: SliverList.builder(
-                        itemCount: visible.length,
-                        itemBuilder: (context, index) {
-                          final project = visible[index];
-                          if (_selecting) {
-                            return CheckboxListTile(
-                              key: ValueKey(project.id),
-                              value: _selected.contains(project.id),
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Text(
-                                project.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                project.repoPath,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onChanged: _busy
-                                  ? null
-                                  : (_) => _toggleProject(project.id),
-                            );
-                          }
-                          return _ProjectListTile(
-                            project: project,
-                            onOpen: _busy ? null : () => _openProject(project),
-                            onSelect: canSleep && !_busy
-                                ? () => _toggleProject(project.id)
-                                : null,
-                            canSleep: canSleep && !_busy,
-                            enabled: !_busy,
-                            onAction: (action) => _handleProjectAction(
-                              context,
-                              ref,
-                              project,
-                              action,
-                            ),
+            AsyncValue(value: final snapshot?) when showList =>
+              MobileListViewport(
+                key: ValueKey((host.id, snapshot.source, query)),
+                scope: (host.id, MobileListKind.projects),
+                source: snapshot.source,
+                viewKey: query.isEmpty ? 'projects' : 'projects:$query',
+                verified: verified,
+                labels: visible.length > MobileListVisitCache.maxLabels
+                    ? null
+                    : [
+                        for (final project in visible)
+                          MobileListLabel(title: project.name),
+                      ],
+                builder: (scroll) => Stack(
+                  children: [
+                    IgnorePointer(
+                      ignoring: !verified,
+                      child: RefreshIndicator(
+                        onRefresh: () async {
+                          if (_busy) return;
+                          ref.invalidate(projectsControllerProvider(host.id));
+                          await ref.read(
+                            projectsControllerProvider(host.id).future,
                           );
                         },
+                        child: CustomScrollView(
+                          controller: scroll,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          slivers: <Widget>[
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  8,
+                                  16,
+                                  8,
+                                ),
+                                child: AleraSearchField(
+                                  controller: _query,
+                                  hintText: 'Search projects',
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                            ),
+                            if (!_selecting &&
+                                !_busy &&
+                                snapshot.cloneJobs.isNotEmpty)
+                              SliverPadding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AleraTokens.spaceLg,
+                                  AleraTokens.spaceLg,
+                                  AleraTokens.spaceLg,
+                                  0,
+                                ),
+                                sliver: SliverList.list(
+                                  children: <Widget>[
+                                    for (final job in snapshot.cloneJobs.take(
+                                      5,
+                                    ))
+                                      _CloneJobCard(
+                                        job: job,
+                                        onCancel: job.isActive
+                                            ? () => ref
+                                                  .read(
+                                                    projectsControllerProvider(
+                                                      host.id,
+                                                    ).notifier,
+                                                  )
+                                                  .cancelClone(job.id)
+                                            : null,
+                                        onOpen: job.workspaceId == null
+                                            ? null
+                                            : () => _openWorkspace(
+                                                context,
+                                                ref,
+                                                job.workspaceId!,
+                                              ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            if (snapshot.projects.isEmpty)
+                              const SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: _EmptyProjects(),
+                              )
+                            else if (visible.isEmpty)
+                              const SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Center(
+                                  child: Text('No matching projects'),
+                                ),
+                              )
+                            else
+                              SliverPadding(
+                                padding: const EdgeInsets.only(
+                                  top: AleraTokens.spaceMd,
+                                  bottom: AleraTokens.spaceXxl * 3,
+                                ),
+                                sliver: SliverList.builder(
+                                  itemCount: visible.length,
+                                  itemBuilder: (context, index) {
+                                    final project = visible[index];
+                                    if (_selecting) {
+                                      return CheckboxListTile(
+                                        key: ValueKey(project.id),
+                                        value: _selected.contains(project.id),
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        title: Text(
+                                          project.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        subtitle: Text(
+                                          project.repoPath,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        onChanged: _busy
+                                            ? null
+                                            : (_) => _toggleProject(project.id),
+                                      );
+                                    }
+                                    return _ProjectListTile(
+                                      project: project,
+                                      onOpen: _busy
+                                          ? null
+                                          : () => _openProject(project),
+                                      onSelect: canSleep && !_busy
+                                          ? () => _toggleProject(project.id)
+                                          : null,
+                                      canSleep: canSleep && !_busy,
+                                      enabled: !_busy,
+                                      onAction: (action) =>
+                                          _handleProjectAction(
+                                            context,
+                                            ref,
+                                            project,
+                                            action,
+                                          ),
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                ],
+                    if (!verified)
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: LinearProgressIndicator(minHeight: 2),
+                      ),
+                  ],
+                ),
               ),
-            ),
             AsyncError(:final error) => _ErrorState(
               error: error,
               onRetry: () => unawaited(
@@ -385,7 +450,12 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                     .reconnectNow(),
               ),
             ),
-            _ => const Center(child: CircularProgressIndicator()),
+            _ => MobileCachedListPreview(
+              scope: (host.id, MobileListKind.projects),
+              source: source,
+              viewKey: query.isEmpty ? 'projects' : 'projects:$query',
+              fallback: const Center(child: CircularProgressIndicator()),
+            ),
           },
         ),
         bottomNavigationBar: _selecting || _busy
@@ -414,7 +484,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
               )
             : null,
         floatingActionButton:
-            state.value?.supported == true && !_selecting && !_busy
+            verified && state.value?.supported == true && !_selecting && !_busy
             ? FloatingActionButton.extended(
                 onPressed: () => _addProject(context, ref),
                 icon: const Icon(Icons.add),

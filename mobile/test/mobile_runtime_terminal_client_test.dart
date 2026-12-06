@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -357,13 +360,20 @@ void main() {
         final client = await MobileRuntimeClient.connect(gateway.endpoint);
         addTearDown(client.dispose);
         await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
-        expect((await client.attachTerminal('tab-1')).attachment.snapshot, old);
+        final first = await client.attachTerminal('tab-1');
+        expect(first.attachment.snapshot, old);
         final before = transmitted;
         final second = await client.attachTerminalWithViewLease(
           'tab-1',
           viewLeaseId: 'view-1',
         );
         expect(second.attachment.snapshot, full);
+        if (advertised) {
+          final initial = first.attachment.snapshot as TerminalSnapshotBytes;
+          final extended = second.attachment.snapshot as TerminalSnapshotBytes;
+          expect(extended.debugSharedPrefixBytes(initial), old.length);
+          expect(extended.debugChunkCount, 2);
+        }
         expect(transmitted - before, advertised ? suffix.length : full.length);
         final third = await client.attachTerminal('tab-1');
         expect(third.attachment.snapshot, full);
@@ -381,67 +391,440 @@ void main() {
     );
   }
 
+  test('snapshot cache retains eight small tabs by recency and rejects unexpected reuse', () async {
+    final requests = <String, List<Map?>>{};
+    var invalid = false;
+    final gateway = await _FakeGateway.start(
+      reply: (request) {
+        if (request['type'] == 'mobile.hello') {
+          return {
+            'runtimeCapabilities': [mobileTerminalSnapshotPrefixCapability],
+          };
+        }
+        if (request['type'] != 'terminal.attach') return {};
+        final fields = request['payload'] as Map;
+        final tab = fields['tabId'] as String;
+        requests
+            .putIfAbsent(tab, () => [])
+            .add(fields['snapshotPrefix'] as Map?);
+        return {
+          'tab': {
+            'id': tab,
+            'workspaceId': 'workspace',
+            'kind': 'terminal',
+            'title': tab,
+            'payload': {'terminalSessionId': 'session-$tab'},
+          },
+          'attachment': {
+            'sessionId': 'session-$tab',
+            'running': true,
+            'created': false,
+            'delta': false,
+            'snapshotCols': 80,
+            'snapshotRows': 24,
+            'snapshotBase64': base64Encode(utf8.encode('complete $tab')),
+            if (invalid) 'snapshotReusedBytes': 9999999,
+          },
+        };
+      },
+    );
+    addTearDown(gateway.dispose);
+    final client = await MobileRuntimeClient.connect(gateway.endpoint);
+    addTearDown(client.dispose);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    for (final tab in [
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+      'f',
+      'g',
+      'h',
+      'a',
+      'i',
+      'b',
+      'a',
+    ]) {
+      expect(
+        utf8.decode((await client.attachTerminal(tab)).attachment.snapshot),
+        'complete $tab',
+      );
+    }
+    expect(requests['a'], [null, isNotNull, isNotNull]);
+    expect(requests['b'], [null, null]); // oldest after revisiting a
+    invalid = true;
+    await expectLater(client.attachTerminal('a'), throwsFormatException);
+    expect(requests['a']!.last, isNotNull);
+    invalid = false;
+    expect(
+      utf8.decode((await client.attachTerminal('a')).attachment.snapshot),
+      'complete a',
+    );
+    expect(requests['a']!.last, isNull);
+  });
+
+  for (final replacement in [false, true]) {
+    test(
+      'raw LRU counts live and replacement growth (replacement=$replacement)',
+      () async {
+        final histories = {
+          for (final tab in ['a', 'b', 'c', 'd']) tab: tab * (2 * 1024 * 1024),
+        };
+        final requests = <String, List<Map?>>{};
+        final gateway = await _FakeGateway.start(
+          reply: (request) {
+            if (request['type'] == 'mobile.hello') {
+              return {
+                'runtimeCapabilities': [
+                  mobileTerminalSnapshotPrefixCapability,
+                  mobileTerminalOrderedAttachCapability,
+                ],
+              };
+            }
+            final fields = request['payload'] as Map;
+            if (request['type'] == 'setOutputPaused') {
+              return {
+                'delta': false,
+                'snapshotBase64': base64Encode(utf8.encode(histories['d']!)),
+                'snapshotCols': 80,
+                'snapshotRows': 24,
+              };
+            }
+            if (request['type'] != 'terminal.attach') return {};
+            final tab = fields['tabId'] as String;
+            final proof = fields['snapshotPrefix'] as Map?;
+            requests.putIfAbsent(tab, () => []).add(proof);
+            final bytes = utf8.encode(histories[tab]!);
+            final reused = proof?['bytes'];
+            final accepted =
+                reused is int &&
+                reused <= bytes.length &&
+                proof?['sha256'] ==
+                    sha256.convert(bytes.sublist(0, reused)).toString();
+            return {
+              'tab': {
+                'id': tab,
+                'workspaceId': 'workspace',
+                'kind': 'terminal',
+                'title': tab,
+                'payload': {'terminalSessionId': 'session-$tab'},
+              },
+              'attachment': {
+                'sessionId': 'session-$tab',
+                'running': true,
+                'created': false,
+                'delta': false,
+                'snapshotCols': 80,
+                'snapshotRows': 24,
+                'snapshotBase64': base64Encode(
+                  accepted ? bytes.sublist(reused) : bytes,
+                ),
+                if (accepted) 'snapshotReusedBytes': reused,
+              },
+            };
+          },
+        );
+        addTearDown(gateway.dispose);
+        final client = await MobileRuntimeClient.connect(gateway.endpoint);
+        addTearDown(client.dispose);
+        await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+        Future<void> attach(String id) async {
+          final session = await client.attachTerminal(id);
+          expect(session.attachment.snapshot.length, histories[id]!.length);
+          expect(
+            session.attachment.snapshot.first,
+            histories[id]!.codeUnitAt(0),
+          );
+          expect(
+            session.attachment.snapshot.last,
+            histories[id]!.codeUnitAt(histories[id]!.length - 1),
+          );
+          session.outputHandoff?.discard();
+        }
+
+        for (final tab in ['a', 'b', 'c', 'd']) {
+          await attach(tab);
+        }
+        var received = 0;
+        final sub = client.terminalOutput.listen((_) => received++);
+        addTearDown(sub.cancel);
+        histories['d'] = "${histories['d']}delta";
+        if (replacement) {
+          gateway.emit('outputResyncRequired', {'sessionId': 'session-d'});
+        } else {
+          gateway.emit(
+            'output',
+            output('delta', session: 'session-d')['payload']!
+                as Map<String, Object?>,
+          );
+        }
+        await _waitUntil(() => received == 1);
+        // Growth beyond the exact 8 MiB aggregate evicts a, not the new d.
+        await attach('d');
+        expect(requests['d']!.last?['bytes'], histories['d']!.length);
+        await attach('b');
+        expect(requests['b']!.last, isNotNull);
+        await attach('a');
+        expect(requests['a'], [null, null]);
+      },
+    );
+  }
+
+  test('memory pressure clears retention but does not break in-flight prefix reconstruction', () async {
+    final history = 'a' * (TerminalSnapshotBytes.workerThreshold + 1);
+    final proofs = <Map?>[];
+    final gateway = await _FakeGateway.start(
+      reply: (request) {
+        if (request['type'] == 'mobile.hello') {
+          return {
+            'runtimeCapabilities': [mobileTerminalSnapshotPrefixCapability],
+          };
+        }
+        if (request['type'] != 'terminal.attach') return {};
+        final proof = (request['payload'] as Map)['snapshotPrefix'] as Map?;
+        proofs.add(proof);
+        final response = attachment(
+          'tab-1',
+          snapshot: proof == null ? history : 'tail',
+        );
+        if (proof != null) {
+          expect(proof['bytes'], history.length);
+          expect(
+            proof['sha256'],
+            sha256.convert(utf8.encode(history)).toString(),
+          );
+          (response['attachment'] as Map)['snapshotReusedBytes'] =
+              history.length;
+        }
+        return response;
+      },
+    );
+    addTearDown(gateway.dispose);
+    final client = await MobileRuntimeClient.connect(gateway.endpoint);
+    addTearDown(client.dispose);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    await client.attachTerminal('tab-1');
+    final pending = client.attachTerminal('tab-1');
+    client.discardTerminalSnapshotCache();
+    final reconstructed = await pending;
+    expect(utf8.decode(reconstructed.attachment.snapshot), '${history}tail');
+    expect(client.isConnectionUsable, isTrue);
+    final next = await client.attachTerminal('tab-1');
+    expect(utf8.decode(next.attachment.snapshot), history);
+    expect(proofs, [null, isNotNull, null]);
+  });
+
+  for (final ordered in [false, true]) {
+    test(
+      'reuse received live history with ordered capability ($ordered)',
+      () async {
+        final initial = 'h' * (128 * 1024);
+        // Include complex TUI controls: raw history proof must not depend on
+        // whether the phone can safely retain the parsed emulator.
+        final live = '\x1b[?1049h\x1b[2J${'x' * (64 * 1024)}\x1b[?1049l';
+        const missed = 'new output';
+        var history = initial;
+        var transmitted = 0;
+        final proofs = <Map?>[];
+        final gateway = await _FakeGateway.start(
+          reply: (request) {
+            if (request['type'] == 'mobile.hello') {
+              return {
+                'runtimeCapabilities': [
+                  mobileTerminalSnapshotPrefixCapability,
+                  if (ordered) mobileTerminalOrderedAttachCapability,
+                ],
+              };
+            }
+            if (request['type'] == 'setOutputPaused') {
+              return {
+                'delta': false,
+                'snapshotBase64': base64Encode(utf8.encode(history)),
+                'snapshotCols': 80,
+                'snapshotRows': 24,
+              };
+            }
+            if (request['type'] != 'terminal.attach') return {};
+            final proof = (request['payload'] as Map)['snapshotPrefix'] as Map?;
+            proofs.add(proof);
+            final bytes = utf8.encode(history);
+            var reused = 0;
+            final count = proof?['bytes'];
+            if (count is int &&
+                count <= bytes.length &&
+                proof?['sha256'] ==
+                    sha256.convert(bytes.sublist(0, count)).toString()) {
+              reused = count;
+            }
+            final sent = bytes.sublist(reused);
+            transmitted += sent.length;
+            final response = attachment('tab-1');
+            final fields = response['attachment'] as Map<String, Object?>;
+            fields['snapshotBase64'] = base64Encode(sent);
+            if (reused > 0) fields['snapshotReusedBytes'] = reused;
+            return response;
+          },
+        );
+        addTearDown(gateway.dispose);
+        final client = await MobileRuntimeClient.connect(gateway.endpoint);
+        addTearDown(client.dispose);
+        await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+        var received = 0;
+        final sub = client.terminalOutput.listen((_) => received++);
+        addTearDown(sub.cancel);
+        Future<void> attach() async {
+          final session = await client.attachTerminal('tab-1');
+          expect(session.attachment.snapshot, utf8.encode(history));
+          session.outputHandoff?.discard();
+        }
+
+        await attach();
+        final before = transmitted;
+        gateway.emit(
+          'output',
+          output(live)['payload']! as Map<String, Object?>,
+        );
+        // Another session's bytes must not contaminate the candidate.
+        gateway.emit(
+          'output',
+          output('other', session: 'other-session')['payload']!
+              as Map<String, Object?>,
+        );
+        await _waitUntil(() => received == 2);
+        await client.detachTerminal('session-1');
+        history += '$live$missed';
+        await attach();
+        final oldPrefix = ordered ? '$initial$live' : initial;
+        expect(proofs.last?['bytes'], utf8.encode(oldPrefix).length);
+        expect(
+          proofs.last?['sha256'],
+          sha256.convert(utf8.encode(oldPrefix)).toString(),
+        );
+        expect(
+          transmitted - before,
+          utf8.encode(ordered ? missed : '$live$missed').length,
+        );
+
+        // Resync discards the old candidate, then extends the replacement.
+        history = 'replacement history';
+        gateway.emit('outputResyncRequired', {'sessionId': 'session-1'});
+        await _waitUntil(() => received == 3);
+        gateway.emit(
+          'output',
+          output(' tail')['payload']! as Map<String, Object?>,
+        );
+        await _waitUntil(() => received == 4);
+        history += ' tail';
+        final beforeResyncAttach = transmitted;
+        await attach();
+        expect(
+          transmitted - beforeResyncAttach,
+          ordered ? 0 : utf8.encode(history).length,
+        );
+
+        // A missed or duplicated frame never splices invalid bytes into the
+        // display: the Host rejects the mismatched digest and sends full data.
+        gateway.emit(
+          'output',
+          output('duplicate')['payload']! as Map<String, Object?>,
+        );
+        await _waitUntil(() => received == 5);
+        history += ' different';
+        final beforeFallback = transmitted;
+        await attach();
+        expect(
+          transmitted - beforeFallback,
+          ordered ? utf8.encode(history).length : ' different'.length,
+        );
+        await client.terminateSession('session-1');
+        await attach();
+        expect(proofs.last, isNull);
+      },
+    );
+  }
+
   test(
-    'snapshot cache is bounded to two tabs and rejects unexpected reuse',
+    'live prefix stops at the byte budget and reauthentication clears it',
     () async {
-      final requests = <String, List<Map?>>{};
-      var invalid = false;
+      final initial = 'x' * (4 * 1024 * 1024 - 8);
+      final bytes = utf8.encode(initial);
+      var history = initial;
+      final proofs = <Map?>[];
       final gateway = await _FakeGateway.start(
         reply: (request) {
           if (request['type'] == 'mobile.hello') {
             return {
-              'runtimeCapabilities': [mobileTerminalSnapshotPrefixCapability],
+              'runtimeCapabilities': [
+                mobileTerminalSnapshotPrefixCapability,
+                mobileTerminalOrderedAttachCapability,
+              ],
             };
           }
           if (request['type'] != 'terminal.attach') return {};
-          final fields = request['payload'] as Map;
-          final tab = fields['tabId'] as String;
-          requests
-              .putIfAbsent(tab, () => [])
-              .add(fields['snapshotPrefix'] as Map?);
-          return {
-            'tab': {
-              'id': tab,
-              'workspaceId': 'workspace',
-              'kind': 'terminal',
-              'title': tab,
-              'payload': {'terminalSessionId': 'session-$tab'},
-            },
-            'attachment': {
-              'sessionId': 'session-$tab',
-              'running': true,
-              'created': false,
-              'delta': false,
-              'snapshotCols': 80,
-              'snapshotRows': 24,
-              'snapshotBase64': base64Encode(utf8.encode('complete $tab')),
-              if (invalid) 'snapshotReusedBytes': 9999999,
-            },
-          };
+          proofs.add((request['payload'] as Map)['snapshotPrefix'] as Map?);
+          return attachment('tab-1', snapshot: history);
         },
       );
       addTearDown(gateway.dispose);
       final client = await MobileRuntimeClient.connect(gateway.endpoint);
       addTearDown(client.dispose);
       await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
-      for (final tab in ['a', 'b', 'c', 'a']) {
-        expect(
-          utf8.decode((await client.attachTerminal(tab)).attachment.snapshot),
-          'complete $tab',
-        );
-      }
-      expect(requests['a'], [null, null]); // evicted as least recently used
-      invalid = true;
-      await expectLater(client.attachTerminal('a'), throwsFormatException);
-      expect(requests['a']!.last, isNotNull);
-      invalid = false;
-      expect(
-        utf8.decode((await client.attachTerminal('a')).attachment.snapshot),
-        'complete a',
+      var received = 0;
+      final sub = client.terminalOutput.listen((_) => received++);
+      addTearDown(sub.cancel);
+      final first = await client.attachTerminal('tab-1');
+      expect(first.attachment.snapshot.length, bytes.length);
+      first.outputHandoff?.discard();
+      gateway.emit(
+        'output',
+        output('overflow-frame')['payload']! as Map<String, Object?>,
       );
-      expect(requests['a']!.last, isNull);
+      gateway.emit('output', output('z')['payload']! as Map<String, Object?>);
+      await _waitUntil(() => received == 2);
+      history = 'trimmed history';
+      final second = await client.attachTerminal('tab-1');
+      expect(proofs.last?['bytes'], bytes.length);
+      expect(proofs.last?['sha256'], sha256.convert(bytes).toString());
+      expect(second.attachment.snapshot, utf8.encode(history));
+      second.outputHandoff?.discard();
+      await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+      final third = await client.attachTerminal('tab-1');
+      expect(proofs.last, isNull);
+      expect(third.attachment.snapshot, utf8.encode(history));
+      third.outputHandoff?.discard();
     },
   );
+
+  test('reauthentication aborts a large in-flight snapshot proof', () async {
+    final history = 'a' * (TerminalSnapshotBytes.workerThreshold + 1);
+    final proofs = <Map?>[];
+    final gateway = await _FakeGateway.start(
+      reply: (request) {
+        if (request['type'] == 'mobile.hello') {
+          return {
+            'runtimeCapabilities': [mobileTerminalSnapshotPrefixCapability],
+          };
+        }
+        if (request['type'] != 'terminal.attach') return {};
+        proofs.add((request['payload'] as Map)['snapshotPrefix'] as Map?);
+        return attachment('tab-1', snapshot: history);
+      },
+    );
+    addTearDown(gateway.dispose);
+    final client = await MobileRuntimeClient.connect(gateway.endpoint);
+    addTearDown(client.dispose);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    await client.attachTerminal('tab-1');
+    final pending = client.attachTerminal('tab-1');
+    final rejected = expectLater(pending, throwsStateError);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    await rejected;
+    expect(proofs, [null], reason: 'old-scope proof never reaches the wire');
+    final current = await client.attachTerminal('tab-1');
+    expect(utf8.decode(current.attachment.snapshot), history);
+    expect(proofs, [null, null]);
+  });
 
   test('Terminal restart is capability gated and forwards the tab', () async {
     final gateway = await _FakeGateway.start(

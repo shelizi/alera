@@ -24,6 +24,9 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.da
 import 'package:alera_mobile/src/features/terminal/domain/terminal_compose_draft.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_shortcut_palette.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/mobile_terminal_replay_cache.dart';
@@ -54,6 +57,7 @@ class const TerminalTabView({
   final bool deferAttachment = false,
   final ValueChanged<int>? onSwipeTab,
   final MobileTerminalReplayCache? replayCache,
+  final Object? replayCacheKey,
   final TextEditingValue? initialDraft,
   final ValueChanged<TextEditingValue>? onDraftChanged,
   final TerminalComposeDraft? draftModel,
@@ -72,6 +76,28 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   // Preserve the latest draft even if switching to Direct Input temporarily
   // unmounts the composer before the workspace itself rebuilds.
   late final _localDraft = TerminalComposeDraft(widget.initialDraft);
+  TerminalComposeDraft? _replacementDraft;
+  TerminalTabSession? _draftAttachment;
+  String? _draftSessionId;
+  TerminalComposeDraft get _activeDraft =>
+      _replacementDraft ?? widget.draftModel ?? _localDraft;
+
+  void _bindDraft(TerminalTabSession attachment) {
+    if (identical(_draftAttachment, attachment)) return;
+    final previous = _draftSessionId;
+    final matchesExpected =
+        widget.expectedSessionId == null ||
+        widget.expectedSessionId == attachment.sessionId;
+    if (attachment.created ||
+        !matchesExpected ||
+        (previous != null && previous != attachment.sessionId)) {
+      _replacementDraft = TerminalComposeDraft();
+    }
+    _draftAttachment = attachment;
+    _draftSessionId = attachment.sessionId;
+    if (matchesExpected) widget.onDraftChanged?.call(_activeDraft.value);
+  }
+
   bool _paletteOpen = false;
   bool _reading = false;
 
@@ -99,7 +125,9 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
   }
 
   void _draftChanged(TextEditingValue value) {
-    widget.onDraftChanged?.call(value);
+    if (widget.expectedSessionId == null ||
+        widget.expectedSessionId == _draftSessionId)
+      widget.onDraftChanged?.call(value);
   }
 
   @override
@@ -130,6 +158,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         MobileTerminalDisplayPrefs.defaults;
     if (session is AsyncData<TerminalTabSession>) {
       _hadSession = true;
+      _bindDraft(session.requireValue);
     }
     // Only the emulator swaps with the session state. The input bars below it
     // stay mounted across a reconnect or a restore, because rebuilding them
@@ -139,7 +168,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       AsyncData(value: final tabSession) => _TerminalSurface(
         key: _surfaceKey,
         session: tabSession,
-        tabId: widget.tabId,
+        tabId: widget.replayCacheKey ?? widget.tabId,
         replayCache: widget.replayCache,
         inputMode: inputMode,
         reading: _reading,
@@ -148,6 +177,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
         onViewportResize: notifier.resize,
         onReconnect: notifier.reconnect,
         onSwipeTab: widget.onSwipeTab,
+        decodeSnapshot: ref.watch(terminalSnapshotDecoderProvider),
       ),
       AsyncError(:final error) => _SessionError(
         error: error,
@@ -190,10 +220,10 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
               visible: !_reading,
               maintainState: true,
               child: TerminalComposeBar(
-                key: ObjectKey(widget.draftModel ?? _localDraft),
+                key: ObjectKey(_activeDraft),
                 hostId: widget.hostId,
                 tabId: widget.tabId,
-                draftModel: widget.draftModel ?? _localDraft,
+                draftModel: _activeDraft,
                 canSend: canSend,
                 accessoryBuilder: (expand) =>
                     accessoryBar(showExpand: true, expand: expand),
@@ -350,7 +380,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
       listenable: cache,
       builder: (context, _) {
         final preview = cache.previewText(
-          tabId: widget.tabId,
+          tabId: widget.replayCacheKey ?? widget.tabId,
           source: client.value,
           sessionId: widget.expectedSessionId,
         );
@@ -486,7 +516,7 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 class const _TerminalSurface({
   super.key,
   required final TerminalTabSession session,
-  required final String tabId,
+  required final Object tabId,
   final MobileTerminalReplayCache? replayCache,
   required final TerminalInputMode inputMode,
   required final bool reading,
@@ -494,6 +524,7 @@ class const _TerminalSurface({
   required final ValueChanged<String> onInput,
   required final void Function(int cols, int rows) onViewportResize,
   required final Future<void> Function() onReconnect,
+  required final TerminalSnapshotDecoder decodeSnapshot,
   final ValueChanged<int>? onSwipeTab,
 }) extends StatefulWidget {
   @override
@@ -507,7 +538,59 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       GlobalKey<TerminalViewState>();
   MobileTerminalOutputHit? _locatedHit;
   bool _searchOpen = false;
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController = ScrollController(
+    keepScrollOffset: false,
+    onAttach: _onScrollAttach,
+    onDetach: _onScrollDetach,
+  );
+  Terminal? _scrollOwner;
+  MobileTerminalScrollAnchor? _detachedScrollAnchor;
+  MobileTerminalScrollAnchor? _pendingScrollAnchor;
+
+  void _onScrollAttach(ScrollPosition position) {
+    final owner = _terminal;
+    _scrollOwner = owner;
+    final anchor = _pendingScrollAnchor;
+    _pendingScrollAnchor = null;
+    if (anchor == null || widget.inputMode == TerminalInputMode.direct) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !identical(owner, _terminal) ||
+          !_scrollController.positions.contains(position) ||
+          !position.hasContentDimensions ||
+          position.isScrollingNotifier.value) {
+        return;
+      }
+      final offset = anchor.resolve(
+        owner,
+        position.maxScrollExtent,
+        position.viewportDimension,
+      );
+      if (offset != null) position.jumpTo(offset);
+    });
+  }
+
+  MobileTerminalScrollAnchor? _captureScroll(ScrollPosition position) {
+    if (!identical(_scrollOwner, _terminal) ||
+        !position.hasContentDimensions ||
+        _batcher?.debugRestoring == true) {
+      return null;
+    }
+    return MobileTerminalScrollAnchor.capture(
+      _terminal,
+      position.pixels,
+      position.maxScrollExtent,
+      position.viewportDimension,
+    );
+  }
+
+  void _onScrollDetach(ScrollPosition position) {
+    if (identical(_scrollOwner, _terminal)) {
+      _detachedScrollAnchor = _captureScroll(position);
+      _scrollOwner = null;
+    }
+  }
+
   final FocusNode _focusNode = FocusNode(debugLabel: 'MobileTerminal');
   final ValueNotifier<TerminalRestoreProgress?> _restoreProgress =
       ValueNotifier<TerminalRestoreProgress?>(null);
@@ -520,6 +603,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   int _viewGeneration = 0;
   (int, int)? _suppressedViewportSize;
   MobileTerminalReplayEntry? _replayCandidate;
+  TerminalReplaySafetyScanner? _replayScanner;
   final BytesBuilder _liveReplayBytes = BytesBuilder();
   int? _replayCacheGeneration;
   bool _writingVerifiedOutput = false;
@@ -563,14 +647,21 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
         generation != null &&
         cache != null &&
         !_outputEnded &&
+        _replayScanner?.isComplete == true &&
         _batcher?.pendingChars == 0 &&
         _batcher?.droppedLiveOutput == false &&
         _batcher?.debugRestoring == false;
+    final scrollAnchor = _scrollController.hasClients
+        ? _captureScroll(_scrollController.position)
+        : _detachedScrollAnchor;
     _batcher?.dispose();
-    _locatedHit =
-        null; // Retained emulator listeners must not touch disposed UI.
+    _locatedHit = null;
     if (!retain ||
-        !cache.put(widget.tabId, generation, _withLivePrefix(candidate))) {
+        !cache.put(
+          widget.tabId,
+          generation,
+          _withLivePrefix(candidate, scrollAnchor),
+        )) {
       _terminal.dispose();
     }
     _invalidateReplayCandidate();
@@ -591,39 +682,37 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     final source = session.replaySource;
     final cols = session.snapshotCols;
     final rows = session.snapshotRows;
-    final captured =
-        cache != null && source != null && cols != null && rows != null
-        ? MobileTerminalReplayCache.capture(snapshot)
-        : null;
-    final reused = cache?.take(
+    final prepared = cache?.prepare(
       tabId: widget.tabId,
-      source: session.created ? null : source,
+      source: source,
       sessionId: session.sessionId,
       cols: cols,
       rows: rows,
-      snapshot: captured,
+      snapshot: snapshot,
+      allowReuse: !session.created,
     );
+    final reused = prepared?.retained;
     _replaceEmulator(notify: notify, retained: reused?.terminal);
-    _replayCacheGeneration = cache?.generation;
-    if (captured != null && source != null && cols != null && rows != null) {
-      _replayCandidate = MobileTerminalReplayEntry(
-        source: source,
-        sessionId: session.sessionId,
-        cols: cols,
-        rows: rows,
-        snapshot: captured,
-        terminal: _terminal,
-      );
+    _pendingScrollAnchor = reused?.scrollAnchor;
+    _setReplayCandidate(prepared?.history, cols, rows, session);
+    if (reused != null) {
+      // A reused emulator has already consumed the start of the UTF-8 stream.
+      _resetUtf8Decoder(afterWorkerPrefix: true);
     }
     final prefixBytes = reused?.snapshot.length ?? 0;
     _restoreSnapshot(
       prefixBytes == 0
           ? snapshot
-          : Uint8List.sublistView(captured!, prefixBytes),
+          : snapshot is TerminalSnapshotBytes
+          ? snapshot.slice(prefixBytes).contiguousBytes()
+          : snapshot is Uint8List
+          ? Uint8List.sublistView(snapshot, prefixBytes)
+          : snapshot.sublist(prefixBytes),
       // The reused parser is already at precisely this geometry. Avoid
       // resetting margins or reflowing it before applying the suffix.
       cols: reused == null ? cols : null,
       rows: reused == null ? rows : null,
+      preserveInitialBom: reused != null,
     );
     _outputSub = session.output.listen(
       (event) {
@@ -643,6 +732,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
   /// one, so alt-buffer, mouse reporting, and cursor modes reset too.
   void _replaceEmulator({required bool notify, Terminal? retained}) {
     final previous = _batcher == null ? null : _terminal;
+    _pendingScrollAnchor = null;
+    _detachedScrollAnchor = null;
+    _scrollOwner = null;
     _batcher?.dispose();
     // A replacement snapshot is an independent byte stream. Never append an
     // incomplete UTF-8 prefix from the previous connection to its first byte.
@@ -694,16 +786,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       },
       onRestoreProgress: _handleRestoreProgress,
     );
-    _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
-      _TerminalDecodedTextSink((text) {
-        final batcher = _batcher!;
-        if (_decodingSnapshot) {
-          batcher.addSnapshot(text);
-        } else {
-          batcher.add(text);
-        }
-      }),
-    );
+    _resetUtf8Decoder();
     next.addListener(() {
       // A local clear/write or another out-of-band emulator mutation is not
       // part of the confirmed Host snapshot.
@@ -721,34 +804,93 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
   }
 
+  void _resetUtf8Decoder({bool afterWorkerPrefix = false}) {
+    // A retained emulator or worker prefix has consumed the initial BOM.
+    // Prime the local decoder so an interior U+FEFF remains in the stream.
+    var discardSeed = afterWorkerPrefix;
+    _utf8Input = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
+      _TerminalDecodedTextSink((text) {
+        if (discardSeed) {
+          discardSeed = false;
+          text = text.substring(1);
+          if (text.isEmpty) return;
+        }
+        final batcher = _batcher!;
+        if (_decodingSnapshot) {
+          batcher.addSnapshot(text);
+        } else {
+          batcher.add(text);
+        }
+      }),
+    );
+    if (afterWorkerPrefix) _utf8Input!.add(const [0x20]);
+  }
+
+  void _setReplayCandidate(
+    MobileTerminalReplayHistory? captured,
+    int? cols,
+    int? rows,
+    TerminalTabSession session,
+  ) {
+    final cache = widget.replayCache;
+    final source = session.replaySource;
+    if (cache == null ||
+        captured == null ||
+        source == null ||
+        cols == null ||
+        rows == null) {
+      return;
+    }
+    _replayCacheGeneration = cache.generation;
+    _replayScanner = TerminalReplaySafetyScanner();
+    _replayCandidate = MobileTerminalReplayEntry(
+      source: source,
+      sessionId: session.sessionId,
+      cols: cols,
+      rows: rows,
+      snapshot: captured,
+      terminal: _terminal,
+    );
+  }
+
   void _invalidateReplayCandidate() {
     _replayCandidate = null;
+    _replayScanner = null;
     _liveReplayBytes.clear();
   }
 
-  MobileTerminalReplayEntry _withLivePrefix(MobileTerminalReplayEntry entry) {
-    if (_liveReplayBytes.isEmpty) return entry;
-    final suffix = _liveReplayBytes.takeBytes();
-    final snapshot = Uint8List(entry.snapshot.length + suffix.length)
-      ..setRange(0, entry.snapshot.length, entry.snapshot)
-      ..setRange(
-        entry.snapshot.length,
-        entry.snapshot.length + suffix.length,
-        suffix,
-      );
+  MobileTerminalReplayEntry _withLivePrefix(
+    MobileTerminalReplayEntry entry,
+    MobileTerminalScrollAnchor? scrollAnchor,
+  ) {
+    final snapshot = _liveReplayBytes.isEmpty
+        ? entry.snapshot
+        : entry.snapshot.appendVerifiedLive(_liveReplayBytes.takeBytes());
     return MobileTerminalReplayEntry(
       source: entry.source,
       sessionId: entry.sessionId,
       cols: entry.cols,
       rows: entry.rows,
-      snapshot: snapshot.asUnmodifiableView(),
+      snapshot: snapshot,
       terminal: entry.terminal,
+      scrollAnchor: scrollAnchor,
     );
   }
 
   void _handleOutput(MobileTerminalOutputEvent event) {
     if (event.replacesScrollback) {
       _replaceEmulator(notify: true);
+      if (widget.replayCache != null &&
+          widget.session.replaySource != null &&
+          event.snapshotCols != null &&
+          event.snapshotRows != null) {
+        _setReplayCandidate(
+          MobileTerminalReplayCache.capture(event.data),
+          event.snapshotCols,
+          event.snapshotRows,
+          widget.session,
+        );
+      }
       _restoreSnapshot(
         event.data,
         cols: event.snapshotCols,
@@ -760,16 +902,15 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     // decoder's incomplete suffix between frames, including snapshot/live.
     final candidate = _replayCandidate;
     if (candidate != null && event.data.isNotEmpty) {
-      // Bound the raw prefix independently of the output queue. Each frame
-      // must contain complete, safe text/SGR. Cache insertion also requires
-      // a fully drained queue without dropped output, and the next Host
-      // snapshot must confirm the entire prefix before we reuse it.
+      // A frame can end inside a scalar or escape. Track the scanner across
+      // frames, requiring a complete boundary and fully drained queue only
+      // when transferring ownership. The Host still confirms the raw prefix.
       final bytes =
           candidate.snapshot.length +
           _liveReplayBytes.length +
           event.data.length;
       if (bytes > MobileTerminalReplayCache.maxSnapshotBytes ||
-          !MobileTerminalReplayCache.isReplaySafe(event.data)) {
+          !_replayScanner!.add(event.data)) {
         _invalidateReplayCandidate();
       } else {
         _liveReplayBytes.add(event.data);
@@ -794,6 +935,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     List<int> bytes, {
     required int? cols,
     required int? rows,
+    bool preserveInitialBom = false,
   }) {
     if (bytes.isEmpty) return;
     if (cols != null && rows != null) {
@@ -802,12 +944,71 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       _suppressedViewportSize = (cols, rows);
       _terminal.resize(cols, rows);
     }
+    // Only the bytes actually being restored need a contiguous buffer.
+    // On a cache hit this is the new suffix, never the whole history.
+    final data = bytes is TerminalSnapshotBytes
+        ? bytes.contiguousBytes()
+        : bytes;
+    final boundary = terminalSnapshotWorkerBoundary(data);
+    if (boundary > 0) {
+      final batcher = _batcher!;
+      batcher.beginSnapshotDecode(data.length);
+      _resetUtf8Decoder(afterWorkerPrefix: true);
+      _decodingSnapshot = true;
+      try {
+        _utf8Input!.add(data.sublist(boundary));
+      } finally {
+        _decodingSnapshot = false;
+      }
+      unawaited(
+        _decodeSnapshotPrefix(
+          batcher,
+          data,
+          boundary,
+          preserveInitialBom: preserveInitialBom,
+        ),
+      );
+      return;
+    }
     _decodingSnapshot = true;
     try {
-      _utf8Input!.add(bytes);
+      _utf8Input!.add(data);
     } finally {
       _decodingSnapshot = false;
     }
+  }
+
+  Future<void> _decodeSnapshotPrefix(
+    TerminalOutputBatcher batcher,
+    List<int> bytes,
+    int boundary, {
+    required bool preserveInitialBom,
+  }) async {
+    String decoded;
+    try {
+      decoded = await widget.decodeSnapshot(bytes, boundary);
+    } on Object catch (error, stackTrace) {
+      // A disposed/replaced surface must neither do fallback work nor
+      // deliver its old worker result to a newer emulator.
+      if (!mounted || !identical(_batcher, batcher)) return;
+      Logger('TerminalSurface').warning(
+        'Terminal snapshot worker failed; decoding locally.',
+        error,
+        stackTrace,
+      );
+      decoded = decodeTerminalSnapshotPrefix(bytes, boundary);
+    }
+    if (!mounted || !identical(_batcher, batcher)) return;
+    // The worker decodes a standalone prefix, so it strips a leading BOM.
+    // In a retained stream that byte sequence is an ordinary U+FEFF.
+    if (preserveInitialBom &&
+        bytes.length >= 3 &&
+        bytes[0] == 0xef &&
+        bytes[1] == 0xbb &&
+        bytes[2] == 0xbf) {
+      decoded = '\ufeff$decoded';
+    }
+    batcher.finishSnapshotDecode(decoded);
   }
 
   void _handleRestoreProgress(TerminalRestoreProgress? progress) {
@@ -845,6 +1046,9 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       return;
     }
     final restoreFocus = _focusNode.hasFocus;
+    _pendingScrollAnchor = _scrollController.hasClients
+        ? _captureScroll(_scrollController.position)
+        : null;
     _suppressedViewportSize = (_terminal.viewWidth, _terminal.viewHeight);
     setState(() {
       _viewGeneration += 1;
@@ -1025,9 +1229,10 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
 
   bool _canSwipeTab() =>
       (widget.reading || widget.inputMode == TerminalInputMode.compose) &&
-      !_terminal.isUsingAltBuffer &&
-      _terminal.mouseMode == MouseMode.none &&
-      _controller.selection == null;
+      (_batcher?.debugRestoring == true ||
+          (!_terminal.isUsingAltBuffer &&
+              _terminal.mouseMode == MouseMode.none &&
+              _controller.selection == null));
 
   Widget _withTabSwipe(Widget child) {
     final onSwitch = widget.onSwipeTab;
@@ -1057,7 +1262,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
             child: ValueListenableBuilder<TerminalRestoreProgress?>(
               valueListenable: _restoreProgress,
               builder: (context, progress, _) => progress != null
-                  ? _TerminalRestoreState(progress: progress)
+                  ? _withTabSwipe(_TerminalRestoreState(progress: progress))
                   : Stack(
                       fit: StackFit.expand,
                       children: [

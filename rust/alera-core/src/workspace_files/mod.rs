@@ -536,6 +536,54 @@ pub fn write_workspace_text_from_root(
     result
 }
 
+/// Create exactly one directory beneath an existing, verified workspace parent.
+/// Handle-relative mkdir refuses existing destinations atomically and does
+/// not create implicit ancestors or follow symlinks.
+pub fn create_workspace_directory_from_root(
+    root: &WorkspaceFileRoot,
+    relative_directory: &str,
+    name: &str,
+) -> Result<String, WorkspaceFileError> {
+    let relative = Path::new(relative_directory);
+    let leaf = std::ffi::OsStr::new(name);
+    if relative.is_absolute()
+        || relative.components().any(|c| !matches!(c, Component::Normal(_)))
+        || is_protected_workspace_path(relative)
+        || name == "."
+        || name == ".."
+        || !mobile_workspace_leaf_name_is_safe(leaf)
+        || is_protected_workspace_path(Path::new(name))
+        || name.len() > 255
+    {
+        return Err(WorkspaceFileError::new(
+            WorkspaceFileErrorKind::InvalidPath,
+            "Invalid workspace directory creation path or name",
+        ));
+    }
+    let mut parent = root.directory.try_clone()
+        .map_err(|error| WorkspaceFileError::from_io(error, relative_directory))?;
+    for component in relative.components() {
+        if let Component::Normal(part) = component {
+            reject_workspace_symlink(&parent, part, relative_directory)?;
+            parent = parent.open_dir_nofollow(part)
+                .map_err(|error| WorkspaceFileError::from_io(error, relative_directory))?;
+        }
+    }
+    let destination = relative.join(name);
+    let result = relative_string(Path::new(""), &destination)?;
+    parent.create_dir(leaf).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            WorkspaceFileError::new(
+                WorkspaceFileErrorKind::Conflict,
+                "A file or folder with this name already exists",
+            )
+        } else {
+            WorkspaceFileError::from_io(error, &result)
+        }
+    })?;
+    Ok(result)
+}
+
 /// Create a new UTF-8 file inside an already-existing, no-follow workspace
 /// directory. `create_new` atomically refuses an existing file or symlink;
 /// mobile clients never get a replace/overwrite variant of this operation.
@@ -1083,6 +1131,40 @@ mod tests {
                 rename_workspace_text_from_root(&root, "src/link.md", "unlink.md", &checksum)
                     .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn mobile_create_folder_is_no_clobber_and_no_follow() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("src")).unwrap();
+        fs::create_dir(temp.path().join(".git")).unwrap();
+        fs::write(temp.path().join("src/existing.txt"), "keep").unwrap();
+        let root = open_workspace_file_root(&temp.path().to_string_lossy()).unwrap();
+        assert_eq!(create_workspace_directory_from_root(&root, "", "docs").unwrap(), "docs");
+        assert_eq!(create_workspace_directory_from_root(&root, "src", "台灣").unwrap(), "src/台灣");
+        assert!(temp.path().join("src/台灣").is_dir());
+        for name in ["台灣", "existing.txt"] {
+            assert_eq!(
+                create_workspace_directory_from_root(&root, "src", name).unwrap_err().kind,
+                WorkspaceFileErrorKind::Conflict
+            );
+        }
+        assert_eq!(fs::read_to_string(temp.path().join("src/existing.txt")).unwrap(), "keep");
+        for name in ["", ".", "..", ".git", ".HG", "NUL", "COM1.txt", "a/b", "a\\b", "a:stream", ".alera-mobile-tmp", "trailing."] {
+            assert!(create_workspace_directory_from_root(&root, "src", name).is_err(), "{name}");
+        }
+        for parent in ["../", "src/../", ".git", "missing", "/"] {
+            assert!(create_workspace_directory_from_root(&root, parent, "escape").is_err(), "{parent}");
+        }
+        let outside = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), temp.path().join("link")).unwrap();
+        #[cfg(windows)]
+        let _ = std::os::windows::fs::symlink_dir(outside.path(), temp.path().join("link"));
+        if temp.path().join("link").exists() {
+            assert!(create_workspace_directory_from_root(&root, "link", "escape").is_err());
+            assert!(!outside.path().join("escape").exists());
         }
     }
 
