@@ -16,6 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
+enum _DirectoryAction { hidden, refresh, recovery }
+
 /// Runtime-backed directory navigation. The server scans a single directory,
 /// pages at 100 entries and never follows symlinks into another worktree.
 class WorkspaceDirectoryBrowserScreen extends ConsumerStatefulWidget {
@@ -44,6 +46,7 @@ class _WorkspaceDirectoryBrowserScreenState
   MobileRuntimeClient? _source;
   bool _verified = false;
   bool _restoring = false;
+  bool _pageScheduled = false;
   MobileDirectoryScope get _scope =>
       (widget.hostId, widget.workspaceId, _directory, _showHidden);
 
@@ -59,12 +62,13 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _hasMore = false;
   bool _loading = false;
   String? _error;
+  bool _requiresFullRefresh = false;
 
   @override
   void initState() {
     super.initState();
     _cache = ref.read(mobileWorkspaceBrowseCacheProvider);
-    _scroll.addListener(_saveScroll);
+    _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_load(reset: true));
     });
@@ -73,7 +77,7 @@ class _WorkspaceDirectoryBrowserScreenState
   @override
   void dispose() {
     _generation++;
-    _scroll.removeListener(_saveScroll);
+    _scroll.removeListener(_onScroll);
     _scroll.dispose();
     super.dispose();
   }
@@ -82,6 +86,39 @@ class _WorkspaceDirectoryBrowserScreenState
     if (_verified && !_restoring && _scroll.hasClients) {
       _cache.saveOffset(_scope, _source, _scroll.offset);
     }
+  }
+
+  void _onScroll() {
+    _saveScroll();
+    if (_pageScheduled ||
+        _loading ||
+        _restoring ||
+        !_verified ||
+        !_hasMore ||
+        _error != null ||
+        !_scroll.hasClients ||
+        _scroll.position.extentAfter > AleraTokens.minTapTarget * 6) {
+      return;
+    }
+    _pageScheduled = true;
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pageScheduled = false;
+      if (!mounted ||
+          generation != _generation ||
+          _loading ||
+          _restoring ||
+          !_verified ||
+          !_hasMore ||
+          _error != null ||
+          !_scroll.hasClients ||
+          _scroll.position.extentAfter > AleraTokens.minTapTarget * 6 ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          !identical(_currentSource(), _source)) {
+        return;
+      }
+      unawaited(_load(reset: false));
+    });
   }
 
   void _restoreScroll(int generation, double offset) {
@@ -106,6 +143,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _navigate(String directory) {
+    if (directory == _directory) return;
     _saveScroll();
     _directory = directory;
     unawaited(_load(reset: true));
@@ -240,6 +278,7 @@ class _WorkspaceDirectoryBrowserScreenState
     setState(() {
       _loading = true;
       _error = null;
+      _requiresFullRefresh = false;
       if (reset) {
         _verified = false;
         _source = current;
@@ -307,10 +346,42 @@ class _WorkspaceDirectoryBrowserScreenState
             _verified = false;
           }
           _error = error.toString();
+          _requiresFullRefresh = reset || error is FormatException;
         });
       }
     } finally {
       if (currentRequest()) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _directoryAction(_DirectoryAction action) async {
+    switch (action) {
+      case _DirectoryAction.hidden:
+        _saveScroll();
+        _showHidden = !_showHidden;
+        await _load(reset: true);
+      case _DirectoryAction.refresh:
+        await _load(reset: true);
+      case _DirectoryAction.recovery:
+        final client = _currentSource();
+        if (!_verified ||
+            client == null ||
+            !identical(client, _source) ||
+            !client.supportsWorkspaceTextTrash) {
+          return;
+        }
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => WorkspaceTrashScreen(
+              hostId: widget.hostId,
+              workspaceId: widget.workspaceId,
+            ),
+          ),
+        );
+        if (mounted) {
+          _invalidateWorkspace();
+          await _load(reset: true);
+        }
     }
   }
 
@@ -351,7 +422,9 @@ class _WorkspaceDirectoryBrowserScreenState
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            _directory.isEmpty ? widget.workspaceName : _directory,
+            _directory.isEmpty
+                ? widget.workspaceName
+                : _directory.split('/').last,
             overflow: TextOverflow.ellipsis,
           ),
           leading: _directory.isNotEmpty
@@ -362,25 +435,6 @@ class _WorkspaceDirectoryBrowserScreenState
                 )
               : null,
           actions: <Widget>[
-            if (canTrash)
-              IconButton(
-                tooltip: 'Recoverable files',
-                icon: const Icon(Icons.restore_from_trash_outlined),
-                onPressed: () async {
-                  await Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) => WorkspaceTrashScreen(
-                        hostId: widget.hostId,
-                        workspaceId: widget.workspaceId,
-                      ),
-                    ),
-                  );
-                  if (mounted) {
-                    _invalidateWorkspace();
-                    await _load(reset: true);
-                  }
-                },
-              ),
             if (canCreate)
               IconButton(
                 tooltip: 'New text file',
@@ -398,25 +452,51 @@ class _WorkspaceDirectoryBrowserScreenState
                 icon: const Icon(Icons.search),
                 onPressed: _contentSearch,
               ),
-            IconButton(
-              tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
-              icon: Icon(_showHidden ? Icons.visibility : Icons.visibility_off),
-              onPressed: () {
-                _saveScroll();
-                _showHidden = !_showHidden;
-                unawaited(_load(reset: true));
-              },
-            ),
-            IconButton(
-              tooltip: 'Refresh Folder',
-              onPressed: () => _load(reset: true),
-              icon: const Icon(Icons.refresh),
+            PopupMenuButton<_DirectoryAction>(
+              tooltip: 'Folder actions',
+              onSelected: _directoryAction,
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: _DirectoryAction.hidden,
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(
+                      _showHidden ? Icons.visibility : Icons.visibility_off,
+                    ),
+                    title: Text(
+                      _showHidden ? 'Hide hidden files' : 'Show hidden files',
+                    ),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: _DirectoryAction.refresh,
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.refresh),
+                    title: Text('Refresh Folder'),
+                  ),
+                ),
+                if (canTrash)
+                  const PopupMenuItem(
+                    value: _DirectoryAction.recovery,
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.restore_from_trash_outlined),
+                      title: Text('Recoverable files'),
+                    ),
+                  ),
+              ],
             ),
           ],
         ),
         body: SafeArea(
           child: Column(
             children: [
+              _DirectoryBreadcrumb(
+                directory: _directory,
+                onNavigate: _navigate,
+              ),
+              const Divider(height: 1),
               if (_loading && items.isNotEmpty && !verified)
                 const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
               if (_loading && items.isNotEmpty && !verified)
@@ -435,20 +515,9 @@ class _WorkspaceDirectoryBrowserScreenState
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
                     itemCount:
-                        1 + (_directory.isNotEmpty ? 1 : 0) + items.length + 1,
+                        (_directory.isNotEmpty ? 1 : 0) + items.length + 1,
                     itemBuilder: (context, index) {
-                      if (index == 0) {
-                        return Padding(
-                          padding: AleraTokens.contentPadding,
-                          child: Text(
-                            _directory.isEmpty ? '/' : '/$_directory',
-                            style: Theme.of(context).textTheme.bodySmall,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      }
-                      if (_directory.isNotEmpty && index == 1) {
+                      if (_directory.isNotEmpty && index == 0) {
                         return ListTile(
                           leading: const Icon(
                             Icons.drive_folder_upload_outlined,
@@ -457,7 +526,7 @@ class _WorkspaceDirectoryBrowserScreenState
                           onTap: () => _navigate(_parent),
                         );
                       }
-                      final row = index - (_directory.isNotEmpty ? 2 : 1);
+                      final row = index - (_directory.isNotEmpty ? 1 : 0);
                       if (row < items.length) {
                         final entry = items[row];
                         return ListTile(
@@ -499,7 +568,10 @@ class _WorkspaceDirectoryBrowserScreenState
                           leading: const Icon(Icons.error_outline),
                           title: Text(_error ?? connection.error.toString()),
                           trailing: const Icon(Icons.refresh),
-                          onTap: () => _load(reset: true),
+                          onTap: () => _load(
+                            reset:
+                                !verified || !_hasMore || _requiresFullRefresh,
+                          ),
                         );
                       }
                       if (verified && _hasMore) {
@@ -521,6 +593,91 @@ class _WorkspaceDirectoryBrowserScreenState
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A fixed, horizontally scrollable path gives the phone a direct route to
+/// every ancestor without consuming the list's scroll position.
+class _DirectoryBreadcrumb extends StatelessWidget {
+  const _DirectoryBreadcrumb({
+    required this.directory,
+    required this.onNavigate,
+  });
+
+  final String directory;
+  final ValueChanged<String> onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = directory.isEmpty ? <String>[] : directory.split('/');
+    final paths = <String>[''];
+    for (final part in parts) {
+      paths.add(paths.last.isEmpty ? part : '${paths.last}/$part');
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SingleChildScrollView(
+        key: ValueKey(directory),
+        scrollDirection: Axis.horizontal,
+        reverse: true,
+        padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < paths.length; i++) ...[
+              if (i > 0)
+                const Icon(Icons.chevron_right, size: AleraTokens.space16),
+              if (i == paths.length - 1)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AleraTokens.space12,
+                    vertical: AleraTokens.space8,
+                  ),
+                  child: Tooltip(
+                    message: paths[i].isEmpty ? '/' : '/${paths[i]}',
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AleraTokens.tabTitleMaxWidthEditor,
+                      ),
+                      child: Text(
+                        i == 0 ? 'Root' : parts[i - 1],
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                TextButton(
+                  key: ValueKey('mobile-folder-ancestor-${paths[i]}'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(
+                      AleraTokens.minTapTarget,
+                      AleraTokens.minTapTarget,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AleraTokens.space8,
+                    ),
+                  ),
+                  onPressed: () => onNavigate(paths[i]),
+                  child: Tooltip(
+                    message: paths[i].isEmpty ? '/' : '/${paths[i]}',
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: AleraTokens.tabTitleMaxWidthEditor,
+                      ),
+                      child: Text(
+                        i == 0 ? 'Root' : parts[i - 1],
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );

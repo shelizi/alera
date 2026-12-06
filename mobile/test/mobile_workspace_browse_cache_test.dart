@@ -36,6 +36,9 @@ class _Client implements MobileRuntimeClient {
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
+  Completer<MobileWorkspaceDirectoryPage>? pendingNext;
+  bool delayNext = false;
+  bool failNext = false;
   Completer<MobileWorkspaceFileRange>? pendingFile;
   bool delayRoot = false;
   bool delayFile = false;
@@ -69,12 +72,27 @@ class _Client implements MobileRuntimeClient {
     bool showHidden = false,
   }) async {
     folderReads.add((relativePath, offset, showHidden));
+    if (relativePath.isEmpty && offset == 100) {
+      if (delayNext) {
+        return (pendingNext = Completer<MobileWorkspaceDirectoryPage>()).future;
+      }
+      if (failNext) throw StateError('Next page failed');
+      return _page([
+        for (var i = 100; i < 130; i++) _entry('file-$i.txt'),
+      ], offset: 100);
+    }
     if (relativePath.isEmpty && delayRoot) {
       return (pendingRoot = Completer<MobileWorkspaceDirectoryPage>()).future;
     }
-    return relativePath.isEmpty
-        ? _page(entries, more: true)
-        : _page([_entry('src/readme.txt')]);
+    return switch (relativePath) {
+      '' => _page(entries, more: true),
+      'src' => _page([
+        _entry('src/deep', folder: true),
+        _entry('src/readme.txt'),
+      ]),
+      'src/deep' => _page([_entry('src/deep/nested.txt')]),
+      _ => _page([]),
+    };
   }
 
   MobileWorkspaceFileRange range(String path) {
@@ -354,6 +372,119 @@ void main() {
         find.byKey(const ValueKey('mobile-file-cache-verifying')),
         findsNothing,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('folder breadcrumbs jump directly to root on a narrow phone', (
+    tester,
+  ) async {
+    final client = _Client();
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostConnectionControllerProvider.overrideWith2(
+            (_) => _Connection(client),
+          ),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceDirectoryBrowserScreen(
+            hostId: 'host',
+            workspaceId: 'workspace',
+            workspaceName: 'Workspace',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+    scroll.jumpTo(650);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('src')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('src/deep')));
+    await tester.pumpAndSettle();
+    expect(find.text('nested.txt'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mobile-folder-ancestor-src')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('mobile-folder-ancestor-')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('mobile-folder-ancestor-')));
+    await tester.pumpAndSettle();
+    expect(client.folderReads.map((r) => r.$1), ['', 'src', 'src/deep', '']);
+    expect(scroll.offset, closeTo(650, 1));
+    expect(find.byTooltip('Quick Open File'), findsOneWidget);
+    expect(find.byTooltip('Folder actions'), findsOneWidget);
+    await tester.tap(find.byTooltip('Folder actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Refresh Folder'), findsOneWidget);
+    expect(find.text('Show hidden files'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'near-bottom scroll loads one next page and stops on error until retry',
+    (tester) async {
+      final client = _Client()..delayNext = true;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+      expect(client.folderReads, [('', 0, false)]);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(client.folderReads, [('', 0, false), ('', 100, false)]);
+      scroll.jumpTo(scroll.position.maxScrollExtent - 5);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(client.folderReads.length, 2);
+      client.delayNext = false;
+      client.pendingNext!.completeError(StateError('Next page failed'));
+      await tester.pumpAndSettle();
+      scroll.jumpTo(scroll.position.maxScrollExtent - 5);
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(client.folderReads.length, 2);
+      expect(find.textContaining('Next page failed'), findsOneWidget);
+      await tester.tap(find.textContaining('Next page failed'));
+      await tester.pumpAndSettle();
+      // Retry only the failed page, preserving the verified first page.
+      expect(client.folderReads.length, 3);
+      expect(client.folderReads.last, ('', 100, false));
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('file-129.txt')),
+        findsOneWidget,
+      );
+      expect(client.folderReads.length, 3);
       expect(tester.takeException(), isNull);
     },
   );
