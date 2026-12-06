@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_directory_breadcrumb.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_create_folder_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_content_search_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_create_screen.dart';
@@ -17,7 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-enum _DirectoryAction { hidden, refresh, recovery }
+enum _DirectoryAction { createFolder, hidden, refresh, recovery }
 
 /// Runtime-backed directory navigation. The server scans a single directory,
 /// pages at 100 entries and never follows symlinks into another worktree.
@@ -46,6 +47,7 @@ class _WorkspaceDirectoryBrowserScreenState
   final _scroll = ScrollController(keepScrollOffset: false);
   MobileRuntimeClient? _source;
   bool _verified = false;
+  bool _creatingFolder = false;
   bool _restoring = false;
   bool _pageScheduled = false;
   MobileDirectoryScope get _scope =>
@@ -355,8 +357,67 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  Future<void> _createFolder() async {
+    final client = _currentSource();
+    if (_creatingFolder ||
+        _loading ||
+        !_verified ||
+        client == null ||
+        !identical(client, _source) ||
+        !client.supportsWorkspaceDirectoryCreate) {
+      return;
+    }
+    final directory = _directory;
+    final generation = _generation;
+    var attempted = false;
+    setState(() => _creatingFolder = true);
+    try {
+      final created = await showMobileCreateFolderDialog(
+        context,
+        directory: directory,
+        create: (name) async {
+          if (!mounted ||
+              !_verified ||
+              generation != _generation ||
+              !identical(client, _currentSource()) ||
+              _directory != directory) {
+            throw StateError(
+              'Connection or folder changed. Close and reopen this dialog.',
+            );
+          }
+          attempted = true;
+          _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+          final path = await client.createWorkspaceDirectory(
+            workspaceId: widget.workspaceId,
+            relativeDirectory: directory,
+            name: name,
+          );
+          final expected = directory.isEmpty ? name : '$directory/$name';
+          if (path != expected) {
+            throw StateError(
+              'Unexpected folder response. Refresh to check the host.',
+            );
+          }
+          return path;
+        },
+      );
+      if (!mounted) return;
+      if (attempted && _directory == directory) {
+        await _load(reset: true);
+      }
+      if (created != null && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Folder created: $created')));
+      }
+    } finally {
+      if (mounted) setState(() => _creatingFolder = false);
+    }
+  }
+
   Future<void> _directoryAction(_DirectoryAction action) async {
     switch (action) {
+      case _DirectoryAction.createFolder:
+        await _createFolder();
       case _DirectoryAction.hidden:
         _saveScroll();
         _showHidden = !_showHidden;
@@ -414,6 +475,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final items = sameSource ? _items : <MobileWorkspaceDirectoryEntry>[];
     final canSearchContent = client?.supportsWorkspaceContentSearch == true;
     final canCreate = verified && client.supportsWorkspaceTextCreate;
+    final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
     final canTrash = verified && client.supportsWorkspaceTextTrash;
     return PopScope(
       canPop: _directory.isEmpty,
@@ -457,6 +519,16 @@ class _WorkspaceDirectoryBrowserScreenState
               tooltip: 'Folder actions',
               onSelected: _directoryAction,
               itemBuilder: (_) => [
+                if (canCreateFolder)
+                  PopupMenuItem(
+                    value: _DirectoryAction.createFolder,
+                    enabled: !_loading && !_creatingFolder,
+                    child: const ListTile(
+                      dense: true,
+                      leading: Icon(Icons.create_new_folder_outlined),
+                      title: Text('New folder'),
+                    ),
+                  ),
                 PopupMenuItem(
                   value: _DirectoryAction.hidden,
                   child: ListTile(

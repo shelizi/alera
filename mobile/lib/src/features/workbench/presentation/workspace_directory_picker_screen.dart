@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_directory_breadcrumb.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_create_folder_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -46,6 +47,7 @@ class _WorkspaceDirectoryPickerScreenState
   bool _more = false;
   bool _loading = true;
   bool _verified = false;
+  bool _creatingFolder = false;
   bool _pageScheduled = false;
   String? _error;
 
@@ -213,6 +215,64 @@ class _WorkspaceDirectoryPickerScreenState
         entry.relativePath == (directory.isEmpty ? name : '$directory/$name');
   }
 
+  Future<void> _createFolder() async {
+    final client = _currentSource();
+    if (_creatingFolder ||
+        _loading ||
+        !_verified ||
+        client == null ||
+        !identical(client, _source) ||
+        !client.supportsWorkspaceDirectoryCreate) {
+      return;
+    }
+    final directory = _directory;
+    final generation = _generation;
+    var attempted = false;
+    setState(() => _creatingFolder = true);
+    try {
+      final created = await showMobileCreateFolderDialog(
+        context,
+        directory: directory,
+        create: (name) async {
+          if (!mounted ||
+              !_verified ||
+              generation != _generation ||
+              !identical(client, _currentSource()) ||
+              _directory != directory) {
+            throw StateError(
+              'Connection or folder changed. Close and reopen this dialog.',
+            );
+          }
+          attempted = true;
+          _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+          final path = await client.createWorkspaceDirectory(
+            workspaceId: widget.workspaceId,
+            relativeDirectory: directory,
+            name: name,
+          );
+          final expected = directory.isEmpty ? name : '$directory/$name';
+          if (path != expected) {
+            throw StateError(
+              'Unexpected folder response. Refresh to check the host.',
+            );
+          }
+          return path;
+        },
+      );
+      if (!mounted) return;
+      if (created != null &&
+          identical(client, _currentSource()) &&
+          _directory == directory &&
+          generation == _generation) {
+        _navigate(created);
+      } else if (attempted && _directory == directory) {
+        await _load(reset: true);
+      }
+    } finally {
+      if (mounted) setState(() => _creatingFolder = false);
+    }
+  }
+
   void _select() {
     final source = _currentSource();
     if (!_verified ||
@@ -255,8 +315,10 @@ class _WorkspaceDirectoryPickerScreenState
     final destination = _directory.isEmpty
         ? '/${widget.fileName}'
         : '/$_directory/${widget.fileName}';
+    final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
     final canSelect =
         verified &&
+        !_creatingFolder &&
         !_loading &&
         _error == null &&
         _directory != widget.sourceDirectory;
@@ -276,6 +338,12 @@ class _WorkspaceDirectoryPickerScreenState
                 )
               : null,
           actions: [
+            if (canCreateFolder)
+              IconButton(
+                tooltip: 'New folder',
+                icon: const Icon(Icons.create_new_folder_outlined),
+                onPressed: _loading || _creatingFolder ? null : _createFolder,
+              ),
             IconButton(
               tooltip: 'Refresh Folder',
               onPressed: () => _load(reset: true),

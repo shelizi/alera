@@ -52,6 +52,25 @@ class _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceContentSearch => false;
   @override
   bool get supportsWorkspaceTextCreate => false;
+  bool createEnabled = false;
+  final createdFolders = <String>[];
+
+  @override
+  bool get supportsWorkspaceDirectoryCreate => createEnabled;
+
+  @override
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  }) async {
+    if (name == 'existing') throw StateError('A folder already exists');
+    final path = relativeDirectory.isEmpty ? name : '$relativeDirectory/$name';
+    createdFolders.add(path);
+    entries[0] = _entry(path, folder: true);
+    return path;
+  }
+
   @override
   bool get supportsWorkspaceTextEdit => true;
   @override
@@ -485,6 +504,59 @@ void main() {
         findsOneWidget,
       );
       expect(client.folderReads.length, 3);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'create folder validates name, preserves conflict draft and refreshes parent',
+    (tester) async {
+      final client = _Client()..createEnabled = true;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _Connection(client),
+            ),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceDirectoryBrowserScreen(
+              hostId: 'host',
+              workspaceId: 'workspace',
+              workspaceName: 'Workspace',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Folder actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New folder'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextFormField);
+      final button = find.widgetWithText(FilledButton, 'Create folder');
+      await tester.enterText(field, '../escape');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(client.createdFolders, isEmpty);
+      await tester.enterText(field, 'existing');
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('A folder already exists'), findsOneWidget);
+      expect(find.text('existing'), findsOneWidget);
+      expect(client.createdFolders, isEmpty);
+      await tester.enterText(field, '新資料夾');
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(client.createdFolders, ['新資料夾']);
+      expect(find.byKey(const ValueKey<String>('新資料夾')), findsOneWidget);
+      expect(client.folderReads, [('', 0, false), ('', 0, false)]);
       expect(tester.takeException(), isNull);
     },
   );

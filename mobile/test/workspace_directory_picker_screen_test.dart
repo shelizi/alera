@@ -11,6 +11,28 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _FolderClient implements MobileRuntimeClient {
   final List<String> loadedFolders = <String>[];
+  bool createEnabled = false;
+  final createdFolders = <String>[];
+
+  @override
+  bool get supportsWorkspaceDirectoryCreate => createEnabled;
+
+  @override
+  Future<String> createWorkspaceDirectory({
+    required String workspaceId,
+    required String relativeDirectory,
+    required String name,
+  }) async {
+    final path = relativeDirectory.isEmpty ? name : '$relativeDirectory/$name';
+    createdFolders.add(path);
+    pages[path] = const MobileWorkspaceDirectoryPage(
+      items: [],
+      nextOffset: 0,
+      hasMore: false,
+    );
+    return path;
+  }
+
   final delayed = <String, Completer<MobileWorkspaceDirectoryPage>>{};
   final pages = <String, MobileWorkspaceDirectoryPage>{};
 
@@ -340,6 +362,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Destination: /demo.md'), findsOneWidget);
       expect(client.loadedFolders, ['', 'src', 'src/nested', 'src', '']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'create destination folder verifies it before selecting without moving automatically',
+    (tester) async {
+      final client = _FolderClient()..createEnabled = true;
+      String? selected;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            hostConnectionControllerProvider.overrideWith2(
+              (_) => _StaticConnection(client),
+            ),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () async {
+                    selected = await Navigator.of(context).push<String>(
+                      MaterialPageRoute<String>(
+                        builder: (_) => const WorkspaceDirectoryPickerScreen(
+                          hostId: 'host',
+                          workspaceId: 'ws',
+                          sourceDirectory: 'notes',
+                          fileName: 'demo.md',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open picker'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('src')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('New folder'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'nested');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Create folder'));
+      await tester.pumpAndSettle();
+      expect(client.createdFolders, ['src/nested']);
+      expect(client.loadedFolders, ['', 'src', 'src/nested']);
+      expect(selected, isNull);
+      expect(find.text('Destination: /src/nested/demo.md'), findsOneWidget);
+      await tester.tap(find.text('Select this folder'));
+      await tester.pumpAndSettle();
+      expect(selected, 'src/nested');
       expect(tester.takeException(), isNull);
     },
   );

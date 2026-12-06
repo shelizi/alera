@@ -74,6 +74,7 @@
       "mobileWorkspaceDirectoryBrowseV1",
       "mobileWorkspaceTextEditV1",
       "mobileWorkspaceTextCreateV1",
+      "mobileWorkspaceDirectoryCreateV1",
       "mobileWorkspaceTextRenameV1",
       "mobileWorkspaceTextMoveV1",
       "mobileWorkspaceTextTrashV1",
