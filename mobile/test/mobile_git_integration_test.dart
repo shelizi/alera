@@ -625,6 +625,102 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('tag worktree uses reviewed commit and editable branch name', (
+    tester,
+  ) async {
+    final client = _Client();
+    client.tags.single['commitOid'] = _target;
+    await _mount(
+      tester,
+      client,
+      screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+    );
+    await _tap(tester, find.byTooltip('Actions for tag v1'));
+    await _tap(tester, find.text('Open in new worktree'));
+    expect(find.text('Target: Tag: v1'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.widgetWithText(TextField, 'Branch name'))
+          .controller?.text,
+      'v1',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Branch name'),
+      'release/v1-worktree',
+    );
+    await tester.pumpAndSettle();
+    await _tap(tester, _filled('Create worktree'));
+    expect(find.textContaining('Tag: v1'), findsWidgets);
+    await _tap(tester, find.text('Cancel'));
+    expect(client.requests, isEmpty);
+    await _tap(tester, _filled('Create worktree'));
+    await _tap(tester, _filled('Create worktree').last);
+    expect(client.requests.single, {
+      'action': 'createWorktree',
+      'projectId': 'p',
+      'branch': 'release/v1-worktree',
+      'targetOid': _target,
+    });
+    expect(find.text('Open worktree'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tag worktree blocks retagging during confirmation', (
+    tester,
+  ) async {
+    final client = _Client();
+    await _mount(
+      tester,
+      client,
+      screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+    );
+    await _tap(tester, find.byTooltip('Actions for tag v1'));
+    await _tap(tester, find.text('Open in new worktree'));
+    await _tap(tester, _filled('Create worktree'));
+    // Even a new annotated object at the same commit invalidates the review.
+    client.tags.single['objectOid'] = '9' * 40;
+    await _tap(tester, _filled('Create worktree').last);
+    expect(client.requests, isEmpty);
+    expect(
+      find.text('Tag or workspace changed. Go back and select the tag again.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tag worktree blocks a replacement workspace during confirmation', (
+    tester,
+  ) async {
+    final client = _Client();
+    await _mount(
+      tester,
+      client,
+      screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+    );
+    await _tap(tester, find.byTooltip('Actions for tag v1'));
+    await _tap(tester, find.text('Open in new worktree'));
+    await _tap(tester, _filled('Create worktree'));
+    client.wire = {...client.wire, 'instanceId': 'replacement'};
+    await _tap(tester, _filled('Create worktree').last);
+    expect(client.requests, isEmpty);
+    expect(
+      find.text('Tag or workspace changed. Go back and select the tag again.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('non-commit tags cannot open a worktree', (tester) async {
+    final client = _Client();
+    client.tags.single['commitOid'] = null;
+    await _mount(
+      tester,
+      client,
+      screen: const WorkspaceGitRefsScreen(hostId: 'host', workspaceId: 'ws'),
+    );
+    await _tap(tester, find.byTooltip('Actions for tag v1'));
+    expect(find.text('Open in new worktree'), findsNothing);
+    expect(client.requests, isEmpty);
+  });
+
   testWidgets('remote tag selection and fetch or push exact annotated tag', (
     tester,
   ) async {
