@@ -39,6 +39,9 @@ class _Host implements MobileRuntimeClient {
   bool wrongCopyReceipt = false;
   final copies = <String, String>{};
   int copyRequests = 0;
+  final moves = <(String, String, String)>[];
+  bool sourceMoved = false;
+  bool wrongMoveReceipt = false;
   bool batchSupported = true;
   bool batchFailed = false;
   Completer<void>? batchGate;
@@ -106,12 +109,13 @@ class _Host implements MobileRuntimeClient {
     }).toList();
     return MobileWorkspaceDirectoryPage(
       items: [
-        MobileWorkspaceDirectoryEntry(
-          name: name,
-          relativePath: relativePath.isEmpty ? name : '$relativePath/$name',
-          isDirectory: relativePath != 'src/nested',
-          sizeBytes: 5,
-        ),
+        if (!(sourceMoved && relativePath == 'src/nested'))
+          MobileWorkspaceDirectoryEntry(
+            name: name,
+            relativePath: relativePath.isEmpty ? name : '$relativePath/$name',
+            isDirectory: relativePath != 'src/nested',
+            sizeBytes: 5,
+          ),
         for (final entry in localCopies)
           MobileWorkspaceDirectoryEntry(
             name: entry.key.split('/').last,
@@ -120,7 +124,9 @@ class _Host implements MobileRuntimeClient {
             sizeBytes: utf8.encode(entry.value).length,
           ),
       ],
-      nextOffset: 1 + localCopies.length,
+      nextOffset:
+          (sourceMoved && relativePath == 'src/nested' ? 0 : 1) +
+          localCopies.length,
       hasMore: false,
     );
   }
@@ -168,6 +174,33 @@ class _Host implements MobileRuntimeClient {
       sha256: crypto.sha256.convert(utf8.encode(text)).toString(),
       sizeBytes: utf8.encode(text).length,
     );
+  }
+
+  @override
+  Future<String> moveWorkspaceText({
+    required String workspaceId,
+    required String relativePath,
+    required String destinationDirectory,
+    required String expectedSha256,
+  }) async {
+    expect(workspaceId, 'workspace');
+    expect(relativePath, 'src/nested/leaf.dart');
+    moves.add((relativePath, destinationDirectory, expectedSha256));
+    final target = destinationDirectory.isEmpty
+        ? 'leaf.dart'
+        : '$destinationDirectory/leaf.dart';
+    if (sourceMoved ||
+        copies.containsKey(target) ||
+        expectedSha256 !=
+            crypto.sha256.convert(utf8.encode(fileContent)).toString()) {
+      throw const MobileRuntimeConflictException(
+        code: 'mobile_workspace_file_move_conflict',
+        message: 'source changed or destination exists',
+      );
+    }
+    sourceMoved = true;
+    copies[target] = fileContent;
+    return wrongMoveReceipt ? 'wrong/path.dart' : target;
   }
 
   @override
@@ -477,6 +510,161 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'cut selects without moving, disables same folder, and moves through existing Host API',
+    (tester) async {
+      final host = _Host()
+        ..fileContent = '\ufeff中文\r\nline\r\n'
+        ..createEnabled = false;
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      expect(find.text('Copy text file'), findsNothing);
+      await _tap(tester, find.text('Cut text file'));
+      expect(find.text('Cut: leaf.dart'), findsOneWidget);
+      expect(host.moves, isEmpty);
+      expect(host.sourceMoved, isFalse);
+      expect(
+        find.byKey(const ValueKey('src/nested/leaf.dart')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Paste here'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      expect(find.text('Move cut text file?'), findsOneWidget);
+      expect(find.text('From: /src/nested/leaf.dart'), findsOneWidget);
+      expect(find.text('To folder: /src'), findsOneWidget);
+      expect(find.text('Filename: leaf.dart'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      await _tap(tester, find.text('Cancel'));
+      expect(host.moves, isEmpty);
+      expect(find.text('Cut: leaf.dart'), findsOneWidget);
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves, [
+        (
+          'src/nested/leaf.dart',
+          'src',
+          crypto.sha256.convert(utf8.encode(host.fileContent)).toString(),
+        ),
+      ]);
+      expect(host.copyRequests, 0);
+      expect(host.copies, {'src/leaf.dart': host.fileContent});
+      expect(host.sourceMoved, isTrue);
+      expect(find.byKey(const ValueKey('src/leaf.dart')), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsNothing);
+      expect(find.text('This folder is empty'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cut conflicts preserve original and uncertain move is not retried',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Cut text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      host.fileContent = 'changed by another Agent';
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves.length, 1);
+      expect(host.sourceMoved, isFalse);
+      expect(host.copies, isEmpty);
+      expect(
+        find.textContaining('Source changed or destination already exists'),
+        findsOneWidget,
+      );
+      expect(find.text('Paste here'), findsNothing);
+
+      Future<void> cutAgain() async {
+        await _tap(tester, find.byKey(const ValueKey('src/nested')));
+        await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+        await _tap(tester, find.text('Cut text file'));
+        await _tap(tester, find.byTooltip('Parent folder'));
+      }
+
+      host.copies['src/leaf.dart'] = 'existing';
+      await cutAgain();
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves.length, 2);
+      expect(host.copies['src/leaf.dart'], 'existing');
+      expect(host.sourceMoved, isFalse);
+      expect(find.text('Paste here'), findsNothing);
+      host.copies.clear();
+      host.wrongMoveReceipt = true;
+      await cutAgain();
+      await _tap(tester, find.text('Paste here'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves.length, 3);
+      expect(host.copyRequests, 0);
+      expect(find.textContaining('Move not confirmed'), findsOneWidget);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'cut selection clears without mutation and connection replacement blocks confirmation',
+    (tester) async {
+      final host = _Host();
+      final replacement = _Host();
+      final connection = ValueNotifier(host);
+      addTearDown(connection.dispose);
+      await _mount(tester, host, _browser, connection: connection);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Cut text file'));
+      await _tap(tester, find.byTooltip('Clear cut file'));
+      expect(host.moves, isEmpty);
+      expect(find.text('Paste here'), findsNothing);
+      await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+      await _tap(tester, find.text('Cut text file'));
+      await _tap(tester, find.byTooltip('Parent folder'));
+      await _tap(tester, find.text('Paste here'));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+      );
+      connection.value = replacement;
+      container.invalidate(hostConnectionControllerProvider('host'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+      expect(host.moves, isEmpty);
+      expect(replacement.moves, isEmpty);
+      expect(find.text('Paste here'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('unsupported and binary files cannot be cut', (tester) async {
+    final host = _Host()..textMutations = false;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Cut text file'), findsNothing);
+    expect(find.text('Copy text file'), findsOneWidget);
+    await _tap(tester, find.text('Copy text file'));
+    await _tap(tester, find.byTooltip('Clear copied file'));
+    host.textMutations = true;
+    host.binaryFile = true;
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Cut text file'));
+    expect(
+      find.textContaining('Cut requires a complete verified UTF-8'),
+      findsOneWidget,
+    );
+    expect(find.text('Paste here'), findsNothing);
+    expect(host.moves, isEmpty);
+  });
 
   testWidgets(
     'copy into a different folder reviews source and target and keeps exact contents',

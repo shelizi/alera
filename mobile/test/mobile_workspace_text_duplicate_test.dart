@@ -26,6 +26,64 @@ Future<MobileWorkspaceTextPreview> preview(
 }
 
 void main() {
+  test(
+    'reviewed move preserves basename and sends exact original digest',
+    () async {
+      final observed = await preview('\ufeff中文\r\n');
+      final calls = <(String, String, String)>[];
+      Future<String> move(String path, String folder, String sha) async {
+        calls.add((path, folder, sha));
+        return 'docs/main.dart';
+      }
+
+      expect(
+        await moveReviewedWorkspaceText(
+          observed: observed,
+          destinationDirectory: 'docs',
+          move: move,
+          scopeCurrent: () => true,
+        ),
+        'docs/main.dart',
+      );
+      expect(calls, [
+        (
+          'src/main.dart',
+          'docs',
+          crypto.sha256.convert(utf8.encode('\ufeff中文\r\n')).toString(),
+        ),
+      ]);
+      await expectLater(
+        moveReviewedWorkspaceText(
+          observed: observed,
+          destinationDirectory: 'SRC',
+          move: move,
+          scopeCurrent: () => true,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        moveReviewedWorkspaceText(
+          observed: observed,
+          destinationDirectory: 'docs',
+          move: move,
+          scopeCurrent: () => false,
+        ),
+        throwsStateError,
+      );
+      expect(calls.length, 1);
+      await expectLater(
+        moveReviewedWorkspaceText(
+          observed: observed,
+          destinationDirectory: 'other',
+          move: move,
+          scopeCurrent: () => true,
+        ),
+        throwsStateError,
+      );
+      expect(calls.length, 2);
+    },
+  );
+
   test('exact payload keeps UTF-8 BOM, CRLF, empty and interior BOM', () async {
     for (final value in [
       '',

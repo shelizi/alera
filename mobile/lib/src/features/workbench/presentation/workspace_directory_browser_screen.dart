@@ -25,6 +25,7 @@ enum _ExplorerAction {
   open,
   copyPath,
   copyFile,
+  cutFile,
   createHere,
   edit,
   diff,
@@ -38,9 +39,25 @@ enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery }
 
 // One reviewed snapshot, scoped to this Explorer route and authenticated Host.
 class _CopiedWorkspaceText {
-  const _CopiedWorkspaceText(this.source, this.preview);
+  const _CopiedWorkspaceText(this.source, this.preview, {required this.cut});
   final MobileRuntimeClient source;
   final MobileWorkspaceTextPreview preview;
+  final bool cut;
+
+  bool canPasteInto(String directory) {
+    if (!cut) return source.supportsWorkspaceTextCreate;
+    if (!source.supportsWorkspaceTextMove) return false;
+    try {
+      workspaceCopyPath(
+        preview.relativePath,
+        directory,
+        preview.relativePath.split('/').last,
+      );
+      return true;
+    } on ArgumentError {
+      return false;
+    }
+  }
 }
 
 /// Runtime-backed directory navigation. The server scans a single directory,
@@ -392,6 +409,12 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.copy_outlined,
                       'Copy text file',
                     ),
+                  if (textCandidate && client.supportsWorkspaceTextMove)
+                    item(
+                      _ExplorerAction.cutFile,
+                      Icons.content_cut,
+                      'Cut text file',
+                    ),
                   if (textCandidate && client.supportsWorkspaceTextCreate)
                     item(
                       _ExplorerAction.duplicate,
@@ -445,7 +468,9 @@ class _WorkspaceDirectoryBrowserScreenState
             );
           }
         case _ExplorerAction.copyFile:
-          await _copyTextFile(entry, client);
+          await _copyTextFile(entry, client, cut: false);
+        case _ExplorerAction.cutFile:
+          await _copyTextFile(entry, client, cut: true);
         case _ExplorerAction.createHere:
           await _createTextFile(directory: entry.relativePath);
         case _ExplorerAction.diff:
@@ -508,8 +533,9 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _copyScopeCurrent(
     MobileRuntimeClient client,
     int generation,
-    String directory,
-  ) =>
+    String directory, {
+    required bool cut,
+  }) =>
       mounted &&
       _generation == generation &&
       _directory == directory &&
@@ -517,7 +543,9 @@ class _WorkspaceDirectoryBrowserScreenState
       !_loading &&
       identical(client, _source) &&
       identical(client, _currentSource()) &&
-      client.supportsWorkspaceTextCreate &&
+      (cut
+          ? client.supportsWorkspaceTextMove
+          : client.supportsWorkspaceTextCreate) &&
       ModalRoute.of(context)?.isCurrent == true;
 
   Future<MobileWorkspaceTextPreview> _readCopySource(
@@ -536,12 +564,15 @@ class _WorkspaceDirectoryBrowserScreenState
 
   Future<void> _copyTextFile(
     MobileWorkspaceDirectoryEntry entry,
-    MobileRuntimeClient client,
-  ) async {
+    MobileRuntimeClient client, {
+    required bool cut,
+  }) async {
     if (_copyBusy ||
         _pasteDialogOpen ||
         entry.isDirectory ||
-        !client.supportsWorkspaceTextCreate ||
+        !(cut
+            ? client.supportsWorkspaceTextMove
+            : client.supportsWorkspaceTextCreate) ||
         entry.sizeBytes > maxMobileWorkspaceTextEditBytes) {
       return;
     }
@@ -551,7 +582,7 @@ class _WorkspaceDirectoryBrowserScreenState
         ? entry.name
         : '$directory/${entry.name}';
     bool current() =>
-        _copyScopeCurrent(client, generation, directory) &&
+        _copyScopeCurrent(client, generation, directory, cut: cut) &&
         _items.contains(entry) &&
         entry.relativePath == expectedPath;
     if (!current()) return;
@@ -569,15 +600,23 @@ class _WorkspaceDirectoryBrowserScreenState
       if (preview.relativePath != entry.relativePath ||
           exactWorkspaceDuplicateText(preview) == null) {
         _copyNotice(
-          'Copy requires a complete verified UTF-8 text file up to 256 KiB.',
+          '${cut ? 'Cut' : 'Copy'} requires a complete verified UTF-8 text file up to 256 KiB.',
         );
         return;
       }
-      setState(() => _copied = _CopiedWorkspaceText(client, preview));
-      _copyNotice('File copied. Open a destination folder and tap Paste here.');
+      setState(() => _copied = _CopiedWorkspaceText(client, preview, cut: cut));
+      _copyNotice(
+        cut
+            ? 'File selected for move. Open another folder and tap Paste here.'
+            : 'File copied. Open a destination folder and tap Paste here.',
+      );
     } on Object catch (error, trace) {
       _logger.warning('Explorer copy source unavailable', error, trace);
-      _copyNotice('Cannot copy this file. Refresh and try again.');
+      _copyNotice(
+        cut
+            ? 'Cannot cut this file. Refresh and try again.'
+            : 'Cannot copy this file. Refresh and try again.',
+      );
     } finally {
       if (mounted) setState(() => _copyBusy = false);
     }
@@ -591,8 +630,8 @@ class _WorkspaceDirectoryBrowserScreenState
     final generation = _generation;
     bool current() =>
         identical(_copied, copied) &&
-        _copyScopeCurrent(client, generation, directory);
-    if (!current()) return;
+        _copyScopeCurrent(client, generation, directory, cut: copied.cut);
+    if (!current() || !copied.canPasteInto(directory)) return;
     final sourcePath = copied.preview.relativePath;
     final sourceName = sourcePath.split('/').last;
     bool validName(String name) {
@@ -604,7 +643,7 @@ class _WorkspaceDirectoryBrowserScreenState
       }
     }
 
-    var name = validName(sourceName)
+    var name = copied.cut || validName(sourceName)
         ? sourceName
         : suggestWorkspaceDuplicateName(sourceName);
     if (!validName(name)) {
@@ -618,7 +657,9 @@ class _WorkspaceDirectoryBrowserScreenState
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, update) => AlertDialog(
-            title: const Text('Paste text file?'),
+            title: Text(
+              copied.cut ? 'Move cut text file?' : 'Paste text file?',
+            ),
             scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -628,18 +669,23 @@ class _WorkspaceDirectoryBrowserScreenState
                 const SizedBox(height: 8),
                 Text('To folder: /$directory'),
                 const SizedBox(height: 8),
-                const Text(
-                  'The source is checked again before copying. Existing files will not be overwritten.',
+                Text(
+                  copied.cut
+                      ? 'Move the original file with its current name. The Host checks its original checksum, preserves file metadata, and never overwrites an existing destination. Both folders must be on the same filesystem.'
+                      : 'The source is checked again before copying. Existing files will not be overwritten.',
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
-                  initialValue: name,
-                  decoration: const InputDecoration(
-                    labelText: 'Paste filename',
-                    border: OutlineInputBorder(),
+                if (copied.cut)
+                  Text('Filename: $sourceName')
+                else
+                  TextFormField(
+                    initialValue: name,
+                    decoration: const InputDecoration(
+                      labelText: 'Paste filename',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (value) => update(() => name = value),
                   ),
-                  onChanged: (value) => update(() => name = value),
-                ),
               ],
             ),
             actions: [
@@ -651,7 +697,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 onPressed: validName(name)
                     ? () => Navigator.of(dialogContext).pop(name)
                     : null,
-                child: const Text('Paste'),
+                child: Text(copied.cut ? 'Move' : 'Paste'),
               ),
             ],
           ),
@@ -665,39 +711,75 @@ class _WorkspaceDirectoryBrowserScreenState
         return;
       }
       setState(() => _copyBusy = true);
-      final receipt = await duplicateReviewedWorkspaceText(
-        observed: copied.preview,
-        newName: confirmedName,
-        destinationDirectory: directory,
-        scopeCurrent: current,
-        reread: () => _readCopySource(client, sourcePath, current),
-        create: (path, text) {
-          if (!current()) {
-            throw StateError('Connection or destination changed.');
-          }
-          attempted = true;
-          _invalidateWorkspace();
-          return client.createWorkspaceText(
-            workspaceId: widget.workspaceId,
-            relativePath: path,
-            text: text,
-          );
-        },
-      );
+      final String destination;
+      if (copied.cut) {
+        destination = await moveReviewedWorkspaceText(
+          observed: copied.preview,
+          destinationDirectory: directory,
+          scopeCurrent: current,
+          move: (path, targetDirectory, sha256) {
+            if (!current()) {
+              throw StateError('Connection or destination changed.');
+            }
+            attempted = true;
+            _invalidateWorkspace();
+            return client.moveWorkspaceText(
+              workspaceId: widget.workspaceId,
+              relativePath: path,
+              destinationDirectory: targetDirectory,
+              expectedSha256: sha256,
+            );
+          },
+        );
+      } else {
+        final receipt = await duplicateReviewedWorkspaceText(
+          observed: copied.preview,
+          newName: confirmedName,
+          destinationDirectory: directory,
+          scopeCurrent: current,
+          reread: () => _readCopySource(client, sourcePath, current),
+          create: (path, text) {
+            if (!current()) {
+              throw StateError('Connection or destination changed.');
+            }
+            attempted = true;
+            _invalidateWorkspace();
+            return client.createWorkspaceText(
+              workspaceId: widget.workspaceId,
+              relativePath: path,
+              text: text,
+            );
+          },
+        );
+        destination = receipt.relativePath;
+      }
       if (!mounted || !current()) return;
-      // Consume one copy selection after a confirmed paste.
+      // Consume one selection after a confirmed paste or move.
       setState(() => _copied = null);
-      _copyNotice('Pasted ${receipt.relativePath}');
+      _copyNotice(copied.cut ? 'Moved $destination' : 'Pasted $destination');
     } on MobileRuntimeConflictException catch (error, trace) {
       _logger.warning('Explorer paste conflict', error, trace);
-      _copyNotice('Destination already exists. Choose another filename.');
+      if (copied.cut) {
+        if (mounted && identical(_copied, copied)) {
+          setState(() => _copied = null);
+        }
+        _copyNotice(
+          'Source changed or destination already exists. Refresh and cut the file again.',
+        );
+      } else {
+        _copyNotice('Destination already exists. Choose another filename.');
+      }
     } on Object catch (error, trace) {
       _logger.warning('Explorer paste not confirmed', error, trace);
       if (mounted && identical(_copied, copied)) setState(() => _copied = null);
       _copyNotice(
-        attempted
-            ? 'Paste not confirmed. Refresh before copying again.'
-            : 'Source changed or unavailable. Copy the file again.',
+        copied.cut
+            ? (attempted
+                  ? 'Move not confirmed. Refresh before cutting again.'
+                  : 'Source changed or unavailable. Cut the file again.')
+            : (attempted
+                  ? 'Paste not confirmed. Refresh before copying again.'
+                  : 'Source changed or unavailable. Copy the file again.'),
       );
     } finally {
       _pasteDialogOpen = false;
@@ -1188,7 +1270,7 @@ class _WorkspaceDirectoryBrowserScreenState
                         child: Tooltip(
                           message: copied.preview.relativePath,
                           child: Text(
-                            'Copied: ${copied.preview.relativePath.split('/').last}',
+                            '${copied.cut ? 'Cut' : 'Copied'}: ${copied.preview.relativePath.split('/').last}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             key: const ValueKey('workspace-copy-source'),
@@ -1196,18 +1278,29 @@ class _WorkspaceDirectoryBrowserScreenState
                         ),
                       ),
                       IconButton(
-                        tooltip: 'Clear copied file',
+                        tooltip: copied.cut
+                            ? 'Clear cut file'
+                            : 'Clear copied file',
                         onPressed: _copyBusy
                             ? null
                             : () => setState(() => _copied = null),
                         icon: const Icon(Icons.close),
                       ),
-                      FilledButton.icon(
-                        onPressed: canCreate && !_loading && !_copyBusy
-                            ? _pasteTextFile
-                            : null,
-                        icon: const Icon(Icons.content_paste, size: 18),
-                        label: const Text('Paste here'),
+                      Tooltip(
+                        message: copied.cut && !copied.canPasteInto(_directory)
+                            ? 'Choose a different destination folder'
+                            : 'Paste into this folder',
+                        child: FilledButton.icon(
+                          onPressed:
+                              verified &&
+                                  copied.canPasteInto(_directory) &&
+                                  !_loading &&
+                                  !_copyBusy
+                              ? _pasteTextFile
+                              : null,
+                          icon: const Icon(Icons.content_paste, size: 18),
+                          label: const Text('Paste here'),
+                        ),
                       ),
                     ],
                   ),

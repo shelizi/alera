@@ -115,3 +115,30 @@ Future<MobileWorkspaceTextSaveResult> duplicateReviewedWorkspaceText({
   }
   return receipt;
 }
+
+/// A cut only records a verified source. The Host rechecks the original
+/// SHA-256 when moving and preserves the file rather than copying/deleting it
+/// on the phone. Never retry an uncertain mutation automatically.
+Future<String> moveReviewedWorkspaceText({
+  required MobileWorkspaceTextPreview observed,
+  required String destinationDirectory,
+  required Future<String> Function(String path, String directory, String sha256)
+  move,
+  required bool Function() scopeCurrent,
+}) async {
+  final hash = observed.originalSha256;
+  if (hash == null || exactWorkspaceDuplicateText(observed) == null) {
+    throw StateError('Move requires complete verified UTF-8 text.');
+  }
+  final target = workspaceCopyPath(
+    observed.relativePath,
+    destinationDirectory,
+    observed.relativePath.split('/').last,
+  );
+  if (!scopeCurrent()) throw StateError('Connection or folder changed.');
+  final receipt = await move(observed.relativePath, destinationDirectory, hash);
+  if (!scopeCurrent() || receipt != target) {
+    throw StateError('Move not confirmed. Refresh before retrying.');
+  }
+  return receipt;
+}
