@@ -129,8 +129,9 @@ socket buffers or process memory. Signed credentials have in-memory replay
 protection; persistent revocation and replay storage remain future work.
 
 Loopback WebSocket tests verify byte-exact opaque forwarding, mobile/MCP
-channel isolation, mobile renewal and replacement. Actual mobile app to
-Runtime E2E handshake through this server remains to be tested.
+channel isolation, mobile renewal and replacement. The private cross-process
+fixture described below now also exercises the real Dart E2E client and Rust
+Host request dispatcher through this server.
 
 The adapter is intentionally not mounted in the production cloud router.
 TLS termination, production authorization storage, OAuth call admission and
@@ -231,8 +232,9 @@ to understand a new session claim.
 Loopback tests use real HTTP requests, SQLite files and WebSockets to verify
 login, key approval and rotation, refresh replay, account isolation, online
 discovery, opaque forwarding and session revocation. The hosted PostgreSQL
-router is unchanged. Real mobile E2E and external OAuth login remain to
-be tested before deployment.
+router is unchanged. The private cross-process fixture now verifies the
+mobile E2E client over loopback. Physical phone, deployed HTTPS and external
+OAuth login remain release acceptance requirements.
 
 ## Private mobile pairing and standalone server
 
@@ -289,8 +291,8 @@ belongs to a trusted reverse proxy. No `DATABASE_URL`, Cloudflare origin
 secret, KMS or FCM configuration is required. The service does not generate
 credentials, expose an external listener, or change the hosted config.
 
-Client-side origin selection is described below. External OAuth and actual
-mobile E2E handshake still require validation. Push delivery, config sync, public
+Client-side origin selection is described below. External OAuth and physical
+mobile acceptance still require validation. Push delivery, config sync, public
 MCP OAuth/dispatch, production rate limiting, maintenance/retention and
 Docker deployment remain future work. Do not expose the staged listener
 to untrusted public traffic before hardening and real client validation.
@@ -348,6 +350,43 @@ operations. Private enrollment registers the mobile relay key before discovery.
 Hosted push, public MCP execution, account transfer/deletion and cloud config
 sync remain disabled or unsupported. Real OAuth, deployed HTTPS and physical
 mobile end-to-end acceptance still require verification before public exposure.
+
+## Private cloud cross-process acceptance
+
+The repeatable integration runner is independent of workerd, PostgreSQL and
+the production account service. It uses a temporary SQLite DB, a loopback
+HTTP/WS listener, the real private API, a fixture OAuth provider, the production
+Runtime Host account/relay/dispatcher modules, and the production Dart
+HTTP and encrypted relay clients. The Host fixture has an already authenticated
+local pairing client; it does not exercise the QR pairing UI, OS keyring, PTY,
+or production background/mobile lifecycle. All fixture credentials and marker
+files are isolated; no test-only HTTP routes are mounted.
+
+From the repository root, compile the test executables (use their paths
+reported by Cargo), resolve the mobile Flutter dependencies, then run:
+
+```text
+cd cloud
+cargo test --locked --lib --no-run
+cd ../rust
+cargo test --locked -p alera-cli --bin alera --no-run
+cd ../mobile
+flutter pub get
+cd ..
+node tool/testing/private_relay_integration.mjs <cloud-test-exe> <host-test-exe> <flutter-bin> 0
+node tool/testing/private_relay_integration.mjs <cloud-test-exe> <host-test-exe> <flutter-bin> 125
+```
+
+The quick case checks real desktop PKCE callback/exchange, pending runtime
+approval, explicit reconnect, one-use mobile enrollment, pending mobile
+approval, refresh rotation, E2E hello, live Host status, forbidden local
+administrative RPCs, replacement socket, session revocation, relay disable
+and sign-out. The 125-second case probes beyond the original 120-second
+lease and requires a real renewal on the same encrypted connection. It
+records only aggregate probe counts, renewal requests and revocation latency.
+The runner cleans up fixture-owned children and temporary rendezvous files.
+Neither mode measures public network latency or certifies real Google/GitHub,
+reverse-proxy TLS, device sleep/resume or live terminal I/O.
 
 ## Required before enabling remote execution
 

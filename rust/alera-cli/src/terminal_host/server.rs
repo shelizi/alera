@@ -40,6 +40,8 @@ mod account_push_state;
 mod account_requests;
 mod private_cloud_requests;
 #[cfg(test)]
+mod private_cloud_interop_tests;
+#[cfg(test)]
 mod account_requests_tests;
 #[cfg(test)]
 mod actor_test_harness;

@@ -47,6 +47,8 @@ impl Fixture {
             .link_identity(account, "google", "owner-subject")
             .await
             .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
         let tokens = TokenService::new(
             Arc::new(
                 LocalEd25519Signer::from_seed_b64url(
@@ -55,7 +57,7 @@ impl Fixture {
                 )
                 .unwrap(),
             ),
-            "https://private.example.test".into(),
+            format!("http://{address}"),
             "alera-cloud".into(),
         );
         let oauth = OAuthProviderRegistry::new(vec![Arc::new(FakeOAuthProvider::new(
@@ -67,8 +69,6 @@ impl Fixture {
                 email_verified: true,
             },
         ))]);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
         let app = router(
             store.clone(),
             tokens.clone(),
@@ -170,6 +170,67 @@ fn access(tokens: &Value) -> &str {
 }
 fn refresh_token(tokens: &Value) -> &str {
     tokens["refreshToken"].as_str().unwrap()
+}
+
+// No fixture endpoint is installed in a production router. Approval is
+// performed directly against the temporary SQLite store by this test.
+#[tokio::test]
+#[ignore = "run tool/testing/private_relay_integration.mjs"]
+async fn private_cloud_server_interop_fixture() {
+    use std::path::{Path, PathBuf};
+    fn write_marker(dir: &Path, name: &str, value: &Value) {
+        let temp = dir.join(format!("{name}.tmp"));
+        std::fs::write(&temp, serde_json::to_vec(value).unwrap()).unwrap();
+        std::fs::rename(temp, dir.join(name)).unwrap();
+    }
+    async fn wait_marker(dir: &Path, name: &str, seconds: u64) {
+        timeout(Duration::from_secs(seconds), async {
+            while !dir.join(name).is_file() {
+                sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("interop fixture marker deadline");
+    }
+    let dir = PathBuf::from(
+        std::env::var_os("ALERA_PRIVATE_RELAY_FIXTURE_DIR").expect("fixture directory"),
+    );
+    let runtime_id =
+        Uuid::parse_str(&std::env::var("ALERA_PRIVATE_RELAY_FIXTURE_RUNTIME_ID").unwrap())
+            .unwrap()
+            .to_string();
+    let f = Fixture::start().await;
+    write_marker(
+        &dir,
+        "cloud.json",
+        &json!({"origin":f.base,"accountId":f.account,"runtimeId":runtime_id}),
+    );
+    wait_marker(&dir, "runtime-pending.json", 60).await;
+    let enabled:bool=sqlx::query_scalar("SELECT relay_enabled FROM relay_devices WHERE account_id=? AND kind='runtime' AND id=? AND public_key IS NOT NULL")
+        .bind(f.account.to_string()).bind(&runtime_id).fetch_one(f.store.pool()).await.unwrap();
+    assert!(!enabled);
+    f.store
+        .set_policy(f.account, Role::Runtime, &runtime_id, true, McpAccess::Off)
+        .await
+        .unwrap();
+    write_marker(&dir, "runtime-approved.json", &json!({}));
+    wait_marker(&dir, "mobile-pending.json", 65).await;
+    let enabled:bool=sqlx::query_scalar("SELECT relay_enabled FROM relay_devices WHERE account_id=? AND kind='mobile' AND id='cloud-phone' AND public_key IS NOT NULL")
+        .bind(f.account.to_string()).fetch_one(f.store.pool()).await.unwrap();
+    assert!(!enabled);
+    f.store
+        .set_policy(f.account, Role::Mobile, "cloud-phone", true, McpAccess::Off)
+        .await
+        .unwrap();
+    write_marker(&dir, "mobile-approved.json", &json!({}));
+    wait_marker(&dir, "host-done.json", 200).await;
+    let forbidden: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM relay_devices WHERE mcp_access != 'off'")
+            .fetch_one(f.store.pool())
+            .await
+            .unwrap();
+    assert_eq!(forbidden, 0);
+    println!("PRIVATE_CLOUD_OK: real SQLite authority, both explicit approvals, MCP remains off");
 }
 async fn ws(
     grant: &Value,

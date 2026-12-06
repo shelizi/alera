@@ -31,6 +31,8 @@ pub(crate) struct AccountCredentialStore {
     runtime_dir: PathBuf,
     runtime_id: String,
     origin_digest: String,
+    #[cfg(test)]
+    isolated_test_file: bool,
 }
 
 impl AccountCredentialStore {
@@ -39,7 +41,14 @@ impl AccountCredentialStore {
             runtime_dir,
             runtime_id,
             origin_digest: hex::encode(Sha256::digest(canonical_origin.as_bytes())),
+            #[cfg(test)]
+            isolated_test_file: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolate_test_credentials(&mut self) {
+        self.isolated_test_file = true;
     }
 
     pub(crate) async fn load(&self) -> Result<Option<StoredAccountCredential>> {
@@ -65,6 +74,10 @@ impl AccountCredentialStore {
     }
 
     fn load_blocking(&self) -> Result<Option<StoredAccountCredential>> {
+        #[cfg(test)]
+        if self.isolated_test_file {
+            return self.load_fallback();
+        }
         match self.keyring_entry().and_then(|entry| entry.get_password()) {
             Ok(value) => Ok(Some(serde_json::from_str(&value)?)),
             Err(keyring::Error::NoEntry) => self.load_fallback(),
@@ -78,6 +91,10 @@ impl AccountCredentialStore {
 
     fn save_blocking(&self, credential: &StoredAccountCredential) -> Result<()> {
         let value = serde_json::to_string(credential)?;
+        #[cfg(test)]
+        if self.isolated_test_file {
+            return write_fallback(&self.fallback_path(), value.as_bytes());
+        }
         match self
             .keyring_entry()
             .and_then(|entry| entry.set_password(&value))
@@ -95,6 +112,10 @@ impl AccountCredentialStore {
     }
 
     fn delete_blocking(&self) -> Result<()> {
+        #[cfg(test)]
+        if self.isolated_test_file {
+            return remove_fallback(&self.fallback_path());
+        }
         let keyring_result = self
             .keyring_entry()
             .and_then(|entry| entry.delete_credential());

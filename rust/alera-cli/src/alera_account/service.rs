@@ -68,6 +68,12 @@ impl AleraAccountService {
         self.cloud.base_url()
     }
 
+    /// The interop fixture must not create entries in the user's OS keyring.
+    #[cfg(test)]
+    pub(crate) fn isolate_test_credentials(&mut self) {
+        self.credentials.isolate_test_credentials();
+    }
+
     pub(crate) fn runtime_id(&self) -> &str {
         &self.runtime_id
     }
