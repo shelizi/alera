@@ -1,4 +1,5 @@
 import 'package:alera/src/features/settings/application/settings_repository.dart';
+import 'package:alera/src/features/ai_dictation/application/ai_dictation_providers.dart';
 import 'package:alera/src/features/settings/infra/alera_cli_registration_service.dart';
 import 'package:alera/src/features/settings/infra/alera_cli_skill_service.dart';
 import 'package:alera/src/features/settings/infra/drift_settings_repository.dart';
@@ -21,6 +22,7 @@ SettingsRepository settingsRepository(Ref ref) {
     client: ref.watch(runtimeHostClientProvider),
     legacyRepository: DriftSettingsRepository(db),
     beforeAccess: ref.watch(runtimeStateMigrationProvider).ensureMigrated,
+    modelStore: ref.watch(aiDictationModelStoreProvider),
   );
 }
 

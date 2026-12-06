@@ -60,6 +60,10 @@ fn current() -> Option<Tray> {
     TRAY.with(Cell::get)
 }
 
+pub(super) fn main_window_visible() -> bool {
+    current().is_none_or(|state| unsafe { IsWindowVisible(state.hwnd).as_bool() && !IsIconic(state.hwnd).as_bool() })
+}
+
 fn set(state: Tray) {
     TRAY.with(|tray| tray.set(Some(state)));
 }
@@ -218,6 +222,14 @@ pub(super) fn request_hide_on_close() -> bool {
     })
 }
 
+pub(super) fn cancel_explicit_quit() {
+    if let Some(mut state) = current() {
+        state.quitting = false;
+        set(state);
+        restore(state.hwnd);
+    }
+}
+
 pub(super) fn shutdown() {
     let Some(state) = TRAY.with(|slot| slot.replace(None)) else {
         return;
@@ -265,6 +277,7 @@ fn menu(state: Tray) {
             QUIT => {
                 latest.quitting = true;
                 set(latest);
+                restore(latest.hwnd);
                 if PostMessageW(Some(latest.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_err() {
                     latest.quitting = false;
                     set(latest);

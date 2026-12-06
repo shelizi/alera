@@ -36,6 +36,27 @@ pub(super) async fn transcribe(
         }
         result = read_audio_chunks(audio_path) => result?,
     };
+    transcribe_chunks(server,chunks,cwd,model,deadline,cancel).await
+}
+
+/// Native recorder sends validated in-memory 16-bit 16 kHz mono PCM.
+pub(super) async fn transcribe_pcm(
+    server:&CodexAppServer,mut pcm:Vec<u8>,cwd:&Path,model:Option<&str>,
+    timeout:Duration,cancel:tokio::sync::oneshot::Receiver<()>,
+)->HostResult<CodexDictationResult>{
+    if pcm.is_empty()||pcm.len()%2!=0||pcm.len()>16_000*120*2{
+        return Err(HostError::format("Invalid Native PCM recording"));
+    }
+    let chunks=AudioChunks{sample_count:pcm.len()/2,
+        frames:pcm.chunks(AUDIO_CHUNK_SAMPLES*2).map(|chunk|base64::engine::general_purpose::STANDARD.encode(chunk)).collect()};
+    pcm.fill(0);
+    transcribe_chunks(server,chunks,cwd,model,tokio::time::Instant::now()+timeout,cancel).await
+}
+
+async fn transcribe_chunks(
+    server:&CodexAppServer,chunks:AudioChunks,cwd:&Path,model:Option<&str>,
+    deadline:tokio::time::Instant,mut cancel:tokio::sync::oneshot::Receiver<()>,
+)->HostResult<CodexDictationResult>{
     let duration_millis =
         ((chunks.sample_count as u128 * 1000) / 16_000).min(i64::MAX as u128) as i64;
     let thread_params = json!({

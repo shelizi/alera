@@ -358,6 +358,20 @@ async fn workspace_not_found_response_matches_shared_fixture() {
 }
 
 #[tokio::test]
+async fn desktop_shell_route_rejects_mobile_before_workspace_lookup() {
+    let dir=tempfile::tempdir().unwrap();
+    let (handle,mut receiver)=ClientHandle::test_channels();
+    let mut actor=test_actor(&dir,HashMap::from([(1,mobile_client(handle,"phone"))]),HashMap::new()).await;
+    let (inbox,mut commands)=tokio::sync::mpsc::unbounded_channel();
+    actor.inbox=inbox;
+    let (response,events)=exchange(&mut actor,1,&json!({"id":0,"type":"terminal.createDesktopShell","payload":{"workspaceId":"workspace-1","desktopShell":"auto","ifEmpty":false}}),&mut receiver,&mut commands).await;
+    assert!(events.is_empty());
+    assert!(response.get("error").is_some(),"{response}");
+    assert!(!response.to_string().contains("Workspace not found"),"local route must be rejected before workspace lookup");
+    assert!(actor.sessions.is_empty());
+}
+
+#[tokio::test]
 async fn legacy_mobile_view_prefs_request_is_accepted_and_backfilled() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, mut receiver) = ClientHandle::test_channels();

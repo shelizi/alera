@@ -270,33 +270,46 @@ fn detect_with<F: Fn(&Path) -> bool, V: Fn(&Path) -> bool>(
     // Classic Dart table; it guarantees identical agent order and labels.
     alera_core::agent_descriptor::AGENT_DESCRIPTORS
         .iter()
-        .filter_map(|descriptor| {
-            let executable = match configured_paths
-                .get(descriptor.id)
-                .map(|value| value.trim())
-                .filter(|value| !value.is_empty())
-            {
-                Some(override_path) => {
-                    let path = PathBuf::from(override_path);
-                    (!windows || supported_windows_agent_executable(&path))
-                        .then(|| exists(&path))
-                        .filter(|found| *found)
-                        .map(|_| path)
-                }
-                None => {
-                    resolve_from_path(descriptor.default_command, environment, windows, &exists)
-                }
-            }?;
-            if descriptor.id == "agy" && !version_healthy(&executable) {
-                return None;
-            }
-            Some(InstalledAgentCli {
-                id: descriptor.id.to_owned(),
-                display_name: descriptor.display_name.to_owned(),
-                executable_path: executable,
-            })
-        })
+        .filter_map(|descriptor| detect_descriptor_with(descriptor,environment,configured_paths,windows,&exists,&version_healthy))
         .collect()
+}
+
+/// Resolve only the Provider explicitly requested by the settings editor.
+/// Avoid version checks or executable discovery for unrelated Agents.
+pub fn detect_installed_agent_cli(
+    agent_id: &str,
+    configured_paths: &HashMap<String,String>,
+) -> Option<InstalledAgentCli> {
+    let descriptor = alera_core::agent_descriptor::AGENT_DESCRIPTORS.iter().find(|d|d.id==agent_id)?;
+    let environment = std::env::vars().collect::<HashMap<_,_>>();
+    let mut found = detect_descriptor_with(descriptor,&environment,configured_paths,cfg!(windows),&|path| path.is_absolute() && executable_is_runnable(path),&healthy_agy_version)?;
+    if !found.executable_path.is_absolute() { return None; }
+    found.executable_path = dunce::canonicalize(&found.executable_path).ok()?;
+    executable_is_runnable(&found.executable_path).then_some(found)
+}
+
+fn detect_descriptor_with<F: Fn(&Path) -> bool,V:Fn(&Path)->bool>(
+    descriptor: &alera_core::agent_descriptor::AgentDescriptor,
+    environment: &HashMap<String,String>,
+    configured_paths: &HashMap<String,String>,
+    windows: bool,
+    exists: &F,
+    version_healthy: &V,
+) -> Option<InstalledAgentCli> {
+    let executable = match configured_paths.get(descriptor.id).map(|value|value.trim()).filter(|value|!value.is_empty()) {
+        Some(override_path) => {
+            let path=PathBuf::from(override_path);
+            (!windows || supported_windows_agent_executable(&path))
+                .then(|| exists(&path)).filter(|found|*found).map(|_|path)
+        }
+        None => resolve_from_path(descriptor.default_command,environment,windows,exists),
+    }?;
+    if descriptor.id=="agy" && !version_healthy(&executable) { return None; }
+    Some(InstalledAgentCli {
+        id:descriptor.id.to_owned(),
+        display_name:descriptor.display_name.to_owned(),
+        executable_path:executable,
+    })
 }
 
 #[cfg(test)]

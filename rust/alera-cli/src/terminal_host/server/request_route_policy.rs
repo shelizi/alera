@@ -74,6 +74,7 @@ pub(super) enum AiTextOperation {
     AgentTitle,
     WorkspaceIdentity,
     SpeechMessage,
+    NativeSpeechMessage,
     DiscoverModels,
     TestSummaryModel,
 }
@@ -81,6 +82,7 @@ pub(super) enum AiTextOperation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum AiDictationOperation {
     LocalTranscribe,
+    NativeRemoteTranscribe,
     MobileTranscribe,
 }
 
@@ -305,7 +307,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
             ..LOCAL
         },
 
-        "terminal.ensureInitial" => LOCAL_CONFLICT,
+        "terminal.ensureInitial" | "terminal.createDesktopShell" => LOCAL_CONFLICT,
 
         "automation.approve"
         | "automation.import"
@@ -540,10 +542,14 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         "aiText.speechMessage.generate" => {
             mobile_deferred_job(DeferredJobRoute::AiText(AiTextOperation::SpeechMessage))
         }
+        "aiText.nativeSpeech.generate" => local_deferred_job(DeferredJobRoute::AiText(AiTextOperation::NativeSpeechMessage)),
         "aiText.models.discover" => local_deferred_job(DeferredJobRoute::AiText(AiTextOperation::DiscoverModels)),
         "aiText.agentWorkReport.testModel" => local_deferred_job(DeferredJobRoute::AiText(AiTextOperation::TestSummaryModel)),
         "aiDictation.transcribe" => local_deferred_job(DeferredJobRoute::AiDictation(
             AiDictationOperation::LocalTranscribe,
+        )),
+        "aiDictation.nativeTranscribe" => local_deferred_job(DeferredJobRoute::AiDictation(
+            AiDictationOperation::NativeRemoteTranscribe,
         )),
         "mobile.aiDictation.transcribe" => mobile_deferred_job(DeferredJobRoute::AiDictation(
             AiDictationOperation::MobileTranscribe,
@@ -643,6 +649,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workspace.upsert"
         | "workspaceActivity.remove"
         | "workspaceActivity.upsertAll"
+        | "workspace.autoArchiveIdle"
         | "workspaceTag.assign"
         | "workspaceTag.unassign"
         | "workspaceTag.upsert"

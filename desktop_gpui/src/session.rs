@@ -832,6 +832,40 @@ impl PreviewSessionStore {
         Ok(())
     }
 
+    /// Automatic archive must not hide a workspace with recoverable Native
+    /// tabs, a pending Host create, or recent local activity.
+    pub fn idle_archive_candidate(&self, root: &Path, cutoff: SystemTime) -> io::Result<bool> {
+        let canonical = dunce::canonicalize(root)?;
+        if canonical != root || !root.is_dir() { return Ok(false); }
+        if self.last_workspace()?.as_deref() == Some(root) || self.pending_host_create(root)?.is_some() {
+            return Ok(false);
+        }
+        let session = self.session_path(root);
+        let terminal = self.terminal_layout_path(root);
+        let layout = self.workbench_layout_path(root)?;
+        for path in [&session, &terminal, &layout] {
+            match fs::metadata(path) {
+                Ok(meta) if meta.modified()? > cutoff => return Ok(false),
+                Ok(_) => {},
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(saved) = self.read_json::<SavedSession>(&session)? {
+            if saved.version != VERSION || saved.root != root || !saved.tabs.is_empty() { return Ok(false); }
+        }
+        if let Some(saved) = self.read_json::<SavedTerminalLayout>(&terminal)? {
+            if saved.version != VERSION || saved.root != root || !saved.layout.tabs.is_empty() { return Ok(false); }
+        }
+        if let Some(saved) = crate::workbench_layout_store::SavedWorkbenchLayoutV1::load_from_path(&layout)? {
+            if !saved.primary_editors.is_empty() || !saved.secondary_editors.is_empty()
+                || !saved.primary_hosts.is_empty() || !saved.secondary_hosts.is_empty()
+                || !saved.pinned_hosts.is_empty() || !saved.pinned_editors.is_empty()
+                || saved.git_history_tab_open { return Ok(false); }
+        }
+        Ok(true)
+    }
+
     fn session_path(&self, root: &Path) -> PathBuf {
         // Deterministic FNV-1a is only a filename key, never a security check.
         // The saved record always validates its canonical root on load.

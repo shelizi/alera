@@ -224,8 +224,10 @@ pub const SECTIONS: &[SettingsSection] = &[
                 row!("Keep Runtime Open When App Quits", "Leave the runtime sidecar running.", Toggle),
             ]),
             group!("Diagnostics" => [
-                row!("Log Level", "How much detail is written to log files.", Select),
+                row!("Open Logs Folder", "Show the folder holding app logs.", Action),
                 row!("Export Diagnostics", "Save diagnostics as a zip.", Action),
+                row!("Log Level", "How much detail is written to log files.", Select),
+                row!("Send Crash Reports", "Optional external crash reporting.", Toggle),
             ]),
             group!("Updates" => [row!("Updates", "Check releases for this platform.", Action)]),
             group!("Support" => [row!("Star Alera on GitHub", "Show your support for the project.", Action)]),
@@ -264,11 +266,14 @@ pub const SECTIONS: &[SettingsSection] = &[
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
             group!("Generation" => [row!("Generation", "Local assistance defaults.", Select)]),
-            group!("Commit Messages" => [row!("Commit Messages", "Assist with Git commit messages.", Toggle)]),
-            group!("Merge Conflicts" => [row!("Merge Conflicts", "Assistance during conflict resolution.", Toggle)]),
-            group!("Pull Request Details" => [row!("Pull Request Details", "Compose PR descriptions.", Toggle)]),
-            group!("Reading Diffs" => [row!("Reading Diffs", "Summarize changes.", Toggle)]),
-            group!("Workspace Identity" => [row!("Workspace Identity", "Context used by local assistance.", Select)]),
+            group!("Commit Messages" => [row!("Commit Messages", "Configure commit agent, model, reasoning and instructions.", Select)]),
+            group!("Merge Conflicts" => [row!("Merge Conflicts", "Configure restricted conflict analysis agent, model, reasoning and instructions.", Select)]),
+            group!("Pull Request Details" => [row!("Pull Request Details", "Configure PR agent, model, reasoning and instructions.", Select)]),
+            group!("Reading Diffs" => [row!("Reading Diffs", "Configure diff-only agent, model, reasoning and instructions.", Select)]),
+            group!("Workspace Identity" => [row!("Workspace Identity", "Configure identity agent, model, reasoning and instructions.", Select)]),
+            group!("Agent Titles" => [row!("Agent Titles", "Configure conversation title agent, model, reasoning and instructions.", Select)]),
+            group!("Agent Work Reports" => [row!("Agent Work Reports", "Opt-in report summaries with Codex, Claude or Pi; configure model, reasoning and instructions.", Select)]),
+            group!("Speech Messages" => [row!("Speech Messages", "Configure built-in agent for speech text processing, model, reasoning and instructions.", Select)]),
         ],
     },
     SettingsSection {
@@ -276,11 +281,18 @@ pub const SECTIONS: &[SettingsSection] = &[
         description: "Local, Codex subscription, and OpenAI-compatible speech-to-text.",
         nav_group: SettingsNavGroup::Preferences, show_group_chips: true,
         groups: &[
-            group!("Transcription" => [row!("Transcription", "Speech-to-text provider.", Select)]),
-            group!("Remote Transcription" => [row!("Remote Transcription", "Remote transcription options.", Select)]),
-            group!("Local Whisper Models" => [row!("Local Whisper Models", "Model management.", Action)]),
-            group!("Speech Processing" => [row!("Speech Processing", "Audio processing defaults.", Toggle)]),
-            group!("Test AI Dictation" => [row!("Test AI Dictation", "Preview a microphone test.", Action)]),
+            group!("Transcription" => [
+                row!("Enable AI Dictation", "Enable the shared microphone preference; Native Windows supports local Whisper recording.", Toggle),
+                row!("Transcription Engine", "Saved speech-to-text engine preference; does not start recording.", Select),
+                row!("Language", "Optional locale or language code. Leave blank for automatic detection.", Input),
+            ]),
+            group!("Remote Transcription" => [
+                row!("Remote Transcription", "Configure the shared endpoint and model; review saved credential status. Remote audio consent is separate.", Select),
+                row!("Request Timeout", "Maximum transcription request time (seconds).", Input),
+            ]),
+            group!("Local Whisper Models" => [row!("Local Whisper Models", "Reuse, verify, select and manage Classic model downloads.", Action)]),
+            group!("Speech Processing" => [row!("Automatic Processing", "Choose transcript cleanup or summarization; GPUI processing is not connected yet.", Select)]),
+            group!("Test AI Dictation" => [row!("Test AI Dictation", "Record and review a local Whisper test without modifying an Agent draft.", Action)]),
         ],
     },
     SettingsSection {
@@ -398,6 +410,11 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("agents", "Show Tab Titles in Sidebar") => "agents.showTabTitlesInSidebar",
         ("agents", "Show Agent Task Summaries in Sidebar") => "agents.showTaskSummariesInSidebar",
         ("agents", "Agent Status Notifications") => "agents.agentStatusNotificationsEnabled",
+        ("aiDictation", "Enable AI Dictation") => "aiDictation.enabled",
+        ("aiDictation", "Transcription Engine") => "aiDictation.transcriptionEngine",
+        ("aiDictation", "Language") => "aiDictation.language",
+        ("aiDictation", "Request Timeout") => "aiDictation.timeoutSeconds",
+        ("aiDictation", "Automatic Processing") => "aiDictation.rewriteMode",
         ("agents", "Agent Finished Notifications") => {
             "agents.agentStatusFinishedNotificationsEnabled"
         }
@@ -436,6 +453,15 @@ mod shared_row_tests {
         // Assert the exact connected action contract, not merely a lower
         // bound: adding an unsupported clickable row must still fail.
         let expected_actions = [
+            ("account", "Account", SettingsOperationalAction::ReadLocalAccount),
+            ("mobileDevices", "Mobile Gateway", SettingsOperationalAction::ManageLocalMobile),
+            ("mobileDevices", "Link A Device", SettingsOperationalAction::ManageLocalMobile),
+            ("mobileDevices", "Active Pairing Offers", SettingsOperationalAction::ManageLocalMobile),
+            ("mobileDevices", "Paired Devices", SettingsOperationalAction::ManageLocalMobile),
+            ("application", "Auto-Archive After Inactivity", SettingsOperationalAction::SweepIdleWorkspaces),
+            ("application", "Updates", SettingsOperationalAction::CheckNativeUpdates),
+            ("application", "Open Logs Folder", SettingsOperationalAction::OpenLogsFolder),
+            ("application", "Export Diagnostics", SettingsOperationalAction::ExportDiagnostics),
             ("projects", "Projects", SettingsOperationalAction::ManageProjects),
             ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
             ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
@@ -443,6 +469,12 @@ mod shared_row_tests {
             ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
             ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
             ("terminal", "Scrollback Lines", SettingsOperationalAction::ConfigureNativeScrollback),
+            ("textActions", "Text Actions", SettingsOperationalAction::ManageTextActions),
+            ("editor", "Language Intelligence", SettingsOperationalAction::ManageLanguageServers),
+            ("editor", "Check External Editor", SettingsOperationalAction::CheckExternalEditor),
+            ("aiDictation", "Local Whisper Models", SettingsOperationalAction::ManageWhisperModels),
+            ("aiDictation", "Test AI Dictation", SettingsOperationalAction::TestAiDictation),
+            ("aiDictation", "Remote Transcription", SettingsOperationalAction::ConfigureRemoteDictation),
         ];
         assert_eq!(totals.actions, expected_actions.len());
         for (section, title, action) in expected_actions {
@@ -450,14 +482,14 @@ mod shared_row_tests {
             assert_eq!(settings_row_support(section, title), SettingsRowSupport::OperationalAction);
         }
         assert_eq!(
-            totals.read_only, 3,
-            "safety rows must not gain write controls"
+            totals.read_only, 4,
+            "safety and disabled cloud rows must not gain write controls"
         );
         assert!(totals.unavailable > 0, "Classic-only rows must be honest");
         assert_eq!(
             settings_support_counts(section("editor").unwrap()).editable,
-            7,
-            "Two-row tabs, editor choice, and five existing editor controls must be wired"
+            11,
+            "All Classic Editor controls including reviewed executable, code target and auto-open must be wired"
         );
         assert_eq!(
             settings_support_counts(section("quotas").unwrap()).actions,
@@ -519,7 +551,7 @@ mod shared_row_tests {
         );
         assert_eq!(
             settings_row_support("application", "Auto-Archive After Inactivity"),
-            SettingsRowSupport::ReadOnly
+            SettingsRowSupport::OperationalAction
         );
         assert_eq!(
             settings_operational_action("terminal", "Scrollback Lines"),
@@ -527,7 +559,7 @@ mod shared_row_tests {
         );
         assert_eq!(
             settings_row_support("account", "Mobile Push"),
-            SettingsRowSupport::Unavailable
+            SettingsRowSupport::ReadOnly
         );
         assert_eq!(
             settings_row_support("editor", "Two-row tabs"),
@@ -559,9 +591,23 @@ mod shared_row_tests {
                                 .is_some_and(alera_core::desktop_settings_contract::cli_writable)
                                 || matches!(
                                     (section.id, row.title),
-                                    ("application", "App Language")
+                                    ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
                                         | ("agents", "Codex Hooks")
                                         | ("agents", "Claude Code Hooks")
+                | ("editor", "Default Code Open Target")
+                | ("editor", "Custom Executable")
+                | ("editor", "Open Workspaces in New Window")
+                | ("editor", "Auto-open New Workspaces Externally")
+                | ("aiAssist", "Generation")
+                | ("aiAssist", "Commit Messages")
+                | ("aiAssist", "Merge Conflicts")
+                | ("aiAssist", "Pull Request Details")
+                | ("aiAssist", "Reading Diffs")
+                | ("aiAssist", "Workspace Identity")
+                | ("aiAssist", "Agent Titles")
+                | ("aiAssist", "Agent Work Reports")
+                | ("aiAssist", "Speech Messages")
+                | ("terminal", "PowerShell 7 Executable")
                                 ),
                             "Catalog row is marked editable with no authorized handler: {} / {}",
                             section.id,
@@ -592,9 +638,23 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
     if shared_setting_row_path(section, title).is_some()
         || matches!(
             (section, title),
-            ("application", "App Language")
+            ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
                 | ("agents", "Codex Hooks")
                 | ("agents", "Claude Code Hooks")
+                | ("editor", "Default Code Open Target")
+                | ("editor", "Custom Executable")
+                | ("editor", "Open Workspaces in New Window")
+                | ("editor", "Auto-open New Workspaces Externally")
+                | ("aiAssist", "Generation")
+                | ("aiAssist", "Commit Messages")
+                | ("aiAssist", "Merge Conflicts")
+                | ("aiAssist", "Pull Request Details")
+                | ("aiAssist", "Reading Diffs")
+                | ("aiAssist", "Workspace Identity")
+                | ("aiAssist", "Agent Titles")
+                | ("aiAssist", "Agent Work Reports")
+                | ("aiAssist", "Speech Messages")
+                | ("terminal", "PowerShell 7 Executable")
         )
     {
         return SettingsRowSupport::Editable;
@@ -605,7 +665,7 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
     match (section, title) {
         ("application", "Confirm Project Removal")
         | ("application", "Confirm Workspace Removal")
-        | ("application", "Auto-Archive After Inactivity") => SettingsRowSupport::ReadOnly,
+        | ("account", "Mobile Push") | ("account", "Runtime Ownership") => SettingsRowSupport::ReadOnly,
         _ => SettingsRowSupport::Unavailable,
     }
 }
@@ -613,6 +673,12 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
 /// Only actions with actual Native UI handlers may claim operational support.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsOperationalAction {
+    ReadLocalAccount,
+    ManageLocalMobile,
+    SweepIdleWorkspaces,
+    CheckNativeUpdates,
+    OpenLogsFolder,
+    ExportDiagnostics,
     ManageProjects,
     ViewHostProjectSettings,
     OpenQuotaOverview,
@@ -620,6 +686,12 @@ pub enum SettingsOperationalAction {
     ResetNativeKeyboardShortcuts,
     RefreshHostAgentProfiles,
     ConfigureNativeScrollback,
+    ManageTextActions,
+    ManageLanguageServers,
+    CheckExternalEditor,
+    ManageWhisperModels,
+    TestAiDictation,
+    ConfigureRemoteDictation,
 }
 
 pub fn settings_operational_action(
@@ -627,6 +699,12 @@ pub fn settings_operational_action(
     title: &str,
 ) -> Option<SettingsOperationalAction> {
     match (section, title) {
+        ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
+        ("mobileDevices", "Mobile Gateway" | "Link A Device" | "Active Pairing Offers" | "Paired Devices") => Some(SettingsOperationalAction::ManageLocalMobile),
+        ("application", "Auto-Archive After Inactivity") => Some(SettingsOperationalAction::SweepIdleWorkspaces),
+        ("application", "Updates") => Some(SettingsOperationalAction::CheckNativeUpdates),
+        ("application", "Open Logs Folder") => Some(SettingsOperationalAction::OpenLogsFolder),
+        ("application", "Export Diagnostics") => Some(SettingsOperationalAction::ExportDiagnostics),
         ("projects", "Projects") => Some(SettingsOperationalAction::ManageProjects),
         ("projects", "Project Settings") => {
             Some(SettingsOperationalAction::ViewHostProjectSettings)
@@ -641,6 +719,12 @@ pub fn settings_operational_action(
         ("agentProfiles", "Agent Profiles") => {
             Some(SettingsOperationalAction::RefreshHostAgentProfiles)
         }
+        ("textActions", "Text Actions") => Some(SettingsOperationalAction::ManageTextActions),
+        ("editor", "Language Intelligence") => Some(SettingsOperationalAction::ManageLanguageServers),
+        ("editor", "Check External Editor") => Some(SettingsOperationalAction::CheckExternalEditor),
+        ("aiDictation", "Local Whisper Models") => Some(SettingsOperationalAction::ManageWhisperModels),
+        ("aiDictation", "Test AI Dictation") => Some(SettingsOperationalAction::TestAiDictation),
+        ("aiDictation", "Remote Transcription") => Some(SettingsOperationalAction::ConfigureRemoteDictation),
         ("terminal", "Scrollback Lines") => {
             Some(SettingsOperationalAction::ConfigureNativeScrollback)
         }

@@ -1,5 +1,6 @@
 import 'package:alera/src/features/settings/application/settings_repository.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+import 'package:alera/src/features/ai_dictation/domain/ai_dictation_settings.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/external_editor/domain/external_editor_launcher.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
@@ -9,6 +10,188 @@ import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'Classic migrates local Whisper choice and uses shared device-local CAS',
+    () async {
+      final legacy = _MemorySettingsRepository()
+        ..settings = AleraSettings.defaults.copyWith(
+          aiDictation: AleraSettings.defaults.aiDictation.copyWith(
+            localModelId: 'whisper-cpp-base',
+          ),
+        );
+      final host = _RecordingRuntimeHostClient()..configurationSupported = true;
+      host.responses['desktopSettings.seedLocal'] = {
+        'values': {'aiDictation.localModelId': 'whisper-small'},
+      };
+      host.responses['runtimeSettings.get'] = {
+        'workspaceDirectory': '/model-fixture',
+      };
+      final repo = RuntimeSettingsRepository(
+        client: host,
+        legacyRepository: legacy,
+      );
+      final loaded = await repo.load();
+      expect(loaded.aiDictation.localModelId, 'whisper-small');
+      expect(host.payloads['desktopSettings.seedLocal']!.last['values'], {
+        'aiDictation.localModelId': 'whisper-base',
+      });
+      final next = loaded.copyWith(
+        aiDictation: loaded.aiDictation.copyWith(localModelId: 'whisper-tiny'),
+      );
+      await repo.compareAndSetSharedDesktopChanges(loaded, next);
+      expect(host.payloads['desktopSettings.compareAndSetBatch']!.single, {
+        'changes': [
+          {
+            'path': 'aiDictation.localModelId',
+            'expectedValue': 'whisper-small',
+            'value': 'whisper-tiny',
+          },
+        ],
+      });
+      await repo.save(next);
+      expect(host.payloads['configuration.settings.update'], isNull);
+      expect(legacy.settings.aiDictation.localModelId, 'whisper-tiny');
+    },
+  );
+
+  test(
+    'Dictation preferences use Host field CAS and never export local consent',
+    () async {
+      final legacy = _MemorySettingsRepository()
+        ..settings = AleraSettings.defaults.copyWith(
+          aiDictation: const AiDictationSettings(
+            localModelId: 'whisper-cpp-small',
+            remoteConsentVersion: 1,
+            systemRecognitionConsentVersion: 1,
+          ),
+        );
+      final host = _RecordingRuntimeHostClient()..configurationSupported = true;
+      host.responses['configuration.settings.get'] = {
+        'aiDictation': {
+          'enabled': false,
+          'transcriptionEngine': 'localWhisper',
+          'language': 'en-US',
+          'rewriteMode': 'off',
+          'timeoutSeconds': 60,
+        },
+      };
+      host.responses['desktopSettings.seedLocal'] = {
+        'values': {
+          'aiDictation.enabled': true,
+          'aiDictation.transcriptionEngine': 'systemOnDevice',
+          'aiDictation.language': null,
+          'aiDictation.rewriteMode': 'cleanUp',
+          'aiDictation.timeoutSeconds': 90,
+        },
+      };
+      host.responses['runtimeSettings.get'] = {
+        'workspaceDirectory': '/dictation-settings',
+      };
+      final repo = RuntimeSettingsRepository(
+        client: host,
+        legacyRepository: legacy,
+      );
+      final loaded = await repo.load();
+      expect(loaded.aiDictation.enabled, isTrue);
+      expect(
+        loaded.aiDictation.transcriptionEngine,
+        AiDictationTranscriptionEngine.systemOnDevice,
+      );
+      expect(loaded.aiDictation.language, isNull);
+      expect(loaded.aiDictation.rewriteMode, AiDictationRewriteMode.cleanUp);
+      expect(loaded.aiDictation.timeoutSeconds, 90);
+      expect(loaded.aiDictation.localModelId, 'whisper-cpp-small');
+      expect(loaded.aiDictation.remoteConsentVersion, 1);
+      expect(loaded.aiDictation.systemRecognitionConsentVersion, 1);
+      final seed =
+          host.payloads['configuration.settings.seed']!.single['settings']
+              as Map;
+      final portable = seed['aiDictation'] as Map;
+      expect(portable.containsKey('localModelId'), isFalse);
+      expect(portable.containsKey('remoteConsentVersion'), isFalse);
+      expect(portable.containsKey('systemRecognitionConsentVersion'), isFalse);
+      final changed = loaded.copyWith(
+        aiDictation: loaded.aiDictation.copyWith(
+          enabled: false,
+          transcriptionEngine: AiDictationTranscriptionEngine.localWhisper,
+          language: 'zh-TW',
+          rewriteMode: AiDictationRewriteMode.summarize,
+          timeoutSeconds: 120,
+          remoteConsentVersion: null,
+        ),
+      );
+      await repo.compareAndSetSharedDesktopChanges(loaded, changed);
+      expect(host.payloads['desktopSettings.compareAndSetBatch']!.single, {
+        'changes': [
+          {
+            'path': 'aiDictation.enabled',
+            'expectedValue': true,
+            'value': false,
+          },
+          {
+            'path': 'aiDictation.transcriptionEngine',
+            'expectedValue': 'systemOnDevice',
+            'value': 'localWhisper',
+          },
+          {
+            'path': 'aiDictation.language',
+            'expectedValue': null,
+            'value': 'zh-TW',
+          },
+          {
+            'path': 'aiDictation.rewriteMode',
+            'expectedValue': 'cleanUp',
+            'value': 'summarize',
+          },
+          {
+            'path': 'aiDictation.timeoutSeconds',
+            'expectedValue': 90,
+            'value': 120,
+          },
+        ],
+      });
+      await repo.save(changed);
+      expect(host.payloads['configuration.settings.update'], isNull);
+      expect(legacy.settings.aiDictation.remoteConsentVersion, isNull);
+      expect(legacy.settings.aiDictation.localModelId, 'whisper-cpp-small');
+    },
+  );
+
+  test('older Host still saves unnegotiated dictation fields through portable config', () async {
+    final legacy = _MemorySettingsRepository();
+    final host = _RecordingRuntimeHostClient()..configurationSupported = true;
+    host.responses['desktopSettings.seedLocal'] = {
+      'values': {'aiDictation.enabled': false},
+    };
+    host.responses['configuration.settings.get'] = {
+      'aiDictation': {'enabled': false, 'language': 'en-US'},
+    };
+    host.responses['runtimeSettings.get'] = {
+      'workspaceDirectory': '/older-host',
+    };
+    final repo = RuntimeSettingsRepository(
+      client: host,
+      legacyRepository: legacy,
+    );
+    final loaded = await repo.load();
+    final changed = loaded.copyWith(
+      aiDictation: loaded.aiDictation.copyWith(
+        enabled: true,
+        language: 'zh-TW',
+      ),
+    );
+    await repo.compareAndSetSharedDesktopChanges(loaded, changed);
+    expect(host.payloads['desktopSettings.compareAndSetBatch']!.single, {
+      'changes': [
+        {'path': 'aiDictation.enabled', 'expectedValue': false, 'value': true},
+      ],
+    });
+    await repo.save(changed);
+    expect(host.payloads['configuration.settings.update']!.single['settings'], {
+      'aiDictation': {'language': 'zh-TW'},
+    });
+  });
+
   test(
     'Classic publishes only local executable overrides and clears them',
     () async {

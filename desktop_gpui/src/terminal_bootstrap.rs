@@ -46,6 +46,17 @@ impl RuntimeCliBridge {
         .map_err(HostCreateFailure::OutcomeUnknown)
     }
 
+    /// Preflight the approved local executable before workspace registration
+    /// or sending the creation RPC. Agent and legacy caller paths unchanged.
+    pub fn create_workbench_desktop_shell_tracked(&self, root:&Path, shell:&str, initial_only:bool)->Result<Option<CreatedHostTerminal>,HostCreateFailure>{
+        if shell!="auto" {
+            let path=alera_core::windows_terminal_shell::checked_pwsh(shell,root).map_err(HostCreateFailure::NotSubmitted)?;
+            if path!=Path::new(shell){return Err(HostCreateFailure::NotSubmitted(io::Error::new(io::ErrorKind::InvalidInput,"PowerShell path changed; review it again")));}
+        }
+        let workspace_id=self.ensure_host_workspace_for_explicit_terminal_inner(root,true).map_err(HostCreateFailure::NotSubmitted)?;
+        self.create_desktop_shell_terminal(&workspace_id,shell,initial_only).map_err(HostCreateFailure::OutcomeUnknown)
+    }
+
     /// An intentional Workspace selection authorizes its initial shell only.
     /// The durable Host check must succeed before any PTY can be created.
     pub fn ensure_initial_workbench_terminal_tracked(

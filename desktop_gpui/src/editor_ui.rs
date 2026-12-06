@@ -42,6 +42,15 @@ use std::time::{Duration, Instant};
 #[path = "editor_find_ui.rs"]
 mod editor_find_ui;
 use editor_find_ui::EditorFindUi;
+#[path = "editor_go_to_line_ui.rs"]
+mod editor_go_to_line_ui;
+use editor_go_to_line_ui::{GoToLineUi, ShowGoToLine};
+#[path = "editor_outline_ui.rs"]
+mod editor_outline_ui;
+use editor_outline_ui::OutlineUi;
+#[path = "editor_text_actions_ui.rs"]
+mod editor_text_actions_ui;
+use editor_text_actions_ui::TextActionsUi;
 pub(super) use editor_find_ui::ShowFind;
 
 const EDITOR_LINE_HEIGHT: f32 = 19.0;
@@ -76,6 +85,8 @@ actions!(
         Delete,
         Newline,
         InsertIndent,
+        ToggleComments,
+        ToggleOutline,
         SelectAll,
         SaveFile,
         SaveAsFile,
@@ -91,7 +102,10 @@ actions!(
 
 pub fn bind_editor_keys(cx: &mut App) {
     editor_find_ui::bind_find_keys(cx);
+    editor_go_to_line_ui::bind_go_to_line_keys(cx);
     cx.bind_keys([
+        KeyBinding::new("ctrl-shift-o", ToggleOutline, Some("AleraGpuiEditorSurface")),
+        KeyBinding::new("cmd-shift-o", ToggleOutline, Some("AleraGpuiEditorSurface")),
         KeyBinding::new("left", MoveLeft, Some("AleraGpuiEditor")),
         KeyBinding::new("right", MoveRight, Some("AleraGpuiEditor")),
         KeyBinding::new("up", MoveUp, Some("AleraGpuiEditor")),
@@ -125,6 +139,10 @@ pub fn bind_editor_keys(cx: &mut App) {
         KeyBinding::new("delete", Delete, Some("AleraGpuiEditor")),
         KeyBinding::new("enter", Newline, Some("AleraGpuiEditor")),
         KeyBinding::new("tab", InsertIndent, Some("AleraGpuiEditor")),
+        KeyBinding::new("ctrl-/", ToggleComments, Some("AleraGpuiEditor")),
+        KeyBinding::new("cmd-/", ToggleComments, Some("AleraGpuiEditor")),
+        KeyBinding::new("ctrl-/", ToggleComments, Some("AleraKitEditor > Input")),
+        KeyBinding::new("cmd-/", ToggleComments, Some("AleraKitEditor > Input")),
         KeyBinding::new("ctrl-a", SelectAll, Some("AleraGpuiEditor")),
         KeyBinding::new("cmd-a", SelectAll, Some("AleraGpuiEditor")),
         // Preserve the document's transferable history; the rest of the
@@ -293,6 +311,9 @@ pub struct NativeEditor {
     kit_editor_enabled: bool,
     kit_editor: Option<KitFileEditor>,
     find: EditorFindUi,
+    go_to_line: GoToLineUi,
+    outline: OutlineUi,
+    text_actions: TextActionsUi,
     tabs: EditorTabs,
     syntax: SyntaxHighlightCache,
     show_local_tab_strip: bool,
@@ -371,6 +392,9 @@ impl NativeEditor {
             kit_editor_enabled: std::env::var("ALERA_GPUI_KIT_EDITOR").as_deref() != Ok("0"),
             kit_editor: None,
             find: EditorFindUi::new(cx),
+            go_to_line: GoToLineUi::default(),
+            outline: OutlineUi::default(),
+            text_actions: TextActionsUi::default(),
             tabs,
             syntax: SyntaxHighlightCache::default(),
             // Workbench owns the only visible mixed Editor/Terminal/Agent
@@ -744,6 +768,52 @@ impl NativeEditor {
         self.doc()
     }
 
+    /// Reconcile the live Kit caret and unsaved text before an LSP request.
+    pub fn capture_navigation_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>)
+        -> Option<alera_gpui_desktop::native_language_worker::EditorNavigationSnapshot>
+    {
+        if let Some(state) = self.kit_editor.as_ref().map(|kit| kit.state.clone()) {
+            self.publish_kit_editor(state, false, window, cx);
+        }
+        self.navigation_snapshot(cx)
+    }
+
+    pub fn navigation_snapshot(&self, cx: &App)
+        -> Option<alera_gpui_desktop::native_language_worker::EditorNavigationSnapshot>
+    {
+        if self.kit_has_pending_input(cx) { return None; }
+        let document = self.tabs.document()?;
+        if document.marked().is_some() { return None; }
+        Some(alera_gpui_desktop::native_language_worker::EditorNavigationSnapshot {
+            instance: self.active_tab_instance()?,
+            epoch: self.input_mount_epoch,
+            root: document.root().to_path_buf(),
+            path: document.path()?.to_path_buf(),
+            text: document.content().to_owned(),
+            cursor: document.cursor(),
+            selection: document.selection(),
+            reversed: document.selection_reversed(),
+        })
+    }
+
+    /// Borrow the committed tab mirror without changing the active pane.
+    /// Refuse a live widget that has not reconciled, including IME preedit.
+    pub fn navigation_content_for_instance(&self, instance: u64, cx: &App) -> Option<&str> {
+        if self.active_tab_instance() == Some(instance) {
+            if self.kit_has_pending_input(cx) || self.tabs.document().is_some_and(|doc| doc.marked().is_some()) {
+                return None;
+            }
+        }
+        self.tabs.content_for_instance(instance)
+    }
+
+    pub fn navigation_target_hash(&self, instance: u64, cx: &App) -> Option<u64> {
+        if self.active_tab_instance() == Some(instance) && self.kit_has_pending_input(cx) {
+            return None;
+        }
+        self.tabs.content_for_instance(instance).map(alera_gpui_desktop::native_language_server::navigation_text_hash)
+    }
+
     pub fn status_text(&self) -> &str {
         &self.status
     }
@@ -872,6 +942,10 @@ impl NativeEditor {
     ) -> io::Result<()> {
         self.navigate_to_content_hit(path, line, column, cx)?;
         self.sync_kit_after_document_action(window, cx);
+        // Prepare the newly opened target before the caller focuses it.
+        // Otherwise the legacy focus handle disappears on the next paint
+        // when the actual Kit input is mounted.
+        let _ = self.prepare_kit_editor(window, cx);
         Ok(())
     }
 
@@ -1580,6 +1654,25 @@ impl NativeEditor {
         let result = self.doc_mut().replace(None, &indent);
         self.edit_result(result, cx);
     }
+    fn toggle_comments(&mut self, _: &ToggleComments, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.is_empty() || self.kit_has_pending_input(cx) {
+            return;
+        }
+        // A mouse selection event may still be queued when the shortcut fires.
+        // Read the current Kit selection before editing the document mirror.
+        if let Some(state) = self.kit_editor.as_ref().map(|kit| kit.state.clone()) {
+            self.publish_kit_editor(state, false, window, cx);
+            if self.kit_has_pending_input(cx) { return; }
+        }
+        match self.doc_mut().toggle_comments() {
+            Ok(true) => {
+                self.sync_kit_after_document_action(window, cx);
+                self.edit_result(Ok(()), cx);
+            }
+            Ok(false) => {},
+            Err(error) => self.edit_result(Err(error), cx),
+        }
+    }
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         if self.doc_mut().marked().is_some() {
             return;
@@ -2158,6 +2251,10 @@ impl Render for NativeEditor {
         let syntax_palette = palette_for_name(self.syntax.theme_name());
         if self.tabs.is_empty() {
             self.kit_editor = None;
+            self.prepare_outline(cx);
+            self.discard_stale_go_to_line();
+            self.reset_find();
+            self.cancel_text_actions();
             return div()
                 .size_full()
                 .bg(rgb(syntax_palette.background))
@@ -2246,6 +2343,12 @@ impl Render for NativeEditor {
         };
         let has_draft_store = self.tabs.has_draft_store();
         let find_toolbar = self.render_find_toolbar(window, cx);
+        let go_to_line = self.render_go_to_line(line_count, window, cx);
+        self.prepare_outline(cx);
+        let outline = self.outline_visible().then(|| self.render_outline(cx));
+        let outline_open = outline.is_some();
+        let text_actions_enabled = self.text_actions_available(cx);
+        let text_actions = self.render_text_actions(cx);
         div()
             .size_full()
             .flex()
@@ -2254,10 +2357,14 @@ impl Render for NativeEditor {
             .text_color(rgb(syntax_palette.foreground))
             .key_context("AleraGpuiEditorSurface")
             .on_action(cx.listener(Self::show_find))
+            .on_action(cx.listener(Self::show_replace))
             .on_action(cx.listener(Self::find_next))
             .on_action(cx.listener(Self::find_previous))
             .on_action(cx.listener(Self::hide_find))
             .on_action(cx.listener(Self::focus_find_input))
+            .on_action(cx.listener(Self::show_go_to_line))
+            .on_action(cx.listener(Self::submit_go_to_line))
+            .on_action(cx.listener(Self::hide_go_to_line))
             .cursor(CursorStyle::IBeam)
             .on_action(cx.listener(Self::move_left))
             .on_action(cx.listener(Self::move_right))
@@ -2281,6 +2388,8 @@ impl Render for NativeEditor {
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::newline))
             .on_action(cx.listener(Self::insert_indent))
+            .on_action(cx.listener(Self::toggle_comments))
+            .on_action(cx.listener(Self::toggle_outline))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::save_file))
             .on_action(cx.listener(Self::save_as_file))
@@ -2465,6 +2574,8 @@ impl Render for NativeEditor {
                     ),
             )
             .child(find_toolbar)
+            .child(go_to_line)
+            .child(text_actions)
             .on_mouse_move(cx.listener(|this, event, _, cx| {
                 this.pointer_move(event, cx);
             }))
@@ -2489,13 +2600,15 @@ impl Render for NativeEditor {
                     .child(
                         div()
                             .id("editor-compact-status")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| this.show_go_to_line(&ShowGoToLine, window, cx)))
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .truncate()
                             .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(status.clone())
+                                gpui_kit::component::tooltip::Tooltip::new(format!("{} · Go to Line (Ctrl+G)", status))
                                     .build(window, cx)
                             })
                             .child(compact_status),
@@ -2530,6 +2643,12 @@ impl Render for NativeEditor {
                             this.show_find(&ShowFind, window, cx);
                         })),
                     )
+                    .when(text_actions_enabled, |bar| bar.child(icon_button("editor-text-actions-open", UiIcon::Sparkles, "Text Actions · selected text", false)
+                        .w(px(24.)).h(px(24.))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_text_actions(window, cx)))))
+                    .child(icon_button("editor-toggle-outline", UiIcon::Outline, "Show / Hide Outline (Ctrl+Shift+O)", outline_open)
+                        .w(px(24.)).h(px(24.))
+                        .on_click(cx.listener(|this, _, window, cx| this.toggle_outline(&ToggleOutline, window, cx))))
                     .child(
                         div()
                             .flex()
@@ -2557,14 +2676,16 @@ impl Render for NativeEditor {
                             ),
                     ),
             )
-            .child(if let Some(state) = kit_editor {
-                div().id("kit-file-editor").key_context("AleraKitEditor").track_focus(&self.focus)
+            .child(div().flex().flex_1().min_h_0().min_w_0().overflow_hidden().child(if let Some(state) = kit_editor {
+                let surface = div().id("kit-file-editor").key_context("AleraKitEditor").track_focus(&self.focus)
                     .flex_1().min_h_0().min_w_0().overflow_hidden().font_family("JetBrains Mono").text_sm()
                     .child(gpui_kit::component::input::Editor::new(&state)
-                        .h(relative(1.)).appearance(false).bordered(false)).into_any_element()
+                        .h(relative(1.)).appearance(false).bordered(false));
+                surface.into_any_element()
             } else {
                 let line_offsets = legacy_offsets.expect("legacy surface requires its line index");
-                div()
+                let surface = div()
+                    .id("legacy-file-editor")
                     .key_context("AleraGpuiEditor")
                     .track_focus(&self.focus)
                     .on_mouse_down(
@@ -2606,8 +2727,9 @@ impl Render for NativeEditor {
                         .px_3()
                         .py_2()
                         .track_scroll(&self.list_scroll),
-                    ).into_any_element()
-            })
+                    );
+                surface.into_any_element()
+            }).children(outline))
             .into_any_element()
     }
 }

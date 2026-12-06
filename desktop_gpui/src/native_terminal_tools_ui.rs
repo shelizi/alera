@@ -177,6 +177,7 @@ impl Workbench {
                 }
             }
         };
+        self.cancel_local_dictation(cx);
         self.terminal_tool_ticket = self.terminal_tool_ticket.wrapping_add(1);
         let ticket = self.terminal_tool_ticket;
         self.terminal_tool = Some(NativeTerminalTool {
@@ -250,6 +251,7 @@ impl Workbench {
         }
         let pane = tool.pane;
         let restore_focus = self.terminal_tool_target(pane).as_ref() == Some(&tool.target);
+        self.cancel_local_dictation(cx);
         self.terminal_tool = None;
         if restore_focus {
             let input = match pane {
@@ -359,6 +361,14 @@ impl Workbench {
             .find(|draft| &draft.target == target)
     }
 
+    pub(super) fn dictation_composer_input(&self,ticket:u64,cx:&App)->Option<Entity<QuickOpenInput>>{
+        let tool=self.current_terminal_tool(ticket).filter(|tool|tool.kind==TerminalToolKind::Composer)?;
+        let draft=self.composer_draft(&tool.target)?;
+        if draft.pending.is_some()||draft.uncertain{return None;}
+        let _=cx;
+        Some(draft.input.clone())
+    }
+
     fn submit_terminal_composer(
         &mut self,
         ticket: u64,
@@ -378,7 +388,7 @@ impl Workbench {
         let Some(draft) = self.composer_draft(&target) else {
             return;
         };
-        if draft.pending.is_some() || draft.uncertain || draft.input.read(cx).composing() {
+        if self.local_dictation.busy_for(ticket) || draft.pending.is_some() || draft.uncertain || draft.input.read(cx).composing() {
             return;
         }
         let text = draft.input.read(cx).query().to_owned();
@@ -726,7 +736,7 @@ impl Workbench {
             }
             TerminalToolKind::Composer => {
                 let draft = self.composer_draft(&tool.target)?;
-                let ready = draft.pending.is_none()
+                let ready = !self.local_dictation.busy_for(ticket) && draft.pending.is_none()
                     && !draft.uncertain
                     && !draft.input.read(cx).composing()
                     && !draft.input.read(cx).query().trim().is_empty();
@@ -758,6 +768,9 @@ impl Workbench {
                             )),
                         ),
                 );
+                if let Some(dictation)=self.render_local_dictation(ticket,cx){
+                    panel=panel.child(dictation);
+                }
                 if draft.uncertain && draft.pending.is_none() {
                     panel = panel.child(
                         native_components::action_button(
