@@ -5,6 +5,8 @@ part of 'workspace_tabs_screen.dart';
 extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
   Future<void> _closeTab(WorkspaceTabSummary tab) async {
     if (!mounted) return;
+    final scope = _scope;
+    final epoch = _scopeEpoch;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -22,7 +24,7 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
         ],
       ),
     );
-    if (confirmed != true || !mounted) {
+    if (confirmed != true || !_sameScope(scope, epoch)) {
       return;
     }
     final tabsController = ref.read(
@@ -30,9 +32,9 @@ extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
     );
     try {
       final closed = await tabsController.closeTab(tab);
-      if (!closed) return;
+      if (!closed || !_sameScope(scope, epoch)) return;
       _drafts.remove(tab.id);
-      _replayCache.clear();
+      _replayCache.invalidateTabs([tab.id]);
       if (mounted && _selectedTabId == tab.id) {
         setState(() {
           _selectedTabId = null;

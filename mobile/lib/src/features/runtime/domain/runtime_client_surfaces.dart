@@ -357,6 +357,12 @@ abstract interface class MobileTerminalAttachmentOutput {
 const int defaultTerminalCols = 80;
 const int defaultTerminalRows = 24;
 
+/// Optional local memory-pressure hook. This does not detach a live PTY or
+/// invalidate an authenticated in-flight response needed by the current view.
+abstract interface class MobileTerminalCacheControl {
+  void discardTerminalSnapshotCache();
+}
+
 abstract interface class MobileTerminalClient {
   Stream<MobileRuntimeEvent> get events;
   Stream<MobileTerminalOutputEvent> get terminalOutput;

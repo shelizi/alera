@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
@@ -132,12 +133,110 @@ void main() {
     cache.clear();
     expect(cache.put('a', generation, expired), isFalse);
     expired.terminal.dispose();
-    for (final id in ['a', 'b', 'c']) {
+    for (final id in ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) {
       expect(cache.put(id, cache.generation, entry('history')), isTrue);
     }
-    expect(cache.length, 2);
+    expect(cache.length, MobileTerminalReplayCache.maxEntries);
     expect(take(), isNull);
   });
+
+  test(
+    'parsed LRU keeps small tabs and evicts by aggregate byte and cell budgets',
+    () {
+      final cache = MobileTerminalReplayCache();
+      addTearDown(cache.dispose);
+      final source = Object();
+      MobileTerminalReplayEntry entry(String text, {int maxLines = 40000}) {
+        final terminal = Terminal(maxLines: maxLines)..write(text);
+        return MobileTerminalReplayEntry(
+          source: source,
+          sessionId: 'session',
+          cols: terminal.viewWidth,
+          rows: terminal.viewHeight,
+          snapshot: MobileTerminalReplayCache.capture(utf8.encode(text))!,
+          terminal: terminal,
+        );
+      }
+
+      void put(String id, MobileTerminalReplayEntry value) {
+        expect(cache.put(id, cache.generation, value), isTrue);
+        expect(
+          cache.retainedBytes,
+          lessThanOrEqualTo(MobileTerminalReplayCache.maxTotalSnapshotBytes),
+        );
+        expect(
+          cache.retainedCellUnits,
+          lessThanOrEqualTo(MobileTerminalReplayCache.maxTotalCellUnits),
+        );
+      }
+
+      MobileTerminalReplayEntry? take(String id, String text) => cache
+          .prepare(
+            tabId: id,
+            source: source,
+            sessionId: 'session',
+            cols: 80,
+            rows: 24,
+            snapshot: utf8.encode(text),
+          )
+          .retained;
+      final small = <String, MobileTerminalReplayEntry>{
+        for (final id in ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+          id: entry(id),
+      };
+      for (final item in small.entries) {
+        put(item.key, item.value);
+      }
+      expect(cache.length, 8);
+      expect(cache.retainedBytes, 8);
+      final revisited = take('a', 'a');
+      expect(revisited, same(small['a']));
+      put('a', revisited!);
+      put('i', entry('i'));
+      expect(take('b', 'b'), isNull);
+      final recent = take('a', 'a');
+      expect(recent, same(small['a']));
+      recent!.terminal.dispose();
+      cache.invalidateTabs(['d']);
+      expect(take('d', 'd'), isNull);
+      final unaffected = take('c', 'c');
+      expect(unaffected, same(small['c']));
+      unaffected!.terminal.dispose();
+      cache.clear();
+      expect(cache.retainedBytes, 0);
+      expect(cache.retainedCellUnits, 0);
+
+      // A long TUI stream uses little screen storage but a large proof.
+      final tui = '\x1b[H\x1b[K' * 65000;
+      for (final id in ['a', 'b', 'c']) {
+        put(id, entry(tui));
+      }
+      expect(cache.length, 2);
+      expect(cache.retainedBytes, utf8.encode(tui).length * 2);
+      expect(take('a', tui), isNull);
+      cache.clear();
+
+      // A large reserved ring also consumes memory even when most slots
+      // are empty. Choose a capacity that crosses the total budget even
+      // on emulators that shrink the alternate buffer to the viewport.
+      const scrollback = 'row\r\n';
+      put('a', entry(scrollback, maxLines: 300000));
+      final cost = cache.retainedCellUnits;
+      expect(
+        cost,
+        greaterThan(MobileTerminalReplayCache.maxTotalCellUnits ~/ 3),
+      );
+      final expected = MobileTerminalReplayCache.maxTotalCellUnits ~/ cost;
+      for (final id in ['b', 'c']) {
+        put(id, entry(scrollback, maxLines: 300000));
+      }
+      expect(cache.length, expected);
+      expect(cache.retainedCellUnits, cost * expected);
+      expect(take('a', scrollback), isNull);
+      cache.clear();
+      expect(cache.retainedCellUnits, 0);
+    },
+  );
 
   test('proof reuses immutable chunks, compacts, and rejects unsafe or changed bytes', () {
     final cache = MobileTerminalReplayCache();
@@ -526,6 +625,76 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'four small tabs keep emulator identity and memory pressure clears transport too',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = _PressureAwareFakeClient()
+        ..tabs = [
+          for (final id in ['a', 'b', 'c', 'd'])
+            fakeTab(id: id, title: id.toUpperCase()),
+        ];
+      addTearDown(client.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            terminalClientProvider('host').overrideWith((ref) async => client),
+            workspaceClientProvider('host').overrideWith((ref) async => client),
+          ],
+          child: const MaterialApp(
+            home: WorkspaceTabsScreen(
+              hostId: 'host',
+              initialTabId: 'a',
+              workspace: WorkspaceSummary(
+                id: 'workspace-1',
+                projectId: 'project',
+                name: 'Workspace',
+                path: '/repo',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Terminal terminal() =>
+          tester.widget<TerminalView>(find.byType(TerminalView)).terminal;
+      client.attachmentSnapshotCols = terminal().viewWidth;
+      client.attachmentSnapshotRows = terminal().viewHeight;
+      client.attachmentSnapshot = utf8.encode('small reusable TUI\r\n');
+      Future<void> select(String id) async {
+        await tester.tap(find.text(id.toUpperCase()).hitTestable());
+        await tester.pumpAndSettle();
+      }
+
+      final originals = <String, Terminal>{};
+      for (final id in ['b', 'c', 'd', 'a']) {
+        await select(id);
+        originals[id] = terminal();
+      }
+      var hits = 0;
+      for (var lap = 0; lap < 3; lap++) {
+        for (final id in ['b', 'c', 'd', 'a']) {
+          await select(id);
+          expect(terminal(), same(originals[id]), reason: 'tab $id, lap $lap');
+          hits++;
+        }
+      }
+      debugPrintSynchronously(
+        'MULTITAB_REPLAY_CACHE revisits=$hits hits=$hits tabs=4',
+      );
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(client.pressureClears, 1);
+      await select('b');
+      expect(terminal(), isNot(same(originals['b'])));
+      expect(client.writes, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('alternate-screen TUI retains verified parser and screen state', (
     tester,
   ) async {
@@ -678,4 +847,12 @@ void main() {
     expect(client.writes, isEmpty);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _PressureAwareFakeClient extends FakeTerminalClient
+    implements MobileTerminalCacheControl {
+  int pressureClears = 0;
+
+  @override
+  void discardTerminalSnapshotCache() => pressureClears++;
 }

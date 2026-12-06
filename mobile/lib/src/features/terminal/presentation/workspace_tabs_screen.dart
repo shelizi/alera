@@ -80,7 +80,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   }
 
   @override
-  void didHaveMemoryPressure() => _replayCache.clear();
+  void didHaveMemoryPressure() {
+    _replayCache.clear();
+    final client = ref.read(terminalClientProvider(widget.hostId)).value;
+    if (client is MobileTerminalCacheControl) {
+      (client as MobileTerminalCacheControl).discardTerminalSnapshotCache();
+    }
+  }
 
   void _cancelPendingSwipeAttach() {
     _swipeAttachTimer?.cancel();
@@ -513,14 +519,13 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       final after = next.value;
       if (!_sameScope(scope, epoch) || before == null || after == null) return;
       final current = {for (final tab in after) tab.id: tab};
-      if (before.any((tab) {
-        final next = current[tab.id];
-        return next == null ||
-            next.workspaceId != tab.workspaceId ||
-            next.terminalSessionId != tab.terminalSessionId;
-      })) {
-        _replayCache.clear();
-      }
+      _replayCache.invalidateTabs([
+        for (final tab in before)
+          if (current[tab.id] == null ||
+              current[tab.id]!.workspaceId != tab.workspaceId ||
+              current[tab.id]!.terminalSessionId != tab.terminalSessionId)
+            tab.id,
+      ]);
     });
     final tabs = ref.watch(tabsProvider);
     final selectedTab = tabs.value == null ? null : _selectedTab(tabs.value!);

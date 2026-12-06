@@ -10,16 +10,30 @@ import 'package:xterm2/xterm.dart';
 /// cursor movement and mouse modes) can retain their actual parser state.
 /// External effects, queries, timers, and incomplete streams cannot.
 class MobileTerminalReplayCache extends ChangeNotifier {
-  static const maxEntries = 2;
+  static const maxEntries = 8;
   static const maxSnapshotBytes = 512 * 1024;
   static const maxCellsPerEntry = 200000;
+  static const maxTotalSnapshotBytes = 1024 * 1024;
+  static const maxTotalCellUnits = 400000;
 
-  final _entries = <String, MobileTerminalReplayEntry>{};
+  final _entries = <String, _ReplayCacheSlot>{};
+  int _retainedBytes = 0;
+  int _retainedCellUnits = 0;
   int _generation = 0;
   bool _disposed = false;
 
   int get generation => _generation;
   int get length => _entries.length;
+  int get retainedBytes => _retainedBytes;
+  int get retainedCellUnits => _retainedCellUnits;
+
+  MobileTerminalReplayEntry? _remove(String tabId) {
+    final slot = _entries.remove(tabId);
+    if (slot == null) return null;
+    _retainedBytes -= slot.entry.snapshot.length;
+    _retainedCellUnits -= slot.cellUnits;
+    return slot.entry;
+  }
 
   /// A bounded, non-interactive historical preview. This never lends the
   /// emulator to a view before the authenticated attachment is verified.
@@ -28,7 +42,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     required Object? source,
     required String? sessionId,
   }) {
-    final entry = _entries[tabId];
+    final entry = _entries[tabId]?.entry;
     if (_disposed ||
         entry == null ||
         source == null ||
@@ -93,7 +107,7 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     required List<int> snapshot,
     bool allowReuse = true,
   }) {
-    final entry = _entries.remove(tabId);
+    final entry = _remove(tabId);
     if (_disposed ||
         source == null ||
         cols == null ||
@@ -136,11 +150,12 @@ class MobileTerminalReplayCache extends ChangeNotifier {
         generation != _generation ||
         entry.terminal.viewWidth != entry.cols ||
         entry.terminal.viewHeight != entry.rows ||
-        entry.snapshot.length > maxSnapshotBytes ||
-        !_withinCellBudget(entry.terminal)) {
+        entry.snapshot.length > maxSnapshotBytes) {
       return false;
     }
-    final old = _entries.remove(tabId);
+    final cellUnits = _measureCellUnits(entry.terminal);
+    if (cellUnits == null || cellUnits > maxTotalCellUnits) return false;
+    final old = _remove(tabId);
     old?.terminal.dispose();
     entry.terminal.onOutput = null;
     entry.terminal.onResize = null;
@@ -150,32 +165,57 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     entry.terminal.onClipboardStore = (_, _) {};
     entry.terminal.onClipboardQuery = (_) => null;
     entry.terminal.clearListeners();
-    _entries[tabId] = entry;
-    while (_entries.length > maxEntries) {
-      _entries.remove(_entries.keys.first)!.terminal.dispose();
+    _entries[tabId] = _ReplayCacheSlot(entry, cellUnits);
+    _retainedBytes += entry.snapshot.length;
+    _retainedCellUnits += cellUnits;
+    while (_entries.length > maxEntries ||
+        _retainedBytes > maxTotalSnapshotBytes ||
+        _retainedCellUnits > maxTotalCellUnits) {
+      _remove(_entries.keys.first)!.terminal.dispose();
     }
     return true;
   }
 
-  static bool _withinCellBudget(Terminal terminal) {
+  static int? _measureCellUnits(Terminal terminal) {
     var cells = 0;
+    var ringUnits = 0;
     for (final buffer in [terminal.mainBuffer, terminal.altBuffer]) {
-      // Count allocated line widths, not just the current view width:
-      // reflowed/compacted scrollback may have different line lengths.
+      // Each backing cell has four 32-bit words. Count the larger of
+      // allocated and logical width, plus an estimated 8-byte pointer for
+      // every reserved ring slot (including empty ones).
+      ringUnits += (buffer.lines.maxLength + 1) ~/ 2;
       for (var i = 0; i < buffer.lines.length; i++) {
-        cells += buffer.lines[i].length;
-        if (cells > maxCellsPerEntry) return false;
+        final line = buffer.lines[i];
+        final allocated = line.data.length ~/ 4;
+        cells += allocated > line.length ? allocated : line.length;
+        if (cells > maxCellsPerEntry) return null;
       }
     }
-    return true;
+    return cells + ringUnits;
+  }
+
+  /// Invalidate removed/replaced tabs without discarding other detached
+  /// emulators. Bump the generation so an old active surface cannot reinsert
+  /// an entry after the tab's ownership changed.
+  void invalidateTabs(Iterable<String> tabIds) {
+    if (_disposed) return;
+    final ids = tabIds.toSet();
+    if (ids.isEmpty) return;
+    _generation++;
+    for (final id in ids) {
+      _remove(id)?.terminal.dispose();
+    }
+    notifyListeners();
   }
 
   void _clearEntries() {
     _generation++;
-    for (final entry in _entries.values) {
-      entry.terminal.dispose();
+    for (final slot in _entries.values) {
+      slot.entry.terminal.dispose();
     }
     _entries.clear();
+    _retainedBytes = 0;
+    _retainedCellUnits = 0;
   }
 
   void clear() {
@@ -190,6 +230,12 @@ class MobileTerminalReplayCache extends ChangeNotifier {
     _clearEntries();
     super.dispose();
   }
+}
+
+class _ReplayCacheSlot {
+  const _ReplayCacheSlot(this.entry, this.cellUnits);
+  final MobileTerminalReplayEntry entry;
+  final int cellUnits;
 }
 
 class MobileTerminalReplayEntry {
