@@ -29,13 +29,18 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_co
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_navigation.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 part 'workspace_tab_strip.dart';
 part 'workspace_tabs_close.dart';
 part 'workspace_tab_git_history.dart';
+part 'workspace_tab_editor.dart';
 
 /// Tabs of one workspace: a horizontally scrollable chip switcher with one
 /// tab visible at a time. Splits stay a desktop concept.
@@ -74,6 +79,119 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       mounted && _scope == scope && _scopeEpoch == epoch;
   bool _pinning = false;
   final _drafts = <String, TextEditingValue>{};
+  final _editorDrafts = <_EditorDraftKey, MobileWorkspaceEditorDraft>{};
+  final _savingEditors = <_EditorDraftKey>{};
+  bool _showingDraftDialog = false;
+
+  _EditorDraftKey _editorKey(WorkspaceTabSummary tab) => (
+    host: widget.hostId,
+    workspace: widget.workspace.id,
+    tab: tab.id,
+    path: _desktopEditorPath(tab) ?? '',
+  );
+
+  void _recordEditorDraft(
+    _EditorDraftKey key,
+    MobileWorkspaceEditorDraft? draft,
+  ) {
+    if (!mounted) return;
+    final hadDraft = _editorDrafts.containsKey(key);
+    if (draft == null) {
+      _editorDrafts.remove(key);
+    } else {
+      _editorDrafts[key] = draft;
+    }
+    if (hadDraft != (draft != null)) setState(() {});
+  }
+
+  void _recordEditorSaving(_EditorDraftKey key, bool saving) {
+    if (!mounted) return;
+    setState(() {
+      if (saving) {
+        _savingEditors.add(key);
+      } else {
+        _savingEditors.remove(key);
+      }
+    });
+  }
+
+  Future<void> _showEditorDrafts({bool leaving = false}) async {
+    if (!mounted || _showingDraftDialog) return;
+    if (_savingEditors.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Wait for the file save to finish.')),
+      );
+      return;
+    }
+    _showingDraftDialog = true;
+    try {
+      final drafts = _editorDrafts.entries.toList();
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            leaving ? 'Leave with unsaved files?' : 'Unsaved file edits',
+          ),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    leaving
+                        ? 'Discard all unsaved file edits when leaving this workspace. You can copy them first.'
+                        : 'Drafts stay in memory while this workspace screen is open. Copy a draft if its desktop tab was closed or retargeted.',
+                  ),
+                  for (final entry in drafts)
+                    ListTile(
+                      title: Text(entry.key.path),
+                      subtitle: Text(entry.key.workspace),
+                      trailing: IconButton(
+                        tooltip: 'Copy draft',
+                        icon: const Icon(Icons.copy),
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: entry.value.value.text),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Draft copied')),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(leaving ? 'Keep editing' : 'Close'),
+            ),
+            if (leaving)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard & leave'),
+              ),
+          ],
+        ),
+      );
+      if (leaving &&
+          discard == true &&
+          mounted &&
+          _savingEditors.isEmpty &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _editorDrafts.clear());
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _showingDraftDialog = false;
+    }
+  }
+
   MobileTerminalReplayCache _replayCache = MobileTerminalReplayCache();
 
   @override
@@ -94,7 +212,11 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   }
 
   void _select(WorkspaceTabSummary tab, {bool fromSwipe = false}) {
-    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    if (!mounted ||
+        _savingEditors.isNotEmpty ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     final tabs = ref
         .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
         .value;
@@ -216,7 +338,9 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
   }
 
   Future<void> _createTab() async {
-    if (_creating || _choosingTab || !mounted) return;
+    if (_creating || _choosingTab || !mounted || _savingEditors.isNotEmpty) {
+      return;
+    }
     final scope = _scope;
     final epoch = _scopeEpoch;
     final registry = ref.read(mobilePendingAgentOpensProvider);
@@ -451,6 +575,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     required bool canGenerateTitle,
     required bool canPin,
   }) async {
+    if (_savingEditors.isNotEmpty) return;
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -573,9 +698,16 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     if (tab.workspaceId != widget.workspace.id) return false;
     if (tab.isTerminal) return true;
     final client = ref.read(workspaceClientProvider(widget.hostId)).value;
-    return tab.kind == 'gitHistory' &&
-        client is MobileCodexWorkspaceClient &&
-        (client as MobileCodexWorkspaceClient).supportsWorkspaceGitHistory;
+    if (tab.kind == 'editor' && _editorDrafts.containsKey(_editorKey(tab))) {
+      return true;
+    }
+    if (client is! MobileCodexWorkspaceClient) return false;
+    final files = client as MobileCodexWorkspaceClient;
+    return switch (tab.kind) {
+      'gitHistory' => files.supportsWorkspaceGitHistory,
+      'editor' => files.supportsCodexWorkspaceFiles,
+      _ => false,
+    };
   }
 
   WorkspaceTabSummary? _selectedTab(List<WorkspaceTabSummary> tabs) {
@@ -667,7 +799,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
         selectedIndex >= 0 &&
         selectableCount > 1 &&
         !_creating &&
-        !_choosingTab;
+        !_choosingTab &&
+        _savingEditors.isEmpty;
     final ValueChanged<int>? onSwipe = canSwipe
         ? (direction) => _swipeTab(selectedTab.id, direction)
         : null;
@@ -696,166 +829,206 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Desktop took back the terminal')),
           );
-          Navigator.of(context).pop();
+          unawaited(Navigator.of(context).maybePop());
         }
       });
     }
-    return Scaffold(
-      appBar: AppBar(
-        centerTitle: true,
-        // This screen stacks a title row and a tab strip. The default 56dp
-        // toolbar leaves ~18dp of dead space under the title before the chips
-        // start; 48dp still fits the back button exactly.
-        toolbarHeight: AleraTokens.minTapTarget,
-        title: WorkspaceTabSwipeRegion(
-          key: ValueKey('workspace-tab-swipe-title-${selectedTab?.id}'),
-          enabled: canSwipe,
-          onSwitch: onSwipe ?? (_) {},
-          child: Tooltip(
-            message: canSwipe
-                ? 'Swipe left or right to switch tabs'
-                : widget.workspace.name,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(widget.workspace.name, overflow: .ellipsis),
-                ),
-                if (canSwipe) ...[
-                  const SizedBox(width: AleraTokens.space4),
-                  Text(
-                    '${selectedIndex + 1}/$selectableCount',
-                    style: Theme.of(context).textTheme.labelSmall,
+    return PopScope(
+      canPop: _editorDrafts.isEmpty && _savingEditors.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && mounted) unawaited(_showEditorDrafts(leaving: true));
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          centerTitle: true,
+          // This screen stacks a title row and a tab strip. The default 56dp
+          // toolbar leaves ~18dp of dead space under the title before the chips
+          // start; 48dp still fits the back button exactly.
+          toolbarHeight: AleraTokens.minTapTarget,
+          title: WorkspaceTabSwipeRegion(
+            key: ValueKey('workspace-tab-swipe-title-${selectedTab?.id}'),
+            enabled: canSwipe,
+            onSwitch: onSwipe ?? (_) {},
+            child: Tooltip(
+              message: canSwipe
+                  ? 'Swipe left or right to switch tabs'
+                  : widget.workspace.name,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(widget.workspace.name, overflow: .ellipsis),
                   ),
+                  if (canSwipe) ...[
+                    const SizedBox(width: AleraTokens.space4),
+                    Text(
+                      '${selectedIndex + 1}/$selectableCount',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
+          actions: <Widget>[
+            if (_editorDrafts.isNotEmpty)
+              IconButton(
+                tooltip: 'Unsaved file edits',
+                icon: const Icon(Icons.edit_note),
+                onPressed: _savingEditors.isEmpty
+                    ? () => unawaited(_showEditorDrafts())
+                    : null,
+              ),
+            if (titleClient is MobileCodexWorkspaceClient &&
+                (titleClient as MobileCodexWorkspaceClient)
+                    .supportsCodexWorkspaceFiles)
+              IconButton(
+                tooltip: 'Browse Files',
+                icon: const Icon(Icons.folder_outlined),
+                onPressed: () => _openWorkspaceFiles(
+                  titleClient as MobileCodexWorkspaceClient,
+                ),
+              ),
+            if (titleClient is MobileCodexWorkspaceClient &&
+                (titleClient as MobileCodexWorkspaceClient)
+                    .supportsWorkspaceGitStatus)
+              IconButton(
+                tooltip: 'Source Control',
+                icon: const Icon(Icons.account_tree_outlined),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WorkspaceGitStatusScreen(
+                      hostId: widget.hostId,
+                      workspaceId: widget.workspace.id,
+                      workspaceName: widget.workspace.name,
+                    ),
+                  ),
+                ),
+              ),
+            if (selectedTab?.isTerminal != false)
+              IconButton(
+                tooltip: 'Terminal Quick Keys',
+                icon: const Icon(Icons.keyboard_outlined),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TerminalKeysSettingsScreen(),
+                  ),
+                ),
+              ),
+          ],
+          bottom: tabs.value?.isNotEmpty == true
+              ? PreferredSize(
+                  preferredSize: const .fromHeight(AleraTokens.tabStripHeight),
+                  child: _TabStrip(
+                    key: ValueKey(scope),
+                    tabs: tabs.value!,
+                    selectedTabId: _selectedTab(tabs.value!)?.id,
+                    creating: _creating || _savingEditors.isNotEmpty,
+                    presenceByTabId: _presenceByTabId(),
+                    dirtyTabIds: {
+                      for (final tab in tabs.value!)
+                        if (tab.kind == 'editor' &&
+                            _editorDrafts.containsKey(_editorKey(tab)))
+                          tab.id,
+                    },
+                    canOpenTab: _canOpenTab,
+                    onSelect: _select,
+                    onClose: _closeTab,
+                    onActions: (tab) => _showTabActions(
+                      tab,
+                      canRename: canRename,
+                      canGenerateTitle: canGenerateTitle,
+                      canPin: canPin,
+                    ),
+                    onNewTab: () => unawaited(_createTab()),
+                  ),
+                )
+              : null,
         ),
-        actions: <Widget>[
-          if (titleClient is MobileCodexWorkspaceClient &&
-              (titleClient as MobileCodexWorkspaceClient)
-                  .supportsCodexWorkspaceFiles)
-            IconButton(
-              tooltip: 'Browse Files',
-              icon: const Icon(Icons.folder_outlined),
-              onPressed: () => _openWorkspaceFiles(
-                titleClient as MobileCodexWorkspaceClient,
-              ),
-            ),
-          if (titleClient is MobileCodexWorkspaceClient &&
-              (titleClient as MobileCodexWorkspaceClient)
-                  .supportsWorkspaceGitStatus)
-            IconButton(
-              tooltip: 'Source Control',
-              icon: const Icon(Icons.account_tree_outlined),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => WorkspaceGitStatusScreen(
+        body: SafeArea(
+          // The last known tab list wins over a reload: reconnecting to the host
+          // rebuilds this provider, and swapping the body for a spinner disposes
+          // the tab's state along with anything it is waiting on, which silently
+          // dropped an attachment whose upload was still in flight.
+          child: DirectionalTabTransition(
+            key: ValueKey(scope),
+            pageIdentity: selectedTab?.id,
+            index: selectedIndex,
+            child: switch (tabs) {
+              AsyncValue(value: final tabList?) => switch (_selectedTab(
+                tabList,
+              )) {
+                final WorkspaceTabSummary tab when tab.kind == 'gitHistory' =>
+                  _DesktopGitHistoryTab(
+                    key: ValueKey((
+                      scope,
+                      tab.id,
+                      tab.payload['gitDiffRoot'],
+                      tab.payload['gitHistoryFilePath'],
+                      tab.payload['gitHistoryAllBranches'],
+                      tab.payload['gitHistoryFavoritesOnly'],
+                      tab.payload['gitHistorySelectedRef'],
+                      tab.payload['gitHistoryMergedBranchVisibility'],
+                    )),
                     hostId: widget.hostId,
-                    workspaceId: widget.workspace.id,
-                    workspaceName: widget.workspace.name,
+                    workspace: widget.workspace,
+                    tab: tab,
                   ),
-                ),
-              ),
-            ),
-          if (selectedTab?.isTerminal != false)
-            IconButton(
-              tooltip: 'Terminal Quick Keys',
-              icon: const Icon(Icons.keyboard_outlined),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const TerminalKeysSettingsScreen(),
-                ),
-              ),
-            ),
-        ],
-        bottom: tabs.value?.isNotEmpty == true
-            ? PreferredSize(
-                preferredSize: const .fromHeight(AleraTokens.tabStripHeight),
-                child: _TabStrip(
-                  key: ValueKey(scope),
-                  tabs: tabs.value!,
-                  selectedTabId: _selectedTab(tabs.value!)?.id,
-                  creating: _creating,
-                  presenceByTabId: _presenceByTabId(),
-                  canOpenTab: _canOpenTab,
-                  onSelect: _select,
-                  onClose: _closeTab,
-                  onActions: (tab) => _showTabActions(
-                    tab,
-                    canRename: canRename,
-                    canGenerateTitle: canGenerateTitle,
-                    canPin: canPin,
+                final WorkspaceTabSummary tab when tab.kind == 'editor' =>
+                  _DesktopEditorTab(
+                    key: ValueKey((scope, tab.id, _desktopEditorPath(tab))),
+                    hostId: widget.hostId,
+                    workspaceId: tab.workspaceId,
+                    path: _desktopEditorPath(tab),
+                    draft: _editorDrafts[_editorKey(tab)],
+                    onDraftChanged: (draft) => _recordEditorDraft((
+                      host: scope.$1,
+                      workspace: scope.$2,
+                      tab: tab.id,
+                      path: _desktopEditorPath(tab) ?? '',
+                    ), draft),
+                    onSavingChanged: (saving) => _recordEditorSaving((
+                      host: scope.$1,
+                      workspace: scope.$2,
+                      tab: tab.id,
+                      path: _desktopEditorPath(tab) ?? '',
+                    ), saving),
                   ),
-                  onNewTab: () => unawaited(_createTab()),
-                ),
-              )
-            : null,
-      ),
-      body: SafeArea(
-        // The last known tab list wins over a reload: reconnecting to the host
-        // rebuilds this provider, and swapping the body for a spinner disposes
-        // the tab's state along with anything it is waiting on, which silently
-        // dropped an attachment whose upload was still in flight.
-        child: DirectionalTabTransition(
-          key: ValueKey(scope),
-          pageIdentity: selectedTab?.id,
-          index: selectedIndex,
-          child: switch (tabs) {
-            AsyncValue(value: final tabList?) => switch (_selectedTab(
-              tabList,
-            )) {
-              final WorkspaceTabSummary tab when tab.kind == 'gitHistory' =>
-                _DesktopGitHistoryTab(
-                  key: ValueKey((
-                    scope,
-                    tab.id,
-                    tab.payload['gitDiffRoot'],
-                    tab.payload['gitHistoryFilePath'],
-                    tab.payload['gitHistoryAllBranches'],
-                    tab.payload['gitHistoryFavoritesOnly'],
-                    tab.payload['gitHistorySelectedRef'],
-                    tab.payload['gitHistoryMergedBranchVisibility'],
-                  )),
+                final WorkspaceTabSummary tab => TerminalTabView(
+                  key: ValueKey((scope, tab.id)),
                   hostId: widget.hostId,
-                  workspace: widget.workspace,
-                  tab: tab,
+                  workspaceId: tab.workspaceId,
+                  tabId: tab.id,
+                  expectedSessionId: tab.terminalSessionId,
+                  deferAttachment: deferAttachment,
+                  onSwipeTab: onSwipe,
+                  replayCache: _replayCache,
+                  initialDraft: _drafts[tab.id],
+                  onDraftChanged: (draft) {
+                    if (!_sameScope(scope, epoch)) return;
+                    if (draft.text.isEmpty) {
+                      _drafts.remove(tab.id);
+                    } else {
+                      _drafts[tab.id] = draft;
+                    }
+                  },
                 ),
-              final WorkspaceTabSummary tab => TerminalTabView(
-                key: ValueKey((scope, tab.id)),
-                hostId: widget.hostId,
-                workspaceId: tab.workspaceId,
-                tabId: tab.id,
-                expectedSessionId: tab.terminalSessionId,
-                deferAttachment: deferAttachment,
-                onSwipeTab: onSwipe,
-                replayCache: _replayCache,
-                initialDraft: _drafts[tab.id],
-                onDraftChanged: (draft) {
-                  if (!_sameScope(scope, epoch)) return;
-                  if (draft.text.isEmpty) {
-                    _drafts.remove(tab.id);
-                  } else {
-                    _drafts[tab.id] = draft;
-                  }
-                },
+                null => _EmptyTabs(
+                  creating: _creating,
+                  onNewTab: () => unawaited(_createTab()),
+                  targetUnavailable:
+                      tabList.isNotEmpty && !widget.selectFallbackTab,
+                ),
+              },
+              AsyncError(:final error) => Center(
+                child: Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(error.toString(), textAlign: .center),
+                ),
               ),
-              null => _EmptyTabs(
-                creating: _creating,
-                onNewTab: () => unawaited(_createTab()),
-                targetUnavailable:
-                    tabList.isNotEmpty && !widget.selectFallbackTab,
-              ),
+              _ => const Center(child: CircularProgressIndicator()),
             },
-            AsyncError(:final error) => Center(
-              child: Padding(
-                padding: AleraTokens.contentPadding,
-                child: Text(error.toString(), textAlign: .center),
-              ),
-            ),
-            _ => const Center(child: CircularProgressIndicator()),
-          },
+          ),
         ),
       ),
     );

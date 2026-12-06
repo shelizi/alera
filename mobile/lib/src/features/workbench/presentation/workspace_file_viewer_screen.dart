@@ -25,6 +25,8 @@ class const WorkspaceFileViewerScreen({
   required final String workspaceId,
   required final String relativePath,
   final MobileWorkspaceContentHit? contentHit,
+  final bool embedded = false,
+  final MobileWorkspaceTextPreview? initialPreview,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileViewerScreen> createState() =>
@@ -45,7 +47,9 @@ class _WorkspaceFileViewerScreenState
   @override
   void initState() {
     super.initState();
-    _preview = _readPreview();
+    _preview = widget.initialPreview == null
+        ? _readPreview()
+        : Future.value(widget.initialPreview!);
   }
 
   Future<MobileWorkspaceTextPreview> _readPreview() async {
@@ -53,7 +57,7 @@ class _WorkspaceFileViewerScreenState
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await loadWorkspaceTextPreview(
+      final preview = await loadWorkspaceTextPreview(
         (offset, length) => client.readWorkspaceFile(
           workspaceId: widget.workspaceId,
           relativePath: widget.relativePath,
@@ -61,6 +65,10 @@ class _WorkspaceFileViewerScreenState
           length: length,
         ),
       );
+      if (widget.embedded && preview.relativePath != widget.relativePath) {
+        throw const FormatException('Host returned another file.');
+      }
+      return preview;
     } on Object catch (error, stackTrace) {
       _logger.warning(
         'Could not preview mobile workspace file',
@@ -75,7 +83,7 @@ class _WorkspaceFileViewerScreenState
     final client = await ref.read(
       hostConnectionControllerProvider(widget.hostId).future,
     );
-    return loadWorkspaceImagePreview(
+    final preview = await loadWorkspaceImagePreview(
       (offset, length) => client.readWorkspaceFile(
         workspaceId: widget.workspaceId,
         relativePath: widget.relativePath,
@@ -83,6 +91,10 @@ class _WorkspaceFileViewerScreenState
         length: length,
       ),
     );
+    if (widget.embedded && preview.relativePath != widget.relativePath) {
+      throw const FormatException('Host returned another file.');
+    }
+    return preview;
   }
 
   Future<void> _renameText(String expectedSha256) async {
@@ -423,7 +435,10 @@ class _WorkspaceFileViewerScreenState
             isMarkdownWorkspaceFile(widget.relativePath);
         final title = workspaceFileBaseName(widget.relativePath);
         return Scaffold(
+          primary: !widget.embedded,
           appBar: AppBar(
+            primary: !widget.embedded,
+            automaticallyImplyLeading: !widget.embedded,
             title: Tooltip(
               message: widget.relativePath,
               child: Text(title, overflow: TextOverflow.ellipsis),
@@ -435,7 +450,7 @@ class _WorkspaceFileViewerScreenState
                   icon: const Icon(Icons.search),
                   onPressed: _mutating ? null : () => _find(preview!),
                 ),
-              if (canEdit && writable)
+              if (!widget.embedded && canEdit && writable)
                 IconButton(
                   tooltip: 'Edit text',
                   icon: const Icon(Icons.edit_outlined),
@@ -471,7 +486,7 @@ class _WorkspaceFileViewerScreenState
                       title: Text('Reload file'),
                     ),
                   ),
-                  if (canRename && writable)
+                  if (!widget.embedded && canRename && writable)
                     const PopupMenuItem(
                       value: _FilePreviewAction.rename,
                       child: ListTile(
@@ -480,7 +495,7 @@ class _WorkspaceFileViewerScreenState
                         title: Text('Rename file'),
                       ),
                     ),
-                  if (canMove && writable)
+                  if (!widget.embedded && canMove && writable)
                     const PopupMenuItem(
                       value: _FilePreviewAction.move,
                       child: ListTile(
@@ -489,7 +504,7 @@ class _WorkspaceFileViewerScreenState
                         title: Text('Move to folder'),
                       ),
                     ),
-                  if (canTrash && writable)
+                  if (!widget.embedded && canTrash && writable)
                     const PopupMenuItem(
                       value: _FilePreviewAction.recovery,
                       child: ListTile(

@@ -12,6 +12,7 @@ class const _TabStrip({
   required final bool creating,
   required final Map<String, AgentPresenceSummary> presenceByTabId,
   required final bool Function(WorkspaceTabSummary) canOpenTab,
+  required final Set<String> dirtyTabIds,
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
   required final ValueChanged<WorkspaceTabSummary> onActions,
@@ -116,6 +117,7 @@ class _TabStripState extends State<_TabStrip> {
                           tab: tab,
                           selected: tab.id == widget.selectedTabId,
                           interactive: widget.canOpenTab(tab),
+                          dirty: widget.dirtyTabIds.contains(tab.id),
                           presence: widget.presenceByTabId[tab.id],
                           onSelect: widget.onSelect,
                           onClose: widget.onClose,
@@ -168,6 +170,7 @@ class const _TabChip({
   required final WorkspaceTabSummary tab,
   required final bool selected,
   required final bool interactive,
+  required final bool dirty,
   required final AgentPresenceSummary? presence,
   required final ValueChanged<WorkspaceTabSummary> onSelect,
   required final ValueChanged<WorkspaceTabSummary> onClose,
@@ -201,7 +204,7 @@ class const _TabChip({
               ],
               Flexible(
                 child: Text(
-                  tab.displayTitle,
+                  dirty ? '${tab.displayTitle} •' : tab.displayTitle,
                   maxLines: 1,
                   softWrap: false,
                   overflow: .ellipsis,

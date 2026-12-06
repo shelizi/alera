@@ -4,7 +4,7 @@ part of 'workspace_tabs_screen.dart';
 
 extension _WorkspaceTabsClose on _WorkspaceTabsScreenState {
   Future<void> _closeTab(WorkspaceTabSummary tab) async {
-    if (!mounted) return;
+    if (!mounted || _savingEditors.isNotEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
