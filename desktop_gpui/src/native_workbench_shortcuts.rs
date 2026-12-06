@@ -287,6 +287,36 @@ impl Workbench {
         {
             return;
         }
+        self.launch_current_workspace_externally(false, cx);
+    }
+
+    /// Only invoked automatically after a confirmed interactive workspace
+    /// creation and successful selection of that exact new checkout.
+    pub(super) fn auto_open_created_workspace(&mut self, created: &Path, cx: &mut Context<Self>) {
+        if !self.native_settings.external_editor_local.auto_open_new_workspaces {
+            return;
+        }
+        if self.model.root() != created {
+            // Preserve the original selection/dirty-buffer refusal rather
+            // than launching a different checkout or retrying creation.
+            let status = self.model.status().to_owned();
+            self.model.set_status(format!("Workspace created, but not selected: {status}. Reopen it from Projects."));
+            cx.notify();
+            return;
+        }
+        self.launch_current_workspace_externally(true, cx);
+    }
+
+    fn launch_current_workspace_externally(&mut self, created: bool, cx: &mut Context<Self>) {
+        if !self.can_open_workspace_external_editor()
+            || (created && self.native_settings_store.is_none())
+        {
+            if created {
+                self.model.set_status("Workspace created; automatic external open unavailable. Open it manually from Alera.");
+                cx.notify();
+            }
+            return;
+        }
         let Some(preferred) = self
             .settings_extra_values
             .get("editor.externalEditor")
@@ -297,6 +327,8 @@ impl Workbench {
         };
         let root = self.model.root().to_path_buf();
         let generation = self.workspace_generation;
+        let prefs = self.native_settings.external_editor_local.clone();
+        let store = self.native_settings_store.clone();
         self.external_workspace_launch_busy = true;
         // Discovery can touch installation directories and PATH; do not
         // block rendering. Actual spawn is fenced by the captured workspace
@@ -304,30 +336,39 @@ impl Workbench {
         cx.spawn(async move |view, cx| {
             let launch_root = root.clone();
             let selected = preferred.clone();
+            let local=prefs.clone();
             let result = cx
                 .background_spawn(async move {
-                    alera_gpui_desktop::git_external_open::prepare_workspace_external_editor_launch(
+                    if store.is_some_and(|store|!store.read().is_ok_and(|saved|saved.external_editor_local==local)){
+                        return Err("Local external editor setting changed; reopen Settings and try again".into());
+                    }
+                    alera_gpui_desktop::git_external_open::prepare_local_workspace_external_editor_launch(
                         &launch_root,
                         &selected,
-                        true,
+                        &local,
                     )
                 })
                 .await;
             view.update(cx, |view, cx| {
                 view.external_workspace_launch_busy = false;
-                if view.workspace_generation != generation
-                    || view.model.root() != root
-                    || !view.can_open_workspace_external_editor()
+                if view.workspace_generation != generation || view.model.root() != root {
+                    cx.notify();
+                    return;
+                }
+                if !view.can_open_workspace_external_editor()
+                    || (created && !view.native_settings.external_editor_local.auto_open_new_workspaces)
+                    || view.native_settings.external_editor_local!=prefs
                     || view
                         .settings_extra_values
                         .get("editor.externalEditor")
                         .and_then(serde_json::Value::as_str)
                         != Some(preferred.as_str())
                 {
-                    view.model.set_status(tr(
-                        view.settings_menu_locale,
-                        "External editor context changed; try again",
-                    ));
+                    view.model.set_status(if created {
+                        "Workspace created; external editor preference changed. Open it manually.".to_owned()
+                    } else {
+                        tr(view.settings_menu_locale, "External editor context changed; try again").to_string()
+                    });
                     cx.notify();
                     return;
                 }
@@ -337,18 +378,14 @@ impl Workbench {
                 }) {
                     Ok(editor) => view.model.set_status(format!(
                         "{}: {}",
-                        tr(
-                            view.settings_menu_locale,
-                            "Opened workspace in external editor"
-                        ),
+                        if created { "Workspace created and opened in external editor".to_owned() }
+                        else { tr(view.settings_menu_locale, "Opened workspace in external editor").to_string() },
                         if editor == "zed" { "Zed" } else { "VS Code" }
                     )),
                     Err(error) => view.model.set_status(format!(
                         "{}: {error}",
-                        tr(
-                            view.settings_menu_locale,
-                            "Cannot open workspace in external editor"
-                        )
+                        if created { "Workspace created, but external editor could not be opened".to_owned() }
+                        else { tr(view.settings_menu_locale, "Cannot open workspace in external editor").to_string() },
                     )),
                 }
                 cx.notify();

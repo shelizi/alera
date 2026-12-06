@@ -5,6 +5,8 @@ import 'package:alera/src/features/external_editor/domain/external_editor_launch
 import 'package:alera/src/features/settings/domain/settings_ownership.dart';
 import 'package:alera_configuration/alera_configuration.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+import 'package:alera/src/features/ai_dictation/domain/ai_dictation_settings.dart';
+import 'package:alera/src/features/ai_dictation/infra/ai_dictation_model_store.dart';
 import 'package:alera/src/features/settings/domain/alera_settings.dart';
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/text_actions/domain/text_actions_settings.dart';
@@ -14,6 +16,7 @@ class RuntimeSettingsRepository({
   required final RuntimeHostClient client,
   required final SettingsRepository legacyRepository,
   final Future<void> Function()? beforeAccess,
+  final AiDictationModelStore? modelStore,
 }) implements SettingsRepository {
   Map<String, Object?>? _lastLoadedPortable;
   Map<String, Object?>? _lastLoadedRuntime;
@@ -21,6 +24,7 @@ class RuntimeSettingsRepository({
   bool _sharedQuotaPinsAvailable = false;
   bool _sharedExternalEditorAvailable = false;
   bool _sharedBuiltinMcpAvailable = false;
+  Set<String> _sharedDictationPaths = const {};
   String? _publishedAgentExecutablePaths;
 
   @override
@@ -30,6 +34,7 @@ class RuntimeSettingsRepository({
     _sharedQuotaPinsAvailable = false;
     _sharedExternalEditorAvailable = false;
     _sharedBuiltinMcpAvailable = false;
+    _sharedDictationPaths = const {};
     // Never show a cached MCP state when the Host cannot confirm it.
     legacy = legacy.copyWith(
       agents: legacy.agents.copyWith(builtinMcpEnabled: null),
@@ -116,12 +121,42 @@ class RuntimeSettingsRepository({
             // Backward-compatible with older Host versions.
           }
         }
+        // The model choice is local to this machine, not cloud-synced. The
+        // first Classic contact migrates a known legacy choice exactly once.
+        if (sharedDesktop.containsKey('aiDictation.localModelId')) {
+          try {
+            final id = AiDictationModelStore.modelForId(
+              legacy.aiDictation.localModelId,
+            );
+            final modelSeed = _asMap(
+              await client.runtimeRequest('desktopSettings.seedLocal', {
+                'values': {
+                  'aiDictation.localModelId':
+                      AiDictationModelStore.models.any(
+                        (model) => model.id == id,
+                      )
+                      ? id
+                      : AiDictationModelStore.modelId,
+                },
+              }),
+            );
+            sharedDesktop = _asMap(modelSeed['values']);
+          } catch (_) {
+            sharedDesktop.remove('aiDictation.localModelId');
+          }
+        }
       } catch (_) {
         // A running older Host cannot synchronize shared preferences yet.
         // Keep Classic's Drift values rather than breaking Settings startup.
       }
       _sharedBuiltinMcpAvailable =
           sharedDesktop['agents.builtinMcpEnabled'] is bool;
+      // Field-level negotiation keeps older Hosts and malformed legacy
+      // preferences on Classic's existing portable save route.
+      _sharedDictationPaths = {
+        for (final path in _dictationSharedPaths)
+          if (sharedDesktop.containsKey(path)) path,
+      };
       final payload = await client.runtimeRequest('runtimeSettings.get');
       final runtime = _asMap(payload);
       if (!runtime.containsKey('workspaceDirectory')) {
@@ -200,7 +235,7 @@ class RuntimeSettingsRepository({
   ) async {
     if (!_sharedDesktopAvailable) return;
     final changes = <Map<String, Object?>>[];
-    for (final path in _sharedDesktopPaths) {
+    for (final path in [..._sharedDesktopPaths, ..._sharedDictationPaths]) {
       if (path == 'editor.externalEditor' && !_sharedExternalEditorAvailable) {
         continue;
       }
@@ -225,9 +260,27 @@ class RuntimeSettingsRepository({
     }
     if (changes.isNotEmpty) {
       // All changed values (local, portable and runtime) commit atomically.
-      await client.runtimeRequest('desktopSettings.compareAndSetBatch', {
-        'changes': changes,
-      });
+      Future<void> commit() async {
+        await client.runtimeRequest('desktopSettings.compareAndSetBatch', {
+          'changes': changes,
+        });
+      }
+
+      final modelChanged = changes.any(
+        (change) => change['path'] == 'aiDictation.localModelId',
+      );
+      final store = modelStore;
+      if (modelChanged && store != null) {
+        // Selection and deletion use the same per-model lease. A preference
+        // may be set to a not-yet-installed default when resetting settings.
+        await store.withModelAccess(
+          next.aiDictation.localModelId,
+          commit,
+          requireInstalled: false,
+        );
+      } else {
+        await commit();
+      }
     }
   }
 
@@ -318,6 +371,7 @@ class RuntimeSettingsRepository({
         _lastLoadedPortable,
         current,
         excludeShared: _sharedDesktopAvailable,
+        excludeDictationPaths: _sharedDictationPaths,
       );
       if (patch.isNotEmpty) {
         await client.runtimeRequest('configuration.settings.update', {
@@ -384,6 +438,17 @@ class RuntimeSettingsRepository({
             .supportsRuntimeCapability('configurationSyncV1');
   }
 }
+
+// Only existing portable preferences. Consent, model files, endpoint and
+// credential settings remain outside this reviewed shared projection.
+const _dictationSharedPaths = <String>[
+  'aiDictation.enabled',
+  'aiDictation.transcriptionEngine',
+  'aiDictation.language',
+  'aiDictation.rewriteMode',
+  'aiDictation.timeoutSeconds',
+  'aiDictation.localModelId',
+];
 
 const _sharedDesktopPaths = <String>[
   'general.language',
@@ -463,6 +528,15 @@ Object? _sharedDesktopValue(
     settings.editor.quickOpenExcludedDirectories,
   'agents.quotaUnpinnedKeys' =>
     settings.agents.quotas.forHost('local').unpinnedQuotaKeys,
+  'aiDictation.enabled' => settings.aiDictation.enabled,
+  'aiDictation.transcriptionEngine' =>
+    settings.aiDictation.transcriptionEngine.name,
+  'aiDictation.language' => settings.aiDictation.language,
+  'aiDictation.rewriteMode' => settings.aiDictation.rewriteMode.name,
+  'aiDictation.timeoutSeconds' => settings.aiDictation.timeoutSeconds,
+  'aiDictation.localModelId' => AiDictationModelStore.modelForId(
+    settings.aiDictation.localModelId,
+  ),
   _ => throw ArgumentError.value(path, 'path', 'Unsupported desktop setting'),
 };
 
@@ -496,6 +570,7 @@ Map<String, Object?> _changedPortableFields(
   Map<String, Object?>? before,
   Map<String, Object?> current, {
   required bool excludeShared,
+  Set<String> excludeDictationPaths = const {},
 }) {
   final result = <String, Object?>{};
   for (final section in current.entries) {
@@ -503,6 +578,7 @@ Map<String, Object?> _changedPortableFields(
     final changed = <String, Object?>{};
     for (final field in _asMap(section.value).entries) {
       final path = '${section.key}.${field.key}';
+      if (excludeDictationPaths.contains(path)) continue;
       if (excludeShared &&
           const {
             'terminal.fontSize',
@@ -569,7 +645,14 @@ AleraSettings _applySharedDesktopValues(
   final externalEditor = values['editor.externalEditor'];
   final cursorShape = values['terminal.cursorShape'];
   final quotaPins = values['agents.quotaUnpinnedKeys'];
+  final dictation = current.aiDictation.toMap();
+  for (final path in _dictationSharedPaths) {
+    if (values.containsKey(path)) {
+      dictation[path.split('.').last] = values[path];
+    }
+  }
   return current.copyWith(
+    aiDictation: AiDictationSettings.fromJson(dictation),
     general: current.general.copyWith(
       language: language,
       autoGitFetchEnabled: values['general.autoGitFetchEnabled'] is bool

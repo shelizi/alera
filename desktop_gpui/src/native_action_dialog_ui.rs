@@ -506,6 +506,7 @@ impl Workbench {
                 .close_button(false)
                 .on_cancel(move |_, _, cx| {
                     let _ = for_cancel.update(cx, |view, cx| {
+                        view.cancel_implicit_code_open();
                         view.quick_open = None;
                         cx.notify();
                     });
@@ -576,7 +577,7 @@ impl Workbench {
         });
     }
 
-    fn quick_open_matches(&self, query: &str) -> Vec<PathBuf> {
+    pub(super) fn quick_open_matches(&self, query: &str) -> Vec<PathBuf> {
         let excluded = self
             .settings_extra_values
             .get("editor.quickOpenExcludedDirectories")
@@ -600,7 +601,7 @@ impl Workbench {
             .unwrap_or_default()
     }
 
-    fn quick_open_input_is_current(
+    pub(super) fn quick_open_input_is_current(
         &self,
         input_id: gpui::EntityId,
         generation: u64,
@@ -616,6 +617,7 @@ impl Workbench {
                 input.entity_id() == input_id
                     && input.read(cx).query() == query
                     && input.update(cx, |input, cx| input.navigation_ready(window, cx))
+                    && input.read(cx).query() == query
             })
     }
 
@@ -631,7 +633,12 @@ impl Workbench {
         if self.quick_open_input_is_current(input_id, generation, query, window, cx)
             && self.quick_open_matches(query).iter().any(|candidate| candidate == path)
         {
-            self.choose_quick_open_path(path, window, cx);
+            let source = crate::native_external_editor_ui::CodeOpenSource::QuickOpen {
+                input: input_id, query: query.to_owned(),
+            };
+            if !self.request_default_code_open(path, source, true, window, cx) {
+                self.choose_quick_open_path_internal(path, window, cx);
+            }
         }
     }
 
@@ -763,7 +770,15 @@ impl Workbench {
         Some(content.into_any_element())
     }
 
-    fn choose_quick_open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_quick_open_path_internal(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(opened) = self.focus_detached_editor_path(path, None, cx) {
+            if opened {
+                self.quick_open = None;
+                window.close_dialog(cx);
+                cx.notify();
+            }
+            return opened;
+        }
         if self.model.open_path(path) {
             self.open_editor(cx);
             let opened_correct_file = self.focused_editor().is_some_and(|editor| {
@@ -778,7 +793,7 @@ impl Workbench {
                 self.model
                     .set_status("Quick Open could not activate this file; check the editor status");
                 cx.notify();
-                return;
+                return false;
             }
             self.quick_open = None;
             self.persist_session();
@@ -786,14 +801,16 @@ impl Workbench {
             if let Some(editor) = self.focused_editor() {
                 window.focus(&editor.read(cx).focus_handle(cx), cx);
             }
-        } else {
-            self.model
-                .set_status("Cannot open this file; refresh the workspace index");
+            cx.notify();
+            return true;
         }
+        self.model.set_status("Cannot open this file; refresh the workspace index");
         cx.notify();
+        false
     }
 
     pub(super) fn close_quick_open_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_implicit_code_open();
         self.quick_open = None;
         window.close_dialog(cx);
         if let Some(editor) = self.focused_editor() {

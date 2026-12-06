@@ -3,6 +3,7 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod agent_navigation_queue;
+pub mod ai_assist_model_discovery;
 pub mod agent_profiles;
 pub mod agent_quota;
 mod agent_runtime_bridge;
@@ -10,7 +11,11 @@ pub mod agent_status_notifications;
 pub mod agent_status_visual;
 pub mod agent_windows_notifications;
 pub mod ai_commit_bridge;
+pub mod text_action_bridge;
 pub mod edition;
+pub mod native_updates;
+pub mod pull_request_monitor;
+pub mod mobile_pairing;
 pub mod editor;
 pub mod editor_search;
 pub mod editor_session;
@@ -54,6 +59,13 @@ pub mod model;
 #[cfg(windows)]
 pub mod native_file_clipboard;
 pub mod native_i18n;
+pub mod native_language_server;
+pub mod native_language_worker;
+pub mod native_classic_language_import;
+pub mod native_language_discovery;
+pub mod native_language_npm;
+pub mod native_language_watch;
+pub mod native_language_providers;
 pub mod native_modal;
 pub mod native_settings;
 pub mod native_shortcut_catalog;

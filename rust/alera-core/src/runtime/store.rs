@@ -444,6 +444,40 @@ impl RuntimeStore {
         })
     }
 
+    /// Automatic archival is a metadata-only conditional write. Recheck the
+    /// owner's current threshold, timestamps, pin and saved tabs in the same
+    /// SQLite statement; never close sessions or delete layouts here.
+    pub async fn archive_idle_workspace_if_safe(
+        &self,
+        workspace_id: &str,
+        expected_days: i64,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        if !(1..=36_500).contains(&expected_days) { return Ok(false); }
+        let Some(cutoff) = now.checked_sub_signed(chrono::Duration::days(expected_days)) else {
+            return Ok(false);
+        };
+        let cutoff = format_timestamp(cutoff);
+        let timestamp = format_timestamp(now);
+        let changed = sqlx::query(
+            "UPDATE workspaces SET archivedAt = ?, updatedAt = ?
+             WHERE id = ? AND kind = 'linked' AND status = 'active'
+               AND hostId = 'local' AND isPinned = 0 AND archivedAt IS NULL
+               AND julianday(createdAt) <= julianday(?)
+               AND julianday(updatedAt) <= julianday(?)
+               AND COALESCE((SELECT value FROM runtimeMetadata
+                   WHERE key = 'settings.general.autoArchiveWorkspacesAfterDays'), '30') = ?
+               AND NOT EXISTS (SELECT 1 FROM workspaceTabs WHERE workspaceId = workspaces.id)
+               AND NOT EXISTS (SELECT 1 FROM runtimeMetadata
+                   WHERE key = 'workspace.activity.' || workspaces.id
+                     AND (julianday(value) IS NULL OR julianday(value) > julianday(?)))",
+        )
+        .bind(&timestamp).bind(&timestamp).bind(workspace_id)
+        .bind(&cutoff).bind(&cutoff).bind(expected_days.to_string()).bind(&cutoff)
+        .execute(&self.pool).await?.rows_affected() != 0;
+        Ok(changed)
+    }
+
     /// Toggle archive state atomically without replacing concurrent workspace
     /// metadata, Git path, branch, tags, pin status, or parent relationships.
     pub async fn set_workspace_archived(
@@ -1164,6 +1198,18 @@ impl RuntimeStore {
                 } else {
                     payload.remove("pinned");
                 }
+            }
+            // Preserve private desktop shell recovery state through stale
+            // UI/Agent title updates, including writers bypassing Host RPC.
+            let shell_key=crate::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY;
+            if let Some(shell)=stored.payload.get(shell_key) {
+                anyhow::ensure!(tab.kind==stored.kind && tab.workspace_id==stored.workspace_id,
+                    "Desktop terminal shell owner cannot change through ordinary upsert");
+                if !tab.payload.is_object(){tab.payload=serde_json::json!({});}
+                tab.payload[shell_key]=shell.clone();
+            } else {
+                anyhow::ensure!(tab.payload.get(shell_key).is_none(),
+                    "An ordinary Tab upsert cannot add a desktop shell recovery record");
             }
             let protected_evidence = ["lastTerminalTabTransfer", "lastTerminalTabExit"];
             let has_evidence = protected_evidence

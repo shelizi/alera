@@ -185,18 +185,43 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                               mainAxisSize: .min,
                               children: <Widget>[
                                 Flexible(
-                                  child: AleraSearchHighlightedText(
-                                    text: widget.workspace.name,
-                                    query: widget.searchQuery,
-                                    maxLines: 1,
-                                    overflow: .ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: widget.workspace.isArchived
-                                          ? AleraTokens.foregroundMuted
-                                          : AleraTokens.foreground,
-                                      fontWeight: .w600,
-                                    ),
-                                  ),
+                                  child:
+                                      TerminalPathDraggable<
+                                        TerminalPathDragData
+                                      >(
+                                        data: TerminalPathDragData(
+                                          paths: <String>[
+                                            widget.workspace.path,
+                                          ],
+                                        ),
+                                        feedback: Material(
+                                          color: AleraTokens.surfaceElevated,
+                                          borderRadius: BorderRadius.circular(
+                                            AleraTokens.radiusMd,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(
+                                              AleraTokens.space8,
+                                            ),
+                                            child: Text(widget.workspace.name),
+                                          ),
+                                        ),
+                                        child: AleraSearchHighlightedText(
+                                          text: widget.workspace.name,
+                                          query: widget.searchQuery,
+                                          maxLines: 1,
+                                          overflow: .ellipsis,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                color:
+                                                    widget.workspace.isArchived
+                                                    ? AleraTokens
+                                                          .foregroundMuted
+                                                    : AleraTokens.foreground,
+                                                fontWeight: .w600,
+                                              ),
+                                        ),
+                                      ),
                                 ),
                                 if (showProject) ...<Widget>[
                                   const SizedBox(width: AleraTokens.space6),

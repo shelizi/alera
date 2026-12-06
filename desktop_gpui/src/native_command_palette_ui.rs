@@ -30,6 +30,8 @@ enum PaletteRoute {
     ReplaceFiles,
     Save,
     References,
+    Definition,
+    Implementation,
     Reload,
     NewTerminal,
     CloseTab,
@@ -53,6 +55,8 @@ fn route(id: &str) -> Option<PaletteRoute> {
         "findInFiles" => PaletteRoute::SearchFiles,
         "replaceInFiles" => PaletteRoute::ReplaceFiles,
         "saveFile" => PaletteRoute::Save,
+        "goToDefinition" => PaletteRoute::Definition,
+        "goToImplementation" => PaletteRoute::Implementation,
         "findReferences" => PaletteRoute::References,
         "reloadDocument" => PaletteRoute::Reload,
         "newTerminalTab" => PaletteRoute::NewTerminal,
@@ -141,7 +145,7 @@ impl Workbench {
                 native_terminal_tools_ui::TerminalToolKind::Composer,
             ),
             PaletteRoute::Save => self.palette_live_editor(origin, cx),
-            PaletteRoute::References | PaletteRoute::Reload => {
+            PaletteRoute::References | PaletteRoute::Definition | PaletteRoute::Implementation | PaletteRoute::Reload => {
                 self.palette_live_editor(origin, cx)
                     && origin
                         .active
@@ -419,7 +423,9 @@ impl Workbench {
                 self.replace_in_files_shortcut(&ReplaceInFiles, window, cx)
             }
             PaletteRoute::Save => self.save_editor(cx),
-            PaletteRoute::References => self.find_text_references(cx),
+            PaletteRoute::References => self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx),
+            PaletteRoute::Definition => self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::Definition, window, cx),
+            PaletteRoute::Implementation => self.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::Implementation, window, cx),
             PaletteRoute::Reload => {
                 self.reload_document_shortcut(&ReloadWorkbenchDocument, window, cx)
             }
@@ -551,7 +557,7 @@ impl Workbench {
                         } else if id == "findReferences" {
                             tr(
                                 locale,
-                                "Find whole identifiers in saved files (text search)",
+                                "Find semantic references when enabled; otherwise search whole identifiers in saved files",
                             )
                         } else {
                             entry.description.clone()

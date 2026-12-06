@@ -5,7 +5,8 @@ use alera_core::runtime::WorkspaceTabRecord;
 use super::terminal_pulse::TERMINAL_PULSE_PAYLOAD_KEY;
 use super::{ClientKind, ServerActor};
 
-const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 14] = [
+const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 15] = [
+    alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY,
     "agentProfileLaunchV1",
     super::agent_history_resume::RESUME_ORIGIN_KEY,
     "initialPrompt",
@@ -32,6 +33,7 @@ const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 14] = [
 pub(super) fn redact_private_tab_payload(tab: &mut WorkspaceTabRecord) {
     if let Some(payload) = tab.payload.as_object_mut() {
         for key in [
+            alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY,
             "initialPrompt",
             "pendingAgentPrompt",
             super::agent_title_state::PRIVATE_KEY,

@@ -350,6 +350,8 @@ impl Workbench {
                 .on_cancel(move |_, _, cx| {
                     let _ = for_cancel.update(cx, |view, cx| {
                         view.cancel_keyboard_recording();
+                        view.leave_dictation_settings(cx);
+                        view.leave_mobile_pairing_settings();
                         view.settings_section = None;
                         view.settings_kit_dialog_open = false;
                         cx.notify();
@@ -1156,6 +1158,9 @@ impl Workbench {
         }
         if self.settings_section.as_deref() != Some(section) {
             self.cancel_keyboard_recording();
+            if self.settings_section.is_none(){self.cancel_local_dictation(cx);}
+            self.leave_dictation_settings(cx);
+            self.leave_mobile_pairing_settings();
         }
         self.settings_section = Some(section.to_owned());
         let query = self.settings_menu_search.read(cx).query().to_owned();
@@ -1166,9 +1171,18 @@ impl Workbench {
             .map_or(0, |index| index + 1);
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
         match section {
+            "application" => self.refresh_workspace_directory(cx),
+            "account" => self.refresh_account_mobile(true, cx),
+            "mobileDevices" => self.refresh_account_mobile(false, cx),
             "agents" => self.refresh_terminals(cx),
             "historySync" => self.refresh_shared_history_sync(cx),
             "agentProfiles" => self.refresh_agent_profiles(cx),
+            "textActions" => self.refresh_text_action_settings(cx),
+            "aiAssist" => self.refresh_ai_assist_settings(cx),
+            "aiDictation" => {
+                self.refresh_whisper_models(cx);
+                self.refresh_remote_dictation(cx);
+            }
             "projects" => self.refresh_host_project_settings(cx),
             _ => {}
         }
@@ -1178,6 +1192,8 @@ impl Workbench {
 
     pub(super) fn dismiss_native_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_keyboard_recording();
+        self.leave_dictation_settings(cx);
+        self.leave_mobile_pairing_settings();
         self.settings_section = None;
         self.settings_kit_dialog_open = false;
         window.close_dialog(cx);
@@ -3284,7 +3300,9 @@ impl Workbench {
         // The Kit title and margins use the remaining 72 px. Its content
         // builder does not add the extra scrollbar used by Dialog.child().
         let modal_body_height = (metrics.height - 72.0).max(0.0);
-        let rows_height = (modal_body_height - if compact { 315.0 } else { 225.0 })
+        let dictation_transport=self.render_dictation_test_transport(cx);
+        let transport_height=if dictation_transport.is_some(){44.0}else{0.0};
+        let rows_height = (modal_body_height - if compact { 315.0 } else { 225.0 } - transport_height)
             .max(64.0)
             .min(modal_body_height);
         let content = div()
@@ -3361,6 +3379,7 @@ impl Workbench {
                             .text_color(rgb(MUTED))
                             .child(tr(locale, selected.description))
                     }))
+                    .children(dictation_transport)
                     .children(selected.filter(|selected| selected.show_group_chips).map(
                         |selected| {
                             div().flex().flex_wrap().gap_2().children(

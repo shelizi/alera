@@ -79,7 +79,7 @@ mod ai_assist_workspace_identity;
 mod ai_dictation_credentials;
 mod ai_dictation_openai;
 mod ai_dictation_remote_requests;
-mod ai_dictation_requests;
+pub(crate) mod ai_dictation_requests;
 mod automation_actor;
 mod automation_catalog_requests;
 mod automation_definition_requests;

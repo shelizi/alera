@@ -242,6 +242,38 @@ pub(super) fn assert_wire_subset(expected: &Value, actual: &Value) {
 }
 
 #[tokio::test]
+async fn guarded_desktop_runtime_quit_refuses_persistent_and_stale_instances() {
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, mut receiver) = ClientHandle::test_channels();
+    let mut actor = test_actor(
+        &dir,
+        HashMap::from([(1, local_client(handle))]),
+        HashMap::from([("s1".to_string(), Session::driver_test_stub("s1", 80, 24))]),
+    ).await;
+    let instance = super::host_status::app_quit_instance();
+    for (id, persistent, reviewed) in [(90, true, instance), (91, false, "stale-instance")] {
+        actor.config.persistent = persistent;
+        let (response, events, markers) = exchange(
+            &mut actor, 1,
+            &json!({"id":id,"type":"host.shutdown","payload":{"force":true,"appQuitInstance":reviewed}}),
+            &mut receiver,
+        ).await;
+        assert_eq!(response["ok"], false);
+        assert!(events.is_empty() && markers.is_empty());
+        assert!(response["error"].as_str().unwrap().contains("no longer owns"));
+    }
+    actor.config.persistent = false;
+    let (response, events, markers) = exchange(
+        &mut actor, 1,
+        &json!({"id":92,"type":"host.shutdown","payload":{"force":false,"appQuitInstance":instance}}),
+        &mut receiver,
+    ).await;
+    assert_eq!(response["ok"], false);
+    assert!(events.is_empty() && markers.is_empty());
+    assert!(response["error"].as_str().unwrap().contains("1 active terminal session"));
+}
+
+#[tokio::test]
 async fn host_shutdown_matches_shared_fixture_then_queues_disposal() {
     let dir = tempfile::tempdir().unwrap();
     let (handle, mut receiver) = ClientHandle::test_channels();

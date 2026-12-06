@@ -112,6 +112,8 @@ pub(super) struct Fixture {
     pub target: String,
     base: String,
     index: Vec<u8>,
+    pub npm_tools: Option<PathBuf>,
+    pub external_editor_tools: Option<PathBuf>,
 }
 
 impl Fixture {
@@ -124,7 +126,39 @@ impl Fixture {
             target: String::new(),
             base: String::new(),
             index: Vec::new(),
+            npm_tools: None,
+            external_editor_tools: None,
         };
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("language-settings") && std::env::var_os("ALERA_TEST_NODE").is_some() {
+            let tools=fixture.root.with_extension("npm-tools");
+            std::fs::create_dir(&tools)?;
+            fixture.npm_tools=Some(tools.clone());
+            let package=tools.join("node_modules/pyright");
+            std::fs::create_dir_all(&package)?;
+            std::fs::write(package.join("package.json"), r#"{"name":"pyright","bin":{"pyright-langserver":"server.cjs"}}"#)?;
+            std::fs::write(package.join("server.cjs"), "throw new Error('settings approval must not launch this fixture');")?;
+        }
+        if matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(), Ok("external-editor-routing" | "external-editor-workspace")) {
+            let tools = fixture.root.with_extension("editor-tools");
+            std::fs::create_dir(&tools)?;
+            fixture.external_editor_tools = Some(tools.clone());
+            let source = tools.join("fixture.rs");
+            let exe = tools.join(if cfg!(windows) { "fixture.exe" } else { "fixture" });
+            std::fs::write(&source, r#"
+use std::{env, fs::OpenOptions, io::Write};
+fn main() {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    let mut log = OpenOptions::new().create(true).append(true).open("external-open-argv.txt").unwrap();
+    writeln!(log, "{}", args.join("|")).unwrap();
+}
+"#)?;
+            let result = alera_core::child_process::windowless_command(
+                std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+                .arg("--edition=2021").arg(&source).arg("-o").arg(&exe).output()?;
+            if !result.status.success() {
+                return Err(format!("external editor fixture compile failed: {}", String::from_utf8_lossy(&result.stderr)).into());
+            }
+        }
         let repo = git2::Repository::init(&fixture.root)?;
         repo.config()?.set_bool("core.autocrlf", false)?;
         let sig = git2::Signature::now("Alera smoke", "smoke@example.invalid")?;
@@ -212,6 +246,8 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
+        if let Some(tools)=self.npm_tools.as_ref(){let _=std::fs::remove_dir_all(tools);}
+        if let Some(tools)=self.external_editor_tools.as_ref(){let _=std::fs::remove_dir_all(tools);}
     }
 }
 
@@ -393,6 +429,11 @@ struct FavoriteHost {
 }
 impl Drop for FavoriteHost{
     fn drop(&mut self){
+        if self.runtime.join("speech-fixture-credential-owned").is_file(){
+            // Test Host has its own generated runtime identity. Remove the
+            // synthetic keyring entry even if an assertion failed.
+            if let Some(peer)=self.peer.as_mut(){let _=peer.request("aiDictation.credentials.clear",serde_json::json!({}));}
+        }
         self.peer.take();
         let _=self.process.kill();
         let _=self.process.wait();
@@ -417,6 +458,115 @@ impl FavoriteHost{
             .arg("--empty-shutdown-delay-seconds").arg("60")
             .arg("--detached-session-shutdown-delay-seconds").arg("60")
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("ai-assist-settings") {
+            // A real Host executes only this synthetic Pi fixture, never an
+            // installed subscription CLI or the user's real account.
+            let bin=runtime.join("summary-fixture-bin");
+            let home=runtime.join("summary-fixture-home");
+            std::fs::create_dir_all(&bin).map_err(|e|e.to_string())?;
+            std::fs::create_dir_all(&home).map_err(|e|e.to_string())?;
+            #[cfg(windows)]
+            let script=bin.join("pi.cmd");
+            #[cfg(not(windows))]
+            let script=bin.join("pi");
+            #[cfg(windows)]
+            let source=concat!(
+                "@echo off\r\n",
+                "if not \"%~1\"==\"--print\" exit /b 5\r\n",
+                "if not \"%~2\"==\"--no-session\" exit /b 5\r\n",
+                "if not \"%~3\"==\"--no-tools\" exit /b 5\r\n",
+                "if not \"%~4\"==\"--no-extensions\" exit /b 5\r\n",
+                "if not \"%~5\"==\"--no-skills\" exit /b 5\r\n",
+                "if not \"%~6\"==\"--no-context-files\" exit /b 5\r\n",
+                "if not \"%~7\"==\"--mode\" exit /b 5\r\n",
+                "if not \"%~8\"==\"text\" exit /b 5\r\n",
+                "shift\r\nshift\r\nshift\r\nshift\r\nshift\r\nshift\r\nshift\r\nshift\r\n",
+                "if not \"%~1\"==\"--model\" exit /b 5\r\n",
+                "if not \"%~2\"==\"fixture/agentWorkReport\" exit /b 5\r\n",
+                "if not \"%~3\"==\"--thinking\" exit /b 5\r\n",
+                "if not \"%~4\"==\"low\" exit /b 5\r\n",
+                "if not \"%~5\"==\"\" exit /b 5\r\n",
+                "echo invoked>>\"%ALERA_SUMMARY_FIXTURE_LOG%\"\r\n",
+                "if exist \"%ALERA_SUMMARY_FIXTURE_LOG%.fail\" (echo WRONG_MARKER& exit /b 0)\r\n",
+                "echo ALERA_MODEL_TEST_OK\r\n"
+            );
+            #[cfg(not(windows))]
+            let source=concat!(
+                "#!/bin/sh\n",
+                "[ \"$*\" = '--print --no-session --no-tools --no-extensions --no-skills --no-context-files --mode text --model fixture/agentWorkReport --thinking low' ] || exit 5\n",
+                "printf 'invoked\\n' >> \"$ALERA_SUMMARY_FIXTURE_LOG\"\n",
+                "if [ -f \"$ALERA_SUMMARY_FIXTURE_LOG.fail\" ]; then echo WRONG_MARKER; else echo ALERA_MODEL_TEST_OK; fi\n"
+            );
+            std::fs::write(&script,source).map_err(|e|e.to_string())?;
+            #[cfg(unix)] {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&script,std::fs::Permissions::from_mode(0o700)).map_err(|e|e.to_string())?;
+            }
+            // No user package-manager fallback or login-shell hydration.
+            // Keep only the fixture and required Windows system executable path.
+            let mut paths=vec![bin.clone()];
+            #[cfg(windows)]
+            if let Some(root)=std::env::var_os("SystemRoot") { paths.push(PathBuf::from(root).join("System32")); }
+            let path=std::env::join_paths(paths).map_err(|e|e.to_string())?;
+            command.env("PATH",path).env("PATHEXT",".EXE;.CMD;.BAT;.COM")
+                .env("HOME",&home).env("USERPROFILE",&home).env("APPDATA",&home).env("LOCALAPPDATA",&home)
+                .env("SHELL",home.join("nonexistent-shell"))
+                .env("ALERA_SUMMARY_FIXTURE_LOG",bin.join("invocations.log"));
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("speech-processing") {
+            let bin=runtime.join("speech-fixture-bin");
+            let home=runtime.join("speech-fixture-home");
+            std::fs::create_dir_all(&bin).map_err(|e|e.to_string())?;
+            std::fs::create_dir_all(&home).map_err(|e|e.to_string())?;
+            #[cfg(windows)]
+            let script=bin.join("pi.cmd");
+            #[cfg(not(windows))]
+            let script=bin.join("pi");
+            #[cfg(windows)]
+            let source=concat!(
+                "@echo off\r\n",
+                "if not \"%~1\"==\"--print\" exit /b 5\r\n",
+                "if not \"%~2\"==\"--no-session\" exit /b 5\r\n",
+                "if not \"%~3\"==\"--no-tools\" exit /b 5\r\n",
+                "if not \"%~4\"==\"--no-extensions\" exit /b 5\r\n",
+                "if not \"%~5\"==\"--no-skills\" exit /b 5\r\n",
+                "if not \"%~6\"==\"--no-context-files\" exit /b 5\r\n",
+                "if not \"%~7\"==\"--mode\" exit /b 5\r\n",
+                "if not \"%~8\"==\"text\" exit /b 5\r\n",
+                "shift\r\nshift\r\nshift\r\nshift\r\nshift\r\nshift\r\nshift\r\nshift\r\n",
+                "if not \"%~1\"==\"--model\" exit /b 5\r\n",
+                "if not \"%~2\"==\"fixture/speech\" exit /b 5\r\n",
+                "if not \"%~3\"==\"--thinking\" exit /b 5\r\n",
+                "if not \"%~4\"==\"low\" exit /b 5\r\n",
+                "if not \"%~5\"==\"\" exit /b 5\r\n",
+                "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -Command \"$p=[Console]::In.ReadToEnd(); if($p -notmatch 'fixture dictated text' -or $p -notmatch 'Keep fixture IDs'){exit 5}; $mode=if($p -match 'Clean up the transcript'){'cleanUp'}elseif($p -match 'Turn the transcript into a concise'){'summarize'}else{exit 5}; [IO.File]::AppendAllText($env:ALERA_SPEECH_FIXTURE_LOG,$mode+[char]10); if([IO.File]::Exists($env:ALERA_SPEECH_FIXTURE_LOG+'.fail')){exit 6}; if($mode -eq 'cleanUp'){'cleaned fixture transcript'}else{'summarized fixture transcript'}\"\r\n"
+            );
+            #[cfg(not(windows))]
+            let source=concat!(
+                "#!/bin/sh\n",
+                "[ \"$*\" = '--print --no-session --no-tools --no-extensions --no-skills --no-context-files --mode text --model fixture/speech --thinking low' ] || exit 5\n",
+                "prompt=$(cat); case \"$prompt\" in *'Keep fixture IDs'*'fixture dictated text'*) ;; *) exit 5 ;; esac\n",
+                "case \"$prompt\" in *'Clean up the transcript'*) mode=cleanUp; text='cleaned fixture transcript';; *'Turn the transcript into a concise'*) mode=summarize; text='summarized fixture transcript';; *) exit 5;; esac\n",
+                "printf '%s\\n' \"$mode\" >> \"$ALERA_SPEECH_FIXTURE_LOG\"\n",
+                "[ ! -f \"$ALERA_SPEECH_FIXTURE_LOG.fail\" ] || exit 6\n",
+                "printf '%s\\n' \"$text\"\n"
+            );
+            std::fs::write(&script,source).map_err(|e|e.to_string())?;
+            #[cfg(unix)]{
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&script,std::fs::Permissions::from_mode(0o700)).map_err(|e|e.to_string())?;
+            }
+            let mut paths=vec![bin.clone()];
+            #[cfg(windows)]
+            if let Some(root)=std::env::var_os("SystemRoot"){paths.push(PathBuf::from(root).join("System32"));}
+            #[cfg(not(windows))]
+            {paths.push(PathBuf::from("/usr/bin"));paths.push(PathBuf::from("/bin"));}
+            command.env("PATH",std::env::join_paths(paths).map_err(|e|e.to_string())?)
+                .env("PATHEXT",".EXE;.CMD;.BAT;.COM")
+                .env("HOME",&home).env("USERPROFILE",&home).env("APPDATA",&home).env("LOCALAPPDATA",&home)
+                .env("SHELL",home.join("nonexistent-shell"))
+                .env("ALERA_SPEECH_FIXTURE_LOG",runtime.join("speech-fixture.log"));
+        }
         let process=match command.spawn(){
             Ok(process)=>process,
             Err(error)=>{let _=std::fs::remove_dir_all(&runtime);return Err(error.to_string());}
@@ -1350,6 +1500,1034 @@ fn advance_transcript_workbench(
     Ok(true)
 }
 
+
+
+// Only the opt-in workbench test creates this loopback server. The real CLI
+// fixture command streams exactly four synthetic bytes, through its normal
+// range/lease/checksum path. No user model or external network is involved.
+fn whisper_smoke_http(root:&Path)->Result<u16,String>{
+    use std::io::{BufRead,BufReader,Write};
+    let listener=std::net::TcpListener::bind("127.0.0.1:0").map_err(|e|e.to_string())?;
+    listener.set_nonblocking(true).map_err(|e|e.to_string())?;
+    let port=listener.local_addr().map_err(|e|e.to_string())?.port();
+    let root=root.to_owned();
+    std::thread::spawn(move||{
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(90);
+        let mut count=0;
+        while count<3&&std::time::Instant::now()<deadline{
+            if root.join("http-stop").exists(){break;}
+            let(mut socket,_)=match listener.accept(){
+                Ok(pair)=>pair,
+                Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>{std::thread::sleep(std::time::Duration::from_millis(10));continue;},
+                Err(_)=>break,
+            };
+            count+=1;
+            let _=socket.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut request=String::new();
+            {
+                let mut reader=BufReader::new(&socket);
+                for _ in 0..64{
+                    let mut line=String::new();
+                    match reader.read_line(&mut line){Ok(n) if n>0=>{},_=>break}
+                    request.push_str(&line);
+                    if line=="\r\n"{break;}
+                }
+            }
+            let log=request.lines().next().unwrap_or("").to_owned()+" "+request.lines()
+                .find(|l|l.to_ascii_lowercase().starts_with("range:")).unwrap_or("");
+            if let Ok(mut f)=std::fs::OpenOptions::new().create(true).append(true).open(root.join("http-requests.log")){
+                let _=writeln!(f,"{log}");
+            }
+            if request.starts_with("GET /model/whisper-tiny ")&&!request.to_ascii_lowercase().contains("range:"){
+                let _=socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n\x01\x02");
+                // The server deliberately never completes the response
+                // body before explicit pause. Do not use a timed socket read:
+                // a peer half-close or read timeout could truncate it before
+                // the native button is exercised.
+                let stop=root.join("http-stop");
+                std::thread::spawn(move||{
+                    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(80);
+                    while !stop.exists()&&std::time::Instant::now()<deadline{
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    drop(socket);
+                });
+            }else if request.starts_with("GET /model/whisper-tiny ")&&request.to_ascii_lowercase().contains("range: bytes=2-"){
+                let _=socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 2-3/4\r\nContent-Length: 2\r\nConnection: close\r\n\r\n\x03\x04");
+            }else if request.starts_with("GET /model/whisper-large-v3-turbo-q5-0 "){
+                let _=socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n\x01\x02\x03\x04");
+            }else{
+                let _=socket.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        }
+    });
+    Ok(port)
+}
+
+// Exact production Composer + actual bounded CLI stdin, but synthetic
+// capture/transcript fixtures only. No real microphone, agent or PTY write.
+// Loopback-only provider with exact multipart inspection. Never contact
+// actual speech APIs or load the user's real microphone/account.
+fn native_remote_speech_fixture(root:&Path)->Result<u16,String>{
+    use std::io::{BufRead,BufReader,Read,Write};
+    let listener=std::net::TcpListener::bind("127.0.0.1:0").map_err(|e|e.to_string())?;
+    listener.set_nonblocking(true).map_err(|e|e.to_string())?;
+    let port=listener.local_addr().map_err(|e|e.to_string())?.port();
+    let root=root.to_owned();
+    std::thread::spawn(move||{
+        let deadline=Instant::now()+Duration::from_secs(120);
+        while Instant::now()<deadline&&!root.join("remote-speech-stop").exists(){
+            let (mut socket,_)=match listener.accept(){
+                Ok(pair)=>pair,
+                Err(e) if e.kind()==std::io::ErrorKind::WouldBlock=>{std::thread::sleep(Duration::from_millis(10));continue;}
+                Err(_)=>break,
+            };
+            let _=socket.set_read_timeout(Some(Duration::from_secs(5)));
+            let result=(||->Result<(),String>{
+                let mut reader=BufReader::new(&socket);
+                let mut request=String::new();
+                reader.read_line(&mut request).map_err(|e|e.to_string())?;
+                let mut len=None;
+                let mut auth=false;
+                for _ in 0..64{
+                    let mut line=String::new();
+                    reader.read_line(&mut line).map_err(|e|e.to_string())?;
+                    if line=="\r\n"{break;}
+                    if let Some((name,value))=line.split_once(':'){
+                        if name.eq_ignore_ascii_case("content-length"){len=value.trim().parse::<usize>().ok();}
+                        if name.eq_ignore_ascii_case("authorization"){auth=true;}
+                    }
+                }
+                let len=len.filter(|n|*n<100_000).ok_or("Missing bounded multipart length")?;
+                let mut body=vec![0;len];
+                reader.read_exact(&mut body).map_err(|e|e.to_string())?;
+                drop(reader);
+                require(request.starts_with("POST /v1/audio/transcriptions "),"unexpected fixture endpoint")?;
+                require(!auth,"isolated tokenless test attempted authentication")?;
+                let find=|needle:&[u8]|body.windows(needle.len()).position(|w|w==needle);
+                require(find(b"speech-fixture-edited").is_some(),"wrong remote model")?;
+                require(find(b"name=\"language\"").is_some()&&find(b"\r\nzh\r\n").is_some(),"language not normalized")?;
+                let offset=find(b"RIFF").ok_or("Missing in-memory WAV")?;
+                require(body.get(offset+8..offset+12)==Some(b"WAVE".as_slice()),"invalid WAV header")?;
+                require(body.get(offset+24..offset+28)==Some(16000u32.to_le_bytes().as_slice()),"unexpected WAV sample rate")?;
+                require(body.get(offset+40..offset+44)==Some(6400u32.to_le_bytes().as_slice()),"wrong PCM byte count")?;
+                require(body.get(offset+44..offset+6444).is_some_and(|pcm|pcm.chunks_exact(2).all(|s|s==[0,1])),"synthetic PCM changed")?;
+                Ok(())
+            })();
+            let record=if result.is_ok(){"ok".to_owned()}else{format!("error: {}",result.err().unwrap_or_default())};
+            if let Ok(mut log)=std::fs::OpenOptions::new().create(true).append(true).open(root.join("remote-speech-requests.log")){
+                let _=writeln!(log,"{record}");
+            }
+            let payload=if record=="ok"{r#"{"text":"remote fixture transcript"}"#}else{r#"{"error":{"message":"invalid fixture"}}"#};
+            let status=if record=="ok"{"200 OK"}else{"400 Bad Request"};
+            let _=write!(socket,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",payload.len(),payload);
+        }
+    });
+    Ok(port)
+}
+
+fn advance_remote_dictation(
+    step:usize,host:&mut FavoriteHost,entity:&Entity<Workbench>,window:&mut Window,cx:&mut App,
+)->Result<bool,String>{
+    use crate::native_local_dictation_ui::DictationStage;
+    use crate::native_semantic_navigation_ui::smoke::click_settings_action;
+    use serde_json::json;
+    use alera_core::native_remote_dictation_contract::RemoteCredentialStatus;
+    let view=entity.read(cx);
+    let state=&view.remote_dictation;
+    let requests=||std::fs::read_to_string(host.runtime.join("remote-speech-requests.log")).unwrap_or_default();
+    let click_visible=|id:&str,window:&mut Window,cx:&mut App|->bool{
+        let Some((bounds,enabled))=review_action(id)else{return false;};
+        let size=window.viewport_size();
+        if !enabled||bounds.size.width<px(12.)||bounds.size.height<px(12.)||bounds.left()<px(0.)||bounds.top()<px(0.)
+            ||bounds.right()>size.width||bounds.bottom()>size.height{return false;}
+        click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);true
+    };
+    match step{
+        0=>{
+            require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"remote dictation fixture not isolated")?;
+            let port=native_remote_speech_fixture(&host.runtime)?;
+            host.peer.as_mut().ok_or("isolated peer unavailable")?.request("configuration.settings.seed",json!({"settings":{"aiDictation":{
+                "enabled":true,"transcriptionEngine":"openAiCompatible","language":"zh-TW","rewriteMode":"off","timeoutSeconds":30,
+                "remoteBaseUrl":format!("http://127.0.0.1:{port}/v1"),"remoteModel":"speech-fixture","codexRealtimeModel":null,"providerPolicy":"localPreferred"
+            }}}))?;
+            entity.update(cx,|view,cx|{
+                view.runtime_bridge=Some(host.bridge.clone());
+                view.settings_native_profile_migrated=true;
+                view.local_dictation.fixture=true;
+                cx.notify();
+            });
+            show_dictation_preference(entity,"Remote Transcription",cx);
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        1=>{
+            if state.busy||view.settings_shared_busy{return Ok(false);}
+            let snapshot=state.snapshot.as_ref().ok_or_else(||format!("remote settings unavailable: {}",state.status))?;
+            require(snapshot.credential==RemoteCredentialStatus::Missing,"isolated runtime must be tokenless")?;
+            require(snapshot.config.model.as_deref()==Some("speech-fixture"),"Classic model not loaded")?;
+            let model=state.model.clone();
+            if model.read(cx).query()!="speech-fixture-edited"{
+                require(model.update(cx,|input,cx|input.set_query("speech-fixture-edited",cx)),"fixture input failed")?;
+                return Ok(false);
+            }
+            if !click_settings_action("remote-dictation-save",entity,window,cx){return Ok(false);}
+        }
+        2=>{
+            if state.busy{return Ok(false);}
+            let snapshot=state.snapshot.as_ref().ok_or("saved config absent")?;
+            if snapshot.config.model.as_deref()!=Some("speech-fixture-edited"){return Ok(false);}
+            let classic=host.peer.as_mut().ok_or("Classic peer absent")?.request("configuration.settings.get",json!({}))?;
+            require(classic["aiDictation"]["remoteModel"]=="speech-fixture-edited"&&classic["aiDictation"]["providerPolicy"]=="localPreferred",
+                "remote config not shared or unrelated field changed")?;
+            require(classic["aiDictation"].get("remoteConsentVersion").is_none(),"consent was persisted")?;
+            println!("REMOTE_DICTATION_PASS actual settings Save and Classic readback, no token or consent");
+            show_dictation_preference(entity,"Test AI Dictation",cx);
+        }
+        3=>{
+            if !click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        4=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Consent){return Ok(false);}
+            require(requests().is_empty(),"remote audio sent before consent")?;
+            if !click_visible("dictation-test-cancel",window,cx){return Ok(false);}
+        }
+        5=>{
+            if view.local_dictation.stage().is_some(){return Ok(false);}
+            require(requests().is_empty(),"cancelled consent uploaded audio")?;
+            if !click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        6=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Consent){return Ok(false);}
+            if !click_settings_action("dictation-allow-remote",entity,window,cx){return Ok(false);}
+        }
+        7=>{
+            if view.local_dictation.stage()==Some(DictationStage::Consent){
+                let _=click_settings_action("dictation-allow-remote",entity,window,cx);return Ok(false);
+            }
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            require(requests().is_empty(),"remote request before recording stopped")?;
+            if !click_visible("dictation-test-stop",window,cx){return Ok(false);}
+        }
+        8=>{
+            if view.local_dictation.stage().is_none(){return Err(format!("remote transcript failed: {:?} {}",view.local_dictation.message(),requests()));}
+            if view.local_dictation.stage()!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("remote fixture transcript"),"wrong remote response")?;
+            require(requests()=="ok\n","expected exactly one valid loopback multipart request")?;
+            require(view.terminal_key_queue.is_empty()&&!view.terminal_key_sending,"remote test emitted terminal input")?;
+            println!("REMOTE_DICTATION_PASS per-record consent, exact HTTP endpoint/model/language/PCM, no disk WAV and no PTY writes");
+            show_dictation_preference(entity,"Test AI Dictation",cx);
+        }
+        9=>{
+            if !click_settings_action("dictation-test-again",entity,window,cx){return Ok(false);}
+        }
+        10=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Consent){return Ok(false);}
+            let Some((bounds,enabled))=review_action("dictation-allow-remote")else{return Ok(false);};
+            if !enabled||bounds.size.width<px(12.)||bounds.size.height<px(12.){return Ok(false);}
+            let scroll=view.settings_catalog_scroll.clone();
+            let viewport=scroll.bounds();
+            let center=gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.);
+            if viewport.size.height<=px(20.){return Ok(false);}
+            if center.y<viewport.top()+px(6.)||center.y>=viewport.bottom()-px(6.){
+                let offset=scroll.offset();
+                scroll.set_offset(gpui::point(offset.x,offset.y+viewport.top()+viewport.size.height/2.-center.y));
+                entity.update(cx,|_,cx|cx.notify());return Ok(false);
+            }
+            if center.x<viewport.left()||center.x>=viewport.right(){return Ok(false);}
+            // Only mutate the Classic peer after the exact consent button
+            // is actually painted and visible; no mutation during scrolling.
+            host.peer.as_mut().ok_or("Classic peer absent")?.request("configuration.settings.update",json!({"settings":{"aiDictation":{"remoteModel":"changed-in-Classic"}}}))?;
+            if !click_settings_action("dictation-allow-remote",entity,window,cx){return Err("consent target missing".into());}
+        }
+        11=>{
+            if view.local_dictation.stage().is_some(){return Ok(false);}
+            require(view.local_dictation.message().is_some_and(|s|s.contains("changed")),"changed reviewed endpoint/model not rejected")?;
+            require(requests()=="ok\n","stale consent caused network upload")?;
+            println!("REMOTE_DICTATION_PASS consent must be repeated; changed Classic configuration rejects recording before upload");
+            std::fs::write(host.runtime.join("remote-speech-stop"),"").map_err(|e|e.to_string())?;
+            entity.update(cx,|view,cx|{
+                view.dismiss_native_settings(window,cx);
+                view.runtime_bridge=None;
+                view.settings_native_profile_migrated=false;
+                view.local_dictation.fixture=false;
+                cx.notify();
+            });
+        }
+        _=>return Err("unexpected remote dictation smoke step".into()),
+    }
+    Ok(true)
+}
+
+fn advance_speech_processing(
+    step:usize,host:&mut FavoriteHost,entity:&Entity<Workbench>,window:&mut Window,cx:&mut App
+)->Result<bool,String>{
+    use crate::native_local_dictation_ui::DictationStage;
+    use crate::native_semantic_navigation_ui::smoke::click_settings_action;
+    use alera_core::native_remote_dictation_contract::RemoteCredentialStatus;
+    use serde_json::json;
+    let view=entity.read(cx);
+    let stage=view.local_dictation.stage();
+    let state=&view.remote_dictation;
+    let log=||std::fs::read_to_string(host.runtime.join("speech-fixture.log")).unwrap_or_default();
+    let click_visible=|id:&str,window:&mut Window,cx:&mut App|->bool{
+        let Some((bounds,enabled))=review_action(id)else{return false;};
+        let size=window.viewport_size();
+        if !enabled||bounds.size.width<px(12.)||bounds.size.height<px(12.)||bounds.left()<px(0.)||bounds.top()<px(0.)
+            ||bounds.right()>size.width||bounds.bottom()>size.height{return false;}
+        click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);true
+    };
+    match step{
+        0=>{
+            require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"speech fixture not isolated")?;
+            let peer=host.peer.as_mut().ok_or("isolated peer unavailable")?;
+            peer.request("configuration.settings.seed",json!({"settings":{"aiDictation":{
+                "enabled":true,"transcriptionEngine":"localWhisper","language":"zh-TW","rewriteMode":"cleanUp","timeoutSeconds":60,
+                "remoteBaseUrl":"http://127.0.0.1:49153/v1","remoteModel":"speech-fixture"
+            }}}))?;
+            peer.request("desktopSettings.seedLocal",json!({"values":{"aiDictation.localModelId":"whisper-base"}}))?;
+            peer.request("runtimeSettings.update",json!({"aiTextGeneration":{
+                "enabled":true,"agent":"pi","autoGenerateAgentTitles":false,"autoSummarizeAgentReports":false,
+                "timeoutSeconds":30,"promptSettingsByOperation":{"speechMessage":{"agent":"pi","model":"fixture/speech"}},
+                "selectedThinkingByOperation":{"speechMessage":{"fixture/speech":"low"}},
+                "instructionsByOperation":{"speechMessage":"Keep fixture IDs"}
+            }}))?;
+            entity.update(cx,|view,cx|{
+                view.runtime_bridge=Some(host.bridge.clone());view.settings_native_profile_migrated=true;view.local_dictation.fixture=true;cx.notify();
+            });
+            show_dictation_preference(entity,"Remote Transcription",cx);
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        1=>{
+            if state.busy||view.settings_shared_busy{return Ok(false);}
+            require(state.snapshot.as_ref().is_some_and(|s|s.credential==RemoteCredentialStatus::Missing),"isolated credential must be missing")?;
+            std::fs::write(host.runtime.join("speech-fixture-credential-owned"),"").map_err(|e|e.to_string())?;
+            if !click_settings_action("remote-token-open",entity,window,cx){return Ok(false);}
+        }
+        2=>{
+            let Some(input)=state.credential_input.clone()else{return Ok(false);};
+            if input.read(cx).value().as_ref()!="synthetic-fixture-token-only"{
+                input.update(cx,|input,cx|input.set_value("synthetic-fixture-token-only",window,cx));return Ok(false);
+            }
+            if !click_settings_action("remote-token-save",entity,window,cx){return Ok(false);}
+        }
+        3=>{
+            if state.busy{return Ok(false);}
+            require(state.credential_input.is_none(),"masked input retained after save")?;
+            require(state.snapshot.as_ref().is_some_and(|s|s.credential==RemoteCredentialStatus::Matched),"saved credential not matched")?;
+            let peer=host.peer.as_mut().ok_or("isolated peer unavailable")?;
+            let status=peer.request("aiDictation.credentials.status",json!({"baseUrl":"http://127.0.0.1:49153/v1"}))?;
+            require(status["configured"]==true&&status["matchesBaseUrl"]==true,"Classic did not see Native credential")?;
+            let other=peer.request("aiDictation.credentials.status",json!({"baseUrl":"http://127.0.0.1:49154/v1"}))?;
+            require(other["configured"]==true&&other["matchesBaseUrl"]==false,"token was not origin bound")?;
+            let portable=peer.request("configuration.settings.get",json!({}))?;
+            require(!portable.to_string().contains("synthetic-fixture-token-only"),"token leaked into configuration")?;
+            if !click_settings_action("remote-token-remove",entity,window,cx){return Ok(false);}
+        }
+        4=>{
+            if !click_settings_action("remote-token-confirm-remove",entity,window,cx){return Ok(false);}
+        }
+        5=>{
+            if state.busy{return Ok(false);}
+            require(state.snapshot.as_ref().is_some_and(|s|s.credential==RemoteCredentialStatus::Missing),"credential removal failed")?;
+            let status=host.peer.as_mut().ok_or("isolated peer unavailable")?.request("aiDictation.credentials.status",json!({"baseUrl":"http://127.0.0.1:49153/v1"}))?;
+            require(status["configured"]==false,"Classic credential still configured")?;
+            println!("SPEECH_CREDENTIAL_PASS masked Kit save, origin-bound Classic status, no portable token, confirmed removal");
+            show_dictation_preference(entity,"Test AI Dictation",cx);
+        }
+        6|12=>{
+            if view.settings_shared_busy{return Ok(false);}
+            if !click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        7|13|16=>{
+            if stage!=Some(DictationStage::Consent){return Ok(false);}
+            if !click_settings_action("dictation-allow-remote",entity,window,cx){return Ok(false);}
+        }
+        8|14|17|20=>{
+            if stage!=Some(DictationStage::Recording){return Ok(false);}
+            if !click_visible("dictation-test-stop",window,cx){return Ok(false);}
+        }
+        9=>{
+            if stage!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("cleaned fixture transcript"),"cleanUp did not return fixture processed transcript")?;
+            require(log()=="cleanUp\n","cleanUp did not invoke exact saved adapter once")?;
+            if !click_settings_action("dictation-toggle-processed",entity,window,cx){return Ok(false);}
+        }
+        10=>{
+            require(view.local_dictation.transcript()==Some("fixture dictated text"),"original transcript not retained")?;
+            if !click_settings_action("dictation-toggle-processed",entity,window,cx){return Ok(false);}
+        }
+        11=>{
+            require(view.local_dictation.transcript()==Some("cleaned fixture transcript"),"processed toggle did not restore output")?;
+            println!("SPEECH_PROCESSING_PASS real Host Pi fixture with exact stdin prompt/model, cleanup, raw/processed toggle");
+            host.peer.as_mut().ok_or("isolated peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":"aiDictation.rewriteMode","expectedValue":"cleanUp","value":"summarize"
+            }))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        15=>{
+            if stage!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("summarized fixture transcript"),"summarize did not use saved mode")?;
+            require(log()=="cleanUp\nsummarize\n","summarize invocation missing")?;
+            std::fs::write(host.runtime.join("speech-fixture.log.fail"),"").map_err(|e|e.to_string())?;
+            if !click_settings_action("dictation-test-again",entity,window,cx){return Ok(false);}
+        }
+        18=>{
+            if stage!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("fixture dictated text"),"processor failure lost raw transcript")?;
+            require(log()=="cleanUp\nsummarize\nsummarize\n","failure was not an actual processing invocation")?;
+            println!("SPEECH_PROCESSING_PASS summarize, real provider-process failure retains raw");
+            if !click_settings_action("dictation-test-again",entity,window,cx){return Ok(false);}
+        }
+        19=>{
+            if stage!=Some(DictationStage::Consent){return Ok(false);}
+            if !click_settings_action("dictation-skip-processing",entity,window,cx){return Ok(false);}
+        }
+        21=>{
+            if stage!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("fixture dictated text"),"skip processing lost raw transcript")?;
+            require(log()=="cleanUp\nsummarize\nsummarize\n","skip processing invoked the provider")?;
+            require(view.terminal_key_queue.is_empty()&&!view.terminal_key_sending,"speech processing emitted terminal input")?;
+            println!("SPEECH_PROCESSING_PASS optional per-record skip, zero automatic sends");
+            entity.update(cx,|view,cx|{
+                view.dismiss_native_settings(window,cx);view.runtime_bridge=None;view.settings_native_profile_migrated=false;view.local_dictation.fixture=false;cx.notify();
+            });
+        }
+        _=>return Err("unexpected speech processing step".into()),
+    }
+    Ok(true)
+}
+
+fn advance_local_dictation(
+    step:usize,host:&mut FavoriteHost,entity:&Entity<Workbench>,window:&mut Window,cx:&mut App
+)->Result<bool,String>{
+    use crate::native_local_dictation_ui::DictationStage;
+    use crate::native_terminal_tools_ui::TerminalToolKind;
+    use serde_json::json;
+    const FIRST:&str="dictation-agent-first";
+    const SECOND:&str="dictation-agent-second";
+    let view=entity.read(cx);
+    let ticket=view.terminal_tool_ticket;
+    let input=||view.dictation_composer_input(ticket,cx);
+    let click_action=|id:&str,window:&mut Window,cx:&mut App|->bool{
+        let Some((bounds,enabled))=review_action(id)else{return false;};
+        let size=window.viewport_size();
+        if !enabled||bounds.size.width<px(12.)||bounds.size.height<px(12.)
+            ||bounds.left()<px(0.)||bounds.top()<px(0.)||bounds.right()>size.width||bounds.bottom()>size.height{return false;}
+        click(gpui::point(bounds.left()+bounds.size.width/2.,bounds.top()+bounds.size.height/2.),window,cx);
+        true
+    };
+    match step{
+        0=>{
+            require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"dictation smoke not isolated")?;
+            let peer=host.peer.as_mut().ok_or("isolated Classic peer unavailable")?;
+            peer.request("configuration.settings.seed",json!({"settings":{"aiDictation":{
+                "enabled":true,"transcriptionEngine":"localWhisper","language":"zh-TW","rewriteMode":"off","timeoutSeconds":60
+            }}}))?;
+            peer.request("desktopSettings.seedLocal",json!({"values":{"aiDictation.localModelId":"whisper-base"}}))?;
+            // This older suite deliberately covers raw transcription and
+            // disabled-processor fallback. The separate speech suite owns
+            // consent and processing, never an installed real Agent CLI.
+            peer.request("runtimeSettings.update",json!({"aiTextGeneration":{
+                "enabled":false,"agent":"pi","autoGenerateAgentTitles":false,"autoSummarizeAgentReports":false
+            }}))?;
+            let session=|handle:&str|TerminalSession{
+                handle:handle.into(),workspace_id:"dictation-fixture".into(),
+                tab_id:format!("tab-{handle}"),running:true,
+                agent_type:Some("codex".into()),agent_state:None,interrupted:false,
+                agent_state_started_at:None,agent_updated_at:None,agent_context:None,builtin_mcp_status:None,
+            };
+            entity.update(cx,|view,cx|{
+                view.terminals.update_sessions(vec![session(FIRST),session(SECOND)]);
+                view.select_terminal(FIRST.into(),cx);
+                view.select_terminal(SECOND.into(),cx);
+                view.select_terminal(FIRST.into(),cx);
+                view.sync_mixed_tabs(cx);
+                view.local_dictation.fixture=true;
+                view.runtime_bridge=Some(host.bridge.clone());
+                view.settings_native_profile_migrated=true;
+                view.refresh_shared_desktop_settings(cx);
+                cx.notify();
+            });
+        }
+        1=>{
+            if view.settings_shared_busy{return Ok(false);}
+            require(view.settings_extra_values.get("aiDictation.enabled")==Some(&json!(true)),"fixture settings not loaded")?;
+            entity.update(cx,|view,cx|view.open_terminal_tool(TerminalToolKind::Composer,window,cx));
+        }
+        2=>{
+            let Some(input)=input()else{return Err("composer did not open on exact first agent".into());};
+            if input.read(cx).query()!="original draft"{
+                require(input.update(cx,|input,cx|input.set_query("original draft",cx)),"fixture draft set failed")?;
+                return Ok(false);
+            }
+            if !click_action("dictation-start",window,cx){return Ok(false);}
+        }
+        3=>{
+            if view.local_dictation.stage().is_none(){
+                if let Some(message)=view.local_dictation.message(){return Err(format!("start refused: {message}"));}
+                let _=click_action("dictation-start",window,cx);return Ok(false);
+            }
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            require(view.terminal_key_queue.is_empty(),"recording queued unexpected PTY input")?;
+            if !click_action("dictation-stop",window,cx){return Ok(false);}
+        }
+        4=>{
+            if view.local_dictation.stage().is_none(){return Err(format!("transcription refused: {:?}",view.local_dictation.message()));}
+            if view.local_dictation.stage()!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("fixture dictated text"),"PCM CLI result did not match")?;
+            let input=input().ok_or("original draft owner lost")?;
+            require(input.read(cx).query()=="original draft","transcription automatically modified draft")?;
+            require(input.update(cx,|input,cx|input.set_query("original draft edited",cx)),"concurrent draft edit failed")?;
+            println!("DICTATION_COMPOSER_PASS exact CLI PCM framing, explicit stop, preview, no automatic insertion");
+        }
+        5=>{
+            if !click_action("dictation-insert",window,cx){return Ok(false);}
+        }
+        6=>{
+            let input=input().ok_or("original draft absent")?;
+            if view.local_dictation.stage()==Some(DictationStage::Review){
+                let _=click_action("dictation-insert",window,cx);return Ok(false);
+            }
+            require(input.read(cx).query()=="original draft edited fixture dictated text","confirmed append overwrote draft or inserted wrong text")?;
+            require(view.terminal_key_queue.is_empty()&&!view.terminal_key_sending,"confirmed append sent PTY input")?;
+            println!("DICTATION_COMPOSER_PASS explicit insertion preserves concurrently edited draft; zero PTY writes");
+            if !click_action("dictation-start",window,cx){return Ok(false);}
+        }
+        7=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            if !click_action("dictation-cancel",window,cx){return Ok(false);}
+        }
+        8=>{
+            if view.local_dictation.stage().is_some(){return Ok(false);}
+            require(input().ok_or("first draft absent")?.read(cx).query()=="original draft edited fixture dictated text","cancel modified draft")?;
+            if !click_action("dictation-start",window,cx){return Ok(false);}
+        }
+        9=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            let target=view.terminals.tabs.iter().position(|tab|tab.handle==SECOND)
+                .and_then(|index|view.terminals.context_target_at(index)).ok_or("second exact target missing")?;
+            entity.update(cx,|view,cx|view.focus_mixed_tab(&WorkbenchTabIdentity::Host(target),window,cx));
+        }
+        10=>{
+            if view.local_dictation.stage().is_some(){return Ok(false);}
+            require(view.terminals.active().is_some_and(|tab|tab.handle==SECOND),"second tab did not activate")?;
+            entity.update(cx,|view,cx|view.open_terminal_tool(TerminalToolKind::Composer,window,cx));
+        }
+        11=>{
+            let input=input().ok_or("second draft did not open")?;
+            require(input.read(cx).query().is_empty(),"recording leaked into different agent draft")?;
+            require(view.terminal_key_queue.is_empty()&&!view.terminal_key_sending,"switch emitted terminal input")?;
+            println!("DICTATION_COMPOSER_PASS cancel and tab switch discard recording without cross-agent insertion");
+            let target=view.terminals.tabs.iter().position(|tab|tab.handle==FIRST)
+                .and_then(|index|view.terminals.context_target_at(index)).ok_or("first exact target missing")?;
+            entity.update(cx,|view,cx|{
+                view.focus_mixed_tab(&WorkbenchTabIdentity::Host(target),window,cx);
+                view.open_terminal_tool(TerminalToolKind::Composer,window,cx);
+            });
+        }
+        12=>{
+            let input=input().ok_or("first draft did not restore")?;
+            require(input.read(cx).query()=="original draft edited fixture dictated text","switch lost prior confirmed draft")?;
+            host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":"aiDictation.enabled","expectedValue":true,"value":false
+            }))?;
+            // A stale UI button must not open a microphone. Fresh Host
+            // settings at preflight decide, even before UI refresh arrives.
+            if !click_action("dictation-start",window,cx){return Err("stale UI capability probe target missing".into());}
+        }
+        13=>{
+            if view.local_dictation.stage().is_some(){return Ok(false);}
+            require(view.local_dictation.message().is_some_and(|s|s.contains("Enable AI Dictation")),"disabled authoritative preference did not block capture")?;
+            require(input().ok_or("first draft absent")?.read(cx).query()=="original draft edited fixture dictated text","disabled setting changed draft")?;
+            println!("DICTATION_COMPOSER_PASS fresh Host disabled gate, previous draft intact");
+            show_dictation_preference(entity,"Test AI Dictation",cx);
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        14=>{
+            if view.settings_shared_busy{return Ok(false);}
+            require(view.settings_extra_values.get("aiDictation.enabled")==Some(&json!(false)),"disabled test preference not loaded")?;
+            let Some((_,enabled))=review_action("dictation-test-start")else{return Ok(false);};
+            require(!enabled,"disabled dictation test allowed capture")?;
+            let peer=host.peer.as_mut().ok_or("isolated Classic peer unavailable")?;
+            peer.request("desktopSettings.compareAndSet",json!({"path":"aiDictation.enabled","expectedValue":false,"value":true}))?;
+            peer.request("desktopSettings.compareAndSet",json!({"path":"aiDictation.rewriteMode","expectedValue":"off","value":"cleanUp"}))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        15=>{
+            if view.settings_shared_busy{return Ok(false);}
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        16=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            require(view.local_dictation.testing(),"test did not own the shared recorder")?;
+            // Move the test row out of the viewport. Stop must still be
+            // reachable through the pinned settings transport.
+            entity.update(cx,|view,cx|{
+                view.settings_catalog_scroll.scroll_to_item(0);
+                cx.notify();
+            });
+        }
+        17=>{
+            if !click_action("dictation-test-stop",window,cx){return Ok(false);}
+        }
+        18=>{
+            if view.local_dictation.stage().is_none(){return Err(format!("settings test refused: {:?}",view.local_dictation.message()));}
+            if view.local_dictation.stage()!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.testing()&&view.local_dictation.transcript()==Some("fixture dictated text"),"test transcript not retained in Settings")?;
+            require(view.terminal_key_queue.is_empty()&&!view.terminal_key_sending,"settings test submitted terminal input")?;
+            println!("DICTATION_TEST_PASS disabled gate, pinned stop after scrolling, independent transcript review");
+            show_dictation_preference(entity,"Test AI Dictation",cx);
+        }
+        19=>{
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-again",entity,window,cx){return Ok(false);}
+        }
+        20=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            if !click_action("dictation-test-cancel",window,cx){return Ok(false);}
+        }
+        21=>{
+            if view.local_dictation.stage().is_some(){return Ok(false);}
+            require(view.local_dictation.transcript().is_none(),"cancelled settings test retained transcript")?;
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        22=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":"aiDictation.rewriteMode","expectedValue":"cleanUp","value":"summarize"
+            }))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        23=>{
+            if view.settings_shared_busy||view.local_dictation.stage().is_some(){return Ok(false);}
+            require(view.local_dictation.message().is_some_and(|s|s.contains("settings changed")),"changed speech processing did not invalidate active test")?;
+            require(view.local_dictation.transcript().is_none(),"stale test transcript retained")?;
+            println!("DICTATION_TEST_PASS retest, explicit cancel, exact cleanup-to-summarize invalidation");
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        24=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            entity.update(cx,|view,cx|view.show_native_settings_section("application",cx)).map_err(str::to_owned)?;
+        }
+        25=>{
+            require(!view.local_dictation.testing()&&view.local_dictation.transcript().is_none(),"leaving settings section retained active recording")?;
+            if view.settings_shared_busy{return Ok(false);}
+            show_dictation_preference(entity,"Test AI Dictation",cx);
+        }
+        26=>{
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        27=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            if !click_action("dictation-test-stop",window,cx){return Ok(false);}
+        }
+        28=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Review){return Ok(false);}
+            require(view.local_dictation.transcript()==Some("fixture dictated text"),"fresh test result absent")?;
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-clear",entity,window,cx){return Ok(false);}
+        }
+        29=>{
+            require(view.local_dictation.stage().is_none()&&view.local_dictation.transcript().is_none(),"Clear did not discard test result")?;
+            if !crate::native_semantic_navigation_ui::smoke::click_settings_action("dictation-test-start",entity,window,cx){return Ok(false);}
+        }
+        30=>{
+            if view.local_dictation.stage()!=Some(DictationStage::Recording){return Ok(false);}
+            entity.update(cx,|view,cx|view.dismiss_native_settings(window,cx));
+        }
+        31=>{
+            require(view.settings_section.is_none()&&!view.local_dictation.testing()&&view.local_dictation.transcript().is_none(),"closed settings retained test recording")?;
+            let draft=input().ok_or("original Composer did not survive settings test")?;
+            require(draft.read(cx).query()=="original draft edited fixture dictated text","settings test changed original Agent draft")?;
+            require(view.terminal_key_queue.is_empty()&&!view.terminal_key_sending,"settings test emitted PTY input")?;
+            println!("DICTATION_TEST_PASS section switch, clear, close while recording, original Agent draft untouched");
+            entity.update(cx,|view,cx|{
+                view.runtime_bridge=None;
+                view.settings_native_profile_migrated=false;
+                view.local_dictation.fixture=false;
+                cx.notify();
+            });
+        }
+        _=>return Err("unexpected local dictation step".into()),
+    }
+    Ok(true)
+}
+
+fn advance_whisper_models(
+    step:usize,host:&mut FavoriteHost,entity:&Entity<Workbench>,window:&mut Window,cx:&mut App
+)->Result<bool,String>{
+    use alera_core::whisper_models::{self as whisper,WhisperModel,MODELS,LOCAL_MODEL_PATH};
+    use crate::native_semantic_navigation_ui::smoke::click_settings_action;
+    use serde_json::json;
+    let view=entity.read(cx);
+    let root=host.runtime.join("whisper-support");
+    let mut catalog=MODELS;
+    for model in &mut catalog{*model=WhisperModel{bytes:4,sha256:"9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a",..*model};}
+    let write_fixture=|model:&WhisperModel,bytes:[u8;4]|->Result<(),String>{
+        let path=model.path(&root,true).map_err(|e|e.to_string())?;
+        std::fs::write(&path,bytes).map_err(|e|e.to_string())?;
+        std::fs::write(whisper::suffixed(&path,".sha256"),model.sha256).map_err(|e|e.to_string())?;
+        if cfg!(target_os="macos"){
+            let dir=whisper::checked_directory(&root,&["models","ai-dictation",model.id,"1",model.coreml.0],true).map_err(|e|e.to_string())?;
+            std::fs::write(dir.join(".archive.sha256"),model.coreml.2).map_err(|e|e.to_string())?;
+        }
+        Ok(())
+    };
+    let ready=||!view.settings_shared_busy&&!view.whisper_models.refreshing&&!view.whisper_models.selecting&&view.whisper_models.rows.is_some();
+    let check_selection=|expected:&str|->Result<(),String>{
+        let snapshot=host.bridge.desktop_settings_snapshot().map_err(|e|e.to_string())?;
+        require(snapshot["values"][LOCAL_MODEL_PATH]==expected
+            && view.settings_extra_values.get(LOCAL_MODEL_PATH).and_then(serde_json::Value::as_str)==Some(expected),
+            "Whisper selection UI and Host readback differ")
+    };
+    match step{
+        0=>{
+            require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"Whisper smoke escaped isolation")?;
+            write_fixture(&catalog[0],[1,2,3,4])?;
+            let base=catalog[1].path(&root,true).map_err(|e|e.to_string())?;
+            std::fs::write(whisper::suffixed(&base,".part"),[1,2]).map_err(|e|e.to_string())?;
+            write_fixture(&catalog[2],[4,3,2,1])?;
+            host.peer.as_mut().ok_or("Classic peer unavailable")?.request("desktopSettings.seedLocal",json!({"values":{(LOCAL_MODEL_PATH):"whisper-base"}}))?;
+            entity.update(cx,|view,cx|{
+                view.whisper_models.fixture_root=Some(root.clone());
+                view.whisper_models.fixture_catalog=Some(catalog);
+                view.runtime_bridge=Some(host.bridge.clone());
+                view.settings_native_profile_migrated=true;
+                view.settings_shared_error=None;
+                cx.notify();
+            });
+            show_dictation_preference(entity,"Local Whisper Models",cx);
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        1=>{
+            if !ready(){return Ok(false);}
+            check_selection("whisper-base")?;
+            let rows=view.whisper_models.rows.as_ref().unwrap();
+            require(rows.len()==4 && rows[0].is_some_and(|s|s.installed)
+                && rows[1].is_some_and(|s|!s.installed&&s.received==2)
+                && rows[2].is_some_and(|s|s.installed)
+                && rows[3].is_some_and(|s|!s.installed&&s.received==0),"Classic inventory mismatch")?;
+            if !click_settings_action("whisper-select-tiny",entity,window,cx){return Ok(false);}
+        }
+        2=>{
+            if !ready(){return Ok(false);}
+            check_selection("whisper-tiny")?;
+            require(view.whisper_models.status.contains("verified and selected"),"SHA verified native selection not acknowledged")?;
+            println!("WHISPER_GUI_PASS four model inventory, partial data, verified reuse and actual shared selection");
+            if !click_settings_action("whisper-select-small",entity,window,cx){return Ok(false);}
+        }
+        3=>{
+            if !ready(){return Ok(false);}
+            check_selection("whisper-tiny")?;
+            require(view.whisper_models.status.contains("verification failed"),"tampered model was not refused")?;
+            if !cfg!(target_os="macos"){
+                let Some((_,enabled))=native_components::review_action("whisper-download-small") else{return Ok(false);};
+                require(enabled,"checksum failure did not expose repair")?;
+            }
+            println!("WHISPER_GUI_PASS tampered same-size model and valid-looking marker rejected; repair available");
+            write_fixture(&catalog[1],[1,2,3,4])?;
+            host.peer.as_mut().ok_or("Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":LOCAL_MODEL_PATH,"expectedValue":"whisper-tiny","value":"whisper-base"
+            }))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        4=>{
+            if !ready(){return Ok(false);}
+            check_selection("whisper-base")?;
+            if !click_settings_action("whisper-refresh",entity,window,cx){return Ok(false);}
+        }
+        5=>{
+            if !ready(){return Ok(false);}
+            require(view.whisper_models.rows.as_ref().unwrap()[1].is_some_and(|s|s.installed),"refreshed Classic file not reused")?;
+            if !click_settings_action("whisper-select-base",entity,window,cx){return Ok(false);}
+        }
+        6=>{
+            if !ready(){return Ok(false);}
+            check_selection("whisper-base")?;
+            require(view.whisper_models.status.contains("verified and selected"),"existing selected model verification failed")?;
+            let path=catalog[0].path(&root,false).map_err(|e|e.to_string())?;
+            require(std::fs::read(path).map_err(|e|e.to_string())?==[1,2,3,4],"verified existing model mutated")?;
+            let config=host.peer.as_mut().ok_or("Classic peer unavailable")?.request("configuration.settings.get",json!({}))?;
+            require(config["aiDictation"].get("localModelId").is_none(),"device-local model selection leaked into portable config")?;
+            println!("WHISPER_GUI_PASS Classic peer selection and refreshed installed file; model data unchanged and not portable");
+            if cfg!(target_os="macos"){return Err("transfer/removal conformance currently requires Windows or Linux".into());}
+            let Some((_,selected_remove))=native_components::review_action("whisper-remove-base")else{return Ok(false);};
+            require(!selected_remove,"selected model removal enabled")?;
+            std::fs::write(catalog[0].path(&root,false).map_err(|e|e.to_string())?.parent().unwrap().join("keep.txt"),"preserve").map_err(|e|e.to_string())?;
+            if !click_settings_action("whisper-remove-tiny",entity,window,cx){return Ok(false);}
+        }
+        7=>{
+            if view.whisper_models.remove_confirmation!=Some(0){return Ok(false);}
+            if native_components::review_action("whisper-confirm-remove").is_none(){return Ok(false);}
+            // A second Classic client changes the selection after review.
+            // The GPUI's stale displayed choice cannot authorize deletion.
+            host.peer.as_mut().ok_or("Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":LOCAL_MODEL_PATH,"expectedValue":"whisper-base","value":"whisper-tiny"
+            }))?;
+            if !click_settings_action("whisper-confirm-remove",entity,window,cx){return Err("confirm remove target unavailable".into());}
+        }
+        8=>{
+            if !ready()||view.whisper_models.removing{return Ok(false);}
+            require(view.whisper_models.status.contains("Removal refused"),"stale selected model deletion was not refused")?;
+            require(catalog[0].path(&root,false).map_err(|e|e.to_string())?.exists(),"stale removal deleted selected file")?;
+            check_selection("whisper-tiny")?;
+            host.peer.as_mut().ok_or("Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":LOCAL_MODEL_PATH,"expectedValue":"whisper-tiny","value":"whisper-base"
+            }))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        9=>{
+            if !ready(){return Ok(false);}
+            check_selection("whisper-base")?;
+            if !click_settings_action("whisper-remove-tiny",entity,window,cx){return Ok(false);}
+        }
+        10=>{
+            if view.whisper_models.remove_confirmation!=Some(0){return Ok(false);}
+            if !click_settings_action("whisper-confirm-remove",entity,window,cx){return Ok(false);}
+        }
+        11=>{
+            if !ready()||view.whisper_models.removing{return Ok(false);}
+            let path=catalog[0].path(&root,false).map_err(|e|e.to_string())?;
+            require(!path.exists()&&path.parent().unwrap().join("keep.txt").is_file(),"safe removal did not preserve unrelated files")?;
+            require(view.whisper_models.status.contains("removed"),"model removal not acknowledged")?;
+            println!("WHISPER_GUI_PASS selected/stale removal refused; confirmed unselected model removed; unrelated file retained");
+            let port=whisper_smoke_http(&root)?;
+            entity.update(cx,|view,cx|{view.whisper_models.fixture_port=Some(port);cx.notify();});
+        }
+        12=>{
+            if !ready(){return Ok(false);}
+            if !click_settings_action("whisper-download-tiny",entity,window,cx){return Ok(false);}
+        }
+        13=>{
+            if !view.whisper_models.transfer.as_ref().is_some_and(|job|job.id=="whisper-tiny"){return Ok(false);}
+            let path=catalog[0].path(&root,false).map_err(|e|e.to_string())?;
+            if whisper::checked_file_len(&whisper::suffixed(&path,".part")).map_err(|e|e.to_string())?!=Some(2){return Ok(false);}
+            if !click_settings_action("whisper-download-turbo",entity,window,cx){return Ok(false);}
+        }
+        14=>{
+            if view.whisper_models.queue.front()!=Some(&3){
+                require(view.whisper_models.transfer.as_ref().is_some_and(|job|job.id=="whisper-tiny"),
+                    &format!("first transfer exited before queue acknowledgement: {} outcomes={:?}",view.whisper_models.status,view.whisper_models.outcomes))?;
+                // Virtualized bounds can move when the progress line wraps.
+                // Wait for the actual queued state, not only pointer delivery.
+                let _=click_settings_action("whisper-download-turbo",entity,window,cx);
+                return Ok(false);
+            }
+            if !click_settings_action("whisper-download-small",entity,window,cx){return Ok(false);}
+        }
+        15=>{
+            if view.whisper_models.queue.iter().copied().collect::<Vec<_>>()==[3]{
+                let _=click_settings_action("whisper-download-small",entity,window,cx);
+                return Ok(false);
+            }
+            require(view.whisper_models.queue.iter().copied().collect::<Vec<_>>()==[3,2],"model transfer queue not FIFO")?;
+            if !click_settings_action("whisper-download-small",entity,window,cx){return Ok(false);}
+        }
+        16=>{
+            if view.whisper_models.queue.iter().copied().collect::<Vec<_>>()==[3,2]{
+                let _=click_settings_action("whisper-download-small",entity,window,cx);
+                return Ok(false);
+            }
+            require(view.whisper_models.queue.iter().copied().collect::<Vec<_>>()==[3],"queued model cancellation did not preserve other queue entry")?;
+            if !click_settings_action("whisper-download-tiny",entity,window,cx){return Ok(false);}
+        }
+        17=>{
+            if !ready()||view.whisper_models.transfer.is_some(){return Ok(false);}
+            let path=catalog[0].path(&root,false).map_err(|e|e.to_string())?;
+            require(view.whisper_models.outcomes.get("whisper-tiny").map(String::as_str)==Some("paused"),
+                &format!("CLI did not acknowledge explicit pause: {:?}",view.whisper_models.outcomes))?;
+            require(std::fs::read(whisper::suffixed(&path,".part")).map_err(|e|e.to_string())?==[1,2],"pause did not retain exact bytes")?;
+            require(!whisper::suffixed(&path,".resume.json").exists()&&!path.exists(),"pause left auto-resume intent or installed incomplete file")?;
+            require(catalog[3].verify(&root,false).map_err(|e|e.to_string())?,"queued turbo did not finish after pause")?;
+            require(view.whisper_models.queue.is_empty(),"queue not drained")?;
+            let small=catalog[2].path(&root,false).map_err(|e|e.to_string())?;
+            require(std::fs::read(small).map_err(|e|e.to_string())?==[4,3,2,1],"cancel queued modified model file")?;
+            println!("WHISPER_GUI_PASS actual CLI stdin pause retained bytes, next FIFO job finished and canceled queued job did not run");
+            if !click_settings_action("whisper-download-tiny",entity,window,cx){return Ok(false);}
+        }
+        18=>{
+            if !ready()||view.whisper_models.transfer.is_some(){return Ok(false);}
+            require(catalog[0].verify(&root,false).map_err(|e|e.to_string())?,"resumed model did not verify")?;
+            let requests=std::fs::read_to_string(root.join("http-requests.log")).map_err(|e|e.to_string())?;
+            let lines=requests.lines().collect::<Vec<_>>();
+            require(lines.len()==3&&lines[0].contains("/model/whisper-tiny")&&lines[1].contains("/model/whisper-large-v3-turbo-q5-0")
+                &&lines[2].contains("/model/whisper-tiny")&&lines[2].to_ascii_lowercase().contains("range: bytes=2-"),
+                "actual HTTP requests did not match FIFO/pause/resume contract")?;
+            check_selection("whisper-base")?;
+            std::fs::write(root.join("http-stop"),"").map_err(|e|e.to_string())?;
+            println!("WHISPER_GUI_PASS actual Resume clicked; HTTP Range bytes=2-; verified installed file; original selection unchanged");
+            entity.update(cx,|view,cx|{
+                view.dismiss_native_settings(window,cx);
+                view.runtime_bridge=None;
+                view.settings_native_profile_migrated=false;
+                cx.notify();
+            });
+        }
+        19=>require(view.settings_section.is_none()&&view.runtime_bridge.is_none()&&view.session_store.is_none(),"Whisper smoke did not leave isolation")?,
+        _=>return Err("unexpected Whisper smoke step".into()),
+    }
+    Ok(true)
+}
+
+fn show_dictation_preference(entity:&Entity<Workbench>,query:&str,cx:&mut App) {
+    entity.update(cx,|view,cx| {
+        assert!(!view.settings_shared_busy);
+        view.settings_shared_busy=true;
+        view.show_native_settings_section("aiDictation",cx).unwrap();
+        view.settings_menu_search.update(cx,|input,cx|input.set_query(query,cx));
+        view.show_native_settings_section("aiDictation",cx).unwrap();
+        view.settings_shared_busy=false;
+        cx.notify();
+    });
+}
+
+fn advance_dictation_settings(
+    step:usize,host:&mut FavoriteHost,entity:&Entity<Workbench>,window:&mut Window,cx:&mut App
+)->Result<bool,String> {
+    use crate::native_semantic_navigation_ui::smoke::click_settings_action;
+    use serde_json::json;
+    let view=entity.read(cx);
+    let ready=||->Result<bool,String>{
+        if view.settings_shared_busy{return Ok(false);}
+        if let Some(error)=view.settings_shared_error.as_ref(){return Err(error.clone());}
+        Ok(view.settings_native_profile_migrated)
+    };
+    let value=|path:&str|view.settings_extra_values.get(path).cloned().unwrap_or(serde_json::Value::Null);
+    let check=|path:&str,expected:serde_json::Value|->Result<(),String>{
+        let actual=host.bridge.desktop_settings_snapshot().map_err(|e|e.to_string())?;
+        require(value(path)==expected && actual["values"][path]==expected,
+            &format!("{path} UI/Host readback differs: UI={} Host={}",value(path),actual["values"][path]))
+    };
+    match step {
+        0=>{
+            require(view.runtime_bridge.is_none()&&view.session_store.is_none()&&view.native_settings_store.is_none(),"Dictation settings smoke must be isolated")?;
+            host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("configuration.settings.seed",json!({"settings":{
+                "aiDictation":{"enabled":false,"transcriptionEngine":"localWhisper","language":"en-US","rewriteMode":"off","timeoutSeconds":60,
+                    "remoteBaseUrl":"https://fixture.invalid/v1","remoteModel":"fixture-transcription","providerPolicy":"localOnly"}
+            }}))?;
+            entity.update(cx,|view,cx|{
+                view.runtime_bridge=Some(host.bridge.clone());
+                view.settings_native_profile_migrated=true;
+                view.settings_shared_error=None;
+                cx.notify();
+            });
+            show_dictation_preference(entity,"Transcription Engine",cx);
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        1=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.transcriptionEngine",json!("localWhisper"))?;
+            if !click_settings_action("dictation-engine-on-device",entity,window,cx){return Ok(false);}
+        }
+        2=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.transcriptionEngine",json!("systemOnDevice"))?;
+            println!("DICTATION_GUI_PASS actual engine selection and Host readback");
+            show_dictation_preference(entity,"Automatic Processing",cx);
+        }
+        3=>{
+            if !ready()? {return Ok(false);}
+            if !click_settings_action("dictation-processing-cleanup",entity,window,cx){return Ok(false);}
+        }
+        4=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.rewriteMode",json!("cleanUp"))?;
+            show_dictation_preference(entity,"Enable AI Dictation",cx);
+        }
+        5=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.enabled",json!(false))?;
+            if !click_settings_action("dictation-toggle",entity,window,cx){return Ok(false);}
+        }
+        6=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.enabled",json!(true))?;
+            println!("DICTATION_GUI_PASS shared enable and processing preference writes; no recording");
+            show_dictation_preference(entity,"Language",cx);
+        }
+        7=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.language",json!("en-US"))?;
+            let input=view.settings_dictation_language_input.clone();
+            if input.read(cx).query()!="zh-TW" {
+                require(input.update(cx,|input,cx|input.set_query("zh-TW",cx)),"locale fixture input failed")?;
+                return Ok(false);
+            }
+            if !click_settings_action("dictation-language-save",entity,window,cx){return Ok(false);}
+        }
+        8=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.language",json!("zh-TW"))?;
+            require(view.settings_dictation_language_base==Some(json!("zh-TW")),"saved locale draft not synchronized")?;
+            let input=view.settings_dictation_language_input.clone();
+            require(input.update(cx,|input,cx|input.set_query("ja-JP",cx)),"stale locale fixture input failed")?;
+            host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":"aiDictation.language","expectedValue":"zh-TW","value":"fr-FR"
+            }))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        9=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.language",json!("fr-FR"))?;
+            require(view.settings_dictation_language_input.read(cx).query()=="ja-JP"
+                && view.settings_dictation_language_base==Some(json!("zh-TW")),"Classic refresh silently replaced/rebased locale draft")?;
+            let Some((_,enabled))=native_components::review_action("dictation-language-save") else{return Ok(false);};
+            require(!enabled,"stale locale draft remains writable")?;
+            if !click_settings_action("dictation-language-reset",entity,window,cx){return Ok(false);}
+        }
+        10=>{
+            if !ready()? {return Ok(false);}
+            require(view.settings_dictation_language_base==Some(json!("fr-FR")),"reset did not rebase locale draft")?;
+            let input=view.settings_dictation_language_input.clone();
+            if !input.read(cx).query().is_empty() {
+                require(input.update(cx,|input,cx|input.set_query("",cx)),"clear locale draft failed")?;
+                return Ok(false);
+            }
+            if !click_settings_action("dictation-language-save",entity,window,cx){return Ok(false);}
+        }
+        11=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.language",serde_json::Value::Null)?;
+            require(view.settings_extra_values.contains_key("aiDictation.language"),"automatic locale missing rather than null")?;
+            println!("DICTATION_GUI_PASS native locale save, Classic concurrent change, stale draft preserved, reset and automatic locale");
+            show_dictation_preference(entity,"Request Timeout",cx);
+            host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("desktopSettings.compareAndSet",json!({
+                "path":"aiDictation.timeoutSeconds","expectedValue":60,"value":95
+            }))?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        12=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.timeoutSeconds",json!(95))?;
+            // Exercise the same real CLI CAS used by the existing numeric
+            // Kit control, without claiming simulated keyboard typing.
+            host.bridge.desktop_settings_compare_and_set("aiDictation.timeoutSeconds",&json!(95),&json!(100)).map_err(|e|e.to_string())?;
+            entity.update(cx,|view,cx|view.refresh_shared_desktop_settings(cx));
+        }
+        13=>{
+            if !ready()? {return Ok(false);}
+            check("aiDictation.timeoutSeconds",json!(100))?;
+            let saved=host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("configuration.settings.get",json!({}))?;
+            let dictation=&saved["aiDictation"];
+            require(dictation["enabled"]==true && dictation["transcriptionEngine"]=="systemOnDevice"
+                && dictation["rewriteMode"]=="cleanUp" && dictation["language"].is_null() && dictation["timeoutSeconds"]==100
+                && dictation["remoteBaseUrl"]=="https://fixture.invalid/v1"
+                && dictation["remoteModel"]=="fixture-transcription" && dictation["providerPolicy"]=="localOnly"
+                && dictation.get("remoteConsentVersion").is_none() && dictation.get("localModelId").is_none(),"unrelated Classic dictation configuration changed")?;
+            println!("DICTATION_GUI_PASS timeout CLI CAS/refresh; Classic portable readback preserves unrelated remote configuration and excludes consent");
+            entity.update(cx,|view,cx|{
+                view.dismiss_native_settings(window,cx);
+                view.runtime_bridge=None;
+                view.settings_native_profile_migrated=false;
+                cx.notify();
+            });
+        }
+        14=>{
+            require(view.settings_section.is_none()&&view.runtime_bridge.is_none()&&view.session_store.is_none(),"dictation smoke did not leave isolation")?;
+        }
+        _=>return Err("unexpected dictation settings step".into()),
+    }
+    Ok(true)
+}
+
 pub(super) struct Scenario {
     step: usize,
     waited: usize,
@@ -1380,6 +2558,10 @@ pub(super) struct Scenario {
     editor_suite:bool,
     search_suite:bool,
     transcript_suite:bool,
+    semantic_suite:bool,
+    language_settings_suite:bool,
+    external_editor_settings_suite:bool,
+    powershell_settings_suite:bool,
 }
 
 impl Scenario {
@@ -1414,6 +2596,10 @@ impl Scenario {
             editor_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("editor"),
             search_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("search"),
             transcript_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("transcript"),
+            semantic_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("semantic"),
+            language_settings_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("language-settings"),
+            external_editor_settings_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("external-editor-settings"),
+            powershell_settings_suite:std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("powershell-settings"),
         }
     }
 
@@ -1424,6 +2610,173 @@ impl Scenario {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<bool, String> {
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("speech-processing") {
+            if self.favorite_host.is_none(){
+                let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated speech processing CLI")?;
+                self.favorite_host=Some(FavoriteHost::start(cli,fixture)?);
+            }
+            let host=self.favorite_host.as_mut().ok_or("isolated speech Host absent")?;
+            match advance_speech_processing(self.step,host,entity,window,cx){
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>350{return Err(format!("Speech processing step {} timed out: {:?} {:?} {}",self.step,entity.read(cx).local_dictation.stage(),entity.read(cx).local_dictation.message(),entity.read(cx).remote_dictation.status));}}
+                Err(error)=>return Err(format!("Speech processing step {}: {error}",self.step)),
+            }
+            if self.step>=22{fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("remote-dictation") {
+            if self.favorite_host.is_none(){
+                let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated remote dictation CLI")?;
+                self.favorite_host=Some(FavoriteHost::start(cli,fixture)?);
+            }
+            let host=self.favorite_host.as_mut().ok_or("isolated remote dictation Host absent")?;
+            match advance_remote_dictation(self.step,host,entity,window,cx){
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>350{return Err(format!("Remote dictation step {} timed out: {:?} {:?} {}",self.step,entity.read(cx).local_dictation.stage(),entity.read(cx).local_dictation.message(),entity.read(cx).remote_dictation.status));}}
+                Err(error)=>return Err(format!("Remote dictation step {}: {error}",self.step)),
+            }
+            if self.step>=12{fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("local-dictation") {
+            if self.favorite_host.is_none(){
+                let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated dictation CLI")?;
+                self.favorite_host=Some(FavoriteHost::start(cli,fixture)?);
+            }
+            let host=self.favorite_host.as_mut().ok_or("isolated dictation Host absent")?;
+            match advance_local_dictation(self.step,host,entity,window,cx){
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>350{return Err(format!("Local dictation step {} timed out: {:?} {:?}",self.step,entity.read(cx).local_dictation.stage(),entity.read(cx).local_dictation.message()));}}
+                Err(error)=>return Err(format!("Local dictation step {}: {error}",self.step)),
+            }
+            if self.step>=32{fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("whisper-models") {
+            if self.favorite_host.is_none() {
+                let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated Whisper Host")?;
+                self.favorite_host=Some(FavoriteHost::start(cli,fixture)?);
+            }
+            let host=self.favorite_host.as_mut().ok_or("isolated Whisper Host absent")?;
+            match advance_whisper_models(self.step,host,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>350{return Err(format!("Whisper settings step {} timed out",self.step));}}
+                Err(error)=>return Err(format!("Whisper settings step {}: {error}",self.step)),
+            }
+            if self.step>=20{fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("dictation-settings") {
+            if self.favorite_host.is_none() {
+                let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated dictation Host")?;
+                self.favorite_host=Some(FavoriteHost::start(cli,fixture)?);
+            }
+            let host=self.favorite_host.as_mut().ok_or("isolated dictation Host absent")?;
+            match advance_dictation_settings(self.step,host,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>350{return Err(format!("Dictation settings step {} timed out",self.step));}}
+                Err(error)=>return Err(format!("Dictation settings step {}: {error}",self.step)),
+            }
+            if self.step>=15 {fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("ai-assist-settings") {
+            if self.favorite_host.is_none() {
+                let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for real isolated AI Assist Host")?;
+                let mut host=FavoriteHost::start(cli,fixture)?;
+                host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("runtimeSettings.update",serde_json::json!({
+                    "aiTextGeneration":{
+                        "enabled":false,"agent":"cursor","autoGenerateAgentTitles":false,"autoSummarizeAgentReports":false,
+                        "customCommand":"fixture-private-command",
+                        "selectedModelByAgent":{"cursor":"fixture-cursor","codex":"seed-code"},
+                        "promptSettingsByOperation":{"readingDiff":{"agent":"cursor","model":"unsafe-fixture"},"agentTitle":{"agent":"pi","model":"title-model"},"agentWorkReport":{"agent":"cursor","model":"unsupported-report"},"speechMessage":{"agent":"custom"},"branchName":{"agent":"claude","model":"unrelated-model"}},
+                        "selectedThinkingByOperation":{"agentTitle":{"title-model":"medium"}},
+                        "instructionsByOperation":{"agentTitle":"fixture-title","readingDiff":"seed diff","branchName":"fixture-private-unrelated"}
+                    },
+                    "textActions":{"actions":[{"id":"fixture","name":"Fixture","prompt":"unchanged fixture action"}]}
+                }))?;
+                self.favorite_host=Some(host);
+            }
+            let host=self.favorite_host.as_mut().ok_or("isolated AI Assist Host absent")?;
+            match crate::native_ai_assist_settings_ui::smoke::advance(self.step,&host.bridge,&host.runtime,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>350{return Err(format!("AI Assist settings step {} timed out: {}",self.step,crate::native_ai_assist_settings_ui::smoke::diagnostic(entity.read(cx))));}}
+                Err(error)=>return Err(format!("AI Assist settings step {}: {error}",self.step)),
+            }
+            if self.step>=crate::native_ai_assist_settings_ui::smoke::STEPS {
+                let saved=host.peer.as_mut().ok_or("isolated Classic peer unavailable")?.request("runtimeSettings.get",serde_json::json!({}))?;
+                require(saved["aiTextGeneration"]["customCommand"]=="fixture-private-command"
+                    && saved["aiTextGeneration"]["instructionsByOperation"]["branchName"]=="fixture-private-unrelated"
+                    && saved["aiTextGeneration"]["promptSettingsByOperation"]["branchName"]["model"]=="unrelated-model"
+                    && saved["aiTextGeneration"]["selectedThinkingByOperation"]["agentTitle"]["title-model"]=="medium"
+                    && saved["aiTextGeneration"]["instructionsByOperation"]["agentTitle"]=="Synthetic agentTitle prompt 中文"
+                    && saved["aiTextGeneration"]["instructionsByOperation"]["agentWorkReport"]=="Synthetic agentWorkReport prompt 中文"
+                    && saved["aiTextGeneration"]["instructionsByOperation"]["speechMessage"]=="Synthetic speechMessage prompt 中文"
+                    && saved["textActions"]["actions"][0]["prompt"]=="unchanged fixture action",
+                    "Native AI Assist changed unrelated Classic settings")?;
+                println!("AI_ASSIST_GUI_PASS actual Classic peer confirms new operation settings and unrelated command, branch settings and Text Actions unchanged");
+                fixture.verify_untouched()?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        if self.powershell_settings_suite {
+            match crate::native_powershell_ui::smoke::advance(self.step,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>200{return Err(format!("PowerShell settings step {} timed out: {}",self.step,crate::native_powershell_ui::smoke::diagnostic(entity.read(cx))));}}
+                Err(error)=>return Err(format!("PowerShell settings step {}: {error}",self.step)),
+            }
+            if self.step>=10 {fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if let Some(tools) = fixture.external_editor_tools.as_deref() {
+            let workspace_suite = std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("external-editor-workspace");
+            let result = if workspace_suite {
+                crate::native_external_editor_ui::smoke::advance_workspace(self.step, &fixture.root, tools, entity, window, cx)
+            } else {
+                crate::native_external_editor_ui::smoke::advance_routing(self.step, tools, entity, window, cx)
+            };
+            match result {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 240 {
+                    return Err(format!("external editor routing step {} timed out: {}", self.step,
+                        crate::native_external_editor_ui::smoke::routing_diagnostic(entity.read(cx))));
+                }}
+                Err(error) => return Err(format!("external editor routing step {}: {error}", self.step)),
+            }
+            if self.step >= if workspace_suite { 12 } else { 14 } { fixture.verify_untouched()?; return Ok(true); }
+            return Ok(false);
+        }
+        if self.external_editor_settings_suite {
+            match crate::native_external_editor_ui::smoke::advance(self.step,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>150{return Err(format!("external editor settings step {} timed out: {}",self.step,crate::native_external_editor_ui::smoke::diagnostic(entity.read(cx))));}}
+                Err(error)=>return Err(format!("external editor settings step {}: {error}",self.step)),
+            }
+            if self.step>=10 {fixture.verify_untouched()?;return Ok(true);}
+            return Ok(false);
+        }
+        if self.language_settings_suite {
+            match crate::native_semantic_navigation_ui::smoke::advance_settings(self.step, fixture.npm_tools.as_deref(), entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 130 { return Err(format!("language settings step {} timed out: {}", self.step, crate::native_semantic_navigation_ui::smoke::settings_diagnostic(entity.read(cx)))); } }
+                Err(error) => return Err(format!("language settings step {}: {error}", self.step)),
+            }
+            if self.step >= if fixture.npm_tools.is_some() {18}else{12} { fixture.verify_untouched()?; return Ok(true); }
+            return Ok(false);
+        }
+        if self.semantic_suite {
+            match crate::native_semantic_navigation_ui::smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 700 { return Err(format!("semantic workbench step {} timed out: {}", self.step, crate::native_semantic_navigation_ui::smoke::diagnostic(entity.read(cx)))); } }
+                Err(error) => return Err(format!("semantic workbench step {}: {error}", self.step)),
+            }
+            if self.step >= 40 {
+                fixture.verify_untouched()?;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         if self.transcript_suite {
             match advance_transcript_workbench(self.step, fixture, entity, window, cx) {
                 Ok(true) => { self.step += 1; self.waited = 0; }

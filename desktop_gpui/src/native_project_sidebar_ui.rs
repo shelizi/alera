@@ -19,6 +19,52 @@ pub(super) struct SidebarOrderDrag {
     pub hold: Arc<Mutex<SidebarReorderHoldGate>>,
 }
 
+/// A Worktree name drag is a text path, not a sidebar reorder or file move.
+#[derive(Clone)]
+pub(super) struct SidebarPathDrag {
+    pub path: PathBuf,
+    pub generation: u64,
+}
+
+fn sidebar_terminal_path_text(path: &Path, root: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let text = if relative.as_os_str().is_empty() {
+        "."
+    } else {
+        relative.to_str()?
+    };
+    if text.is_empty() || text.chars().any(char::is_control) {
+        return None;
+    }
+    // Match Classic's path paste convention, including the separator.
+    if text.chars().any(char::is_whitespace) || text.contains('\'') {
+        Some(format!("'{}' ", text.replace('\'', "'\\''")))
+    } else {
+        Some(format!("{text} "))
+    }
+}
+
+#[cfg(test)]
+mod sidebar_terminal_path_tests {
+    use super::sidebar_terminal_path_text;
+    use std::path::Path;
+
+    #[test]
+    fn worktree_path_drag_quotes_paths_and_uses_relative_paths_inside_workspace() {
+        let root = Path::new("/repo/main");
+        assert_eq!(sidebar_terminal_path_text(root, root).as_deref(), Some(". "));
+        assert_eq!(
+            sidebar_terminal_path_text(Path::new("/repo/main/sub tree"), root).as_deref(),
+            Some("'sub tree' "),
+        );
+        assert_eq!(
+            sidebar_terminal_path_text(Path::new("/repo/other tree"), root).as_deref(),
+            Some("'/repo/other tree' "),
+        );
+        assert!(sidebar_terminal_path_text(Path::new("/repo/bad\npath"), root).is_none());
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum SidebarWorkspaceAction {
     Pin {
@@ -59,6 +105,95 @@ pub(super) fn remove_confirmation_key(id: &str, target: &Path) -> String {
 }
 
 impl Workbench {
+    pub(super) fn drop_sidebar_path(
+        &mut self,
+        drag: &SidebarPathDrag,
+        pane: PaneSlot,
+        inner_split: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if drag.generation != self.workspace_generation {
+            return;
+        }
+        let Some(text) = sidebar_terminal_path_text(&drag.path, self.model.root()) else {
+            return;
+        };
+        // Select and validate the actual Host tab under the drop before writing.
+        let target = if inner_split {
+            if self.mixed_panes.has_secondary() {
+                return;
+            }
+            self.terminal_panes
+                .secondary_index(&self.terminals)
+                .and_then(|index| self.terminals.context_target_at(index))
+        } else if self.mixed_panes.has_secondary() {
+            match self.mixed_panes.active_in(pane) {
+                Some(WorkbenchTabIdentity::Host(target)) => Some(target.clone()),
+                _ => None,
+            }
+        } else if pane == PaneSlot::Primary {
+            self.terminals
+                .active_tab
+                .and_then(|index| self.terminals.context_target_at(index))
+        } else {
+            None
+        };
+        let Some(target) = target else { return };
+        if self.host_tab_is_detached(&target) || !self.terminals.context_target_is_live(&target) {
+            return;
+        }
+        let Some(index) = self.terminals.index_for_context(&target) else {
+            return;
+        };
+        if !self
+            .terminals
+            .tabs
+            .get(index)
+            .is_some_and(|tab| tab.running)
+        {
+            return;
+        }
+        if inner_split {
+            self.switch_terminal_split_focus(cx);
+        } else if self.mixed_panes.has_secondary() {
+            if pane == PaneSlot::Primary {
+                self.focus_primary_mixed_terminal(cx);
+            } else {
+                if self.terminals.active_tab != Some(index) {
+                    self.terminal_key_queue.clear();
+                    self.terminal_key_queue_target = None;
+                    self.clear_terminal_text_inputs(cx);
+                }
+                self.mixed_panes.focus_pane(PaneSlot::Secondary);
+                self.terminals.activate(index);
+                self.center_view = CenterView::Terminal;
+                self.refresh_terminal_output(cx);
+                self.save_mixed_pane_layout(cx);
+            }
+        }
+        if self.terminals.active_tab != Some(index)
+            || !self.terminals.context_target_is_live(&target)
+        {
+            return;
+        }
+        let bracketed = self
+            .terminals
+            .active()
+            .is_some_and(|tab| tab.screen.bracketed_paste());
+        if let Some(payload) = terminal_clipboard_payload(&text, bracketed) {
+            let input_pane = if inner_split { PaneSlot::Primary } else { pane };
+            if self.enqueue_terminal_text_for_pane(input_pane, payload, cx) {
+                let focus = match input_pane {
+                    PaneSlot::Primary => self.terminal_input.read(cx).focus_handle(cx),
+                    PaneSlot::Secondary => self.secondary_terminal_input.read(cx).focus_handle(cx),
+                };
+                window.focus(&focus, cx);
+                cx.notify();
+            }
+        }
+    }
+
     pub(super) fn drop_sidebar_order(
         &mut self,
         drag: &SidebarOrderDrag,

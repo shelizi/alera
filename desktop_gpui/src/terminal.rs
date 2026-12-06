@@ -835,6 +835,15 @@ impl RuntimeCliBridge {
         parse_created_terminal(&response, workspace_id)
     }
 
+    /// The explicit desktop shell route never falls back to an older
+    /// unconditional create on an unsupported Host.
+    pub fn create_desktop_shell_terminal(&self, workspace_id:&str, shell:&str, initial_only:bool)->io::Result<Option<CreatedHostTerminal>>{
+        let args=create_desktop_shell_terminal_verb(workspace_id,shell,initial_only)?;
+        let response=self.terminal_json(&args)?;
+        if initial_only {parse_initial_terminal_result(&response,workspace_id)}
+        else {parse_created_terminal(&response,workspace_id).map(Some)}
+    }
+
     /// Host decides whether a persisted Workspace is empty. An older Host
     /// rejects the distinct route; never fall back to unconditional create.
     pub fn ensure_initial_terminal(&self, workspace_id: &str) -> io::Result<Option<CreatedHostTerminal>> {
@@ -1377,6 +1386,16 @@ pub fn create_terminal_verb(workspace_id: &str) -> io::Result<Vec<OsString>> {
         OsString::from("create"),
         OsString::from(format!("--workspace-id={workspace_id}")),
     ])
+}
+
+pub fn create_desktop_shell_terminal_verb(workspace_id:&str,shell:&str,initial_only:bool)->io::Result<Vec<OsString>>{
+    if shell!="auto" && !alera_core::windows_terminal_shell::valid_pwsh_shape(shell){
+        return Err(io::Error::new(io::ErrorKind::InvalidInput,"Invalid desktop shell selection"));
+    }
+    let mut args=create_terminal_verb(workspace_id)?;
+    if initial_only {args.push(OsString::from("--if-empty"));}
+    args.push(OsString::from(format!("--desktop-shell={shell}")));
+    Ok(args)
 }
 
 /// Never accept generic commands from menu text. The Host derives the
