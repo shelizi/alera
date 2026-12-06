@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier, visibleForTesting;
 import 'package:xterm2/xterm.dart';
@@ -216,30 +215,16 @@ class MobileTerminalReplayEntry {
 /// means extending a small suffix does not allocate/copy a large prefix.
 /// Periodic compaction prevents unbounded metadata or fragmented comparisons.
 class MobileTerminalReplayHistory {
-  MobileTerminalReplayHistory._(this._chunks, this.length);
+  MobileTerminalReplayHistory._(this._bytes);
 
-  static const maxChunks = 16;
-  final List<Uint8List> _chunks;
-  final int length;
-
-  static Uint8List _copyRange(List<int> bytes, int start) => (Uint8List(
-    bytes.length - start,
-  )..setRange(0, bytes.length - start, bytes, start)).asUnmodifiableView();
+  static const maxChunks = TerminalSnapshotBytes.maxChunks;
+  final TerminalSnapshotBytes _bytes;
+  int get length => _bytes.length;
 
   static MobileTerminalReplayHistory _capture(List<int> bytes) =>
-      MobileTerminalReplayHistory._([_copyRange(bytes, 0)], bytes.length);
+      MobileTerminalReplayHistory._(TerminalSnapshotBytes.copyOf(bytes));
 
-  bool _matchesPrefix(List<int> bytes) {
-    if (bytes.length < length) return false;
-    var offset = 0;
-    for (final chunk in _chunks) {
-      for (var i = 0; i < chunk.length; i++) {
-        if (chunk[i] != bytes[offset + i]) return false;
-      }
-      offset += chunk.length;
-    }
-    return true;
-  }
+  bool _matchesPrefix(List<int> bytes) => _bytes.isPrefixOf(bytes);
 
   MobileTerminalReplayHistory _appendRange(List<int> bytes, int start) {
     final added = bytes.length - start;
@@ -247,38 +232,24 @@ class MobileTerminalReplayHistory {
     if (added > MobileTerminalReplayCache.maxSnapshotBytes - length) {
       throw StateError('Terminal replay history exceeds its byte budget.');
     }
-    final total = length + added;
-    if (_chunks.length < maxChunks) {
-      return MobileTerminalReplayHistory._([
-        ..._chunks,
-        _copyRange(bytes, start),
-      ], total);
+    // The confirmed transport bytes already own an immutable full snapshot.
+    // Reuse the same object, rather than keeping a parallel copy for the UI.
+    if (start == length && bytes is TerminalSnapshotBytes) {
+      return MobileTerminalReplayHistory._(bytes);
     }
-    final compact = Uint8List(total);
-    var offset = 0;
-    for (final chunk in _chunks) {
-      compact.setAll(offset, chunk);
-      offset += chunk.length;
-    }
-    compact.setRange(offset, total, bytes, start);
-    return MobileTerminalReplayHistory._([compact.asUnmodifiableView()], total);
+    return MobileTerminalReplayHistory._(
+      _bytes.append(start == 0 ? bytes : bytes.sublist(start)),
+    );
   }
 
-  /// Only the surface that has already incrementally validated these live
-  /// bytes and drained its output queue calls this at ownership transfer.
+  /// Only called for incrementally validated and fully drained live bytes.
   MobileTerminalReplayHistory appendVerifiedLive(List<int> bytes) =>
       _appendRange(bytes, 0);
 
   @visibleForTesting
-  int get debugChunkCount => _chunks.length;
+  int get debugChunkCount => _bytes.debugChunkCount;
 
   @visibleForTesting
-  int debugSharedPrefixBytes(MobileTerminalReplayHistory other) {
-    var count = 0;
-    for (var i = 0; i < _chunks.length && i < other._chunks.length; i++) {
-      if (!identical(_chunks[i], other._chunks[i])) break;
-      count += _chunks[i].length;
-    }
-    return count;
-  }
+  int debugSharedPrefixBytes(MobileTerminalReplayHistory other) =>
+      _bytes.debugSharedPrefixBytes(other._bytes);
 }

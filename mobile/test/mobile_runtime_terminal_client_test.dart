@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
+
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -357,13 +360,20 @@ void main() {
         final client = await MobileRuntimeClient.connect(gateway.endpoint);
         addTearDown(client.dispose);
         await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
-        expect((await client.attachTerminal('tab-1')).attachment.snapshot, old);
+        final first = await client.attachTerminal('tab-1');
+        expect(first.attachment.snapshot, old);
         final before = transmitted;
         final second = await client.attachTerminalWithViewLease(
           'tab-1',
           viewLeaseId: 'view-1',
         );
         expect(second.attachment.snapshot, full);
+        if (advertised) {
+          final initial = first.attachment.snapshot as TerminalSnapshotBytes;
+          final extended = second.attachment.snapshot as TerminalSnapshotBytes;
+          expect(extended.debugSharedPrefixBytes(initial), old.length);
+          expect(extended.debugChunkCount, 2);
+        }
         expect(transmitted - before, advertised ? suffix.length : full.length);
         final third = await client.attachTerminal('tab-1');
         expect(third.attachment.snapshot, full);
@@ -623,6 +633,36 @@ void main() {
       third.outputHandoff?.discard();
     },
   );
+
+  test('reauthentication aborts a large in-flight snapshot proof', () async {
+    final history = 'a' * (TerminalSnapshotBytes.workerThreshold + 1);
+    final proofs = <Map?>[];
+    final gateway = await _FakeGateway.start(
+      reply: (request) {
+        if (request['type'] == 'mobile.hello') {
+          return {
+            'runtimeCapabilities': [mobileTerminalSnapshotPrefixCapability],
+          };
+        }
+        if (request['type'] != 'terminal.attach') return {};
+        proofs.add((request['payload'] as Map)['snapshotPrefix'] as Map?);
+        return attachment('tab-1', snapshot: history);
+      },
+    );
+    addTearDown(gateway.dispose);
+    final client = await MobileRuntimeClient.connect(gateway.endpoint);
+    addTearDown(client.dispose);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    await client.attachTerminal('tab-1');
+    final pending = client.attachTerminal('tab-1');
+    final rejected = expectLater(pending, throwsStateError);
+    await client.authenticate(deviceId: 'device-1', deviceToken: 'token-1');
+    await rejected;
+    expect(proofs, [null], reason: 'old-scope proof never reaches the wire');
+    final current = await client.attachTerminal('tab-1');
+    expect(utf8.decode(current.attachment.snapshot), history);
+    expect(proofs, [null, null]);
+  });
 
   test('Terminal restart is capability gated and forwards the tab', () async {
     final gateway = await _FakeGateway.start(

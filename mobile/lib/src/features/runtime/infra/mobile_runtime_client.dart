@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
@@ -227,7 +227,7 @@ class MobileRuntimeClient._(
     // Masked in logs and crash reports from here on: the token authenticates
     // this phone to the runtime, and exported logs are meant to be shareable.
     registerLogSecret(deviceToken);
-    _terminalSnapshotCache.clear();
+    _clearTerminalSnapshotCache();
     final payload = await requestMap('mobile.hello', <String, Object?>{
       ...mobileHelloProtocolFields,
       'deviceId': deviceId,
@@ -439,7 +439,7 @@ class MobileRuntimeClient._(
 
   void _applyHelloCapabilities(Map<String, Object?> payload) {
     // A successful direct or relay hello starts a new authenticated scope.
-    _terminalSnapshotCache.clear();
+    _clearTerminalSnapshotCache();
     try {
       _negotiatedProtocolVersion = negotiatedMobileProtocolVersion(payload);
     } on FormatException {
@@ -539,7 +539,7 @@ class MobileRuntimeClient._(
 
   @override
   void _handleSocketError(Object error, [StackTrace? stackTrace]) {
-    _terminalSnapshotCache.clear();
+    _clearTerminalSnapshotCache();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();

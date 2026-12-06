@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
@@ -205,6 +206,46 @@ void main() {
     expect(unsafe.history, isNull);
     expect(cache.length, 0);
   });
+
+  test(
+    'UI proof shares immutable transport chunks across confirmed attaches',
+    () {
+      final cache = MobileTerminalReplayCache();
+      addTearDown(cache.dispose);
+      final source = Object();
+      final raw = TerminalSnapshotBytes.copyOf(utf8.encode('safe history'));
+      final proof = MobileTerminalReplayCache.capture(raw)!;
+      final terminal = Terminal()..write('safe history');
+      addTearDown(terminal.dispose);
+      final entry = MobileTerminalReplayEntry(
+        source: source,
+        sessionId: 'session',
+        cols: terminal.viewWidth,
+        rows: terminal.viewHeight,
+        snapshot: proof,
+        terminal: terminal,
+      );
+      expect(cache.put('a', cache.generation, entry), isTrue);
+      final extended = raw.append(utf8.encode(' new'));
+      final result = cache.prepare(
+        tabId: 'a',
+        source: source,
+        sessionId: 'session',
+        cols: terminal.viewWidth,
+        rows: terminal.viewHeight,
+        snapshot: extended,
+      );
+      expect(result.retained, same(entry));
+      expect(result.history!.debugSharedPrefixBytes(proof), raw.length);
+      final independentlyCaptured = MobileTerminalReplayCache.capture(
+        extended,
+      )!;
+      expect(
+        result.history!.debugSharedPrefixBytes(independentlyCaptured),
+        extended.length,
+      );
+    },
+  );
 
   test('large cache-hit validates suffix and shares immutable prefix', () {
     final cache = MobileTerminalReplayCache();

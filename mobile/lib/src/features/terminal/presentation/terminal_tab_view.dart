@@ -16,6 +16,7 @@ import 'package:alera_mobile/src/features/terminal/domain/mobile_terminal_scroll
 import 'package:alera_mobile/src/features/terminal/domain/terminal_input_mode.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_restore_progress.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_decoder.dart';
+import 'package:alera_mobile/src/features/runtime/domain/terminal_snapshot_bytes.dart';
 import 'package:alera_mobile/src/features/terminal/domain/terminal_replay_safety_scanner.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/terminal_compose_bar.dart';
@@ -427,6 +428,8 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     _restoreSnapshot(
       prefixBytes == 0
           ? snapshot
+          : snapshot is TerminalSnapshotBytes
+          ? snapshot.slice(prefixBytes).contiguousBytes()
           : snapshot is Uint8List
           ? Uint8List.sublistView(snapshot, prefixBytes)
           : snapshot.sublist(prefixBytes),
@@ -655,21 +658,26 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
       _suppressedViewportSize = (cols, rows);
       _terminal.resize(cols, rows);
     }
-    final boundary = terminalSnapshotWorkerBoundary(bytes);
+    // Only the bytes actually being restored need a contiguous buffer.
+    // On a cache hit this is the new suffix, never the whole history.
+    final data = bytes is TerminalSnapshotBytes
+        ? bytes.contiguousBytes()
+        : bytes;
+    final boundary = terminalSnapshotWorkerBoundary(data);
     if (boundary > 0) {
       final batcher = _batcher!;
-      batcher.beginSnapshotDecode(bytes.length);
+      batcher.beginSnapshotDecode(data.length);
       _resetUtf8Decoder(afterWorkerPrefix: true);
       _decodingSnapshot = true;
       try {
-        _utf8Input!.add(bytes.sublist(boundary));
+        _utf8Input!.add(data.sublist(boundary));
       } finally {
         _decodingSnapshot = false;
       }
       unawaited(
         _decodeSnapshotPrefix(
           batcher,
-          bytes,
+          data,
           boundary,
           preserveInitialBom: preserveInitialBom,
         ),
@@ -678,7 +686,7 @@ class _TerminalSurfaceState extends State<_TerminalSurface> {
     }
     _decodingSnapshot = true;
     try {
-      _utf8Input!.add(bytes);
+      _utf8Input!.add(data);
     } finally {
       _decodingSnapshot = false;
     }

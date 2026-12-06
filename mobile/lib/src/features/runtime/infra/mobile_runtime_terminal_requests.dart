@@ -13,6 +13,12 @@ mixin MobileRuntimeTerminalRequests
   final _terminalSnapshotCache = <String, _CachedTerminalSnapshot>{};
   static const _maxTerminalSnapshotBytes = 4 * 1024 * 1024;
   static const _maxTerminalSnapshots = 2;
+  int _terminalSnapshotEpoch = 0;
+
+  void _clearTerminalSnapshotCache() {
+    _terminalSnapshotEpoch++;
+    _terminalSnapshotCache.clear();
+  }
 
   bool get isConnectionUsable;
   Set<String> get runtimeCapabilities;
@@ -56,7 +62,7 @@ mixin MobileRuntimeTerminalRequests
           sessionId: event.sessionId,
           cols: cols,
           rows: rows,
-          bytes: Uint8List.fromList(event.data).asUnmodifiableView(),
+          bytes: TerminalSnapshotBytes.copyOf(event.data),
         );
       }
     }
@@ -113,20 +119,25 @@ mixin MobileRuntimeTerminalRequests
     // eviction must never substitute a different cache entry on readback.
     // Remove during the in-flight attach. Freeze a single immutable proof;
     // intervening old-stream frames cannot modify the bytes it describes.
+    final epoch = _terminalSnapshotEpoch;
     final cached = supported
         ? _terminalSnapshotCache.remove(tabId)?.freezeCandidate()
         : null;
+    final proof = cached == null ? null : await cached.proof();
+    if (!isConnectionUsable || epoch != _terminalSnapshotEpoch) {
+      throw StateError('Terminal attachment scope changed during proof.');
+    }
     final (payload, handoff) = await _requestAttachmentAtReply(
       'terminal.attach',
       tabId,
-      <String, Object?>{
-        ...fields,
-        if (cached != null) 'snapshotPrefix': cached.proof,
-      },
+      <String, Object?>{...fields, 'snapshotPrefix': ?proof},
     );
     final rawAttachment = payload.mapValue('attachment');
     final reused = rawAttachment['snapshotReusedBytes'];
     try {
+      if (epoch != _terminalSnapshotEpoch && isConnectionUsable) {
+        throw StateError('Terminal attachment authentication changed.');
+      }
       final session = _sessionWithHandoff(payload, handoff);
       if (reused != null) {
         final attachment = session.attachment;
@@ -145,12 +156,7 @@ mixin MobileRuntimeTerminalRequests
             'Invalid terminal snapshot prefix response.',
           );
         }
-        final bytes = attachment.snapshot.isEmpty
-            ? cached.bytes
-            : (Uint8List(reused + attachment.snapshot.length)
-                    ..setAll(0, cached.bytes)
-                    ..setAll(reused, attachment.snapshot))
-                  .asUnmodifiableView();
+        final bytes = cached.bytes.append(attachment.snapshot);
         return _rememberTerminalSnapshot(
           tabId,
           session,
@@ -169,7 +175,9 @@ mixin MobileRuntimeTerminalRequests
       // A malformed acknowledgement cannot be treated as a complete
       // snapshot. A later explicit reattach starts from a full snapshot.
       handoff?.discard();
-      _terminalSnapshotCache.remove(tabId);
+      if (epoch == _terminalSnapshotEpoch) {
+        _terminalSnapshotCache.remove(tabId);
+      }
       rethrow;
     }
   }
@@ -204,9 +212,7 @@ mixin MobileRuntimeTerminalRequests
           sessionId: attachment.sessionId,
           cols: cols,
           rows: rows,
-          bytes: snapshot is Uint8List
-              ? snapshot.asUnmodifiableView()
-              : Uint8List.fromList(snapshot).asUnmodifiableView(),
+          bytes: TerminalSnapshotBytes.copyOf(snapshot),
         );
     _terminalSnapshotCache[tabId] = entry;
     while (_terminalSnapshotCache.length > _maxTerminalSnapshots) {
@@ -545,9 +551,7 @@ class _CachedTerminalSnapshot {
   final String sessionId;
   final int cols;
   final int rows;
-  final Uint8List bytes;
-  // Digest once, only when a candidate is actually offered.
-  late final String digest = sha256.convert(bytes).toString();
+  final TerminalSnapshotBytes bytes;
   final BytesBuilder _suffix = BytesBuilder();
   bool _sealed = false;
 
@@ -565,23 +569,19 @@ class _CachedTerminalSnapshot {
   _CachedTerminalSnapshot freezeCandidate() {
     _sealed = false;
     if (_suffix.isEmpty) return this;
-    final extra = _suffix.takeBytes();
-    final combined = Uint8List(bytes.length + extra.length)
-      ..setAll(0, bytes)
-      ..setAll(bytes.length, extra);
     return _CachedTerminalSnapshot(
       sessionId: sessionId,
       cols: cols,
       rows: rows,
-      bytes: combined.asUnmodifiableView(),
+      bytes: bytes.append(_suffix.takeBytes()),
     );
   }
 
-  Map<String, Object?> get proof => {
+  Future<Map<String, Object?>> proof() async => {
     'sessionId': sessionId,
     'cols': cols,
     'rows': rows,
     'bytes': bytes.length,
-    'sha256': digest,
+    'sha256': await bytes.digest(),
   };
 }
