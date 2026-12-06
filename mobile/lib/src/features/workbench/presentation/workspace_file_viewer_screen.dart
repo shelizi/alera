@@ -5,6 +5,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_preview_reader.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
@@ -22,10 +23,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-enum _FilePreviewAction { rename, move, recovery, diff, copyPath, reload }
+enum _FilePreviewAction {
+  rename,
+  move,
+  duplicate,
+  recovery,
+  diff,
+  copyPath,
+  reload,
+}
 
 /// Explorer shortcuts enter the same verified viewer workflows as its menu.
-enum WorkspaceFileShortcut { edit, rename, move, recovery }
+enum WorkspaceFileShortcut { edit, rename, move, duplicate, recovery }
 
 class const WorkspaceFileViewerScreen({
   super.key,
@@ -80,6 +89,8 @@ class _WorkspaceFileViewerScreenState
   bool _renaming = false;
   bool _trashing = false;
   bool _moving = false;
+  bool _duplicating = false;
+  bool _confirmingDuplicate = false;
   late bool _shortcutPending =
       widget.initialShortcut != null && !widget.embedded;
   late bool _showContentLocation = widget.contentHit != null;
@@ -124,6 +135,7 @@ class _WorkspaceFileViewerScreenState
         WorkspaceFileShortcut.edit => client.supportsWorkspaceTextEdit,
         WorkspaceFileShortcut.rename => client.supportsWorkspaceTextRename,
         WorkspaceFileShortcut.move => client.supportsWorkspaceTextMove,
+        WorkspaceFileShortcut.duplicate => client.supportsWorkspaceTextCreate,
         WorkspaceFileShortcut.recovery => client.supportsWorkspaceTextTrash,
         null => false,
       };
@@ -149,6 +161,8 @@ class _WorkspaceFileViewerScreenState
           await _renameText(hash);
         case WorkspaceFileShortcut.move:
           await _moveText(hash);
+        case WorkspaceFileShortcut.duplicate:
+          await _duplicateText(preview);
         case WorkspaceFileShortcut.recovery:
           await _moveToTrash(hash);
         case null:
@@ -468,7 +482,139 @@ class _WorkspaceFileViewerScreenState
     }
   }
 
-  bool get _mutating => _renaming || _trashing || _moving;
+  Future<void> _duplicateText(MobileWorkspaceTextPreview preview) async {
+    if (_mutating || _confirmingDuplicate || widget.embedded) return;
+    final generation = _generation;
+    final source = _source;
+    if (source == null ||
+        !source.supportsWorkspaceTextCreate ||
+        !_previewReady ||
+        !_isCurrent(generation, source) ||
+        preview.relativePath != widget.relativePath ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (exactWorkspaceDuplicateText(preview) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Duplicate requires complete verified UTF-8 text.'),
+        ),
+      );
+      return;
+    }
+    final originalName = workspaceFileBaseName(widget.relativePath);
+    var name = suggestWorkspaceDuplicateName(originalName);
+    ScaffoldMessenger.of(context).clearSnackBars();
+    _confirmingDuplicate = true;
+    var attempted = false;
+    try {
+      final chosen = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Duplicate text file?'),
+            scrollable: true,
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Source: ${widget.relativePath}'),
+                const SizedBox(height: 8),
+                const Text(
+                  'Create a copy of the reviewed contents in the same folder. Existing files will not be overwritten. File metadata is not copied.',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: name,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Copy filename',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (value) => update(() => name = value),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isSafeWorkspaceDuplicateName(name, originalName)
+                    ? () => Navigator.of(dialogContext).pop(name)
+                    : null,
+                child: const Text('Create copy'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || chosen == null) return;
+      setState(() => _duplicating = true);
+      bool current() =>
+          _isCurrent(generation, source) &&
+          ModalRoute.of(context)?.isCurrent == true;
+      final receipt = await duplicateReviewedWorkspaceText(
+        observed: preview,
+        newName: chosen,
+        scopeCurrent: current,
+        reread: () => loadWorkspaceTextPreview((offset, length) {
+          if (!current()) throw StateError('Connection or file changed.');
+          return source.readWorkspaceFile(
+            workspaceId: widget.workspaceId,
+            relativePath: widget.relativePath,
+            offset: offset,
+            length: length,
+          );
+        }, maxBytes: maxMobileWorkspaceTextEditBytes),
+        create: (path, text) {
+          if (!current()) throw StateError('Connection or file changed.');
+          attempted = true;
+          _potentialChange();
+          return source.createWorkspaceText(
+            workspaceId: widget.workspaceId,
+            relativePath: path,
+            text: text,
+          );
+        },
+      );
+      if (!mounted || !current()) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Created ${receipt.relativePath}')),
+      );
+      // Return to the directory so the newly created copy is visible.
+      setState(() => _duplicating = false);
+      Navigator.of(context).pop();
+    } on MobileRuntimeConflictException catch (error, trace) {
+      _logger.warning('Duplicate destination conflict', error, trace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Destination already exists. Choose another filename.',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, trace) {
+      _logger.warning('Duplicate not confirmed', error, trace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              attempted ? 'Copy not confirmed. Refresh before retrying.' : 'Source changed or unavailable. Reload and review before copying.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _confirmingDuplicate = false;
+      if (mounted && _duplicating) setState(() => _duplicating = false);
+    }
+  }
+
+  bool get _mutating => _renaming || _trashing || _moving || _duplicating;
   bool get _actionsDisabled =>
       _mutating || _shortcutPending || widget.searchNavigationBusy;
 
@@ -537,6 +683,8 @@ class _WorkspaceFileViewerScreenState
         if (sha != null) await _renameText(sha);
       case _FilePreviewAction.move:
         if (sha != null) await _moveText(sha);
+      case _FilePreviewAction.duplicate:
+        if (sha != null && preview != null) await _duplicateText(preview);
       case _FilePreviewAction.recovery:
         if (sha != null) await _moveToTrash(sha);
       case _FilePreviewAction.diff:
@@ -661,6 +809,18 @@ class _WorkspaceFileViewerScreenState
                         title: Text('Reload file'),
                       ),
                     ),
+                    if (!widget.embedded &&
+                        writable &&
+                        client?.supportsWorkspaceTextCreate == true &&
+                        exactWorkspaceDuplicateText(preview!) != null)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.duplicate,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.copy_all_outlined),
+                          title: Text('Duplicate text file'),
+                        ),
+                      ),
                     if (!widget.embedded && canRename && writable)
                       const PopupMenuItem(
                         value: _FilePreviewAction.rename,

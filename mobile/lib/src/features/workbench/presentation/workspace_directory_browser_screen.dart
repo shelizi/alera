@@ -28,6 +28,7 @@ enum _ExplorerAction {
   diff,
   rename,
   move,
+  duplicate,
   recovery,
 }
 
@@ -363,6 +364,12 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.edit_outlined,
                       'Edit text',
                     ),
+                  if (textCandidate && client.supportsWorkspaceTextCreate)
+                    item(
+                      _ExplorerAction.duplicate,
+                      Icons.copy_all_outlined,
+                      'Duplicate text file',
+                    ),
                   if (textCandidate && client.supportsWorkspaceTextRename)
                     item(
                       _ExplorerAction.rename,
@@ -425,6 +432,11 @@ class _WorkspaceDirectoryBrowserScreenState
           await _openFile(
             entry.relativePath,
             shortcut: WorkspaceFileShortcut.edit,
+          );
+        case _ExplorerAction.duplicate:
+          await _openFile(
+            entry.relativePath,
+            shortcut: WorkspaceFileShortcut.duplicate,
           );
         case _ExplorerAction.rename:
           await _openFile(

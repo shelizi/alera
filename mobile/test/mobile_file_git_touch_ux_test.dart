@@ -34,6 +34,11 @@ class _Host implements MobileRuntimeClient {
   final renames = <(String, String, String)>[];
   final fileReads = <String>[];
   static const content = 'needle\nneedle again\n';
+  String fileContent = content;
+  bool createEnabled = true;
+  bool wrongCopyReceipt = false;
+  final copies = <String, String>{};
+  int copyRequests = 0;
   bool batchSupported = true;
   bool batchFailed = false;
   Completer<void>? batchGate;
@@ -44,7 +49,7 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceContentSearch => true;
   @override
-  bool get supportsWorkspaceTextCreate => true;
+  bool get supportsWorkspaceTextCreate => createEnabled;
   @override
   bool get supportsWorkspaceDirectoryCreate => false;
   @override
@@ -103,8 +108,16 @@ class _Host implements MobileRuntimeClient {
           isDirectory: relativePath != 'src/nested',
           sizeBytes: 5,
         ),
+        if (relativePath == 'src/nested')
+          for (final entry in copies.entries)
+            MobileWorkspaceDirectoryEntry(
+              name: entry.key.split('/').last,
+              relativePath: entry.key,
+              isDirectory: false,
+              sizeBytes: utf8.encode(entry.value).length,
+            ),
       ],
-      nextOffset: 1,
+      nextOffset: 1 + (relativePath == 'src/nested' ? copies.length : 0),
       hasMore: false,
     );
   }
@@ -119,7 +132,7 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     fileReads.add(relativePath);
-    final bytes = utf8.encode(content);
+    final bytes = utf8.encode(copies[relativePath] ?? fileContent);
     return MobileWorkspaceFileRange(
       relativePath: wrongReadPath ? 'another.dart' : relativePath,
       offset: offset,
@@ -128,6 +141,29 @@ class _Host implements MobileRuntimeClient {
       mimeType: binaryFile ? 'application/octet-stream' : 'text/plain',
       isText: !binaryFile,
       bytes: bytes,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceTextSaveResult> createWorkspaceText({
+    required String workspaceId,
+    required String relativePath,
+    required String text,
+  }) async {
+    expect(workspaceId, 'workspace');
+    copyRequests++;
+    if (copies.containsKey(relativePath) ||
+        relativePath == 'src/nested/leaf.dart') {
+      throw const MobileRuntimeConflictException(
+        code: 'mobile_workspace_file_exists',
+        message: 'exists',
+      );
+    }
+    copies[relativePath] = text;
+    return MobileWorkspaceTextSaveResult(
+      relativePath: wrongCopyReceipt ? 'another.dart' : relativePath,
+      sha256: crypto.sha256.convert(utf8.encode(text)).toString(),
+      sizeBytes: utf8.encode(text).length,
     );
   }
 
@@ -437,6 +473,91 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'duplicate via Explorer confirms portable name and preserves exact bytes',
+    (tester) async {
+      final host = _Host()..fileContent = '\ufeff中文\r\nsecond\r\n';
+      await _mount(tester, host, _browser);
+      await _openFileActions(tester);
+      await _tap(tester, find.text('Duplicate text file'));
+      expect(find.text('Duplicate text file?'), findsOneWidget);
+      expect(host.copyRequests, 0);
+      final name = find.widgetWithText(TextFormField, 'Copy filename');
+      final confirm = find.widgetWithText(FilledButton, 'Create copy');
+      expect(find.text('leaf copy.dart'), findsOneWidget);
+      await tester.enterText(name, '../escape');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(name, 'LEAF.DART');
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(name, 'leaf 副本.dart');
+      await _tap(tester, confirm);
+      expect(host.fileReads, ['src/nested/leaf.dart', 'src/nested/leaf.dart']);
+      expect(host.copies, {'src/nested/leaf 副本.dart': host.fileContent});
+      expect(
+        find.byKey(const ValueKey('src/nested/leaf 副本.dart')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'viewer duplicate rejects stale source, conflicts and uncertain receipts',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _browser);
+      await _tap(tester, find.byKey(const ValueKey('src')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested')));
+      await _tap(tester, find.byKey(const ValueKey('src/nested/leaf.dart')));
+      Future<void> review() async {
+        await _tap(tester, find.byTooltip('File actions'));
+        await _tap(tester, find.text('Duplicate text file'));
+      }
+
+      await review();
+      host.fileContent = 'changed by another Agent';
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create copy'));
+      expect(host.copyRequests, 0);
+      expect(
+        find.textContaining('Source changed or unavailable'),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byTooltip('File actions'));
+      await _tap(tester, find.text('Reload file'));
+      host.copies['src/nested/leaf copy.dart'] = 'existing';
+      await review();
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create copy'));
+      expect(host.copyRequests, 1);
+      expect(host.copies['src/nested/leaf copy.dart'], 'existing');
+      expect(find.textContaining('Destination already exists'), findsOneWidget);
+      host.wrongCopyReceipt = true;
+      await review();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Copy filename'),
+        'other.dart',
+      );
+      await _tap(tester, find.widgetWithText(FilledButton, 'Create copy'));
+      expect(host.copyRequests, 2);
+      expect(find.textContaining('Copy not confirmed'), findsOneWidget);
+      expect(find.byType(WorkspaceFileViewerScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('older Host without create support hides duplicate', (
+    tester,
+  ) async {
+    final host = _Host()..createEnabled = false;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Duplicate text file'), findsNothing);
+    await _tap(tester, find.text('Open file'));
+    await _tap(tester, find.byTooltip('File actions'));
+    expect(find.text('Duplicate text file'), findsNothing);
+  });
 
   testWidgets(
     'file rename shortcut uses fresh verified text and explicit confirmation',

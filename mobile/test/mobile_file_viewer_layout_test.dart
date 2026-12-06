@@ -18,6 +18,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextEdit => writable;
   @override
+  bool get supportsWorkspaceTextCreate => writable;
+  @override
   bool get supportsWorkspaceTextRename => writable;
   @override
   bool get supportsWorkspaceTextMove => writable;
@@ -116,6 +118,7 @@ void main() {
       await tester.tap(find.byTooltip('File actions'));
       await tester.pumpAndSettle();
       expect(find.text('Rename file'), findsOneWidget);
+      expect(find.text('Duplicate text file'), findsOneWidget);
       expect(find.text('Move to folder'), findsOneWidget);
       expect(find.text('Move to recovery'), findsOneWidget);
       expect(find.text('View Git Changes'), findsOneWidget);
@@ -143,6 +146,7 @@ void main() {
     await tester.tap(find.byTooltip('File actions'));
     await tester.pumpAndSettle();
     expect(find.text('Rename file'), findsNothing);
+    expect(find.text('Duplicate text file'), findsNothing);
     expect(find.text('Move to folder'), findsNothing);
     expect(find.text('Move to recovery'), findsNothing);
     expect(find.text('Reload file'), findsOneWidget);
