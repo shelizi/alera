@@ -19,8 +19,55 @@ class _DashboardClient extends FakeTerminalClient
         MobileObservedTerminalTermination,
         MobileObservedTabRemoval,
         MobileVerifiedAgentInterruptClient,
+        MobileVerifiedAgentSteerClient,
+        MobileObservedTabPinClient,
         MobileAgentContextClient {
   bool contextSupported = false;
+  @override
+  bool supportsVerifiedAgentSteer = false;
+  @override
+  bool supportsTabPin = false;
+  bool steerAvailable = true;
+  bool steerFailed = false;
+  String activation = 'activation';
+  final sentInstructions = <(String, String, String)>[];
+
+  @override
+  Future<void> steerObservedAgent(
+    AgentPresenceSummary presence,
+    String prompt,
+  ) async {
+    sentInstructions.add((
+      presence.tabId,
+      presence.contextOwner!.conversationId,
+      prompt,
+    ));
+    steerAvailable = false;
+    if (steerFailed) throw StateError('Acknowledgement lost');
+  }
+
+  @override
+  Future<void> setObservedTabPinned(
+    WorkspaceTabSummary tab,
+    bool pinned,
+  ) async {
+    calls.add('pin ${tab.id} $pinned');
+    tabs = [
+      for (final existing in tabs)
+        if (existing.id == tab.id)
+          fakeTab(
+            id: tab.id,
+            title: tab.title,
+            workspaceId: tab.workspaceId,
+            pinned: pinned,
+            updatedAtRevision: '2026-12-06T00:00:01Z',
+          )
+        else
+          existing,
+    ];
+    emitEvent('workspaceTabsChanged');
+  }
+
   bool contextReplaced = false;
   bool summarySaved = false;
   static const reportAt = '2026-12-04T01:00:00Z';
@@ -111,6 +158,17 @@ class _DashboardClient extends FakeTerminalClient
       activity: const {},
       viewPrefs: const MobileViewPrefs(),
       confirmWorkspaceRemoval: true,
+      pinnedTerminalTabs: supportsTabPin
+          ? {
+              for (final tab in tabs)
+                if (tab.isPinned && tab.isTerminal)
+                  (
+                    workspaceId: tab.workspaceId,
+                    tabId: tab.id,
+                    sessionId: tab.terminalSessionId,
+                  ),
+            }
+          : null,
       agentPresence: [
         if (!closed)
           AgentPresenceSummary(
@@ -120,9 +178,10 @@ class _DashboardClient extends FakeTerminalClient
             agentType: 'codex',
             state: agentState,
             stateStartedAtRevision: revision,
-            contextOverview: contextSupported
-                ? const MobileAgentContextOverview(
-                    conversationId: 'activation',
+            steerAvailable: supportsVerifiedAgentSteer && steerAvailable,
+            contextOverview: contextSupported || supportsVerifiedAgentSteer
+                ? MobileAgentContextOverview(
+                    conversationId: activation,
                     goal: 'Original goal',
                     reportSummary: 'Latest compact report',
                     timeline: [
@@ -419,6 +478,134 @@ void main() {
       expect(find.text('Read'), findsNothing);
       expect(client.attachments, isEmpty);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'direct Steer sends only after confirmation to the observed idle activation',
+    (tester) async {
+      final client = _DashboardClient()
+        ..supportsVerifiedAgentSteer = true
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Codex')];
+      await _mount(tester, client);
+      await tester.tap(find.text('Steer'));
+      await tester.pumpAndSettle();
+      final send = find.widgetWithText(FilledButton, 'Send instruction');
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      await tester.enterText(
+        find.byKey(const ValueKey('dashboard-steer-prompt')),
+        'Fix the tests\nThen report',
+      );
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, isEmpty);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, [
+        ('tab-1', 'activation', 'Fix the tests\nThen report'),
+      ]);
+      expect(client.writes, isEmpty);
+      expect(client.attachments, isEmpty);
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Steer'))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        find.text('Host acknowledged instruction. Check the Agent status.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Steer refuses a replaced conversation while dialog is open and does not retry lost acknowledgement',
+    (tester) async {
+      final client = _DashboardClient()
+        ..supportsVerifiedAgentSteer = true
+        ..tabs = [fakeTab(id: 'tab-1', title: 'Codex')];
+      await _mount(tester, client);
+      await tester.tap(find.text('Steer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('dashboard-steer-prompt')),
+        'Do work',
+      );
+      client.activation = 'replacement';
+      client.emitEvent('agentPresenceChanged');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send instruction'));
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, isEmpty);
+      await tester.tap(find.text('Steer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('dashboard-steer-prompt')),
+        'Do other work',
+      );
+      client.steerFailed = true;
+      await tester.pump();
+      await tester.tap(find.text('Send instruction'));
+      await tester.pumpAndSettle();
+      expect(client.sentInstructions, [
+        ('tab-1', 'replacement', 'Do other work'),
+      ]);
+      expect(
+        find.text(
+          'Instruction not confirmed. Inspect the Agent before sending again.',
+        ),
+        findsOneWidget,
+      );
+      expect(client.attachments, isEmpty);
+      expect(client.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'shared pin updates Host metadata, reflects desktop unpin, and rejects stale pin',
+    (tester) async {
+      final client = _DashboardClient()
+        ..supportsTabPin = true
+        ..tabs = [
+          fakeTab(
+            id: 'tab-1',
+            title: 'Codex',
+            updatedAtRevision: '2026-12-06T00:00:00Z',
+          ),
+        ];
+      await _mount(tester, client);
+      await tester.tap(find.byTooltip('Pin Agent to top'));
+      await tester.pumpAndSettle();
+      expect(client.tabs.single.isPinned, isTrue);
+      expect(client.calls, contains('pin tab-1 true'));
+      expect(find.byTooltip('Unpin Agent'), findsOneWidget);
+      client.tabs = [
+        fakeTab(
+          id: 'tab-1',
+          title: 'Codex',
+          updatedAtRevision: '2026-12-06T00:00:02Z',
+        ),
+      ];
+      client.emitEvent('workspaceTabsChanged');
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Pin Agent to top'), findsOneWidget);
+      // Another desktop pin arrives before the phone has observed it.
+      client.tabs = [
+        fakeTab(
+          id: 'tab-1',
+          title: 'Codex',
+          pinned: true,
+          updatedAtRevision: '2026-12-06T00:00:03Z',
+        ),
+      ];
+      await tester.tap(find.byTooltip('Pin Agent to top'));
+      await tester.pumpAndSettle();
+      expect(client.calls.where((call) => call.startsWith('pin ')), [
+        'pin tab-1 true',
+      ]);
+      expect(find.byTooltip('Unpin Agent'), findsOneWidget);
+      expect(client.attachments, isEmpty);
+      expect(client.writes, isEmpty);
     },
   );
 

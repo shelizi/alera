@@ -93,6 +93,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_DIFF_AREA_CAPABILITY: &str = "mobileWorkspaceG
 pub const RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY: &str = "mobileProjectGitFavoritesV1";
 pub const RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY: &str = "mobileTabPinV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY: &str = "mobileAgentInterruptV1";
+pub const RUNTIME_HOST_MOBILE_AGENT_STEER_CAPABILITY: &str = "mobileAgentSteerV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY: &str = "mobileAgentContextV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_CAPABILITY: &str = "mobileAgentHistoryV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_HISTORY_GLOBAL_CAPABILITY: &str = "mobileAgentHistoryGlobalV1";

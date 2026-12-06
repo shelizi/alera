@@ -1,6 +1,15 @@
 use super::*;
 
 impl Session {
+    /// Capture actual queue admission without starting an external process.
+    pub fn capture_test_input(&mut self) -> Box<dyn FnMut() -> Option<(Vec<u8>, Vec<u8>)>> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(super::INPUT_QUEUE_CAPACITY);
+        self.input_tx = Some(sender);
+        Box::new(move || receiver.try_recv().ok().map(|write| {
+            (write.bytes, write.deferred.map(|deferred| deferred.bytes).unwrap_or_default())
+        }))
+    }
+
     /// In-memory running session without a PTY, for driver/viewport tests:
     /// `resize` tracks dims (no master to apply them to) and no I/O works.
     pub fn driver_test_stub(id: &str, cols: u16, rows: u16) -> Session {

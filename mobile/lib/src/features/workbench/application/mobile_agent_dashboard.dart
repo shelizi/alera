@@ -15,6 +15,7 @@ class const MobileAgentDashboardEntry({
   required final AgentPresenceSummary presence,
   required final WorkspaceSummary workspace,
   required final String projectName,
+  final bool isPinned = false,
 }) {
   String get agentName =>
       canonicalAgentDisplayNames[canonicalAgentId(presence.agentType)] ??
@@ -185,12 +186,16 @@ class MobileAgentDashboardViewState {
     List<MobileAgentDashboardEntry> entries,
     WorkspaceAgentGroupKind kind,
   ) {
-    if (kind != WorkspaceAgentGroupKind.done) return entries;
-    // Stable partition: unread completions first, then preserve the original
-    // newest-first order within each bucket.
+    final ordered = [
+      ...entries.where((entry) => entry.isPinned),
+      ...entries.where((entry) => !entry.isPinned),
+    ];
+    if (kind != WorkspaceAgentGroupKind.done) return ordered;
+    // Completion attention wins over pins. Within each read/unread bucket
+    // the shared pin and original newest-first order are preserved.
     return [
-      ...entries.where(isUnread),
-      ...entries.where((entry) => !isUnread(entry)),
+      ...ordered.where(isUnread),
+      ...ordered.where((entry) => !isUnread(entry)),
     ];
   }
 }
@@ -201,6 +206,7 @@ List<MobileAgentDashboardGroup> buildMobileAgentDashboard({
   required Iterable<WorkspaceSummary> workspaces,
   required Iterable<ProjectSummary> projects,
   required Iterable<AgentPresenceSummary> presence,
+  Set<MobileTerminalPinIdentity>? pinnedTerminalTabs,
   String query = '',
 }) {
   final workspaceById = <String, WorkspaceSummary>{
@@ -238,6 +244,7 @@ List<MobileAgentDashboardGroup> buildMobileAgentDashboard({
       presence: status,
       workspace: workspace,
       projectName: projectById[workspace.projectId] ?? workspace.projectId,
+      isPinned: pinnedTerminalTabs?.contains(status.terminalIdentity) == true,
     );
   }
   final matching = entries.values

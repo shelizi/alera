@@ -47,6 +47,7 @@ class const WorkspaceListData({
   required final List<AgentPresenceSummary> agentPresence,
   final String? defaultAgentProfileId,
   final Map<String, int> terminalTabCountByWorkspaceId = const <String, int>{},
+  final Set<MobileTerminalPinIdentity>? pinnedTerminalTabs,
 }) {
   /// False against runtimes that predate the mobile mutation allowlist; the
   /// UI hides mutating actions in that case.
@@ -123,6 +124,7 @@ class WorkspaceListController extends _$WorkspaceListController {
       agentPresence: snapshot.agentPresence,
       defaultAgentProfileId: snapshot.defaultAgentProfileId,
       terminalTabCountByWorkspaceId: snapshot.terminalTabCountByWorkspaceId,
+      pinnedTerminalTabs: snapshot.pinnedTerminalTabs,
     );
   }
 

@@ -39,6 +39,7 @@ class _MobileAgentDashboardScreenState
   final _query = TextEditingController();
   bool _opening = false;
   bool _mutating = false;
+  bool _composingSteer = false;
   DashboardAgentLaunchRequest? _pendingLaunch;
   var _view = MobileAgentDashboardViewState();
   final _collapsed = <WorkspaceAgentGroupKind>{};
@@ -65,6 +66,7 @@ class _MobileAgentDashboardScreenState
         workspaces: data.workspaces,
         projects: data.projects,
         presence: data.agentPresence,
+        pinnedTerminalTabs: data.pinnedTerminalTabs,
       );
 
   MobileAgentDashboardEntry? _current(MobileAgentDashboardEntry observed) {
@@ -96,6 +98,8 @@ class _MobileAgentDashboardScreenState
     WorkspaceListData data,
     String query,
     bool canInterrupt,
+    bool canSteer,
+    bool canPin,
     Future<void> Function() refresh,
   ) {
     final allGroups = _groups(data);
@@ -127,6 +131,14 @@ class _MobileAgentDashboardScreenState
       onExpand: () => setState(() => _view.toggleExpanded(entry)),
       onTap: () => _openAgent(entry),
       onContext: () => _showContext(entry),
+      showSteer: canSteer,
+      onSteer: canSteer && entry.presence.canSteer && !_mutating && !_opening
+          ? () => _steerAgent(entry)
+          : null,
+      onPin:
+          canPin && data.pinnedTerminalTabs != null && !_mutating && !_opening
+          ? () => _pinAgent(entry)
+          : null,
       onInterrupt: canInterrupt && entry.presence.canInterrupt && !_mutating
           ? () => _interruptAgent(entry)
           : null,
@@ -584,6 +596,178 @@ class _MobileAgentDashboardScreenState
     }
   }
 
+  Future<void> _pinAgent(MobileAgentDashboardEntry entry) async {
+    if (_mutating || _opening) return;
+    final hostId = widget.hostId;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _mutating = true);
+    try {
+      final terminal = await ref.read(terminalClientProvider(hostId).future);
+      if (!mounted || widget.hostId != hostId) return;
+      final workspace = await ref.read(workspaceClientProvider(hostId).future);
+      if (!mounted || widget.hostId != hostId) return;
+      final current = _current(entry);
+      if (current == null || current.isPinned != entry.isPinned) {
+        throw StateError('Agent pin changed. Refresh the dashboard.');
+      }
+      await setDashboardAgentPinned(
+        terminalClient: terminal,
+        workspaceClient: workspace,
+        presence: entry.presence,
+        observedPinned: entry.isPinned,
+        pinned: !entry.isPinned,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              entry.isPinned ? 'Agent unpinned' : 'Agent pinned on Host',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Could not update dashboard Agent pin.',
+        error,
+        stackTrace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Pin not confirmed. Refresh before changing it again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        ref.invalidate(workspaceListControllerProvider(hostId));
+        setState(() => _mutating = false);
+      }
+    }
+  }
+
+  Future<void> _steerAgent(MobileAgentDashboardEntry entry) async {
+    if (_mutating || _opening || _composingSteer || !entry.presence.canSteer) {
+      return;
+    }
+    final hostId = widget.hostId;
+    final messenger = ScaffoldMessenger.of(context);
+    _composingSteer = true;
+    var confirmed = false;
+    try {
+      String draft = '';
+      final prompt = await showDialog<String>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const Text('Steer Agent'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${entry.agentName} · ${entry.projectName} / ${entry.workspace.name}',
+                  ),
+                  if (entry.goal.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AleraTokens.space8),
+                      child: Text(
+                        entry.goal,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  const SizedBox(height: AleraTokens.space12),
+                  TextField(
+                    key: const ValueKey('dashboard-steer-prompt'),
+                    autofocus: true,
+                    minLines: 3,
+                    maxLines: 8,
+                    decoration: const InputDecoration(
+                      labelText: 'Instruction',
+                      helperText: 'Up to 4 KiB of plain text',
+                    ),
+                    onChanged: (text) => update(() => draft = text),
+                  ),
+                  const SizedBox(height: AleraTokens.space8),
+                  const Text(
+                    'Send to this idle conversation without opening its Terminal.',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: isValidMobileAgentInstruction(draft)
+                    ? () => Navigator.pop(context, draft)
+                    : null,
+                child: const Text('Send instruction'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (prompt == null || !mounted || widget.hostId != hostId) return;
+      confirmed = true;
+      setState(() => _mutating = true);
+      final terminal = await ref.read(terminalClientProvider(hostId).future);
+      if (!mounted || widget.hostId != hostId) return;
+      final current = _current(entry);
+      if (current == null ||
+          !current.presence.canSteer ||
+          current.presence.agentType != entry.presence.agentType ||
+          current.completionRevision != entry.completionRevision) {
+        throw StateError(
+          'Agent conversation or state changed. Select it again.',
+        );
+      }
+      await steerDashboardAgent(
+        terminalClient: terminal,
+        presence: entry.presence,
+        prompt: prompt,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Host acknowledged instruction. Check the Agent status.',
+            ),
+          ),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning(
+        'Dashboard Agent instruction not confirmed.',
+        error,
+        stackTrace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Instruction not confirmed. Inspect the Agent before sending again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _composingSteer = false;
+      if (mounted && confirmed) {
+        ref.invalidate(workspaceListControllerProvider(hostId));
+        setState(() => _mutating = false);
+      }
+    }
+  }
+
   Future<void> _showContext(MobileAgentDashboardEntry entry) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -615,6 +799,13 @@ class _MobileAgentDashboardScreenState
         terminal is MobileVerifiedAgentInterruptClient &&
         (terminal as MobileVerifiedAgentInterruptClient)
             .supportsVerifiedAgentInterrupt;
+    final canSteer =
+        terminal is MobileVerifiedAgentSteerClient &&
+        (terminal as MobileVerifiedAgentSteerClient).supportsVerifiedAgentSteer;
+    final canPin =
+        client is MobileObservedTabPinClient &&
+        (client as MobileObservedTabPinClient).supportsTabPin &&
+        client?.supportsWorkspaceMutations == true;
     final canLaunch =
         client?.supportsWorkspaceMutations == true &&
         client?.supportsIdempotentAgentProfileLaunch == true &&
@@ -724,6 +915,8 @@ class _MobileAgentDashboardScreenState
                       value,
                       text.text,
                       canInterrupt,
+                      canSteer,
+                      canPin,
                       refresh,
                     );
                   },
@@ -759,6 +952,9 @@ class const _AgentDashboardTile({
   final VoidCallback? onRead,
   final VoidCallback? onClose,
   final VoidCallback? onInterrupt,
+  required final bool showSteer,
+  final VoidCallback? onSteer,
+  final VoidCallback? onPin,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -784,6 +980,18 @@ class const _AgentDashboardTile({
             Expanded(
               child: Text(entry.agentName, maxLines: 1, overflow: .ellipsis),
             ),
+            if (onPin != null || entry.isPinned)
+              IconButton(
+                tooltip: entry.isPinned ? 'Unpin Agent' : 'Pin Agent to top',
+                icon: Icon(
+                  entry.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                  size: 18,
+                ),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
+                onPressed: onPin,
+              ),
             AgentRunStateIndicator(status: presence),
           ],
         ),
@@ -821,6 +1029,17 @@ class const _AgentDashboardTile({
                 maxLines: expanded ? null : 2,
                 overflow: expanded ? null : TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
+              ),
+            if (showSteer)
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  alignment: Alignment.centerLeft,
+                ),
+                icon: const Icon(Icons.edit_note, size: 18),
+                label: const Text('Steer'),
+                onPressed: onSteer,
               ),
             if (hasDetails)
               TextButton.icon(

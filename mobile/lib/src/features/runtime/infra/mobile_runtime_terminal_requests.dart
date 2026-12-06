@@ -6,6 +6,7 @@ mixin MobileRuntimeTerminalRequests
     implements
         MobileObservedTerminalTermination,
         MobileVerifiedAgentInterruptClient,
+        MobileVerifiedAgentSteerClient,
         MobileScopedTerminalViewLeaseClient {
   // Retain only two raw, authenticated attachment snapshots (maximum
   // 4 MiB each), never hidden PTYs or live emulator state. The map belongs
@@ -230,6 +231,38 @@ mixin MobileRuntimeTerminalRequests
       'expectedAgentType': presence.agentType,
       'expectedState': presence.state,
       'expectedStateStartedAt': presence.stateStartedAtRevision,
+    });
+  }
+
+  @override
+  bool get supportsVerifiedAgentSteer =>
+      runtimeCapabilities.contains(mobileAgentSteerCapability);
+
+  @override
+  Future<void> steerObservedAgent(
+    AgentPresenceSummary presence,
+    String prompt,
+  ) async {
+    if (!supportsVerifiedAgentSteer) {
+      throw UnsupportedError('Update the Host for direct Agent instructions.');
+    }
+    if (!presence.canSteer) {
+      throw StateError('Refresh and select an idle Agent conversation.');
+    }
+    if (!isValidMobileAgentInstruction(prompt)) {
+      throw ArgumentError(
+        'Enter text up to 4 KiB without terminal control characters.',
+      );
+    }
+    await request('mobile.agent.steerVerified', {
+      'sessionId': presence.terminalSessionId,
+      'expectedWorkspaceId': presence.workspaceId,
+      'expectedTabId': presence.tabId,
+      'expectedAgentType': presence.agentType,
+      'expectedState': presence.state,
+      'expectedStateStartedAt': presence.stateStartedAtRevision,
+      'expectedConversationId': presence.contextOwner!.conversationId,
+      'prompt': prompt,
     });
   }
 

@@ -97,6 +97,7 @@ pub(super) enum TerminalDeferredOperation {
     WriteVerified,
     InterruptVerified,
     MobileInterruptVerified,
+    MobileSteerVerified,
     WriteObserved,
     WriteExternalAttach,
     PulseConfigure,
@@ -541,6 +542,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         )),
         "mobile.agent.interruptVerified" => mobile_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::MobileInterruptVerified,
+        )),
+        "mobile.agent.steerVerified" => mobile_conflicting_deferred_job(DeferredJobRoute::Terminal(
+            TerminalDeferredOperation::MobileSteerVerified,
         )),
         "terminal.writeObserved" => local_conflicting_deferred_job(DeferredJobRoute::Terminal(
             TerminalDeferredOperation::WriteObserved,
@@ -1214,6 +1218,10 @@ mod tests {
         assert!(mobile.mobile_allowed);
         assert_eq!(mobile.runtime_mutation, RuntimeMutationPolicy::Conflicts);
         assert_eq!(mobile.deferred_job, Some(DeferredJobRoute::Terminal(TerminalDeferredOperation::MobileInterruptVerified)));
+        let steer = request_route_policy("mobile.agent.steerVerified");
+        assert!(steer.mobile_allowed);
+        assert_eq!(steer.runtime_mutation, RuntimeMutationPolicy::Conflicts);
+        assert_eq!(steer.deferred_job, Some(DeferredJobRoute::Terminal(TerminalDeferredOperation::MobileSteerVerified)));
         let pin = request_route_policy("mobile.tab.pin.cas");
         assert!(pin.mobile_allowed);
         assert_eq!(pin.runtime_mutation, RuntimeMutationPolicy::Conflicts);

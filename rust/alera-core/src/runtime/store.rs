@@ -1077,6 +1077,25 @@ impl RuntimeStore {
         Ok(counts)
     }
 
+    /// Minimal shared pin catalog, without exposing other tab payload fields.
+    pub async fn pinned_terminal_tab_identities(&self) -> Result<Vec<(String, String, String)>> {
+        let rows = sqlx::query(
+            "SELECT workspaceId, id, json_extract(payloadJson, '$.terminalSessionId') AS sessionId \
+             FROM workspaceTabs WHERE kind = 'terminal' AND CASE WHEN json_valid(payloadJson) \
+             THEN json_type(payloadJson, '$.pinned') = 'true' \
+               AND json_type(payloadJson, '$.terminalSessionId') = 'text' ELSE 0 END \
+             ORDER BY workspaceId, id",
+        ).fetch_all(&self.pool).await?;
+        let mut identities = Vec::new();
+        for row in rows {
+            let session: String = row.try_get("sessionId")?;
+            if !session.trim().is_empty() {
+                identities.push((row.try_get("workspaceId")?, row.try_get("id")?, session));
+            }
+        }
+        Ok(identities)
+    }
+
     pub async fn find_workspace_tab(&self, tab_id: &str) -> Result<Option<WorkspaceTabRecord>> {
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
@@ -2233,6 +2252,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first.payload["pinned"], true);
+        assert_eq!(store.pinned_terminal_tab_identities().await.unwrap(), vec![("ws-1".to_string(), "tab-1".to_string(), "session-1".to_string())]);
         assert_eq!(
             first.updated_at,
             store
@@ -2297,6 +2317,7 @@ mod tests {
             .await
             .unwrap();
         assert!(unpinned.payload.get("pinned").is_none());
+        assert!(store.pinned_terminal_tab_identities().await.unwrap().is_empty());
         assert_eq!(unpinned.payload["customHostField"]["status"], "running");
         assert!(store
             .compare_and_set_workspace_tab_pin(

@@ -167,6 +167,7 @@ impl ServerActor {
                     | "agent.writeVerified"
                     | "agent.interruptVerified"
                     | "mobile.agent.interruptVerified"
+                    | "mobile.agent.steerVerified"
                     | "terminal.writeObserved"
                     | "terminal.resizeObserved"
                     | "terminal.externalAttach.inspect"
@@ -520,6 +521,7 @@ impl ServerActor {
                 Ok(json!({}))
             }
             "mobile.agent.interruptVerified" => Err(HostError::state("Mobile interrupt was not queued.")),
+            "mobile.agent.steerVerified" => Err(HostError::state("Mobile Agent instruction was not queued.")),
             "terminal.externalAttach.inspect" => self.inspect_external_attach(payload).await,
             "terminal.read" | "terminal.externalAttach.read" => {
                 self.require_auth(client_id)?;

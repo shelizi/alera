@@ -74,6 +74,7 @@ impl AgentPresence {
 #[derive(Debug, Default)]
 pub struct AgentPresenceRegistry {
     entries: HashMap<String, AgentPresence>,
+    mobile_steer_receipts: HashMap<String, (String, DateTime<Utc>)>,
 }
 
 impl AgentPresenceRegistry {
@@ -130,14 +131,32 @@ impl AgentPresenceRegistry {
     pub fn retain_enabled(&mut self, enabled_agents: &[&str]) {
         self.entries
             .retain(|_, entry| enabled_agents.contains(&entry.agent_type.as_str()));
+        self.mobile_steer_receipts.retain(|handle, _| self.entries.contains_key(handle));
     }
 
     pub fn remove(&mut self, handle: &str) -> bool {
+        self.mobile_steer_receipts.remove(handle);
         self.entries.remove(handle).is_some()
     }
 
     pub fn get(&self, handle: &str) -> Option<&AgentPresence> {
         self.entries.get(handle)
+    }
+
+    /// One remote instruction per verified idle epoch. A lost acknowledgement
+    /// must not cause another paste/Enter into the same Agent.
+    pub fn mobile_steer_available(&self, handle: &str) -> bool {
+        let Some(entry) = self.entries.get(handle) else { return false };
+        let Some(conversation) = entry.conversation_id.as_deref().filter(|id| !id.trim().is_empty()) else { return false };
+        entry.state.accepts_injection()
+            && entry.interrupted != Some(true)
+            && !self.mobile_steer_receipts.get(handle).is_some_and(|(id, at)| {
+                id == conversation && *at == entry.state_started_at
+            })
+    }
+
+    pub fn record_mobile_steer(&mut self, handle: &str, conversation: String, at: DateTime<Utc>) {
+        self.mobile_steer_receipts.insert(handle.to_string(), (conversation, at));
     }
 
     pub fn is_injection_ready(&self, handle: &str) -> bool {

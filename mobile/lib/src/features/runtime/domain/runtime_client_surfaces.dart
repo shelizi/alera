@@ -1,6 +1,7 @@
 import 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
@@ -59,6 +60,7 @@ abstract interface class MobileProjectBranchFavoritesClient {
 const String mobileTabRenameCapability = 'mobileTabRenameV1';
 const String mobileTabPinCapability = 'mobileTabPinV1';
 const String mobileAgentInterruptCapability = 'mobileAgentInterruptV1';
+const String mobileAgentSteerCapability = 'mobileAgentSteerV1';
 const String mobileAgentContextCapability = 'mobileAgentContextV1';
 const String mobileAgentHistoryCapability = 'mobileAgentHistoryV1';
 const String mobileAgentHistoryGlobalCapability = 'mobileAgentHistoryGlobalV1';
@@ -102,6 +104,17 @@ abstract interface class MobileAgentContextClient {
 abstract interface class MobileObservedTabPinClient {
   bool get supportsTabPin;
   Future<void> setObservedTabPinned(WorkspaceTabSummary tab, bool pinned);
+}
+
+/// Plain text only; Host supplies its own bracketed paste and submit bytes.
+bool isValidMobileAgentInstruction(String prompt) =>
+    prompt.trim().isNotEmpty &&
+    utf8.encode(prompt).length <= 4096 &&
+    !RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]').hasMatch(prompt);
+
+abstract interface class MobileVerifiedAgentSteerClient {
+  bool get supportsVerifiedAgentSteer;
+  Future<void> steerObservedAgent(AgentPresenceSummary presence, String prompt);
 }
 
 abstract interface class MobileVerifiedAgentInterruptClient {

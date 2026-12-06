@@ -119,6 +119,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY,
     RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_AGENT_STEER_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_CONTEXT_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_HISTORY_CAPABILITY,
     RUNTIME_HOST_MOBILE_AGENT_HISTORY_GLOBAL_CAPABILITY,
@@ -305,6 +306,8 @@ mod mobile_codex_file_surface_tests {
         );
         assert!(mobile_request_allowed("mobile.tab.pin.cas"));
         assert!(mobile_request_allowed("mobile.agent.interruptVerified"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_AGENT_STEER_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.agent.steerVerified"));
         for verb in [
             "tab.pin.cas",
             "tab.upsert",
