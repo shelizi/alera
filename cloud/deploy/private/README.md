@@ -254,10 +254,62 @@ revoke that family. Accounts, identity mappings, device keys, approval and
 revocation records are not removed. SQLite reuses freed pages; this is not
 an automatic file-shrinking VACUUM. Keep ordinary backups and disk monitoring.
 
-These limits are not a public Internet DDoS defense or a per-account storage
-quota. A shared budget can still be exhausted by one client; TCP connections,
-slow body senders and source IP rate limiting need trusted reverse-proxy/VPN
-controls. Keep the trusted source allowlist and do not expose unrestricted
+The backend also limits accepted TCP connections to 128, including idle
+keepalive and upgraded connections. Admission occurs before starting the
+HTTP connection task. The operating system's listen backlog can still
+contain pending connections. The Caddy gateway caps request headers at
+32 KiB, header/body reads at 10 seconds each, and request bodies at 64 KiB.
+Rust independently buffers POST bodies up to 64 KiB with an 8-second upload
+deadline, returning 408 or 413 before invoking a state-changing handler.
+The upload deadline is not a timeout on credential consumption, SQLite
+commit, or an upgraded WebSocket.
+
+Source budgets are half the burst and refill of each corresponding global
+operation. The table contains at most 1024 source keys; IPv4-mapped IPv6
+addresses are normalized to IPv4 and other IPv6 addresses share a /64.
+When the table is full, only entries inactive for at least five minutes may
+be evicted. These are in-memory limits, not identity authentication.
+
+### Source address trust with Caddy
+
+Native private servers default to `ALERA_PRIVATE_PROXY_SOURCE=direct`
+and ignore forwarded headers. The Compose service explicitly uses
+`local` mode. The Rust API is reachable only over the shared namespace's
+loopback. Caddy overwrites `X-Alera-Client-IP` on the upstream request
+using its resolved client IP, not a header supplied by the remote client.
+Rust accepts exactly one parseable IP from a loopback peer in this mode;
+missing, duplicate or malformed source headers fail closed on private
+API routes. Direct local health/JWKS probes may omit the header.
+
+The base and standalone HTTPS gateway trust no incoming forwarding
+headers. When a second Caddy sits in front of the base gateway, all
+clients may share that immediate proxy's source budget. To distinguish
+them, optionally use `docker-compose.private.forwarded.yml` with the
+base Compose file (not with the HTTPS override). Set
+`ALERA_PRIVATE_TRUSTED_PROXY_IP` to the exact observed immediate proxy
+IP address, not a subnet, private_ranges, or a public address range.
+The external HTTPS proxy must overwrite its dedicated forwarding header:
+
+```caddyfile
+reverse_proxy 127.0.0.1:16769 {
+    header_up X-Alera-Forwarded-IP {remote_host}
+}
+```
+
+Keep your existing HTTPS source allowlist around this proxy. The
+forwarded-mode sidecar rejects other immediate peers except its local
+health probe. It uses Caddy's strict trusted-proxy parsing of only the
+dedicated forwarding header. Never use this mode when Docker NAT or
+another forwarding layer collapses trusted and untrusted clients into
+the same source address. If the configured source is the host gateway,
+all processes able to originate requests through that gateway are trusted;
+prefer an isolated proxy network and a stable proxy address. Test the
+source and header trust boundary from both permitted and denied clients.
+
+These limits are not a public Internet DDoS defense or a per-account
+storage quota. Reverse-proxy TCP handshakes/TLS, the OS backlog and
+shared source/global budgets can still be exhausted. Use trusted VPN
+or source firewall/allowlist controls. Do not expose unrestricted
 public access based on these safeguards alone.
 
 `cargo test --locked --lib` covers SQLite and file-secret behavior. On a

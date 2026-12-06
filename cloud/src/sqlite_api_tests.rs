@@ -82,7 +82,16 @@ impl Fixture {
         )
         .unwrap();
         let server = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
+            let listener = crate::private_listener::BoundedListener::new(
+                listener,
+                crate::private_listener::TCP_LIMIT,
+            );
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<crate::private_listener::PrivatePeer>(),
+            )
+            .await
+            .unwrap();
         });
         Self {
             _dir: dir,
@@ -261,6 +270,52 @@ fn frame(client: &str, payload: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(client.as_bytes());
     bytes.extend_from_slice(payload);
     bytes
+}
+
+#[tokio::test]
+async fn private_api_trusted_proxy_limits_real_sources_over_tcp() {
+    let f = Fixture::start_with_limits(PrivateAdmission::new().trust_local_proxy(true), 64).await;
+    let send = |source: Option<&str>, attempt: usize| {
+        let request = f
+            .client
+            .post(format!("{}/v1/auth/transactions", f.base))
+            .header("content-type", "application/json")
+            .header("x-forwarded-for", format!("203.0.113.{attempt}"))
+            .body("{");
+        let request = if let Some(source) = source {
+            request.header("x-alera-client-ip", source)
+        } else {
+            request
+        };
+        async move { request.send().await.unwrap() }
+    };
+    let missing = send(None, 1).await;
+    assert_eq!(missing.status(), 400);
+    assert_eq!(
+        missing.json::<Value>().await.unwrap()["error"]["code"],
+        "invalid_proxy_source"
+    );
+    let malformed = send(Some("192.0.2.1, 192.0.2.2"), 1).await;
+    assert_eq!(malformed.status(), 400);
+    for n in 0..8 {
+        assert_eq!(send(Some("192.0.2.1"), n).await.status(), 400);
+    }
+    let limited = send(Some("192.0.2.1"), 9).await;
+    assert_eq!(limited.status(), 429);
+    assert_eq!(
+        limited.json::<Value>().await.unwrap()["error"]["code"],
+        "private_source_limited"
+    );
+    assert_eq!(send(Some("192.0.2.2"), 10).await.status(), 400);
+    assert_eq!(
+        f.client
+            .get(format!("{}/health", f.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
 }
 
 #[tokio::test]

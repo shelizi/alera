@@ -35,6 +35,10 @@ services:
     image: $project-proxy:test
     volumes:
       - type: bind
+        source: $root/deploy/private/Caddyfile.forwarded
+        target: /etc/caddy/Caddyfile.forwarded
+        read_only: true
+      - type: bind
         source: $root/deploy/private/Caddyfile.https
         target: /etc/caddy/Caddyfile.https
         read_only: true
@@ -47,6 +51,7 @@ export ALERA_GITHUB_CLIENT_ID=fixture-client
 export ALERA_GITHUB_CLIENT_SECRET_FILE=/run/secrets/alera/github-client-secret
 export ALERA_PRIVATE_LISTEN_IP=127.0.0.1
 export ALERA_PRIVATE_ALLOWED_CIDRS='127.0.0.1/32 ::1/128'
+export ALERA_PRIVATE_TRUSTED_PROXY_IP=192.0.2.1
 dc() {
   docker compose --env-file "$tmp/empty.env" -p "$project" -f docker-compose.private.yml -f "$tmp/fixture.yml" "$@"
 }
@@ -61,13 +66,15 @@ trap 'exit 130' INT TERM
 dc config -q
 dc config --format json > "$tmp/base.json"
 docker compose --env-file "$tmp/empty.env" -p "$project" -f docker-compose.private.yml -f docker-compose.private.https.yml -f "$tmp/fixture.yml" config --format json > "$tmp/https.json"
-python3 - "$tmp/base.json" "$tmp/https.json" <<'PY'
+docker compose --env-file "$tmp/empty.env" -p "$project" -f docker-compose.private.yml -f docker-compose.private.forwarded.yml -f "$tmp/fixture.yml" config --format json > "$tmp/forwarded.json"
+python3 - "$tmp/base.json" "$tmp/https.json" "$tmp/forwarded.json" <<'PY'
 import json, sys
-base, https = [json.load(open(p, encoding="utf-8")) for p in sys.argv[1:]]
-for model in (base, https):
+base, https, forwarded = [json.load(open(p, encoding="utf-8")) for p in sys.argv[1:]]
+for model in (base, https, forwarded):
     cloud, proxy = (model["services"][n] for n in ("cloud", "proxy"))
     assert set(model["services"]) == {"cloud", "proxy"}
     assert cloud["environment"]["ALERA_BIND"] == "127.0.0.1:6769"
+    assert cloud["environment"]["ALERA_PRIVATE_PROXY_SOURCE"] == "local"
     assert proxy["network_mode"] == "service:cloud"
     assert "ports" not in proxy
     for service in (cloud, proxy):
@@ -77,7 +84,9 @@ for model in (base, https):
     assert all(p["host_ip"] == "127.0.0.1" for p in cloud["ports"])
 assert [p["target"] for p in base["services"]["cloud"]["ports"]] == [8080]
 assert sorted((int(p["published"]),p["target"]) for p in https["services"]["cloud"]["ports"]) == [(80,8080),(443,8443)]
-print("Compose isolation and HTTPS replacement validated")
+assert [p["target"] for p in forwarded["services"]["cloud"]["ports"]] == [8080]
+assert forwarded["services"]["proxy"]["environment"]["ALERA_PRIVATE_TRUSTED_PROXY_IP"] == "192.0.2.1"
+print("Compose isolation, HTTPS replacement and explicit forwarded mode validated")
 PY
 
 dc build
@@ -108,6 +117,35 @@ dc exec -T proxy test ! -e /run/secrets/alera/signing-seed
 dc exec -T proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 # Adapt/validate only; do not obtain certificates or open public ports.
 dc exec -T -e "ALERA_PRIVATE_DOMAIN=$ALERA_PRIVATE_DOMAIN" -e "ALERA_PRIVATE_ALLOWED_CIDRS=$ALERA_PRIVATE_ALLOWED_CIDRS" proxy caddy validate --config /etc/caddy/Caddyfile.https --adapter caddyfile
+dc exec -T -e "ALERA_PRIVATE_TRUSTED_PROXY_IP=$ALERA_PRIVATE_TRUSTED_PROXY_IP" proxy caddy validate --config /etc/caddy/Caddyfile.forwarded --adapter caddyfile
+
+# A remote header cannot choose a new source bucket through the base Caddy
+# listener. Sequential requests on a reused HTTP connection avoid confusing
+# concurrency rejection with rate exhaustion. No OAuth request is valid.
+python3 - "$address" <<'PY'
+import http.client, json, sys
+conn = http.client.HTTPConnection(sys.argv[1], timeout=3)
+try:
+    for attempt in range(32):
+        conn.request("POST", "/v1/auth/transactions", body="{", headers={
+            "Content-Type": "application/json",
+            "X-Alera-Client-IP": f"192.0.2.{attempt+1}",
+            "X-Alera-Forwarded-IP": f"198.51.100.{attempt+1}",
+            "X-Forwarded-For": f"203.0.113.{attempt+1}",
+        })
+        response = conn.getresponse()
+        body = response.read()
+        if response.status == 429:
+            assert json.loads(body)["error"]["code"] == "private_source_limited"
+            assert response.getheader("Retry-After")
+            print("Caddy overwrites spoofed client source headers")
+            break
+        assert response.status == 400, response.status
+    else:
+        raise AssertionError("source budget did not exhaust")
+finally:
+    conn.close()
+PY
 
 dc exec -T cloud alera-cloud private account-add fixture@example.test github fixture-subject > "$tmp/account.json"
 dc up -d --force-recreate --wait --wait-timeout 60

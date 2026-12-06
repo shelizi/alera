@@ -1,0 +1,13 @@
+# Optional mode for an existing HTTPS proxy which overwrites
+# X-Alera-Forwarded-IP. Do not combine with standalone HTTPS mode.
+services:
+  proxy:
+    environment:
+      ALERA_PRIVATE_TRUSTED_PROXY_IP: "${ALERA_PRIVATE_TRUSTED_PROXY_IP:?set the exact immediate proxy IP}"
+    volumes:
+      - type: bind
+        source: ./deploy/private/Caddyfile.forwarded
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false

@@ -263,11 +263,17 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
         !providers.is_empty(),
         "configure at least one Google or GitHub OAuth provider"
     );
+    let trust_local_proxy = match optional_value("ALERA_PRIVATE_PROXY_SOURCE")?.as_deref() {
+        None | Some("direct") => false,
+        Some("local") => true,
+        Some(_) => bail!("ALERA_PRIVATE_PROXY_SOURCE must be direct or local"),
+    };
     let app = sqlite_api::router(
         store.clone(),
         tokens,
         OAuthProviderRegistry::new(providers),
         relay,
+        trust_local_proxy,
     )?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
@@ -275,9 +281,14 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
     crate::private_maintenance::run_once(&store, chrono::Utc::now().timestamp()).await?;
     let maintenance = crate::private_maintenance::spawn(store.clone());
     tracing::info!(address=%listener.local_addr()?, "Alera private SQLite server listening");
-    let result = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
+    let listener =
+        crate::private_listener::BoundedListener::new(listener, crate::private_listener::TCP_LIMIT);
+    let result = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<crate::private_listener::PrivatePeer>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
     maintenance.abort();
     let _ = maintenance.await;
     result?;

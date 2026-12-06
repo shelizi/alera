@@ -9,6 +9,7 @@
 		max_header_size 32KiB
 		timeouts {
 			read_header 10s
+			read_body 10s
 			idle 60s
 		}
 	}
@@ -23,7 +24,9 @@ http://:8080 {
 		remote_ip 127.0.0.1/32 ::1/128
 	}
 	handle @localHealth {
-		reverse_proxy 127.0.0.1:6769
+		reverse_proxy 127.0.0.1:6769 {
+			header_up X-Alera-Client-IP {client_ip}
+		}
 	}
 	handle {
 		redir https://{$ALERA_PRIVATE_DOMAIN}{uri} 308

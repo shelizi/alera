@@ -89,13 +89,14 @@ pub(crate) fn router(
     tokens: TokenService,
     oauth: OAuthProviderRegistry,
     relay_base: Url,
+    trust_local_proxy: bool,
 ) -> anyhow::Result<Router> {
     router_with_limits(
         store,
         tokens,
         oauth,
         relay_base,
-        PrivateAdmission::new(),
+        PrivateAdmission::new().trust_local_proxy(trust_local_proxy),
         64,
     )
 }
