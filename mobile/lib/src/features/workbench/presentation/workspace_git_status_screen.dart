@@ -3,6 +3,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_git_change_selection.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_branch_switch.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
@@ -33,6 +34,73 @@ class _WorkspaceGitStatusScreenState
   static final Logger _logger = Logger('WorkspaceGitStatusScreen');
   late Future<MobileWorkspaceGitStatus> _status;
   bool _mutating = false;
+  bool _refreshing = false;
+  bool _confirmingBatch = false;
+  bool? _selectionStage;
+  final _selected = <String, MobileWorkspaceGitStatusEntry>{};
+  final _filter = TextEditingController();
+
+  bool get _selecting => _selectionStage != null;
+  bool get _busy => _mutating || _refreshing;
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  void _clearSelection() {
+    _selectionStage = null;
+    _selected.clear();
+    _filter.clear();
+  }
+
+  void _exitSelection() {
+    if (_busy || _confirmingBatch) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(_clearSelection);
+  }
+
+  void _beginSelection(bool stage, [MobileWorkspaceGitStatusEntry? item]) {
+    if (_busy || _confirmingBatch) return;
+    if (item != null && !isSelectableGitChange(item, stage)) return;
+    setState(() {
+      _clearSelection();
+      _selectionStage = stage;
+      if (item != null) _selected[item.relativePath] = item;
+    });
+  }
+
+  void _toggleSelected(MobileWorkspaceGitStatusEntry item) {
+    final stage = _selectionStage;
+    if (stage == null ||
+        _busy ||
+        _confirmingBatch ||
+        !isSelectableGitChange(item, stage)) {
+      return;
+    }
+    setState(() {
+      if (_selected.remove(item.relativePath) == null) {
+        _selected[item.relativePath] = item;
+      }
+    });
+  }
+
+  void _toggleVisible(List<MobileWorkspaceGitStatusEntry> items) {
+    if (_busy || _confirmingBatch || items.isEmpty) return;
+    final allSelected = items.every(
+      (item) => _selected.containsKey(item.relativePath),
+    );
+    setState(() {
+      for (final item in items) {
+        if (allSelected) {
+          _selected.remove(item.relativePath);
+        } else {
+          _selected[item.relativePath] = item;
+        }
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -62,11 +130,29 @@ class _WorkspaceGitStatusScreenState
     final next = _startStatusRead();
     setState(() {
       _status = next;
+      _refreshing = true;
     });
     try {
-      await next;
+      final current = await next;
+      if (!mounted || !identical(_status, next)) return;
+      final stage = _selectionStage;
+      if (stage != null &&
+          _selected.isNotEmpty &&
+          !matchesGitBatchSelection(_selected.values, current, stage: stage)) {
+        setState(_clearSelection);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Changes were updated. Select the files again.'),
+          ),
+        );
+      }
     } on Object {
       // FutureBuilder presents the status-read error, not a mutation failure.
+      if (mounted && identical(_status, next)) setState(_clearSelection);
+    } finally {
+      if (mounted && identical(_status, next)) {
+        setState(() => _refreshing = false);
+      }
     }
   }
 
@@ -216,29 +302,96 @@ class _WorkspaceGitStatusScreenState
     List<MobileWorkspaceGitStatusEntry> items,
     bool stage,
   ) async {
-    if (_mutating || items.isEmpty) return;
-    final paths = items.map((item) => item.relativePath).toSet().toList();
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (_) => AleraConfirmDialog(
-        title: stage ? 'Stage visible changes?' : 'Unstage visible changes?',
-        message: stage
-            ? 'Stage the current Host versions of ${paths.length} selected visible files?'
-            : 'Remove ${paths.length} selected visible files from the index? Working files remain unchanged.',
-        confirmLabel: stage ? 'Stage' : 'Unstage',
-      ),
-    );
-    if (!mounted || approved != true || _mutating) return;
+    if (_busy || _confirmingBatch || items.isEmpty) return;
+    final paths = items
+        .map((item) => item.relativePath)
+        .toList(growable: false);
+    if (paths.length > 200 ||
+        paths.toSet().length != paths.length ||
+        items.any((item) => !isSelectableGitChange(item, stage))) {
+      return;
+    }
+    _confirmingBatch = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    bool? approved;
+    try {
+      approved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+            stage ? 'Stage selected files?' : 'Unstage selected files?',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  stage
+                      ? 'Stage the current Host versions of ${paths.length} files. Contents may have changed since review.'
+                      : 'Remove ${paths.length} files from the index. Working files remain unchanged.',
+                ),
+                const SizedBox(height: 12),
+                for (final path in paths)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(path),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(stage ? 'Stage' : 'Unstage'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _confirmingBatch = false;
+    }
+    if (!mounted || approved != true || _busy || _selectionStage != stage) {
+      return;
+    }
     setState(() => _mutating = true);
+    var attempted = false;
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
+      if (!client.supportsWorkspaceGitBatch) {
+        throw StateError('Batch staging unavailable.');
+      }
+      final current = await client.loadWorkspaceGitStatus(widget.workspaceId);
+      if (!mounted) return;
+      if (!matchesGitBatchSelection(items, current, stage: stage)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Selected changes have changed. No batch was sent.'),
+          ),
+        );
+        return;
+      }
+      attempted = true;
       await client.stageWorkspaceFiles(
         workspaceId: widget.workspaceId,
         relativePaths: paths,
         stage: stage,
       );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${paths.length} files ${stage ? 'staged' : 'unstaged'}',
+            ),
+          ),
+        );
+      }
     } on Object catch (error, trace) {
       _logger.warning(
         'Batch staging not confirmed (${error.runtimeType})',
@@ -247,23 +400,161 @@ class _WorkspaceGitStatusScreenState
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Batch not confirmed. Review the refreshed Git status.',
+              attempted
+                  ? 'Batch not confirmed. Review the refreshed Git status before retrying.'
+                  : 'Could not verify selected changes. No batch was sent.',
             ),
           ),
         );
       }
     } finally {
       if (mounted) {
-        try {
-          await _refresh();
-        } on Object {
-          /* FutureBuilder displays the error. */
-        }
+        setState(_clearSelection);
+        await _refresh();
         if (mounted) setState(() => _mutating = false);
       }
     }
+  }
+
+  Widget _selectionContent(
+    List<MobileWorkspaceGitStatusEntry> items, {
+    required bool stage,
+    required bool canDiffArea,
+  }) {
+    final query = _filter.text.trim().toLowerCase();
+    final visible = items
+        .where((item) => item.relativePath.toLowerCase().contains(query))
+        .toList();
+    final eligible = visible
+        .where((item) => isSelectableGitChange(item, stage))
+        .toList();
+    final allSelected =
+        eligible.isNotEmpty &&
+        eligible.every((item) => _selected.containsKey(item.relativePath));
+    final hiddenCount = _selected.keys
+        .where((path) => !path.toLowerCase().contains(query))
+        .length;
+    return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                child: TextField(
+                  controller: _filter,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) =>
+                      FocusManager.instance.primaryFocus?.unfocus(),
+                  enabled: !_busy,
+                  maxLines: 1,
+                  decoration: InputDecoration(
+                    hintText: 'Filter changed files',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _filter.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear changed file filter',
+                            icon: const Icon(Icons.close),
+                            onPressed: _busy
+                                ? null
+                                : () => setState(_filter.clear),
+                          ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  stage
+                      ? 'Select unstaged or untracked files'
+                      : 'Select staged files',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${eligible.length} selectable${hiddenCount > 0 ? ' · $hiddenCount selected outside filter' : ''}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _busy || eligible.isEmpty
+                          ? null
+                          : () => _toggleVisible(eligible),
+                      child: Text(
+                        allSelected ? 'Deselect visible' : 'Select visible',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+            ],
+          ),
+        ),
+        if (visible.isEmpty)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: Text('No matching changed files')),
+          )
+        else
+          SliverList.builder(
+            itemCount: visible.length,
+            itemBuilder: (context, index) {
+              final item = visible[index];
+              final selectable = isSelectableGitChange(item, stage);
+              final checked = _selected.containsKey(item.relativePath);
+              return ListTile(
+                key: ValueKey(('select', item.relativePath)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                leading: Checkbox(
+                  value: checked,
+                  onChanged: _busy || !selectable
+                      ? null
+                      : (_) => _toggleSelected(item),
+                ),
+                title: Text(
+                  item.relativePath,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  selectable
+                      ? _statusLabel(item.status)
+                      : 'Review in desktop Git',
+                ),
+                onTap: _busy || !selectable
+                    ? null
+                    : () => _toggleSelected(item),
+                trailing: IconButton(
+                  tooltip: 'Review ${item.relativePath}',
+                  icon: const Icon(Icons.difference_outlined),
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          _openFile(
+                            item,
+                            stagedGroup: !stage,
+                            scoped: canDiffArea,
+                          );
+                        },
+                ),
+              );
+            },
+          ),
+      ],
+    );
   }
 
   Future<void> _openStash() async {
@@ -417,251 +708,339 @@ class _WorkspaceGitStatusScreenState
               project.id == workspace.projectId &&
               project.supportsLinkedWorkspaces,
         );
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Source Control: ${widget.workspaceName}',
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: <Widget>[
-          if (canHistory)
-            IconButton(
-              tooltip: 'Commit History',
-              icon: const Icon(Icons.history),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => WorkspaceGitHistoryScreen(
-                    hostId: widget.hostId,
-                    workspaceId: widget.workspaceId,
-                    workspaceName: widget.workspaceName,
+    return PopScope(
+      canPop: !_mutating && !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selecting) _exitSelection();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: _selecting
+              ? IconButton(
+                  tooltip: 'Exit selection',
+                  onPressed: _busy ? null : _exitSelection,
+                  icon: const Icon(Icons.close),
+                )
+              : null,
+          title: Text(
+            _selecting
+                ? '${_selected.length} selected'
+                : 'Source Control: ${widget.workspaceName}',
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: <Widget>[
+            if (canHistory && !_selecting)
+              IconButton(
+                tooltip: 'Commit History',
+                icon: const Icon(Icons.history),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WorkspaceGitHistoryScreen(
+                      hostId: widget.hostId,
+                      workspaceId: widget.workspaceId,
+                      workspaceName: widget.workspaceName,
+                    ),
                   ),
                 ),
               ),
+            IconButton(
+              tooltip: 'Refresh Changes',
+              onPressed: _busy ? null : _refresh,
+              icon: const Icon(Icons.refresh),
             ),
-          IconButton(
-            tooltip: 'Refresh Changes',
-            onPressed: _mutating ? null : _refresh,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: FutureBuilder<MobileWorkspaceGitStatus>(
-          future: _status,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(
-                child: Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Cannot read Git status: ${snapshot.error}'),
-                      TextButton.icon(
-                        onPressed: _refresh,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-            final status = snapshot.data;
-            if (status == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final staged = status.items.where((item) => item.staged).toList();
-            final unstaged = status.items
-                .where((item) => item.unstaged || !item.staged)
-                .toList();
-            bool eligible(MobileWorkspaceGitStatusEntry item) =>
-                item.status != 'conflict' && item.status != 'renamed';
-            final batchStage = unstaged
-                .where((item) => item.unstaged && eligible(item))
-                .toList();
-            final batchUnstage = staged.where(eligible).toList();
-            return RefreshIndicator(
-              onRefresh: _refresh,
-              child: ListView(
-                key: PageStorageKey('git-status-${widget.workspaceId}'),
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: <Widget>[
-                  if (workspace?.branch != null)
-                    ListTile(
-                      leading: const Icon(Icons.account_tree_outlined),
-                      title: Text(workspace!.branch!),
-                      subtitle: const Text('Current branch'),
-                      trailing: canSwitch
-                          ? TextButton(
-                              onPressed: _mutating
-                                  ? null
-                                  : () => _switchBranch(workspace),
-                              child: const Text('Switch'),
-                            )
-                          : null,
-                    ),
-                  if (canSync || canStash)
-                    Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (canSync)
-                            OutlinedButton.icon(
-                              onPressed: _mutating ? null : _openSync,
-                              icon: const Icon(Icons.sync),
-                              label: const Text('Remote Sync'),
-                            ),
-                          if (canStash)
-                            OutlinedButton.icon(
-                              onPressed: _mutating ? null : _openStash,
-                              icon: const Icon(Icons.inventory_2_outlined),
-                              label: const Text('Git Stash'),
-                            ),
-                        ],
-                      ),
-                    ),
-                  if (_mutating) const LinearProgressIndicator(),
-                  if (canCommit)
-                    Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: FilledButton.icon(
-                        onPressed:
-                            _mutating ||
-                                (!status.truncated &&
-                                    !status.items.any((item) => item.staged))
-                            ? null
-                            : _openCommit,
-                        icon: const Icon(Icons.check),
-                        label: const Text('Review & Commit Staged'),
-                      ),
-                    ),
-                  if (!canDiffArea && status.items.isNotEmpty)
-                    const Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text(
-                        'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
-                      ),
-                    ),
-                  if (status.truncated)
-                    const Padding(
-                      padding: AleraTokens.contentPadding,
-                      child: Text('Showing the first 200 changed files.'),
-                    ),
-                  if (status.items.isEmpty)
-                    const ListTile(
-                      leading: Icon(Icons.check_circle_outline),
-                      title: Text('Working tree clean'),
-                      subtitle: Text('No uncommitted changes.'),
-                    ),
-                  for (final group in [
-                    (
-                      title: 'Staged Changes',
-                      items: staged,
-                      batch: batchUnstage,
-                      stage: false,
-                    ),
-                    (
-                      title: 'Changes',
-                      items: unstaged,
-                      batch: batchStage,
-                      stage: true,
-                    ),
-                  ]) ...[
-                    if (group.items.isNotEmpty)
-                      ListTile(
-                        title: Text(
-                          '${group.title} (${group.items.length})',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        trailing: canBatch
-                            ? TextButton(
-                                onPressed: _mutating || group.batch.isEmpty
-                                    ? null
-                                    : () => _setBatch(group.batch, group.stage),
-                                child: Text(
-                                  group.stage
-                                      ? 'Stage visible'
-                                      : 'Unstage visible',
-                                ),
-                              )
-                            : null,
-                      ),
-                    for (final item in group.items)
-                      ListTile(
-                        key: ValueKey((
-                          group.stage ? 'changes' : 'staged',
-                          item.relativePath,
-                        )),
-                        leading: Icon(_statusIcon(item.status)),
-                        title: Text(
-                          item.relativePath,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${_statusLabel(item.status)} · ${group.stage ? (item.untracked
-                                    ? 'untracked'
-                                    : item.unstaged
-                                    ? 'unstaged'
-                                    : 'changes') : 'staged'}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (canStage &&
-                                eligible(item) &&
-                                (group.stage ? item.unstaged : item.staged))
-                              IconButton(
-                                key: ValueKey((
-                                  group.stage ? 'stage' : 'unstage',
-                                  item.relativePath,
-                                )),
-                                tooltip: group.stage
-                                    ? 'Stage ${item.relativePath}'
-                                    : 'Unstage ${item.relativePath}',
-                                icon: Icon(
-                                  group.stage ? Icons.add : Icons.remove,
-                                ),
-                                onPressed: _mutating
-                                    ? null
-                                    : () => _setStaged(item, group.stage),
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: FutureBuilder<MobileWorkspaceGitStatus>(
+                  future: _status,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Cannot read Git status: ${snapshot.error}'),
+                              TextButton.icon(
+                                onPressed: _refresh,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
                               ),
-                            if (canDiscard &&
-                                group.stage &&
-                                item.unstaged &&
-                                item.status == 'modified')
-                              PopupMenuButton<String>(
-                                tooltip: 'Git staging actions',
-                                enabled: !_mutating,
-                                onSelected: (_) => _discard(item),
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
-                                    value: 'discard',
-                                    child: Text('Discard unstaged changes'),
-                                  ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    final status = snapshot.data;
+                    if (status == null) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final staged = status.items
+                        .where((item) => item.staged)
+                        .toList();
+                    final unstaged = status.items
+                        .where((item) => item.unstaged || !item.staged)
+                        .toList();
+                    final batchStage = unstaged
+                        .where((item) => isSelectableGitChange(item, true))
+                        .toList();
+                    final batchUnstage = staged
+                        .where((item) => isSelectableGitChange(item, false))
+                        .toList();
+                    if (_selectionStage case final stage?) {
+                      return _selectionContent(
+                        stage ? unstaged : staged,
+                        stage: stage,
+                        canDiffArea: canDiffArea,
+                      );
+                    }
+                    return RefreshIndicator(
+                      onRefresh: () async {
+                        if (!_busy) await _refresh();
+                      },
+                      child: ListView(
+                        key: PageStorageKey('git-status-${widget.workspaceId}'),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: <Widget>[
+                          if (workspace?.branch != null)
+                            ListTile(
+                              leading: const Icon(Icons.account_tree_outlined),
+                              title: Text(workspace!.branch!),
+                              subtitle: const Text('Current branch'),
+                              trailing: canSwitch
+                                  ? TextButton(
+                                      onPressed: _mutating
+                                          ? null
+                                          : () => _switchBranch(workspace),
+                                      child: const Text('Switch'),
+                                    )
+                                  : null,
+                            ),
+                          if (canSync || canStash)
+                            Padding(
+                              padding: AleraTokens.contentPadding,
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  if (canSync)
+                                    OutlinedButton.icon(
+                                      onPressed: _mutating ? null : _openSync,
+                                      icon: const Icon(Icons.sync),
+                                      label: const Text('Remote Sync'),
+                                    ),
+                                  if (canStash)
+                                    OutlinedButton.icon(
+                                      onPressed: _mutating ? null : _openStash,
+                                      icon: const Icon(
+                                        Icons.inventory_2_outlined,
+                                      ),
+                                      label: const Text('Git Stash'),
+                                    ),
                                 ],
                               ),
-                          ],
-                        ),
-                        onTap: _mutating
-                            ? null
-                            : () => _openFile(
-                                item,
-                                stagedGroup: !group.stage,
-                                scoped: canDiffArea,
+                            ),
+                          if (_mutating) const LinearProgressIndicator(),
+                          if (canCommit)
+                            Padding(
+                              padding: AleraTokens.contentPadding,
+                              child: FilledButton.icon(
+                                onPressed:
+                                    _mutating ||
+                                        (!status.truncated &&
+                                            !status.items.any(
+                                              (item) => item.staged,
+                                            ))
+                                    ? null
+                                    : _openCommit,
+                                icon: const Icon(Icons.check),
+                                label: const Text('Review & Commit Staged'),
                               ),
+                            ),
+                          if (!canDiffArea && status.items.isNotEmpty)
+                            const Padding(
+                              padding: AleraTokens.contentPadding,
+                              child: Text(
+                                'This Host shows combined changes. Update it for separate staged and unstaged diffs.',
+                              ),
+                            ),
+                          if (status.truncated)
+                            const Padding(
+                              padding: AleraTokens.contentPadding,
+                              child: Text(
+                                'Showing the first 200 changed files.',
+                              ),
+                            ),
+                          if (status.items.isEmpty)
+                            const ListTile(
+                              leading: Icon(Icons.check_circle_outline),
+                              title: Text('Working tree clean'),
+                              subtitle: Text('No uncommitted changes.'),
+                            ),
+                          for (final group in [
+                            (
+                              title: 'Staged Changes',
+                              items: staged,
+                              batch: batchUnstage,
+                              stage: false,
+                            ),
+                            (
+                              title: 'Changes',
+                              items: unstaged,
+                              batch: batchStage,
+                              stage: true,
+                            ),
+                          ]) ...[
+                            if (group.items.isNotEmpty)
+                              ListTile(
+                                title: Text(
+                                  '${group.title} (${group.items.length})',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                trailing: canBatch
+                                    ? IconButton(
+                                        tooltip: group.stage
+                                            ? 'Select changed files'
+                                            : 'Select staged files',
+                                        icon: const Icon(Icons.checklist),
+                                        onPressed: _busy || group.batch.isEmpty
+                                            ? null
+                                            : () =>
+                                                  _beginSelection(group.stage),
+                                      )
+                                    : null,
+                              ),
+                            for (final item in group.items)
+                              ListTile(
+                                key: ValueKey((
+                                  group.stage ? 'changes' : 'staged',
+                                  item.relativePath,
+                                )),
+                                leading: Icon(_statusIcon(item.status)),
+                                title: Text(
+                                  item.relativePath,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  '${_statusLabel(item.status)} · ${group.stage ? (item.untracked
+                                            ? 'untracked'
+                                            : item.unstaged
+                                            ? 'unstaged'
+                                            : 'changes') : 'staged'}',
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (canStage &&
+                                        isSelectableGitChange(
+                                          item,
+                                          group.stage,
+                                        ))
+                                      IconButton(
+                                        key: ValueKey((
+                                          group.stage ? 'stage' : 'unstage',
+                                          item.relativePath,
+                                        )),
+                                        tooltip: group.stage
+                                            ? 'Stage ${item.relativePath}'
+                                            : 'Unstage ${item.relativePath}',
+                                        icon: Icon(
+                                          group.stage
+                                              ? Icons.add
+                                              : Icons.remove,
+                                        ),
+                                        onPressed: _mutating
+                                            ? null
+                                            : () =>
+                                                  _setStaged(item, group.stage),
+                                      ),
+                                    if (canDiscard &&
+                                        group.stage &&
+                                        item.unstaged &&
+                                        item.status == 'modified')
+                                      PopupMenuButton<String>(
+                                        tooltip: 'Git staging actions',
+                                        enabled: !_mutating,
+                                        onSelected: (_) => _discard(item),
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(
+                                            value: 'discard',
+                                            child: Text(
+                                              'Discard unstaged changes',
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                                onLongPress:
+                                    canBatch &&
+                                        !_busy &&
+                                        isSelectableGitChange(item, group.stage)
+                                    ? () => _beginSelection(group.stage, item)
+                                    : null,
+                                onTap: _busy
+                                    ? null
+                                    : () => _openFile(
+                                        item,
+                                        stagedGroup: !group.stage,
+                                        scoped: canDiffArea,
+                                      ),
+                              ),
+                          ],
+                        ],
                       ),
-                  ],
-                ],
+                    );
+                  },
+                ),
               ),
-            );
-          },
+              if (_selecting)
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: _mutating
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const LinearProgressIndicator(),
+                              const SizedBox(height: 8),
+                              Text(
+                                _selectionStage == true
+                                    ? 'Staging selected files…'
+                                    : 'Unstaging selected files…',
+                              ),
+                            ],
+                          )
+                        : FilledButton.icon(
+                            icon: Icon(
+                              _selectionStage == true
+                                  ? Icons.add
+                                  : Icons.remove,
+                            ),
+                            label: Text(
+                              '${_selectionStage == true ? 'Stage' : 'Unstage'} ${_selected.length} selected',
+                            ),
+                            onPressed: _busy || !canBatch || _selected.isEmpty
+                                ? null
+                                : () => _setBatch(
+                                    _selected.values.toList(growable: false),
+                                    _selectionStage!,
+                                  ),
+                          ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

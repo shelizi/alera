@@ -23,6 +23,11 @@ class _Host implements MobileRuntimeClient {
   final areas = <(String, MobileGitDiffArea, bool)>[];
   final stages = <(String, bool)>[];
   bool scoped = true;
+  bool batchSupported = true;
+  bool batchFailed = false;
+  Completer<void>? batchGate;
+  final batches = <(List<String>, bool)>[];
+  List<MobileWorkspaceGitStatusEntry>? customChanges;
   bool wrongArea = false;
   int combinedReads = 0;
   @override
@@ -38,7 +43,7 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceGitStage => true;
   @override
-  bool get supportsWorkspaceGitBatch => true;
+  bool get supportsWorkspaceGitBatch => batchSupported;
   @override
   bool get supportsWorkspaceGitStash => false;
   @override
@@ -82,21 +87,23 @@ class _Host implements MobileRuntimeClient {
   @override
   Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
     String workspaceId,
-  ) async => const MobileWorkspaceGitStatus(
-    items: [
-      MobileWorkspaceGitStatusEntry(
-        relativePath: 'src/main.dart',
-        status: 'modified',
-        staged: true,
-        unstaged: true,
-      ),
-      MobileWorkspaceGitStatusEntry(
-        relativePath: 'new.txt',
-        status: 'added',
-        untracked: true,
-        unstaged: true,
-      ),
-    ],
+  ) async => MobileWorkspaceGitStatus(
+    items:
+        customChanges ??
+        const [
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'src/main.dart',
+            status: 'modified',
+            staged: true,
+            unstaged: true,
+          ),
+          MobileWorkspaceGitStatusEntry(
+            relativePath: 'new.txt',
+            status: 'added',
+            untracked: true,
+            unstaged: true,
+          ),
+        ],
     truncated: false,
   );
 
@@ -137,6 +144,18 @@ class _Host implements MobileRuntimeClient {
     required bool stage,
   }) async {
     stages.add((relativePath, stage));
+  }
+
+  @override
+  Future<void> stageWorkspaceFiles({
+    required String workspaceId,
+    required List<String> relativePaths,
+    required bool stage,
+  }) async {
+    expect(workspaceId, 'workspace');
+    batches.add((List.of(relativePaths), stage));
+    if (batchGate != null) await batchGate!.future;
+    if (batchFailed) throw TimeoutException('Acknowledgement lost');
   }
 
   @override
@@ -446,6 +465,161 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'selected Git files keep group and hidden choices; review and confirm one batch',
+    (tester) async {
+      final host = _Host();
+      final navigator = await _mount(tester, host, _status);
+      final changed = find.byKey(const ValueKey(('changes', 'src/main.dart')));
+      await tester.ensureVisible(changed);
+      await tester.pumpAndSettle();
+      await tester.longPress(changed);
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.text('Stage 1 selected').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(('staged', 'src/main.dart'))),
+        findsNothing,
+      );
+      await _tap(tester, find.byTooltip('Review src/main.dart'));
+      expect(host.areas.last, (
+        'src/main.dart',
+        MobileGitDiffArea.unstaged,
+        false,
+      ));
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      final filter = find.widgetWithText(TextField, 'Filter changed files');
+      await tester.enterText(filter, 'new.txt');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 selected outside filter'), findsOneWidget);
+      addTearDown(tester.view.resetViewInsets);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      await tester.pumpAndSettle();
+      expect(find.text('Stage 1 selected').hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomRight(find.text('Stage 1 selected')).dy,
+        lessThan(500),
+      );
+      await _tap(tester, find.text('Select visible'));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(find.text('Stage 2 selected').hitTestable(), findsOneWidget);
+      expect(host.batches, isEmpty);
+      await _tap(tester, find.text('Stage 2 selected'));
+      expect(find.text('Stage selected files?'), findsOneWidget);
+      expect(find.text('src/main.dart'), findsOneWidget);
+      await _tap(tester, find.text('Cancel'));
+      expect(host.batches, isEmpty);
+      expect(find.text('2 selected'), findsOneWidget);
+      await _tap(tester, find.text('Stage 2 selected'));
+      host.batchGate = Completer<void>();
+      await tester.tap(find.widgetWithText(FilledButton, 'Stage'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(host.batches, hasLength(1));
+      expect(host.batches.single.$1, ['src/main.dart', 'new.txt']);
+      expect(host.batches.single.$2, isTrue);
+      expect(find.text('Staging selected files…'), findsOneWidget);
+      await navigator.currentState!.maybePop();
+      await tester.pump();
+      expect(find.byType(WorkspaceGitStatusScreen), findsOneWidget);
+      host.batchGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('2 files staged'), findsOneWidget);
+      expect(find.text('2 selected'), findsNothing);
+      expect(host.stages, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'staged selection supports group select all and edge back exits selection',
+    (tester) async {
+      final host = _Host();
+      await _mount(tester, host, _status);
+      await _tap(tester, find.byTooltip('Select staged files'));
+      expect(find.text('0 selected'), findsOneWidget);
+      await _tap(tester, find.text('Select visible'));
+      expect(find.text('Unstage 1 selected'), findsOneWidget);
+      await _edge(tester);
+      expect(find.text('0 selected'), findsNothing);
+      expect(find.byType(WorkspaceGitStatusScreen), findsOneWidget);
+      expect(host.batches, isEmpty);
+      await _tap(tester, find.byTooltip('Select staged files'));
+      await _tap(tester, find.text('Select visible'));
+      await _tap(tester, find.text('Unstage 1 selected'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Unstage'));
+      expect(host.batches, hasLength(1));
+      expect(host.batches.single.$1, ['src/main.dart']);
+      expect(host.batches.single.$2, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('changed group membership rejects selected batch before write', (
+    tester,
+  ) async {
+    final host = _Host();
+    await _mount(tester, host, _status);
+    await _tap(tester, find.byTooltip('Select changed files'));
+    await _tap(tester, find.text('Select visible'));
+    await _tap(tester, find.text('Stage 2 selected'));
+    host.customChanges = const [
+      MobileWorkspaceGitStatusEntry(
+        relativePath: 'src/main.dart',
+        status: 'modified',
+        staged: true,
+        unstaged: false,
+      ),
+      MobileWorkspaceGitStatusEntry(
+        relativePath: 'new.txt',
+        status: 'added',
+        untracked: true,
+        unstaged: true,
+      ),
+    ];
+    await _tap(tester, find.widgetWithText(FilledButton, 'Stage'));
+    expect(host.batches, isEmpty);
+    expect(
+      find.text('Selected changes have changed. No batch was sent.'),
+      findsOneWidget,
+    );
+    expect(find.text('2 selected'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'unconfirmed batch is never retried and refresh clears old selection',
+    (tester) async {
+      final host = _Host()..batchFailed = true;
+      await _mount(tester, host, _status);
+      await _tap(tester, find.byTooltip('Select changed files'));
+      await _tap(tester, find.text('Select visible'));
+      await _tap(tester, find.text('Stage 2 selected'));
+      await _tap(tester, find.widgetWithText(FilledButton, 'Stage'));
+      expect(host.batches, hasLength(1));
+      expect(find.textContaining('Batch not confirmed'), findsOneWidget);
+      expect(find.text('2 selected'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('legacy Host retains individual staging without batch controls', (
+    tester,
+  ) async {
+    final host = _Host()..batchSupported = false;
+    await _mount(tester, host, _status);
+    expect(find.byTooltip('Select staged files'), findsNothing);
+    await _tap(tester, find.byTooltip('Unstage src/main.dart'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Unstage'));
+    expect(host.stages, [('src/main.dart', false)]);
+    expect(host.batches, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('new content search stays busy when old request completes', (
     tester,
