@@ -324,6 +324,46 @@ class _CreateWorktreeClient extends _Client
   }
 }
 
+class _RemoteWorktreeClient extends _Client
+    implements MobileWorkspaceGitRemoteWorktreeClient {
+  _RemoteWorktreeClient() {
+    wire = _wire(
+      remoteItems: [
+        {..._row('origin/topic', _older, held: true), 'remote': true},
+      ],
+    );
+  }
+  bool supportedWorktree = true;
+  bool wrongReceipt = false;
+  final creations = <Map<String, Object?>>[];
+
+  @override
+  bool get supportsWorkspaceGitRemoteWorktree => supportedWorktree;
+
+  @override
+  Future<WorkspaceCreationResult> createWorkspaceGitRemoteWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    String name,
+  ) async {
+    creations.add({
+      ...observed.reviewRemoteWorktree(source, name),
+      'branch': name,
+    });
+    return WorkspaceCreationResult(
+      workspace: WorkspaceSummary(
+        id: 'remote-worktree',
+        projectId: 'p',
+        name: name,
+        path: '/fixture/remote',
+        branch: name,
+        sourceBranch: wrongReceipt ? 'origin/wrong' : source.name,
+      ),
+      steps: [],
+    );
+  }
+}
+
 class _CheckoutClient extends _Client
     implements MobileWorkspaceGitRemoteCheckoutClient {
   _CheckoutClient() {
@@ -412,6 +452,8 @@ class _BrowserClient extends _Client implements MobileRuntimeClient {
   bool get supportsWorkspaceGitRemoteCheckout => false;
   @override
   bool get supportsWorkspaceGitBranchWorktree => false;
+  @override
+  bool get supportsWorkspaceGitRemoteWorktree => false;
 
   @override
   Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
@@ -899,6 +941,91 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('remote worktree reviews editable tracking branch and opens it', (
+    tester,
+  ) async {
+    final client = _RemoteWorktreeClient()
+      ..tabs = [fakeTab(id: 'new-tab', title: 'Remote terminal')];
+    await _mount(tester, client);
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Open in new worktree'));
+    expect(tester.widget<TextField>(_branchName).controller?.text, 'topic');
+    expect(find.text('Source: origin/topic'), findsOneWidget);
+    expect(find.text(_older), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(client.creations, isEmpty);
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Open in new worktree'));
+    await tester.enterText(_branchName, 'feature/old');
+    await tester.pumpAndSettle();
+    final create = find.widgetWithText(FilledButton, 'Create worktree');
+    expect(tester.widget<FilledButton>(create).onPressed, isNull);
+    await tester.enterText(_branchName, 'local/topic');
+    await tester.pumpAndSettle();
+    await _tap(tester, create);
+    final screen = tester.widget<WorkspaceTabsScreen>(
+      find.byType(WorkspaceTabsScreen),
+    );
+    expect(screen.workspace.id, 'remote-worktree');
+    expect(screen.workspace.branch, 'local/topic');
+    expect(screen.workspace.sourceBranch, 'origin/topic');
+    expect(client.creations.single, {
+      'workspaceId': 'ws',
+      'instanceId': 'instance',
+      'currentBranch': 'main',
+      'headOid': _head,
+      'targetOid': _older,
+      'remoteSource': 'origin/topic',
+      'branch': 'local/topic',
+    });
+    expect(client.mutations, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('remote worktree refuses wrong upstream receipt', (tester) async {
+    final client = _RemoteWorktreeClient()..wrongReceipt = true;
+    await _mount(tester, client);
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Open in new worktree'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Create worktree'));
+    expect(find.byType(WorkspaceTabsScreen), findsNothing);
+    expect(
+      find.text('Worktree creation not confirmed. Refresh before retrying.'),
+      findsOneWidget,
+    );
+    expect(client.creations, hasLength(1));
+  });
+
+  testWidgets('remote worktree action is hidden on older Host', (tester) async {
+    final client = _RemoteWorktreeClient()..supportedWorktree = false;
+    await _mount(tester, client);
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    expect(find.text('Open in new worktree'), findsNothing);
+    expect(client.creations, isEmpty);
+  });
+
+  test('remote worktree review rejects local collision and incomplete catalog', () {
+    final remote = {..._row('origin/topic', _older, held: true), 'remote': true};
+    final catalog = MobileLocalBranchCatalog.fromJson(_wire(remoteItems: [remote]));
+    final source = catalog.find('origin/topic', remote: true)!;
+    expect(catalog.permitsRemoteWorktree(source, 'topic'), isTrue);
+    expect(catalog.permitsRemoteWorktree(source, 'main'), isFalse);
+    expect(catalog.permitsRemoteWorktree(source, 'feature/old'), isFalse);
+    expect(catalog.permitsRemoteWorktree(source, 'bad name'), isFalse);
+    final incomplete = MobileLocalBranchCatalog.fromJson(
+      _wire(remoteItems: [remote], remoteTruncated: true),
+    );
+    expect(incomplete.canOpenRemoteWorktree(source), isFalse);
+    final stale = MobileLocalBranchCatalog.fromJson(
+      _wire(remoteItems: [{...remote, 'oid': _unmerged}]),
+    );
+    expect(stale.canOpenRemoteWorktree(source), isFalse);
+  });
 
   testWidgets('reviewed local worktree cancels, then opens a new workspace', (
     tester,
@@ -1482,6 +1609,7 @@ void main() {
             'runtimeCapabilities': [
               mobileWorkspaceGitBranchManageCapability,
               mobileWorkspaceGitBranchWorktreeCapability,
+              mobileWorkspaceGitRemoteWorktreeCapability,
             ],
           },
           'workspace.createManaged' => {
@@ -1492,10 +1620,11 @@ void main() {
             'workspace': {
               'id': 'new-worktree',
               'projectId': 'p',
-              'name': 'feature/old',
+              'name': payload['branch'],
               'path': '/fixture/old',
-              'branch': 'feature/old',
-              'reusesExistingBranch': true,
+              'branch': payload['branch'],
+              'reusesExistingBranch': payload['reuseExistingBranch'],
+              'sourceBranch': payload['sourceBranch'],
             },
             'setupReport': {'steps': []},
           },
@@ -1527,9 +1656,32 @@ void main() {
       'reviewedExistingBranch': observed.reviewNewWorktree(branch),
       'deferSetup': true,
     });
+    expect(client.supportsWorkspaceGitRemoteWorktree, isTrue);
+    final remoteCatalog = MobileLocalBranchCatalog.fromJson(
+      _wire(remoteItems: [
+        {..._row('origin/topic', _older, held: true), 'remote': true},
+      ]),
+    );
+    final remote = remoteCatalog.find('origin/topic', remote: true)!;
+    final remoteResult = await client.createWorkspaceGitRemoteWorktree(
+      remoteCatalog, remote, 'custom/topic',
+    );
+    expect(remoteResult.workspace.sourceBranch, 'origin/topic');
+    expect(requests.last['payload'], {
+      'projectId': 'p',
+      'branch': 'custom/topic',
+      'sourceBranch': 'origin/topic',
+      'reuseExistingBranch': false,
+      'reviewedExistingBranch': remoteCatalog.reviewRemoteWorktree(remote, 'custom/topic'),
+      'deferSetup': true,
+    });
     wrong = true;
     await expectLater(
       client.createWorkspaceGitBranchWorktree(observed, branch),
+      throwsStateError,
+    );
+    await expectLater(
+      client.createWorkspaceGitRemoteWorktree(remoteCatalog, remote, 'custom/topic'),
       throwsStateError,
     );
   });

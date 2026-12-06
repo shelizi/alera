@@ -35,7 +35,8 @@ mixin MobileRuntimeWorkspaceClient
         MobileAgentHistoryRecoveryClient,
         MobileWorkspaceArchiveClient,
         MobileWorkspaceBranchSwitchClient,
-        MobileWorkspaceGitBranchCreateWorktreeClient {
+        MobileWorkspaceGitBranchCreateWorktreeClient,
+        MobileWorkspaceGitRemoteWorktreeClient {
   Set<String> get runtimeCapabilities;
 
   Future<Object?> request(
@@ -452,6 +453,43 @@ mixin MobileRuntimeWorkspaceClient
         review.entries.any((entry) => receipt[entry.key] != entry.value) ||
         !observed.matchesNewWorktree(source, result.workspace)) {
       throw StateError('Worktree creation receipt does not match review');
+    }
+    return result;
+  }
+
+  @override
+  bool get supportsWorkspaceGitRemoteWorktree =>
+      runtimeCapabilities.contains(mobileWorkspaceGitRemoteWorktreeCapability) &&
+      supportsWorkspaceGitBranchWorktree;
+
+  @override
+  Future<WorkspaceCreationResult> createWorkspaceGitRemoteWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    String name,
+  ) async {
+    if (!supportsWorkspaceGitRemoteWorktree) {
+      throw UnsupportedError('Reviewed remote worktrees unavailable');
+    }
+    final review = observed.reviewRemoteWorktree(source, name);
+    final payload = await requestMap(
+      'workspace.createManaged',
+      {
+        'projectId': observed.projectId,
+        'branch': name,
+        'sourceBranch': source.name,
+        'reuseExistingBranch': false,
+        'reviewedExistingBranch': review,
+        'deferSetup': true,
+      },
+      _managedWorkspaceCreateTimeout,
+    );
+    final receipt = asJsonMap(payload['reviewedExistingBranch']);
+    final result = WorkspaceCreationResult.fromJson(payload);
+    if (receipt.length != review.length ||
+        review.entries.any((entry) => receipt[entry.key] != entry.value) ||
+        !observed.matchesRemoteWorktree(source, name, result.workspace)) {
+      throw StateError('Remote worktree creation receipt does not match review');
     }
     return result;
   }

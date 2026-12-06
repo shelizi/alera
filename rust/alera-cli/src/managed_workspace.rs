@@ -48,7 +48,7 @@ pub struct ManagedWorkspaceCreateRequest {
     /// Full commit ID for new-branch worktree creation; mutually exclusive with sourceBranch.
     #[serde(default)]
     pub source_commit_oid: Option<String>,
-    /// Optional mobile review for opening a new worktree on an existing ref.
+    /// Optional mobile review for opening a new worktree on a local or remote ref.
     #[serde(default)]
     pub reviewed_existing_branch: Option<ReviewedExistingBranch>,
     #[serde(default)]
@@ -80,6 +80,8 @@ pub struct ReviewedExistingBranch {
     pub current_branch: String,
     pub head_oid: String,
     pub target_oid: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -146,10 +148,15 @@ pub async fn create_managed_workspace(
         .filter(|value| !value.is_empty())
         .map(ToString::to_string);
     let source_commit = request.source_commit_oid.as_deref();
-    if request.reviewed_existing_branch.is_some()
-        && (!request.reuse_existing_branch || source_commit.is_some() || source_branch.is_some())
-    {
-        bail!("Reviewed worktree creation requires reusing an existing local branch");
+    let reviewed_remote = request.reviewed_existing_branch.as_ref()
+        .and_then(|review| review.remote_source.as_deref());
+    if request.reviewed_existing_branch.is_some() {
+        let valid = match reviewed_remote {
+            Some(source) => !request.reuse_existing_branch && source_commit.is_none()
+                && source_branch.as_deref() == Some(source),
+            None => request.reuse_existing_branch && source_commit.is_none() && source_branch.is_none(),
+        };
+        if !valid { bail!("Reviewed worktree creation source does not match the request"); }
     }
     if let Some(oid) = source_commit {
         if request.reuse_existing_branch || source_branch.is_some() ||
@@ -167,8 +174,10 @@ pub async fn create_managed_workspace(
     if request.reuse_existing_branch {
         ensure_target_branch_exists(&project, &branch)?;
     } else {
-        if let Some(source) = source_branch.as_deref() {
-            ensure_source_branch_exists(&project, source)?;
+        if reviewed_remote.is_none() {
+            if let Some(source) = source_branch.as_deref() {
+                ensure_source_branch_exists(&project, source)?;
+            }
         }
         ensure_new_branch_does_not_exist(&project, &branch)?;
     }
@@ -196,7 +205,7 @@ pub async fn create_managed_workspace(
         bail!("A workspace already exists at \"{workspace_path}\"");
     }
 
-    if !request.reuse_existing_branch && source_commit.is_none() {
+    if !request.reuse_existing_branch && source_commit.is_none() && reviewed_remote.is_none() {
         let source = source_branch.as_deref().expect("checked above");
         if let Err(error) = core_git::refresh_source_branch(&project.repo_path, source) {
             tracing::warn!(
@@ -214,9 +223,15 @@ pub async fn create_managed_workspace(
         std::fs::create_dir_all(parent)?;
     }
     if let Some(review) = request.reviewed_existing_branch.as_ref() {
-        core_git::create_worktree_at_existing_branch(
-            &project.repo_path, &branch, &workspace_path, &review.target_oid,
-        )
+        if let Some(source) = review.remote_source.as_deref() {
+            core_git::create_worktree_at_remote_branch(
+                &project.repo_path, &branch, &workspace_path, source, &review.target_oid,
+            )
+        } else {
+            core_git::create_worktree_at_existing_branch(
+                &project.repo_path, &branch, &workspace_path, &review.target_oid,
+            )
+        }
     } else if let Some(oid) = source_commit {
         core_git::create_worktree_at_commit(&project.repo_path, &branch, &workspace_path, oid)
     } else {
@@ -320,11 +335,15 @@ async fn verify_reviewed_existing_branch(
         }
         Ok(git2::Oid::from_str(value)?)
     };
+    let selected_ref = match review.remote_source.as_deref() {
+        Some(remote) => format!("refs/remotes/{remote}"),
+        None => format!("refs/heads/{target}"),
+    };
     if dunce::canonicalize(repo.commondir())? != dunce::canonicalize(project_repo.commondir())?
         || repo.state() != git2::RepositoryState::Clean
         || head.name().ok() != Some(format!("refs/heads/{}", review.current_branch).as_str())
         || head.target() != Some(exact_oid(&review.head_oid)?)
-        || project_repo.find_reference(&format!("refs/heads/{target}"))?.target()
+        || project_repo.find_reference(&selected_ref)?.target()
             != Some(exact_oid(&review.target_oid)?)
     {
         bail!("Reviewed Git refs changed; refresh branches");

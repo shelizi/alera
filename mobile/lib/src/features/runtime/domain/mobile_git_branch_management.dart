@@ -18,6 +18,9 @@ const mobileWorkspaceGitRemoteCheckoutCapability =
 const mobileWorkspaceGitBranchWorktreeCapability =
     'mobileWorkspaceGitBranchWorktreeV1';
 
+const mobileWorkspaceGitRemoteWorktreeCapability =
+    'mobileWorkspaceGitRemoteWorktreeV1';
+
 class MobileGitRemoteCheckoutReview {
   MobileGitRemoteCheckoutReview._(this.plan);
   final Map<String, Object?> plan;
@@ -457,6 +460,52 @@ class MobileLocalBranchCatalog {
       !workspace.isArchived &&
       workspace.reusesExistingBranch &&
       workspace.sourceBranch == null;
+
+  bool canOpenRemoteWorktree(MobileLocalBranch source) =>
+      canMutate &&
+      !remoteTruncated &&
+      source.remote &&
+      source.name.contains('/') &&
+      validMobileLocalBranchName(source.name) &&
+      _oid(source.oid) &&
+      items.length < mobileBranchCatalogLimit &&
+      find(source.name, remote: true)?.matches(source) == true;
+
+  bool permitsRemoteWorktree(MobileLocalBranch source, String name) =>
+      canOpenRemoteWorktree(source) &&
+      permits(MobileLocalBranchAction.track, source, newBranch: name);
+
+  Map<String, Object?> reviewRemoteWorktree(
+    MobileLocalBranch source,
+    String name,
+  ) {
+    if (!permitsRemoteWorktree(source, name)) {
+      throw ArgumentError('Review a remote branch and unused local name.');
+    }
+    return {
+      'workspaceId': workspaceId,
+      'instanceId': instanceId,
+      'currentBranch': branch,
+      'headOid': headOid,
+      'targetOid': source.oid,
+      'remoteSource': source.name,
+    };
+  }
+
+  bool matchesRemoteWorktree(
+    MobileLocalBranch source,
+    String name,
+    WorkspaceSummary workspace,
+  ) =>
+      workspace.id.isNotEmpty &&
+      workspace.id != workspaceId &&
+      workspace.projectId == projectId &&
+      workspace.branch == name &&
+      workspace.kind == 'linked' &&
+      workspace.status == 'active' &&
+      !workspace.isArchived &&
+      !workspace.reusesExistingBranch &&
+      workspace.sourceBranch == source.name;
 
   MobileLocalBranch? currentUpstreamPullSource(MobileLocalBranch remote) {
     if (!remoteActions ||

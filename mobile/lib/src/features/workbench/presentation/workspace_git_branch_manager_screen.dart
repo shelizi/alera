@@ -323,16 +323,26 @@ class _WorkspaceGitBranchManagerScreenState
     return client.supportsWorkspaceGitBranchWorktree ? client : null;
   }
 
+  MobileWorkspaceGitRemoteWorktreeClient? _remoteWorktreeClient(
+    MobileWorkspaceClient? connection,
+  ) {
+    if (connection is! MobileWorkspaceGitRemoteWorktreeClient) return null;
+    final client = connection as MobileWorkspaceGitRemoteWorktreeClient;
+    return client.supportsWorkspaceGitRemoteWorktree ? client : null;
+  }
+
   Future<void> _createWorktree(MobileLocalBranch item) async {
     final connection = _connection;
     final observed = _catalog;
-    final client = _newWorktreeClient(connection);
+    final client = item.remote ? null : _newWorktreeClient(connection);
+    final remoteClient = item.remote ? _remoteWorktreeClient(connection) : null;
     if (_busy ||
         connection == null ||
         observed == null ||
-        client == null ||
         !_current(connection) ||
-        !observed.canOpenNewWorktree(item)) {
+        (item.remote
+            ? remoteClient == null || !observed.canOpenRemoteWorktree(item)
+            : client == null || !observed.canOpenNewWorktree(item))) {
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
@@ -342,7 +352,30 @@ class _WorkspaceGitBranchManagerScreenState
     });
     var requested = false;
     try {
-      final confirmed = await showDialog<bool>(
+      String? localName;
+      if (item.remote) {
+        localName = await Navigator.of(context).push<String>(
+          MaterialPageRoute(
+            builder: (_) => _BranchNameScreen(
+              catalog: observed,
+              source: item,
+              action: MobileLocalBranchAction.track,
+              openWorktree: true,
+            ),
+          ),
+        );
+        if (localName == null ||
+            !observed.permitsRemoteWorktree(item, localName)) {
+          return;
+        }
+        if (!mounted ||
+            !_current(connection) ||
+            !identical(_catalog, observed) ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+      }
+      final confirmed = item.remote || (await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Open in new worktree?'),
@@ -371,8 +404,8 @@ class _WorkspaceGitBranchManagerScreenState
             ),
           ],
         ),
-      );
-      if (confirmed != true ||
+      ) == true);
+      if (!confirmed ||
           !mounted ||
           !_current(connection) ||
           !identical(_catalog, observed) ||
@@ -384,13 +417,16 @@ class _WorkspaceGitBranchManagerScreenState
         _mutating = true;
       });
       requested = true;
-      final creation = await client.createWorkspaceGitBranchWorktree(
-        observed,
-        item,
-      );
+      final creation = item.remote
+          ? await remoteClient!.createWorkspaceGitRemoteWorktree(
+              observed, item, localName!,
+            )
+          : await client!.createWorkspaceGitBranchWorktree(observed, item);
       if (!_current(connection) ||
           !identical(_catalog, observed) ||
-          !observed.matchesNewWorktree(item, creation.workspace)) {
+          !(item.remote
+              ? observed.matchesRemoteWorktree(item, localName!, creation.workspace)
+              : observed.matchesNewWorktree(item, creation.workspace))) {
         throw StateError('Worktree creation not confirmed');
       }
       if (!mounted) return;
@@ -1457,8 +1493,11 @@ class _WorkspaceGitBranchManagerScreenState
                                   value: 'worktree',
                                   child: Text('Open existing worktree'),
                                 ),
-                              if (_newWorktreeClient(connection) != null &&
-                                  catalog.canOpenNewWorktree(item))
+                              if (item.remote
+                                  ? _remoteWorktreeClient(connection) != null &&
+                                        catalog.canOpenRemoteWorktree(item)
+                                  : _newWorktreeClient(connection) != null &&
+                                        catalog.canOpenNewWorktree(item))
                                 const PopupMenuItem(
                                   value: 'newWorktree',
                                   child: Text('Open in new worktree'),
@@ -1595,10 +1634,12 @@ class _BranchNameScreen extends StatefulWidget {
     required this.catalog,
     required this.source,
     required this.action,
+    this.openWorktree = false,
   });
   final MobileLocalBranchCatalog catalog;
   final MobileLocalBranch source;
   final MobileLocalBranchAction action;
+  final bool openWorktree;
 
   @override
   State<_BranchNameScreen> createState() => _BranchNameScreenState();
@@ -1623,17 +1664,21 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
   Widget build(BuildContext context) {
     final create = widget.action == MobileLocalBranchAction.create;
     final tracking = widget.action == MobileLocalBranchAction.track;
-    final label = tracking
+    final label = widget.openWorktree
+        ? 'Create worktree'
+        : tracking
         ? 'Create tracking branch'
         : create
         ? 'Create branch'
         : 'Rename branch';
     final name = _name.text;
-    final valid = widget.catalog.permits(
-      widget.action,
-      widget.source,
-      newBranch: name,
-    );
+    final valid = widget.openWorktree
+        ? widget.catalog.permitsRemoteWorktree(widget.source, name)
+        : widget.catalog.permits(
+            widget.action,
+            widget.source,
+            newBranch: name,
+          );
     final error =
         name.isEmpty ||
             (widget.action == MobileLocalBranchAction.rename &&
@@ -1672,7 +1717,9 @@ class _BranchNameScreenState extends State<_BranchNameScreen> {
                         SelectableText(widget.source.oid),
                         const SizedBox(height: 12),
                         Text(
-                          tracking
+                          widget.openWorktree
+                              ? 'Create a separate workspace with a new local tracking branch at this exact cached commit. The current workspace and terminals stay open. No fetch or push.'
+                              : tracking
                               ? 'Create a local branch at this exact remote-tracking commit and configure its upstream. The current branch, index and working files stay unchanged.'
                               : create
                               ? 'Create a new local branch at this exact commit. The current branch, index and working files stay unchanged.'

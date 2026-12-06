@@ -317,6 +317,15 @@ abstract interface class MobileWorkspaceGitBranchCreateWorktreeClient {
   );
 }
 
+abstract interface class MobileWorkspaceGitRemoteWorktreeClient {
+  bool get supportsWorkspaceGitRemoteWorktree;
+  Future<WorkspaceCreationResult> createWorkspaceGitRemoteWorktree(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch source,
+    String name,
+  );
+}
+
 abstract interface class MobileWorkspaceGitRemoteCheckoutClient {
   bool get supportsWorkspaceGitRemoteCheckout;
   Future<MobileGitRemoteCheckoutReview> reviewWorkspaceGitRemoteCheckout(

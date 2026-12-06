@@ -520,6 +520,7 @@ async fn reviewed_existing_branch_worktree_preserves_current_checkout() {
             current_branch: "main".into(),
             head_oid: reviewed_head.to_string(),
             target_oid: reviewed_target.to_string(),
+            remote_source: None,
         }),
         reuse_existing_branch: true,
         workspace_root: None,
@@ -556,4 +557,104 @@ async fn reviewed_existing_branch_worktree_preserves_current_checkout() {
     assert_eq!(std::fs::read_to_string(repo_path.join("pending.txt")).unwrap(), "keep this");
     assert!(!worktree.join("main.txt").exists());
     assert!(create_managed_workspace(&store, request("review-instance", head, target)).await.is_err());
+}
+
+#[tokio::test]
+async fn reviewed_remote_branch_worktree_creates_exact_tracking_branch_without_fetch() {
+    use crate::managed_workspace::ReviewedExistingBranch;
+    let dir = tempfile::tempdir().unwrap();
+    let repo_path = dir.path().join("repo");
+    std::fs::create_dir(&repo_path).unwrap();
+    init_git_repo(&repo_path);
+    let repo = git2::Repository::open(&repo_path).unwrap();
+    let target = repo.head().unwrap().target().unwrap();
+    // The remote is deliberately unavailable: reviewed creation never fetches.
+    run_git(&repo_path, &["remote", "add", "origin", "../missing-remote"]);
+    repo.reference("refs/remotes/origin/topic", target, false, "test remote").unwrap();
+    repo.reference_symbolic("refs/remotes/origin/HEAD", "refs/remotes/origin/topic", false, "test symbolic").unwrap();
+    std::fs::write(repo_path.join("main.txt"), "main only").unwrap();
+    run_git(&repo_path, &["add", "main.txt"]);
+    run_git(&repo_path, &["commit", "-m", "main advances"]);
+    let head = repo.head().unwrap().target().unwrap();
+    // A local ref with the same short name must not be selected.
+    run_git(&repo_path, &["branch", "origin/topic"]);
+    let store = seed_project(dir.path(), &repo_path).await;
+    let now = Utc::now();
+    store.upsert_workspace(Workspace {
+        id: "remote-source".into(),
+        instance_id: "remote-instance".into(),
+        host_id: LOCAL_HOST_ID.into(),
+        project_id: "project-1".into(),
+        name: "Main".into(),
+        branch: Some("main".into()),
+        path: repo_path.to_string_lossy().into_owned(),
+        created_at: now,
+        updated_at: now,
+        kind: WorkspaceKind::Main,
+        status: WorkspaceStatus::Active,
+        source_branch: None,
+        reuses_existing_branch: false,
+        is_pinned: false,
+        tag_ids: Vec::new(),
+        tag_names: Vec::new(),
+        parent_workspace_id: None,
+        section_id: None,
+        child_count: 0,
+        archived_at: None,
+    }).await.unwrap();
+    let worktree = dir.path().join("workspaces").join("tracking");
+    let request = |instance: &str, source: &str, dest: &str, reviewed_oid: git2::Oid| ManagedWorkspaceCreateRequest {
+        id: None,
+        project_id: "project-1".into(),
+        name: None,
+        branch: dest.into(),
+        source_branch: Some(source.into()),
+        source_commit_oid: None,
+        reviewed_existing_branch: Some(ReviewedExistingBranch {
+            workspace_id: "remote-source".into(),
+            instance_id: instance.into(),
+            current_branch: "main".into(),
+            head_oid: head.to_string(),
+            target_oid: reviewed_oid.to_string(),
+            remote_source: Some(source.into()),
+        }),
+        reuse_existing_branch: false,
+        workspace_root: None,
+        path: Some(worktree.to_string_lossy().into_owned()),
+        parent_workspace_id: None,
+        defer_setup: true,
+        skip_setup: true,
+        setup_script_directory: None,
+    };
+    for invalid in [
+        request("replaced", "origin/topic", "local/topic", target),
+        request("remote-instance", "origin/topic", "local/topic", head),
+        request("remote-instance", "origin/HEAD", "local/topic", target),
+        request("remote-instance", "origin/topic", "main", target),
+    ] {
+        assert!(create_managed_workspace(&store, invalid).await.is_err());
+        assert!(!worktree.exists());
+        assert!(repo.find_branch("local/topic", git2::BranchType::Local).is_err());
+    }
+    run_git(&repo_path, &["config", "--add", "remote.origin.fetch", "^refs/heads/topic"]);
+    assert!(create_managed_workspace(&store, request("remote-instance", "origin/topic", "local/topic", target)).await.is_err());
+    assert!(!worktree.exists());
+    assert!(repo.find_branch("local/topic", git2::BranchType::Local).is_err());
+    run_git(&repo_path, &["config", "--unset-all", "remote.origin.fetch"]);
+    run_git(&repo_path, &["config", "--add", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+    std::fs::write(repo_path.join("pending.txt"), "keep this").unwrap();
+    let result = create_managed_workspace(&store, request("remote-instance", "origin/topic", "local/topic", target)).await.unwrap();
+    assert_eq!(result.workspace.branch.as_deref(), Some("local/topic"));
+    assert!(!result.workspace.reuses_existing_branch);
+    assert_eq!(result.workspace.source_branch.as_deref(), Some("origin/topic"));
+    let linked = git2::Repository::open(&worktree).unwrap();
+    assert_eq!(linked.head().unwrap().name().ok(), Some("refs/heads/local/topic"));
+    assert_eq!(linked.head().unwrap().target(), Some(target));
+    assert_eq!(linked.find_branch("local/topic", git2::BranchType::Local).unwrap().upstream().unwrap().name().unwrap(), Some("origin/topic"));
+    assert_eq!(repo.head().unwrap().name().ok(), Some("refs/heads/main"));
+    assert_eq!(repo.head().unwrap().target(), Some(head));
+    assert_eq!(repo.find_reference("refs/heads/origin/topic").unwrap().target(), Some(head));
+    assert_eq!(std::fs::read_to_string(repo_path.join("pending.txt")).unwrap(), "keep this");
+    assert!(!worktree.join("main.txt").exists());
+    assert!(create_managed_workspace(&store, request("remote-instance", "origin/topic", "local/topic", target)).await.is_err());
 }
