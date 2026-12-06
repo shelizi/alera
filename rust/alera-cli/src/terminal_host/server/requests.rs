@@ -1627,11 +1627,13 @@ impl ServerActor {
             "sshTarget.bootstrap.start" => {
                 self.require_auth(client_id)?;
                 let request: SshTargetBootstrapRequest = parse_payload(payload)?;
+                self.verify_ssh_target_revision(&request.target_id,payload,false).await?;
                 self.start_ssh_bootstrap_job(client_id, request).await
             }
             "sshTarget.bootstrap.cancel" => {
                 self.require_auth(client_id)?;
                 let id = require_string_key(payload, "id")?;
+                self.verify_ssh_target_revision(&id,payload,false).await?;
                 self.cancel_ssh_bootstrap_job(&id).await
             }
             "sshTarget.bootstrap.jobs" => {

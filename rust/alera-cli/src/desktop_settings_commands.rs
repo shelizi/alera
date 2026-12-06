@@ -34,6 +34,14 @@ mod hook_cas_contract;
 mod runtime_quit;
 #[path = "desktop_account_mobile.rs"]
 mod account_mobile;
+#[path = "desktop_remote_hosts.rs"]
+mod remote_hosts;
+#[path = "desktop_quota_settings.rs"]
+mod quota_settings;
+#[path = "desktop_skill_install.rs"]
+mod skill_install;
+#[path = "desktop_automations.rs"]
+mod desktop_automations;
 use hook_cas_contract::{
     native_agent_hook_cas_payload, native_agent_hook_cas_readback, native_agent_hooks_projection,
 };
@@ -101,6 +109,30 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
     }) else {
         return print_error("Existing Alera Runtime Host is not running");
     };
+    if let DesktopSettingsAction::Automations { operation,id,revision,updated,include_trashed } = &command.action {
+        return match desktop_automations::run(&mut client,operation,id.as_deref(),*revision,updated.as_deref(),*include_trashed).await {
+            Ok(value)=>{print_value(&value,command.output.json,"Automation data ready");0},
+            Err(error)=>print_error(error),
+        };
+    }
+    if let DesktopSettingsAction::SkillInstall { skill, runner } = &command.action {
+        return match skill_install::run(&mut client,skill,runner).await {
+            Ok(value)=>{print_value(&value,command.output.json,"Skill installation finished; inspect result");0},
+            Err(error)=>print_error(error),
+        };
+    }
+    if let DesktopSettingsAction::QuotaSettings { edit } = &command.action {
+        return match quota_settings::run(&mut client,*edit).await {
+            Ok(value)=>{print_value(&value,command.output.json,"Quota settings ready");0},
+            Err(error)=>print_error(error),
+        };
+    }
+    if let DesktopSettingsAction::RemoteHosts { operation } = &command.action {
+        return match remote_hosts::run(&mut client,operation).await {
+            Ok(value)=>{print_value(&value,command.output.json,"Remote hosts ready");0},
+            Err(error)=>print_error(error),
+        };
+    }
     if let DesktopSettingsAction::MobilePairingCreate {expected,name,endpoint,minutes} = &command.action {
         use std::io::IsTerminal;
         if !command.output.json || std::io::stdout().is_terminal() {
@@ -168,7 +200,9 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
         DesktopSettingsAction::RuntimeQuit { .. } | DesktopSettingsAction::AutoArchiveIdle { .. }
         | DesktopSettingsAction::AccountStatus | DesktopSettingsAction::MobileStatus
         | DesktopSettingsAction::MobileGatewaySet { .. } | DesktopSettingsAction::MobileDeviceAction { .. }
-        | DesktopSettingsAction::MobileGatewayConfigure { .. } | DesktopSettingsAction::MobilePairingCreate { .. } => unreachable!("handled above"),
+        | DesktopSettingsAction::MobileGatewayConfigure { .. } | DesktopSettingsAction::MobilePairingCreate { .. }
+        | DesktopSettingsAction::RemoteHosts { .. } | DesktopSettingsAction::QuotaSettings { .. }
+        | DesktopSettingsAction::SkillInstall { .. } | DesktopSettingsAction::Automations { .. } => unreachable!("handled above"),
         DesktopSettingsAction::Get => ("desktopSettings.get", json!({})),
         DesktopSettingsAction::AgentHooksGet => ("runtimeSettings.get", json!({})),
         DesktopSettingsAction::AgentHooksCas {

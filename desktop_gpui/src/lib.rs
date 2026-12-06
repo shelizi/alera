@@ -16,6 +16,8 @@ pub mod edition;
 pub mod native_updates;
 pub mod pull_request_monitor;
 pub mod mobile_pairing;
+pub mod skill_install;
+pub mod github_star;
 pub mod editor;
 pub mod editor_search;
 pub mod editor_session;

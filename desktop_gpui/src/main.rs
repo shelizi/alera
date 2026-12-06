@@ -58,6 +58,11 @@ mod native_updates_ui;
 mod native_pull_request_ui;
 mod native_archive_sweep_ui;
 mod native_account_mobile_ui;
+mod native_remote_hosts_ui;
+mod native_quota_settings_ui;
+mod native_skill_install_ui;
+mod native_privacy_support_ui;
+mod native_automations_ui;
 mod native_whisper_models_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
@@ -1365,6 +1370,11 @@ struct Workbench {
     pull_request_ui: native_pull_request_ui::PullRequestUi,
     archive_sweep_ui: native_archive_sweep_ui::ArchiveSweepUi,
     account_mobile_ui: native_account_mobile_ui::AccountMobileUi,
+    remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi,
+    quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi,
+    skill_install_ui: native_skill_install_ui::SkillInstallUi,
+    privacy_support_ui: native_privacy_support_ui::PrivacySupportUi,
+    automations_ui: native_automations_ui::AutomationsUi,
     native_scrollback_busy: bool,
     native_scrollback_status: String,
     history_sync_snapshot: Option<HistorySyncSnapshot>,
@@ -18416,6 +18426,10 @@ impl Render for Workbench {
                                         })),
                                     )
                                     .child(
+                                        icon_button("native-automations-open", UiIcon::History, "Automations", false)
+                                            .on_click(cx.listener(|view, _, window, cx| view.open_automations(window, cx))),
+                                    )
+                                    .child(
                                         icon_button("native-command-palette-open", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
                                             .on_click(cx.listener(|view, _, window, cx| view.open_command_palette(window, cx))),
                                     )
@@ -18477,6 +18491,10 @@ impl Render for Workbench {
                                         ).on_click(cx.listener(|view, _, _, cx| {
                                             view.open_global_agent_dashboard(cx);
                                         })),
+                                    )
+                                    .child(
+                                        icon_button("native-automations-open-collapsed", UiIcon::History, "Automations", false)
+                                            .on_click(cx.listener(|view, _, window, cx| view.open_automations(window, cx))),
                                     )
                                     .child(
                                         icon_button("native-command-palette-open-collapsed", UiIcon::Keyboard, tr(self.settings_menu_locale, "Command Palette"), false)
@@ -19381,6 +19399,11 @@ fn main() {
                             pull_request_ui: Default::default(),
                             archive_sweep_ui: Default::default(),
                             account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
+                            remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),
+                            quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
+                            skill_install_ui: Default::default(),
+                            privacy_support_ui: Default::default(),
+                            automations_ui: native_automations_ui::AutomationsUi::new(cx),
                             native_scrollback_busy: false,
                             native_scrollback_status: String::new(),
                             history_sync_snapshot: None,
@@ -19689,6 +19712,7 @@ fn main() {
                         view.start_terminal_polling(cx);
                         view.start_pull_request_monitor(cx);
                         view.start_archive_sweep(cx);
+                        view.start_remote_hosts_polling(cx);
                         // Restore saved Host tab previews immediately after
                         // Native window startup, rather than waiting for the
                         // first 1.5s housekeeping session-list tick.

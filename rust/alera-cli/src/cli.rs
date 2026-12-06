@@ -692,6 +692,28 @@ pub enum DesktopSettingsAction {
     AccountStatus,
     /// Read existing Host local gateway, paired devices and pending offers.
     MobileStatus,
+    /// Review and pause/resume existing local automation definitions.
+    Automations {
+        #[arg(long, value_parser = ["list","show","pause","resume","save","approve","runNow","trash","restore"])] operation: String,
+        #[arg(long)] id: Option<String>,
+        #[arg(long)] revision: Option<i64>,
+        #[arg(long)] updated: Option<String>,
+        #[arg(long)] include_trashed: bool,
+    },
+    /// Read or edit the shared Claude quota and environment-variable names.
+    QuotaSettings {
+        #[arg(long)] edit: bool,
+    },
+    /// Install one fixed Alera skill via the existing local Host.
+    SkillInstall {
+        #[arg(long, value_parser = ["cli","orchestration","agentProfiles"])] skill: String,
+        #[arg(long, value_parser = ["auto","npx","bunx"])] runner: String,
+    },
+    /// Native local SSH target management using the existing Runtime Host.
+    RemoteHosts {
+        #[arg(long, value_parser = ["list","save","remove","plan","bootstrap","cancel"])]
+        operation: String,
+    },
     /// Change only the reviewed gateway's enabled state.
     MobileGatewaySet {
         #[arg(long)]

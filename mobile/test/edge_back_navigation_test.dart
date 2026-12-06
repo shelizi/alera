@@ -150,6 +150,47 @@ void main() {
     expect(find.text('Host list'), findsOneWidget);
   });
 
+  testWidgets('page tracks both edges and reveals the previous route', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(tester, page: _page());
+    final title = find.text('Workspace');
+    final original = tester.getCenter(title);
+    final left = await tester.startGesture(const Offset(4, 300));
+    await left.moveBy(const Offset(56, 0));
+    await tester.pump();
+    expect(tester.getCenter(title).dx, greaterThan(original.dx + 35));
+    expect(find.text('Host list'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_left), findsNothing);
+    await left.moveBy(const Offset(-24, 0));
+    await tester.pump();
+    expect(tester.getCenter(title).dx, closeTo(original.dx + 32, 2));
+    await left.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.getCenter(title).dx, lessThan(original.dx + 32));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(title), original);
+    expect(find.text('Host list'), findsNothing);
+
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final right = await tester.startGesture(Offset(width - 4, 300));
+    await right.moveBy(const Offset(-150, 0));
+    await tester.pump();
+    expect(tester.getCenter(title).dx, lessThan(original.dx - 100));
+    expect(find.text('Host list'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    await right.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(tester.getCenter(title).dx, lessThan(original.dx - 150));
+    await tester.pumpAndSettle();
+    expect(find.text('Workspace'), findsNothing);
+    expect(find.text('Host list'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('short drag and reversal do not navigate', (tester) async {
     final app = _Harness();
     await app.mount(tester, page: _page());

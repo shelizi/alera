@@ -335,6 +335,14 @@ impl QuickOpenInput {
         input
     }
 
+    /// Automation prompt and advanced policy documents preserve multiline text.
+    pub fn automation_input(placeholder: impl Into<String>, multiline: bool, cx: &mut Context<Self>) -> Self {
+        let mut input=Self::with_placeholder(placeholder,cx);
+        input.multiline_mode=multiline;
+        input.max_input_bytes=if multiline {128*1024}else{4096};
+        input
+    }
+
     pub fn profile_multiline(cx: &mut Context<Self>) -> Self {
         let mut input =
             Self::with_placeholder("Custom Prompt (up to 8 KiB, Enter for newline)…", cx);

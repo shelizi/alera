@@ -901,7 +901,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn quota_unpinned_keys(&self) -> Vec<String> {
+    pub(super) fn quota_unpinned_keys(&self) -> Vec<String> {
         self.settings_extra_values
             .get("agents.quotaUnpinnedKeys")
             .and_then(serde_json::Value::as_array)
@@ -918,7 +918,7 @@ impl Workbench {
     /// Classic's pin / pin-off control. A missing host field still means
     /// every row is pinned; the click writes that default through the
     /// shared Runtime Host instead of showing a dead label.
-    fn quota_pin_button(
+    pub(super) fn quota_pin_button(
         &self,
         id: impl Into<gpui::ElementId>,
         pin_key: String,
