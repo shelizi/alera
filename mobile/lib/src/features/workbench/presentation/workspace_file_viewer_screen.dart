@@ -3,6 +3,8 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_preview_reader.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_markdown_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
@@ -25,6 +27,7 @@ class const WorkspaceFileViewerScreen({
   required final String workspaceId,
   required final String relativePath,
   final MobileWorkspaceContentHit? contentHit,
+  final VoidCallback? onPotentialChange,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileViewerScreen> createState() =>
@@ -35,6 +38,30 @@ class _WorkspaceFileViewerScreenState
     extends ConsumerState<WorkspaceFileViewerScreen> {
   static final Logger _logger = Logger('WorkspaceFileViewerScreen');
   late Future<MobileWorkspaceTextPreview> _preview;
+  late final MobileWorkspaceBrowseCache _cache;
+  MobileRuntimeClient? _source;
+  MobileWorkspacePreviewReader? _reader;
+  int _generation = 0;
+  bool _previewReady = false;
+  MobileFilePreviewScope get _scope =>
+      (widget.hostId, widget.workspaceId, widget.relativePath);
+
+  MobileRuntimeClient? _currentSource() {
+    final state = ref.read(hostConnectionControllerProvider(widget.hostId));
+    return state is AsyncData && !state.isLoading ? state.value : null;
+  }
+
+  bool _isCurrent(int generation, Object? source) =>
+      mounted &&
+      generation == _generation &&
+      source != null &&
+      identical(source, _currentSource());
+
+  void _potentialChange() {
+    _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+    widget.onPotentialChange?.call();
+  }
+
   Future<MobileWorkspaceImagePreview>? _imagePreview;
   bool _markdownPreview = true;
   bool _renaming = false;
@@ -45,48 +72,77 @@ class _WorkspaceFileViewerScreenState
   @override
   void initState() {
     super.initState();
+    _cache = ref.read(mobileWorkspaceBrowseCacheProvider);
     _preview = _readPreview();
   }
 
+  @override
+  void dispose() {
+    _generation++;
+    _reader = null;
+    super.dispose();
+  }
+
   Future<MobileWorkspaceTextPreview> _readPreview() async {
+    final generation = ++_generation;
+    _previewReady = false;
+    _reader = null;
+    final scope = _scope;
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      return await loadWorkspaceTextPreview(
+      if (!_isCurrent(generation, client)) {
+        throw StateError('File preview cancelled.');
+      }
+      _source = client;
+      final reader = MobileWorkspacePreviewReader(
         (offset, length) => client.readWorkspaceFile(
-          workspaceId: widget.workspaceId,
-          relativePath: widget.relativePath,
+          workspaceId: scope.$2,
+          relativePath: scope.$3,
           offset: offset,
           length: length,
         ),
+        isCancelled: () => !_isCurrent(generation, client),
       );
+      _reader = reader;
+      final result = await reader.readText();
+      if (!_isCurrent(generation, client)) {
+        throw StateError('File preview cancelled.');
+      }
+      _cache.recordText(scope, client, result);
+      _previewReady = true;
+      return result;
     } on Object catch (error, stackTrace) {
-      _logger.warning(
-        'Could not preview mobile workspace file',
-        error,
-        stackTrace,
-      );
+      if (mounted && generation == _generation) {
+        _logger.warning(
+          'Could not preview mobile workspace file',
+          error,
+          stackTrace,
+        );
+      }
       rethrow;
     }
   }
 
   Future<MobileWorkspaceImagePreview> _readImage() async {
-    final client = await ref.read(
-      hostConnectionControllerProvider(widget.hostId).future,
-    );
-    return loadWorkspaceImagePreview(
-      (offset, length) => client.readWorkspaceFile(
-        workspaceId: widget.workspaceId,
-        relativePath: widget.relativePath,
-        offset: offset,
-        length: length,
-      ),
-    );
+    final reader = _reader;
+    if (reader == null || !_isCurrent(_generation, _source)) {
+      throw StateError('File preview cancelled.');
+    }
+    try {
+      return await reader.readImage();
+    } on Object catch (error, trace) {
+      _logger.warning('Could not preview workspace image', error, trace);
+      rethrow;
+    }
   }
 
   Future<void> _renameText(String expectedSha256) async {
     if (_renaming || _trashing || _moving) return;
+    final generation = _generation;
+    final source = _source;
+    if (!_previewReady || !_isCurrent(generation, source)) return;
     final currentName = workspaceFileBaseName(widget.relativePath);
     var enteredName = currentName;
     final newName = await showDialog<String>(
@@ -123,7 +179,7 @@ class _WorkspaceFileViewerScreenState
         ],
       ),
     );
-    if (!mounted || newName == null) return;
+    if (!mounted || newName == null || !_isCurrent(generation, source)) return;
     if (newName == currentName || !isSafeMobileWorkspaceFileName(newName)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Choose a different single filename.')),
@@ -132,9 +188,9 @@ class _WorkspaceFileViewerScreenState
     }
     setState(() => _renaming = true);
     try {
-      final client = await ref.read(
-        hostConnectionControllerProvider(widget.hostId).future,
-      );
+      if (!_isCurrent(generation, source)) return;
+      _potentialChange();
+      final client = source!;
       await client.renameWorkspaceText(
         workspaceId: widget.workspaceId,
         relativePath: widget.relativePath,
@@ -166,6 +222,9 @@ class _WorkspaceFileViewerScreenState
 
   Future<void> _moveToTrash(String expectedSha256) async {
     if (_trashing || _renaming || _moving) return;
+    final generation = _generation;
+    final source = _source;
+    if (!_previewReady || !_isCurrent(generation, source)) return;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -185,12 +244,12 @@ class _WorkspaceFileViewerScreenState
         ],
       ),
     );
-    if (accepted != true || !mounted) return;
+    if (accepted != true || !mounted || !_isCurrent(generation, source)) return;
     setState(() => _trashing = true);
     try {
-      final client = await ref.read(
-        hostConnectionControllerProvider(widget.hostId).future,
-      );
+      if (!_isCurrent(generation, source)) return;
+      _potentialChange();
+      final client = source!;
       await client.moveWorkspaceTextToTrash(
         workspaceId: widget.workspaceId,
         relativePath: widget.relativePath,
@@ -220,6 +279,9 @@ class _WorkspaceFileViewerScreenState
 
   Future<void> _moveText(String expectedSha256) async {
     if (_moving || _trashing || _renaming) return;
+    final generation = _generation;
+    final source = _source;
+    if (!_previewReady || !_isCurrent(generation, source)) return;
     final original = widget.relativePath.replaceAll('\\', '/');
     final currentDir = original.contains('/')
         ? original.substring(0, original.lastIndexOf('/'))
@@ -258,12 +320,14 @@ class _WorkspaceFileViewerScreenState
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || !_isCurrent(generation, source)) {
+      return;
+    }
     setState(() => _moving = true);
     try {
-      final client = await ref.read(
-        hostConnectionControllerProvider(widget.hostId).future,
-      );
+      if (!_isCurrent(generation, source)) return;
+      _potentialChange();
+      final client = source!;
       await client.moveWorkspaceText(
         workspaceId: widget.workspaceId,
         relativePath: widget.relativePath,
@@ -295,8 +359,8 @@ class _WorkspaceFileViewerScreenState
 
   bool get _mutating => _renaming || _trashing || _moving;
 
-  void _reload() {
-    if (_mutating) return;
+  void _reload({bool force = false}) {
+    if (_mutating && !force) return;
     setState(() {
       _imagePreview = null;
       _preview = _readPreview();
@@ -307,7 +371,13 @@ class _WorkspaceFileViewerScreenState
     MobileWorkspaceTextPreview preview, {
     TextSelection? selection,
   }) async {
-    if (_mutating || preview.originalSha256 == null) return;
+    if (_mutating ||
+        preview.originalSha256 == null ||
+        !_previewReady ||
+        !_isCurrent(_generation, _source)) {
+      return;
+    }
+    _potentialChange();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => WorkspaceTextEditorScreen(
@@ -346,7 +416,9 @@ class _WorkspaceFileViewerScreenState
     MobileWorkspaceTextPreview? preview,
   ) async {
     if (_mutating) return;
-    final sha = preview?.originalSha256;
+    final sha = _previewReady && _isCurrent(_generation, _source)
+        ? preview?.originalSha256
+        : null;
     switch (action) {
       case _FilePreviewAction.rename:
         if (sha != null) await _renameText(sha);
@@ -378,43 +450,42 @@ class _WorkspaceFileViewerScreenState
 
   @override
   Widget build(BuildContext context) {
-    final canDiff =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceFileDiff ==
-        true;
-    final canEdit =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceTextEdit ==
-        true;
-    final canRename =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceTextRename ==
-        true;
-    final canMove =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceTextMove ==
-        true;
-    final canTrash =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceTextTrash ==
-        true;
+    final connectionProvider = hostConnectionControllerProvider(widget.hostId);
+    final connection = ref.watch(connectionProvider);
+    final client = connection is AsyncData && !connection.isLoading
+        ? connection.value
+        : null;
+    ref.listen(connectionProvider, (previous, next) {
+      final nextClient = next is AsyncData && !next.isLoading
+          ? next.value
+          : null;
+      if (nextClient == null) {
+        _previewReady = false;
+        return;
+      }
+      if ((_source != null &&
+              (!identical(nextClient, _source) ||
+                  previous?.isLoading == true ||
+                  previous?.hasError == true)) ||
+          (_source == null && previous?.hasError == true)) {
+        _reload(force: true);
+      }
+    });
+    final canDiff = client?.supportsWorkspaceFileDiff == true;
+    final canEdit = client?.supportsWorkspaceTextEdit == true;
+    final canRename = client?.supportsWorkspaceTextRename == true;
+    final canMove = client?.supportsWorkspaceTextMove == true;
+    final canTrash = client?.supportsWorkspaceTextTrash == true;
     return FutureBuilder<MobileWorkspaceTextPreview>(
       future: _preview,
       builder: (context, snapshot) {
         // Do not expose stale edit/mutation actions while a reload is pending.
         final preview =
             snapshot.connectionState == ConnectionState.done &&
-                !snapshot.hasError
+                !snapshot.hasError &&
+                _previewReady &&
+                client != null &&
+                identical(client, _source)
             ? snapshot.data
             : null;
         final writable = preview?.originalSha256 != null;
@@ -525,6 +596,50 @@ class _WorkspaceFileViewerScreenState
                   );
                 }
                 if (preview == null) {
+                  final cached =
+                      !_showContentLocation &&
+                          snapshot.connectionState != ConnectionState.done
+                      ? _cache.text(_scope, client)
+                      : null;
+                  if (cached != null) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const LinearProgressIndicator(
+                          minHeight: AleraTokens.strokeSm,
+                        ),
+                        Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            'Checking file… · Cached read-only preview',
+                            key: const ValueKey('mobile-file-cache-verifying'),
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: AleraTokens.contentPadding,
+                            child: SelectableText(
+                              cached.text,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    fontFamily: AleraTokens.monoFontFamily,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  if (connection.hasError) {
+                    return Center(
+                      child: TextButton.icon(
+                        onPressed: _reload,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry connection'),
+                      ),
+                    );
+                  }
                   return const Center(child: CircularProgressIndicator());
                 }
                 if (_showContentLocation && widget.contentHit != null) {
@@ -600,7 +715,11 @@ class _WorkspaceFileViewerScreenState
                                       ),
                                     );
                                   }
-                                  final image = imageSnapshot.data;
+                                  final image =
+                                      imageSnapshot.connectionState ==
+                                          ConnectionState.done
+                                      ? imageSnapshot.data
+                                      : null;
                                   if (image == null) {
                                     return const Center(
                                       child: CircularProgressIndicator(),

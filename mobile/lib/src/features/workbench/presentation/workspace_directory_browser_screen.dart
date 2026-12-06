@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
@@ -34,7 +38,20 @@ class WorkspaceDirectoryBrowserScreen extends ConsumerStatefulWidget {
 class _WorkspaceDirectoryBrowserScreenState
     extends ConsumerState<WorkspaceDirectoryBrowserScreen> {
   static final Logger _logger = Logger('MobileDirectoryBrowser');
-  final List<MobileWorkspaceDirectoryEntry> _items = [];
+  List<MobileWorkspaceDirectoryEntry> _items = [];
+  late final MobileWorkspaceBrowseCache _cache;
+  final _scroll = ScrollController(keepScrollOffset: false);
+  MobileRuntimeClient? _source;
+  bool _verified = false;
+  bool _restoring = false;
+  MobileDirectoryScope get _scope =>
+      (widget.hostId, widget.workspaceId, _directory, _showHidden);
+
+  MobileRuntimeClient? _currentSource() {
+    final state = ref.read(hostConnectionControllerProvider(widget.hostId));
+    return state is AsyncData && !state.isLoading ? state.value : null;
+  }
+
   String _directory = '';
   int _nextOffset = 0;
   int _generation = 0;
@@ -46,10 +63,41 @@ class _WorkspaceDirectoryBrowserScreenState
   @override
   void initState() {
     super.initState();
+    _cache = ref.read(mobileWorkspaceBrowseCacheProvider);
+    _scroll.addListener(_saveScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _load(reset: true);
+      if (mounted) unawaited(_load(reset: true));
     });
   }
+
+  @override
+  void dispose() {
+    _generation++;
+    _scroll.removeListener(_saveScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _saveScroll() {
+    if (_verified && !_restoring && _scroll.hasClients) {
+      _cache.saveOffset(_scope, _source, _scroll.offset);
+    }
+  }
+
+  void _restoreScroll(int generation, double offset) {
+    _restoring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation) return;
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(offset.clamp(0.0, _scroll.position.maxScrollExtent));
+      }
+      _restoring = false;
+      _saveScroll();
+    });
+  }
+
+  void _invalidateWorkspace() =>
+      _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
 
   String get _parent {
     if (_directory.isEmpty) return '';
@@ -58,14 +106,16 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _navigate(String directory) {
+    _saveScroll();
     _directory = directory;
-    _load(reset: true);
+    unawaited(_load(reset: true));
   }
 
   Future<void> _openFile(
     String relativePath, {
     MobileWorkspaceContentHit? contentHit,
   }) async {
+    var changed = false;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => WorkspaceFileViewerScreen(
@@ -73,10 +123,14 @@ class _WorkspaceDirectoryBrowserScreenState
           workspaceId: widget.workspaceId,
           relativePath: relativePath,
           contentHit: contentHit,
+          onPotentialChange: () {
+            changed = true;
+            _invalidateWorkspace();
+          },
         ),
       ),
     );
-    if (mounted) await _load(reset: true);
+    if (mounted && changed) await _load(reset: true);
   }
 
   Future<void> _quickOpen() async {
@@ -106,6 +160,7 @@ class _WorkspaceDirectoryBrowserScreenState
         hostConnectionControllerProvider(widget.hostId).future,
       );
       if (!mounted || !client.supportsWorkspaceContentSearch) return;
+      var changed = false;
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceContentSearchScreen(
@@ -125,12 +180,16 @@ class _WorkspaceDirectoryBrowserScreenState
               maxBytes: maxMobileWorkspaceTextEditBytes,
             ),
             writeForReplace: client.supportsWorkspaceTextEdit
-                ? (file) => client.saveWorkspaceText(
-                    workspaceId: widget.workspaceId,
-                    relativePath: file.relativePath,
-                    expectedSha256: file.expectedSha256,
-                    text: file.newText,
-                  )
+                ? (file) {
+                    changed = true;
+                    _invalidateWorkspace();
+                    return client.saveWorkspaceText(
+                      workspaceId: widget.workspaceId,
+                      relativePath: file.relativePath,
+                      expectedSha256: file.expectedSha256,
+                      text: file.newText,
+                    );
+                  }
                 : null,
             search: (query, caseSensitive) => client.searchWorkspaceContent(
               workspaceId: widget.workspaceId,
@@ -142,6 +201,7 @@ class _WorkspaceDirectoryBrowserScreenState
           ),
         ),
       );
+      if (mounted && changed) await _load(reset: true);
     } on Object catch (error, trace) {
       _logger.warning('Content search unavailable', error, trace);
       if (mounted) setState(() => _error = 'Workspace search unavailable.');
@@ -159,202 +219,306 @@ class _WorkspaceDirectoryBrowserScreenState
       ),
     );
     if (!mounted || path == null) return;
+    _invalidateWorkspace();
     await _load(reset: true);
     if (!mounted) return;
     await _openFile(path);
   }
 
   Future<void> _load({required bool reset}) async {
-    if (_loading && !reset) return;
-    final generation = reset ? ++_generation : _generation;
-    final directory = _directory;
-    final offset = reset ? 0 : _nextOffset;
+    if (!reset && (_loading || !_verified || !_hasMore)) return;
+    final generation = ++_generation;
+    final scope = _scope;
+    final current = _currentSource();
+    final previous = reset ? _cache.directory(scope, current) : null;
+    final restoreOffset = previous?.offset ?? 0.0;
+    final desiredCount = previous?.entries.length ?? 0;
+    final items = reset ? <MobileWorkspaceDirectoryEntry>[] : [..._items];
+    final paths = {for (final entry in items) entry.relativePath};
+    var offset = reset ? 0 : _nextOffset;
+    bool currentRequest() => mounted && generation == _generation;
     setState(() {
       _loading = true;
       _error = null;
       if (reset) {
-        _items.clear();
+        _verified = false;
+        _source = current;
+        _items = previous == null ? [] : [...previous.entries];
         _nextOffset = 0;
         _hasMore = false;
       }
     });
+    if (reset) _restoreScroll(generation, restoreOffset);
     try {
       final client = await ref.read(
         hostConnectionControllerProvider(widget.hostId).future,
       );
-      final result = await client.listWorkspaceDirectory(
-        workspaceId: widget.workspaceId,
-        relativePath: directory,
-        offset: offset,
-        limit: 100,
-        showHidden: _showHidden,
-      );
-      if (!mounted || generation != _generation) return;
+      if (!currentRequest()) return;
+      if (!reset && !identical(client, _source)) {
+        unawaited(_load(reset: true));
+        return;
+      }
+      _source = client;
+      bool more;
+      do {
+        final result = await client.listWorkspaceDirectory(
+          workspaceId: scope.$2,
+          relativePath: scope.$3,
+          offset: offset,
+          limit: 100,
+          showHidden: scope.$4,
+        );
+        if (!currentRequest() || !identical(client, _currentSource())) return;
+        if (result.items.length > 100 ||
+            result.nextOffset < offset ||
+            (result.hasMore &&
+                (result.nextOffset <= offset || result.items.isEmpty)) ||
+            result.items.any(
+              (entry) =>
+                  entry.relativePath.isEmpty || !paths.add(entry.relativePath),
+            )) {
+          throw const FormatException(
+            'Folder listing changed. Refresh to retry.',
+          );
+        }
+        items.addAll(result.items);
+        offset = result.nextOffset;
+        more = result.hasMore;
+      } while (reset && more && items.length < desiredCount);
+      if (!currentRequest() || !identical(client, _currentSource())) return;
+      final savedOffset = reset
+          ? restoreOffset
+          : (_scroll.hasClients ? _scroll.offset : 0.0);
+      _cache.recordDirectory(scope, client, items, savedOffset);
       setState(() {
-        _items.addAll(result.items);
-        _nextOffset = result.nextOffset;
-        _hasMore = result.hasMore;
+        _source = client;
+        _items = items;
+        _verified = true;
+        _nextOffset = offset;
+        _hasMore = more;
       });
+      if (reset) _restoreScroll(generation, savedOffset);
     } on Object catch (error, trace) {
       _logger.warning('Workspace directory listing failed', error, trace);
-      if (mounted && generation == _generation) {
-        setState(() => _error = error.toString());
+      if (currentRequest()) {
+        setState(() {
+          if (reset) {
+            _items = [];
+            _verified = false;
+          }
+          _error = error.toString();
+        });
       }
     } finally {
-      if (mounted && generation == _generation) {
-        setState(() => _loading = false);
-      }
+      if (currentRequest()) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final canSearchContent =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceContentSearch ==
-        true;
-    final canCreate =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceTextCreate ==
-        true;
-    final canTrash =
-        ref
-            .watch(hostConnectionControllerProvider(widget.hostId))
-            .value
-            ?.supportsWorkspaceTextTrash ==
-        true;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _directory.isEmpty ? widget.workspaceName : _directory,
-          overflow: TextOverflow.ellipsis,
-        ),
-        leading: _directory.isNotEmpty
-            ? IconButton(
-                tooltip: 'Parent folder',
-                onPressed: () => _navigate(_parent),
-                icon: const Icon(Icons.arrow_upward),
-              )
-            : null,
-        actions: <Widget>[
-          if (canTrash)
-            IconButton(
-              tooltip: 'Recoverable files',
-              icon: const Icon(Icons.restore_from_trash_outlined),
-              onPressed: () async {
-                await Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => WorkspaceTrashScreen(
-                      hostId: widget.hostId,
-                      workspaceId: widget.workspaceId,
+    final connectionProvider = hostConnectionControllerProvider(widget.hostId);
+    final connection = ref.watch(connectionProvider);
+    final client = connection is AsyncData && !connection.isLoading
+        ? connection.value
+        : null;
+    ref.listen(connectionProvider, (previous, next) {
+      final nextClient = next is AsyncData && !next.isLoading
+          ? next.value
+          : null;
+      if (nextClient == null) {
+        _verified = false;
+        return;
+      }
+      if ((_source != null &&
+              (!identical(nextClient, _source) ||
+                  previous?.isLoading == true ||
+                  previous?.hasError == true)) ||
+          (_source == null && !_loading && _error != null)) {
+        unawaited(_load(reset: true));
+      }
+    });
+    final sameSource = client != null && identical(client, _source);
+    final verified = sameSource && _verified;
+    final items = sameSource ? _items : <MobileWorkspaceDirectoryEntry>[];
+    final canSearchContent = client?.supportsWorkspaceContentSearch == true;
+    final canCreate = verified && client.supportsWorkspaceTextCreate;
+    final canTrash = verified && client.supportsWorkspaceTextTrash;
+    return PopScope(
+      canPop: _directory.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _directory.isNotEmpty) _navigate(_parent);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            _directory.isEmpty ? widget.workspaceName : _directory,
+            overflow: TextOverflow.ellipsis,
+          ),
+          leading: _directory.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Parent folder',
+                  onPressed: () => _navigate(_parent),
+                  icon: const Icon(Icons.arrow_upward),
+                )
+              : null,
+          actions: <Widget>[
+            if (canTrash)
+              IconButton(
+                tooltip: 'Recoverable files',
+                icon: const Icon(Icons.restore_from_trash_outlined),
+                onPressed: () async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WorkspaceTrashScreen(
+                        hostId: widget.hostId,
+                        workspaceId: widget.workspaceId,
+                      ),
                     ),
-                  ),
-                );
-                if (mounted) await _load(reset: true);
+                  );
+                  if (mounted) {
+                    _invalidateWorkspace();
+                    await _load(reset: true);
+                  }
+                },
+              ),
+            if (canCreate)
+              IconButton(
+                tooltip: 'New text file',
+                icon: const Icon(Icons.note_add_outlined),
+                onPressed: _createTextFile,
+              ),
+            IconButton(
+              tooltip: 'Quick Open File',
+              icon: const Icon(Icons.insert_drive_file_outlined),
+              onPressed: client == null ? null : _quickOpen,
+            ),
+            if (canSearchContent)
+              IconButton(
+                tooltip: 'Search in workspace',
+                icon: const Icon(Icons.search),
+                onPressed: _contentSearch,
+              ),
+            IconButton(
+              tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
+              icon: Icon(_showHidden ? Icons.visibility : Icons.visibility_off),
+              onPressed: () {
+                _saveScroll();
+                _showHidden = !_showHidden;
+                unawaited(_load(reset: true));
               },
             ),
-          if (canCreate)
             IconButton(
-              tooltip: 'New text file',
-              icon: const Icon(Icons.note_add_outlined),
-              onPressed: _createTextFile,
+              tooltip: 'Refresh Folder',
+              onPressed: () => _load(reset: true),
+              icon: const Icon(Icons.refresh),
             ),
-          IconButton(
-            tooltip: 'Quick Open File',
-            icon: const Icon(Icons.insert_drive_file_outlined),
-            onPressed: _quickOpen,
-          ),
-          if (canSearchContent)
-            IconButton(
-              tooltip: 'Search in workspace',
-              icon: const Icon(Icons.search),
-              onPressed: _contentSearch,
-            ),
-          IconButton(
-            tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
-            icon: Icon(_showHidden ? Icons.visibility : Icons.visibility_off),
-            onPressed: () {
-              _showHidden = !_showHidden;
-              _load(reset: true);
-            },
-          ),
-          IconButton(
-            tooltip: 'Refresh Folder',
-            onPressed: () => _load(reset: true),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () => _load(reset: true),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: <Widget>[
-              Padding(
-                padding: AleraTokens.contentPadding,
-                child: Text(
-                  _directory.isEmpty ? '/' : '/$_directory',
-                  style: Theme.of(context).textTheme.bodySmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+          ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (_loading && items.isNotEmpty && !verified)
+                const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
+              if (_loading && items.isNotEmpty && !verified)
+                Padding(
+                  padding: AleraTokens.contentPadding,
+                  child: Text(
+                    'Checking folder… · Cached read-only list',
+                    key: const ValueKey('mobile-folder-cache-verifying'),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () => _load(reset: true),
+                  child: ListView.builder(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemCount:
+                        1 + (_directory.isNotEmpty ? 1 : 0) + items.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Text(
+                            _directory.isEmpty ? '/' : '/$_directory',
+                            style: Theme.of(context).textTheme.bodySmall,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }
+                      if (_directory.isNotEmpty && index == 1) {
+                        return ListTile(
+                          leading: const Icon(
+                            Icons.drive_folder_upload_outlined,
+                          ),
+                          title: const Text('..'),
+                          onTap: () => _navigate(_parent),
+                        );
+                      }
+                      final row = index - (_directory.isNotEmpty ? 2 : 1);
+                      if (row < items.length) {
+                        final entry = items[row];
+                        return ListTile(
+                          key: ValueKey<String>(entry.relativePath),
+                          leading: Icon(
+                            entry.isDirectory
+                                ? Icons.folder_outlined
+                                : Icons.insert_drive_file_outlined,
+                          ),
+                          title: Text(
+                            entry.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: entry.isDirectory
+                              ? null
+                              : Text('${entry.sizeBytes} bytes'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: verified
+                              ? () {
+                                  if (entry.isDirectory) {
+                                    _navigate(entry.relativePath);
+                                  } else {
+                                    unawaited(_openFile(entry.relativePath));
+                                  }
+                                }
+                              : null,
+                        );
+                      }
+                      if (_loading ||
+                          (client == null && connection.isLoading)) {
+                        return const Padding(
+                          padding: AleraTokens.contentPadding,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      if (_error != null || connection.hasError) {
+                        return ListTile(
+                          leading: const Icon(Icons.error_outline),
+                          title: Text(_error ?? connection.error.toString()),
+                          trailing: const Icon(Icons.refresh),
+                          onTap: () => _load(reset: true),
+                        );
+                      }
+                      if (verified && _hasMore) {
+                        return ListTile(
+                          title: const Text('Load more files'),
+                          leading: const Icon(Icons.expand_more),
+                          onTap: () => _load(reset: false),
+                        );
+                      }
+                      if (verified && items.isEmpty) {
+                        return const ListTile(
+                          title: Text('This folder is empty'),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
                 ),
               ),
-              if (_directory.isNotEmpty)
-                ListTile(
-                  leading: const Icon(Icons.drive_folder_upload_outlined),
-                  title: const Text('..'),
-                  onTap: () => _navigate(_parent),
-                ),
-              for (final entry in _items)
-                ListTile(
-                  key: ValueKey<String>(entry.relativePath),
-                  leading: Icon(
-                    entry.isDirectory
-                        ? Icons.folder_outlined
-                        : Icons.insert_drive_file_outlined,
-                  ),
-                  title: Text(
-                    entry.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: entry.isDirectory
-                      ? null
-                      : Text('${entry.sizeBytes} bytes'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    if (entry.isDirectory) {
-                      _navigate(entry.relativePath);
-                    } else {
-                      _openFile(entry.relativePath);
-                    }
-                  },
-                ),
-              if (_loading)
-                const Padding(
-                  padding: AleraTokens.contentPadding,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              if (_error != null)
-                ListTile(
-                  leading: const Icon(Icons.error_outline),
-                  title: Text(_error!),
-                  trailing: const Icon(Icons.refresh),
-                  onTap: () => _load(reset: _items.isEmpty),
-                ),
-              if (!_loading && _hasMore)
-                ListTile(
-                  title: const Text('Load more files'),
-                  leading: const Icon(Icons.expand_more),
-                  onTap: () => _load(reset: false),
-                ),
-              if (!_loading && _error == null && _items.isEmpty)
-                const ListTile(title: Text('This folder is empty')),
             ],
           ),
         ),
