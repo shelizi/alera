@@ -124,7 +124,7 @@ add_custom_target(alera_cli_sidecar ALL
     "CL=/FS"
     "_CL_=/Z7 /FS"
     "GGML_CCACHE=OFF"
-    "${CARGO_EXECUTABLE}" build --locked -p alera-cli
+    "${CARGO_EXECUTABLE}" build --locked -p alera-cli --features local-whisper
     --profile $<IF:$<CONFIG:Release>,release,dev>
   COMMAND "${CMAKE_COMMAND}"
     "-DALERA_SIDECAR_HOST=${ALERA_CLI_HOST_OUTPUT}"
