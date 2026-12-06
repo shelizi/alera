@@ -40,6 +40,334 @@ class _MobileAgentDashboardScreenState
   bool _opening = false;
   bool _mutating = false;
   DashboardAgentLaunchRequest? _pendingLaunch;
+  var _view = MobileAgentDashboardViewState();
+  final _collapsed = <WorkspaceAgentGroupKind>{};
+  bool _needsYou = false;
+  bool _showHidden = false;
+  bool _board = false;
+  WorkspaceAgentGroupKind _column = WorkspaceAgentGroupKind.waiting;
+
+  @override
+  void didUpdateWidget(covariant MobileAgentDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hostId != widget.hostId) {
+      _view = MobileAgentDashboardViewState();
+      _collapsed.clear();
+      _needsYou = false;
+      _showHidden = false;
+      _board = false;
+      _column = WorkspaceAgentGroupKind.waiting;
+    }
+  }
+
+  List<MobileAgentDashboardGroup> _groups(WorkspaceListData data) =>
+      buildMobileAgentDashboard(
+        workspaces: data.workspaces,
+        projects: data.projects,
+        presence: data.agentPresence,
+      );
+
+  MobileAgentDashboardEntry? _current(MobileAgentDashboardEntry observed) {
+    final data = ref
+        .read(workspaceListControllerProvider(widget.hostId))
+        .asData
+        ?.value;
+    if (data == null) return null;
+    return _groups(data)
+        .expand((group) => group.entries)
+        .where((entry) => entry.identity == observed.identity)
+        .firstOrNull;
+  }
+
+  void _toggleHidden(MobileAgentDashboardEntry observed) {
+    final current = _current(observed);
+    if (current != null) setState(() => _view.toggleHidden(current));
+  }
+
+  void _setRead(MobileAgentDashboardEntry observed, bool read) {
+    if (!mounted) return;
+    final current = _current(observed);
+    if (current != null && _view.setRead(observed, current, read)) {
+      setState(() {});
+    }
+  }
+
+  Widget _dashboardContent(
+    WorkspaceListData data,
+    String query,
+    bool canInterrupt,
+    Future<void> Function() refresh,
+  ) {
+    final allGroups = _groups(data);
+    final all = allGroups.expand((group) => group.entries).toList();
+    _view.reconcile(all);
+    final visible = _view.visibleGroups(
+      allGroups,
+      query: query,
+      needsReviewOnly: _needsYou,
+      showHidden: _showHidden,
+    );
+    final groups = [
+      for (final kind in WorkspaceAgentGroupKind.values)
+        visible.where((group) => group.kind == kind).firstOrNull ??
+            MobileAgentDashboardGroup(kind: kind, entries: const []),
+    ];
+    final needsReviewCount = all.where((entry) => entry.needsReview).length;
+    final total = groups.fold(0, (sum, group) => sum + group.entries.length);
+    Widget tile(MobileAgentDashboardEntry entry) => _AgentDashboardTile(
+      key: ValueKey(entry.identity),
+      entry: entry,
+      hidden: _view.isHidden(entry),
+      unread: _view.isUnread(entry),
+      expanded: _view.isExpanded(entry),
+      onToggleHidden: () => _toggleHidden(entry),
+      onRead: entry.completionRevision == null
+          ? null
+          : () => _setRead(entry, _view.isUnread(entry)),
+      onExpand: () => setState(() => _view.toggleExpanded(entry)),
+      onTap: () => _openAgent(entry),
+      onContext: () => _showContext(entry),
+      onInterrupt: canInterrupt && entry.presence.canInterrupt && !_mutating
+          ? () => _interruptAgent(entry)
+          : null,
+      onClose: data.supportsMutations && !_mutating
+          ? () => _closeAgent(entry)
+          : null,
+    );
+    Widget empty({bool column = false}) => AleraEmptyState(
+      title: all.isEmpty
+          ? 'No running agents'
+          : column
+          ? 'No agents in this status'
+          : _needsYou
+          ? 'No matching agents need you'
+          : 'No matching agents',
+      message: all.isEmpty
+          ? 'Open an agent terminal on the host.'
+          : column
+          ? 'Select another status.'
+          : 'Change the filter or search.',
+    );
+    Widget header(
+      MobileAgentDashboardGroup group, {
+      bool collapse = false,
+    }) => Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AleraTokens.space12,
+        AleraTokens.space8,
+        AleraTokens.space12,
+        AleraTokens.space4,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${_groupLabel(group.kind)} · ${group.entries.length}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+          if (collapse)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip:
+                  '${_collapsed.contains(group.kind) ? "Expand" : "Collapse"} ${_groupLabel(group.kind)}',
+              icon: Icon(
+                _collapsed.contains(group.kind)
+                    ? Icons.expand_more
+                    : Icons.expand_less,
+              ),
+              onPressed: () => setState(() {
+                if (!_collapsed.add(group.kind)) _collapsed.remove(group.kind);
+              }),
+            ),
+        ],
+      ),
+    );
+    Widget list() {
+      final rows = <Object>[
+        for (final group in groups)
+          if (group.entries.isNotEmpty) ...[
+            group,
+            if (!_collapsed.contains(group.kind)) ...group.entries,
+          ],
+      ];
+      return RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          itemCount: rows.isEmpty ? 1 : rows.length,
+          itemBuilder: (context, index) {
+            if (rows.isEmpty) return empty();
+            return switch (rows[index]) {
+              MobileAgentDashboardGroup group => header(group, collapse: true),
+              MobileAgentDashboardEntry entry => tile(entry),
+              _ => const SizedBox.shrink(),
+            };
+          },
+        ),
+      );
+    }
+
+    Widget column(MobileAgentDashboardGroup group, {bool showHeader = true}) =>
+        RefreshIndicator(
+          onRefresh: refresh,
+          child: ListView.builder(
+            key: PageStorageKey((
+              widget.hostId,
+              'dashboard-column',
+              group.kind,
+            )),
+            primary: false,
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount:
+                (group.entries.isEmpty ? 1 : group.entries.length) +
+                (showHeader ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (showHeader && index == 0) return header(group);
+              if (group.entries.isEmpty) return empty(column: true);
+              return tile(group.entries[index - (showHeader ? 1 : 0)]);
+            },
+          ),
+        );
+    Widget board() => LayoutBuilder(
+      builder: (context, constraints) {
+        // Wide displays show independent columns. Explicit status selection on
+        // phones avoids competing with the parent Host section swipe gesture.
+        if (constraints.maxWidth >= 1500) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final group in groups) Expanded(child: column(group)),
+            ],
+          );
+        }
+        final chosen = groups.firstWhere((group) => group.kind == _column);
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Previous agent status',
+                    onPressed: _column.index == 0
+                        ? null
+                        : () => setState(
+                            () => _column = WorkspaceAgentGroupKind
+                                .values[_column.index - 1],
+                          ),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  Expanded(
+                    child: DropdownButton<WorkspaceAgentGroupKind>(
+                      key: const ValueKey('agent-board-status'),
+                      isExpanded: true,
+                      value: _column,
+                      items: [
+                        for (final group in groups)
+                          DropdownMenuItem(
+                            value: group.kind,
+                            child: Text(
+                              '${_groupLabel(group.kind)} · ${group.entries.length}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (kind) {
+                        if (kind != null) setState(() => _column = kind);
+                      },
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Next agent status',
+                    onPressed:
+                        _column.index ==
+                            WorkspaceAgentGroupKind.values.length - 1
+                        ? null
+                        : () => setState(
+                            () => _column = WorkspaceAgentGroupKind
+                                .values[_column.index + 1],
+                          ),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: column(chosen, showHeader: false)),
+          ],
+        );
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space12),
+          child: Wrap(
+            spacing: AleraTokens.space8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilterChip(
+                key: const ValueKey('dashboard-needs-you'),
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+                selected: _needsYou,
+                label: Text('Needs You ($needsReviewCount)'),
+                onSelected: (selected) => setState(() {
+                  _needsYou = selected;
+                  _collapsed.clear();
+                  if (selected) {
+                    _column =
+                        all
+                            .where((entry) => entry.needsReview)
+                            .firstOrNull
+                            ?.kind ??
+                        WorkspaceAgentGroupKind.waiting;
+                  }
+                }),
+              ),
+              if (_view.hiddenCount > 0 || _showHidden)
+                FilterChip(
+                  key: const ValueKey('dashboard-show-hidden'),
+                  visualDensity: VisualDensity.compact,
+                  showCheckmark: false,
+                  selected: _showHidden,
+                  label: Text('Hidden (${_view.hiddenCount})'),
+                  onSelected: (selected) =>
+                      setState(() => _showHidden = selected),
+                ),
+              IconButton(
+                tooltip: _board ? 'Grouped list' : 'Status board',
+                icon: Icon(
+                  _board
+                      ? Icons.view_list_outlined
+                      : Icons.view_kanban_outlined,
+                ),
+                onPressed: () => setState(() {
+                  _board = !_board;
+                  if (_board) {
+                    _column =
+                        groups
+                            .where((group) => group.entries.isNotEmpty)
+                            .firstOrNull
+                            ?.kind ??
+                        WorkspaceAgentGroupKind.waiting;
+                  }
+                }),
+              ),
+              Text(
+                '$total / ${all.length}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _board ? board() : list()),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -59,6 +387,7 @@ class _MobileAgentDashboardScreenState
       final status = entry.presence;
       requireDashboardAgentTab(tabs, status);
       if (!mounted || !HostSectionActivity.canNavigate(context)) return;
+      _setRead(entry, true);
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => WorkspaceTabsScreen(
@@ -391,64 +720,11 @@ class _MobileAgentDashboardScreenState
                 AsyncData(:final value) => ValueListenableBuilder(
                   valueListenable: _query,
                   builder: (context, text, _) {
-                    final groups = buildMobileAgentDashboard(
-                      workspaces: value.workspaces,
-                      projects: value.projects,
-                      presence: value.agentPresence,
-                      query: text.text,
-                    );
-                    final rows = <Object>[
-                      for (final group in groups) ...[group, ...group.entries],
-                    ];
-                    return RefreshIndicator(
-                      onRefresh: refresh,
-                      child: ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        itemCount: rows.isEmpty ? 1 : rows.length,
-                        itemBuilder: (context, index) {
-                          if (rows.isEmpty) {
-                            return AleraEmptyState(
-                              title: text.text.trim().isEmpty
-                                  ? 'No running agents'
-                                  : 'No matching agents',
-                              message: text.text.trim().isEmpty
-                                  ? 'Open an agent terminal on the host.'
-                                  : 'Try another search.',
-                            );
-                          }
-                          return switch (rows[index]) {
-                            MobileAgentDashboardGroup group => Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                AleraTokens.space12,
-                                AleraTokens.space16,
-                                AleraTokens.space12,
-                                AleraTokens.space4,
-                              ),
-                              child: Text(
-                                '${_groupLabel(group.kind)} · ${group.entries.length}',
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                            ),
-                            MobileAgentDashboardEntry entry =>
-                              _AgentDashboardTile(
-                                key: ValueKey(entry.presence.terminalSessionId),
-                                entry: entry,
-                                onTap: () => _openAgent(entry),
-                                onContext: () => _showContext(entry),
-                                onInterrupt:
-                                    canInterrupt &&
-                                        entry.presence.canInterrupt &&
-                                        !_mutating
-                                    ? () => _interruptAgent(entry)
-                                    : null,
-                                onClose: value.supportsMutations && !_mutating
-                                    ? () => _closeAgent(entry)
-                                    : null,
-                              ),
-                            _ => const SizedBox.shrink(),
-                          };
-                        },
-                      ),
+                    return _dashboardContent(
+                      value,
+                      text.text,
+                      canInterrupt,
+                      refresh,
                     );
                   },
                 ),
@@ -475,15 +751,23 @@ class const _AgentDashboardTile({
   required final MobileAgentDashboardEntry entry,
   required final VoidCallback onTap,
   required final VoidCallback onContext,
+  required final bool hidden,
+  required final bool unread,
+  required final bool expanded,
+  required final VoidCallback onToggleHidden,
+  required final VoidCallback onExpand,
+  final VoidCallback? onRead,
   final VoidCallback? onClose,
   final VoidCallback? onInterrupt,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final presence = entry.presence;
-    final summary = presence.prompt.trim().isNotEmpty
-        ? presence.prompt
-        : presence.lastAssistantMessage ?? '';
+    final summary = entry.goal;
+    final progress = entry.progress;
+    final timeline = presence.contextOverview?.timeline ?? const [];
+    final hasDetails =
+        summary.trim().isNotEmpty || progress.isNotEmpty || timeline.isNotEmpty;
     return Card(
       margin: const EdgeInsets.symmetric(
         horizontal: AleraTokens.space12,
@@ -511,13 +795,74 @@ class const _AgentDashboardTile({
               maxLines: 1,
               overflow: .ellipsis,
             ),
+            if (onRead != null || hidden)
+              Text(
+                [
+                  if (onRead != null) unread ? 'Unread' : 'Read',
+                  if (hidden) 'Hidden',
+                ].join(' · '),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            if (entry.needsReview)
+              Text(
+                'Needs review',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
             if (summary.trim().isNotEmpty)
               Text(
                 summary,
-                maxLines: 2,
-                overflow: .ellipsis,
+                maxLines: expanded ? null : 2,
+                overflow: expanded ? null : TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+            if (progress.trim().isNotEmpty && progress != summary)
+              Text(
+                progress,
+                maxLines: expanded ? null : 2,
+                overflow: expanded ? null : TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            if (hasDetails)
+              TextButton.icon(
+                key: ValueKey(('dashboard-details', entry.identity)),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  alignment: Alignment.centerLeft,
+                ),
+                icon: Icon(
+                  expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                ),
+                label: Text(
+                  expanded
+                      ? 'Collapse details'
+                      : timeline.isEmpty
+                      ? 'Expand details'
+                      : 'Details · Timeline (${timeline.length})',
+                ),
+                onPressed: onExpand,
+              ),
+            if (expanded)
+              for (final event in timeline)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AleraTokens.space8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${event.kind} · ${event.at}',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                      Text(
+                        (event.summary ?? '').trim().isNotEmpty
+                            ? event.summary!
+                            : event.text,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
           ],
         ),
         trailing: PopupMenuButton<String>(
@@ -528,6 +873,10 @@ class const _AgentDashboardTile({
                 onTap();
               case 'context':
                 onContext();
+              case 'read':
+                onRead?.call();
+              case 'hide':
+                onToggleHidden();
               case 'interrupt':
                 onInterrupt?.call();
               case 'close':
@@ -537,6 +886,15 @@ class const _AgentDashboardTile({
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'open', child: Text('Open Terminal')),
             const PopupMenuItem(value: 'context', child: Text('View Context')),
+            if (onRead != null)
+              PopupMenuItem(
+                value: 'read',
+                child: Text(unread ? 'Mark as read' : 'Mark as unread'),
+              ),
+            PopupMenuItem(
+              value: 'hide',
+              child: Text(hidden ? 'Show card' : 'Hide card (keeps running)'),
+            ),
             if (onInterrupt != null)
               const PopupMenuItem(
                 value: 'interrupt',

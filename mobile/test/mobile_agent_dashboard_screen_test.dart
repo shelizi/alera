@@ -80,6 +80,8 @@ class _DashboardClient extends FakeTerminalClient
   }
 
   String agentState = 'done';
+  String revision = '2026-12-04T01:02:03.123456789Z';
+  List<AgentPresenceSummary> extraAgents = const [];
   @override
   bool supportsVerifiedAgentInterrupt = true;
 
@@ -117,11 +119,20 @@ class _DashboardClient extends FakeTerminalClient
             tabId: 'tab-1',
             agentType: 'codex',
             state: agentState,
-            stateStartedAtRevision: '2026-12-04T01:02:03.123456789Z',
+            stateStartedAtRevision: revision,
             contextOverview: contextSupported
                 ? const MobileAgentContextOverview(
                     conversationId: 'activation',
                     goal: 'Original goal',
+                    reportSummary: 'Latest compact report',
+                    timeline: [
+                      MobileAgentContextMilestone(
+                        kind: 'report',
+                        text: 'Original report text',
+                        at: reportAt,
+                        summary: 'Expanded timeline report',
+                      ),
+                    ],
                   )
                 : null,
             prompt: 'Inspect runtime',
@@ -129,6 +140,7 @@ class _DashboardClient extends FakeTerminalClient
             toolInput: 'main.rs',
             lastAssistantMessage: 'Completed analysis',
           ),
+        ...extraAgents,
       ],
     );
   }
@@ -145,7 +157,11 @@ class _DashboardClient extends FakeTerminalClient
   }
 }
 
-Future<void> _mount(WidgetTester tester, _DashboardClient client) async {
+Future<void> _mount(
+  WidgetTester tester,
+  _DashboardClient client, {
+  bool animated = false,
+}) async {
   addTearDown(client.dispose);
   await tester.pumpWidget(
     ProviderScope(
@@ -158,7 +174,13 @@ Future<void> _mount(WidgetTester tester, _DashboardClient client) async {
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (animated) {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+  } else {
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -273,6 +295,132 @@ void main() {
     );
     expect(find.text('No running agents'), findsOneWidget);
   });
+
+  testWidgets(
+    'review queue includes hidden waiting agents and card restore never stops a terminal',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = _DashboardClient()
+        ..agentState = 'waiting'
+        ..extraAgents = [
+          const AgentPresenceSummary(
+            terminalSessionId: 'session-tab-2',
+            workspaceId: 'workspace-1',
+            tabId: 'tab-2',
+            agentType: 'claude',
+            state: 'working',
+            prompt: 'Other work',
+          ),
+        ];
+      await _mount(tester, client, animated: true);
+      Future<void> advance() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+      }
+
+      Finder card(String goal) =>
+          find.ancestor(of: find.text(goal), matching: find.byType(Card));
+      Future<void> menu(String goal, String action) async {
+        await tester.tap(
+          find.descendant(
+            of: card(goal),
+            matching: find.byTooltip('Agent actions'),
+          ),
+        );
+        await advance();
+        await tester.tap(find.text(action));
+        await advance();
+      }
+
+      await menu('Inspect runtime', 'Hide card (keeps running)');
+      expect(find.text('Inspect runtime'), findsNothing);
+      expect(find.text('Other work'), findsOneWidget);
+      expect(find.text('Needs You (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dashboard-needs-you')));
+      await advance();
+      expect(find.text('Inspect runtime'), findsOneWidget);
+      expect(find.text('Other work'), findsNothing);
+      await menu('Inspect runtime', 'Show card');
+      expect(find.text('Hidden (1)'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('dashboard-needs-you')));
+      await advance();
+      expect(find.text('Other work'), findsOneWidget);
+      await tester.tap(find.byTooltip('Status board'));
+      await advance();
+      expect(find.byKey(const ValueKey('agent-board-status')), findsOneWidget);
+      expect(find.text('Inspect runtime'), findsOneWidget);
+      expect(find.text('Other work'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('agent-board-status')));
+      await advance();
+      await tester.tap(find.text('Working · 1').last);
+      await advance();
+      expect(find.text('Other work'), findsOneWidget);
+      expect(find.text('Inspect runtime'), findsNothing);
+      await tester.tap(find.byTooltip('Grouped list'));
+      await advance();
+      await tester.tap(find.byTooltip('Collapse Working'));
+      await advance();
+      expect(find.text('Other work'), findsNothing);
+      await tester.tap(find.byTooltip('Expand Working'));
+      await advance();
+      expect(find.text('Other work'), findsOneWidget);
+      expect(client.closed, isFalse);
+      expect(client.attachments, isEmpty);
+      expect(
+        client.calls.where(
+          (call) =>
+              call.startsWith('terminate-observed') ||
+              call.startsWith('remove-observed') ||
+              call.startsWith('interrupt-observed'),
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'done cards expand summaries and mark only the observed completion read',
+    (tester) async {
+      final client = _DashboardClient()..contextSupported = true;
+      await _mount(tester, client);
+      expect(find.text('Unread'), findsOneWidget);
+      expect(find.text('Latest compact report'), findsOneWidget);
+      expect(find.text('Expanded timeline report'), findsNothing);
+      await tester.tap(find.text('Details · Timeline (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expanded timeline report'), findsOneWidget);
+      await tester.tap(find.text('Collapse details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expanded timeline report'), findsNothing);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as read'));
+      await tester.pumpAndSettle();
+      expect(find.text('Read'), findsOneWidget);
+      expect(find.text('Unread'), findsNothing);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as unread'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unread'), findsOneWidget);
+      await tester.tap(find.byTooltip('Agent actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mark as read'));
+      await tester.pumpAndSettle();
+      client.revision = '2026-12-04T01:02:03.123456790Z';
+      await tester.tap(find.byTooltip('Refresh agents'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unread'), findsOneWidget);
+      expect(find.text('Read'), findsNothing);
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('New Agent dialog launches and retries the same request', (
     tester,

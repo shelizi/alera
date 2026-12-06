@@ -4,6 +4,13 @@ import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snaps
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 
+typedef DashboardAgentIdentity = ({
+  String workspaceId,
+  String tabId,
+  String sessionId,
+  String? conversationId,
+});
+
 class const MobileAgentDashboardEntry({
   required final AgentPresenceSummary presence,
   required final WorkspaceSummary workspace,
@@ -12,6 +19,57 @@ class const MobileAgentDashboardEntry({
   String get agentName =>
       canonicalAgentDisplayNames[canonicalAgentId(presence.agentType)] ??
       presence.agentType;
+
+  DashboardAgentIdentity get identity => (
+    workspaceId: workspace.id,
+    tabId: presence.tabId,
+    sessionId: presence.terminalSessionId,
+    conversationId: presence.contextOwner?.conversationId,
+  );
+
+  WorkspaceAgentGroupKind get kind => workspaceAgentGroupKind(presence);
+  bool get needsReview =>
+      kind == WorkspaceAgentGroupKind.waiting ||
+      kind == WorkspaceAgentGroupKind.blocked;
+
+  // Preserve nanosecond precision from the Host. Do not acknowledge a new
+  // completion using a previous timestamp or a reused conversation identity.
+  String? get completionRevision {
+    if (presence.state != 'done' || kind != WorkspaceAgentGroupKind.done) {
+      return null;
+    }
+    final revision = presence.stateStartedAtRevision;
+    if (revision != null) {
+      return DateTime.tryParse(revision) == null ? null : revision;
+    }
+    return presence.stateStartedAt?.toUtc().toIso8601String();
+  }
+
+  String get goal {
+    final context = presence.contextOverview;
+    return [
+      context?.goal,
+      context?.initialGoal,
+      presence.prompt,
+      presence.lastAssistantMessage,
+    ].whereType<String>().firstWhere(
+      (text) => text.trim().isNotEmpty,
+      orElse: () => '',
+    );
+  }
+
+  String get progress {
+    final context = presence.contextOverview;
+    return [
+      context?.overallSummary,
+      context?.reportSummary,
+      context?.progress,
+      context?.currentFocus,
+    ].whereType<String>().firstWhere(
+      (text) => text.trim().isNotEmpty,
+      orElse: () => '',
+    );
+  }
 
   bool matches(List<String> terms) {
     if (terms.isEmpty) return true;
@@ -27,6 +85,8 @@ class const MobileAgentDashboardEntry({
       presence.lastAssistantMessage ?? '',
       presence.contextOverview?.goal ?? '',
       presence.contextOverview?.currentFocus ?? '',
+      presence.contextOverview?.initialGoal ?? '',
+      presence.contextOverview?.progress ?? '',
       presence.contextOverview?.overallSummary ?? '',
       presence.contextOverview?.reportSummary ?? '',
     ].join('\n').toLowerCase();
@@ -38,6 +98,102 @@ class const MobileAgentDashboardGroup({
   required final WorkspaceAgentGroupKind kind,
   required final List<MobileAgentDashboardEntry> entries,
 });
+
+/// Local presentation receipts for one paired Host route. Nothing here
+/// mutates a terminal, and acknowledgements never survive a changed run.
+class MobileAgentDashboardViewState {
+  final _hidden = <DashboardAgentIdentity>{};
+  final _read = <DashboardAgentIdentity, String>{};
+  final _expanded = <DashboardAgentIdentity>{};
+
+  int get hiddenCount => _hidden.length;
+  bool isHidden(MobileAgentDashboardEntry entry) =>
+      _hidden.contains(entry.identity);
+  bool isExpanded(MobileAgentDashboardEntry entry) =>
+      _expanded.contains(entry.identity);
+  bool isUnread(MobileAgentDashboardEntry entry) =>
+      entry.completionRevision != null &&
+      _read[entry.identity] != entry.completionRevision;
+
+  void reconcile(Iterable<MobileAgentDashboardEntry> entries) {
+    final live = {for (final entry in entries) entry.identity: entry};
+    _hidden.removeWhere((identity) => !live.containsKey(identity));
+    _expanded.removeWhere((identity) => !live.containsKey(identity));
+    _read.removeWhere(
+      (identity, revision) => live[identity]?.completionRevision != revision,
+    );
+  }
+
+  void toggleHidden(MobileAgentDashboardEntry entry) {
+    if (!_hidden.add(entry.identity)) _hidden.remove(entry.identity);
+  }
+
+  void toggleExpanded(MobileAgentDashboardEntry entry) {
+    if (!_expanded.add(entry.identity)) _expanded.remove(entry.identity);
+  }
+
+  bool setRead(
+    MobileAgentDashboardEntry observed,
+    MobileAgentDashboardEntry current,
+    bool read,
+  ) {
+    final revision = observed.completionRevision;
+    if (revision == null ||
+        current.identity != observed.identity ||
+        current.completionRevision != revision) {
+      return false;
+    }
+    if (read) {
+      _read[current.identity] = revision;
+    } else {
+      _read.remove(current.identity);
+    }
+    return true;
+  }
+
+  List<MobileAgentDashboardGroup> visibleGroups(
+    List<MobileAgentDashboardGroup> groups, {
+    required String query,
+    required bool needsReviewOnly,
+    required bool showHidden,
+  }) {
+    final terms = query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((term) => term.isNotEmpty)
+        .toList();
+    return [
+      for (final group in groups)
+        MobileAgentDashboardGroup(
+          kind: group.kind,
+          entries: _ordered(
+            group.entries
+                .where(
+                  (entry) =>
+                      (!needsReviewOnly || entry.needsReview) &&
+                      (needsReviewOnly || showHidden || !isHidden(entry)) &&
+                      entry.matches(terms),
+                )
+                .toList(),
+            group.kind,
+          ),
+        ),
+    ];
+  }
+
+  List<MobileAgentDashboardEntry> _ordered(
+    List<MobileAgentDashboardEntry> entries,
+    WorkspaceAgentGroupKind kind,
+  ) {
+    if (kind != WorkspaceAgentGroupKind.done) return entries;
+    // Stable partition: unread completions first, then preserve the original
+    // newest-first order within each bucket.
+    return [
+      ...entries.where(isUnread),
+      ...entries.where((entry) => !isUnread(entry)),
+    ];
+  }
+}
 
 /// Projects one authenticated Host snapshot across its projects. No new RPCs
 /// or terminal ownership changes are needed.
