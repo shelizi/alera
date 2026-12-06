@@ -19,6 +19,7 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
       return;
     }
     _disposed = true;
+    _terminalSnapshotCache.clear();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();
@@ -34,6 +35,8 @@ extension MobileRuntimeClientLifecycle on MobileRuntimeClient {
       }
     }
     _pending.clear();
+    _replyObservers.clear();
+    _discardUnclaimedTerminalOutputs();
     final transportClose = () async {
       await _subscription.cancel();
       await _channel.sink.close();

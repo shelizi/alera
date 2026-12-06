@@ -207,7 +207,7 @@ impl ServerActor {
             ));
         }
         self.note_terminal_human_takeover(client_id, &tab_id).await;
-        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor)
+        self.attach_running_terminal(client_id, &session_id, Some(lease), resume_cursor, None)
     }
 
     /// Classic Flutter and Native GPUI share one durable automation takeover
@@ -265,6 +265,7 @@ impl ServerActor {
         session_id: &str,
         view_lease_id: Option<&str>,
         resume_cursor: Option<u64>,
+        snapshot_prefix: Option<&Value>,
     ) -> HostResult<Value> {
         self.flush_all_output(session_id);
         if let Some(cursor) = resume_cursor {
@@ -312,7 +313,12 @@ impl ServerActor {
         } else {
             session.mark_unscoped_attachment(client_id);
         }
-        Ok(session.attachment_payload(false, self.config.restore_snapshot_bytes as usize))
+        let restore_bytes = self.config.restore_snapshot_bytes as usize;
+        Ok(if snapshot_prefix.is_some() {
+            session.attachment_payload_with_snapshot_prefix(restore_bytes, snapshot_prefix)
+        } else {
+            session.attachment_payload(false, restore_bytes)
+        })
     }
 
     /// The display workspace may differ from the original process working
@@ -424,6 +430,7 @@ impl ServerActor {
                     &session_id,
                     view_lease_id,
                     resume_cursor,
+                    payload.get("snapshotPrefix"),
                 );
             }
         }

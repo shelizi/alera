@@ -41,9 +41,13 @@ class TerminalOutputBatcher({
   int _restoreWrittenChars = 0;
   bool _flushScheduled = false;
   bool _disposed = false;
+  bool _droppedLiveOutput = false;
   Timer? _flushTimer;
 
   int get pendingChars => _pendingChars;
+
+  /// A replay cache must never claim a prefix containing dropped live output.
+  bool get droppedLiveOutput => _droppedLiveOutput;
 
   bool get debugRestoring => _restoreTotalChars > 0;
 
@@ -87,6 +91,7 @@ class TerminalOutputBatcher({
 
   void _trimLiveBacklog() {
     while (_pendingLiveChars > maxPendingChars) {
+      _droppedLiveOutput = true;
       final chunk = _pending.firstWhere(
         (candidate) => candidate.source == _OutputSource.live,
       );
@@ -110,6 +115,14 @@ class TerminalOutputBatcher({
 
   void _schedule() {
     if (_flushScheduled || _disposed) {
+      return;
+    }
+    // History is already bounded by the Host and the per-frame work limit.
+    // Drain on consecutive display frames rather than adding the live
+    // output cadence floor to every chunk of a restore. No extra PTY
+    // attachment, memory retention or larger frame budget is necessary.
+    if (_pending.first.source == _OutputSource.restore) {
+      _requestFrame();
       return;
     }
     final sinceLastRequest = _sinceFlushRequest.isRunning
@@ -153,9 +166,14 @@ class TerminalOutputBatcher({
       return;
     }
     final frame = StringBuffer();
+    // A replay is not a live PTY request. Never mix historical and live
+    // commands in one emulator write, even when both fit the frame budget.
+    final source = _pending.first.source;
     var written = 0;
     var restoreWritten = 0;
-    while (_pending.isNotEmpty && written < maxCharsPerFrame) {
+    while (_pending.isNotEmpty &&
+        _pending.first.source == source &&
+        written < maxCharsPerFrame) {
       final chunk = _pending.first;
       final remaining = maxCharsPerFrame - written;
       if (chunk.remaining <= remaining) {
@@ -241,7 +259,11 @@ class TerminalOutputBatcher({
       _pendingLiveChars -= count;
     }
     if (chunk.remaining == 0) {
-      _pending.remove(chunk);
+      if (identical(_pending.first, chunk)) {
+        _pending.removeFirst();
+      } else {
+        _pending.remove(chunk);
+      }
     }
   }
 }

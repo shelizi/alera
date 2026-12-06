@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
@@ -43,6 +46,7 @@ part 'mobile_runtime_transport_connection.dart';
 part 'mobile_runtime_relay_authorization.dart';
 part 'mobile_runtime_dictation_requests.dart';
 part 'mobile_runtime_terminal_requests.dart';
+part 'mobile_terminal_attachment_output.dart';
 part 'mobile_terminal_output_resync.dart';
 part 'mobile_runtime_codex_workspace_requests.dart';
 
@@ -125,6 +129,8 @@ class MobileRuntimeClient._(
   final Duration _requestTimeout;
 
   final Map<int, Completer<Object?>> _pending = <int, Completer<Object?>>{};
+  final _replyObservers = <int, void Function(Object?)>{};
+  final _unclaimedTerminalOutputs = <_TerminalAttachmentOutput>{};
   final StreamController<MobileRuntimeEvent> _events =
       StreamController<MobileRuntimeEvent>.broadcast();
   final StreamController<MobileTerminalOutputEvent> _terminalOutput =
@@ -289,7 +295,14 @@ class MobileRuntimeClient._(
     String type, [
     Map<String, Object?> payload = const <String, Object?>{},
     Duration? timeout,
-  ]) {
+  ]) => _requestObserved(type, payload, timeout);
+
+  Future<Object?> _requestObserved(
+    String type,
+    Map<String, Object?> payload,
+    Duration? timeout, {
+    void Function(Object?)? onReply,
+  }) {
     if (_disposed) {
       throw StateError('Mobile runtime client is disposed.');
     }
@@ -303,6 +316,7 @@ class MobileRuntimeClient._(
     }
     final completer = Completer<Object?>();
     _pending[id] = completer;
+    if (onReply != null) _replyObservers[id] = onReply;
     final encoded = jsonEncode(<String, Object?>{
       'id': id,
       'type': type,
@@ -318,6 +332,7 @@ class MobileRuntimeClient._(
       effectiveTimeout,
       onTimeout: () {
         _pending.remove(id);
+        _replyObservers.remove(id);
         throw TimeoutException(
           'Mobile runtime request timed out.',
           effectiveTimeout,
@@ -334,6 +349,47 @@ class MobileRuntimeClient._(
   ]) async {
     final value = await request(type, payload, timeout);
     return asJsonMap(value);
+  }
+
+  // Invoke the observer synchronously while handling the reply frame, not
+  // in a continuation that may run after subsequent terminal output.
+  @override
+  Future<Map<String, Object?>> _requestMapAtReply(
+    String type,
+    Map<String, Object?> payload,
+    void Function(Map<String, Object?>) observer,
+  ) async => asJsonMap(
+    await _requestObserved(
+      type,
+      payload,
+      null,
+      onReply: (value) => observer(asJsonMap(value)),
+    ),
+  );
+
+  @override
+  MobileTerminalAttachmentOutput _openTerminalOutputHandoff(String sessionId) {
+    while (_unclaimedTerminalOutputs.length >= 4) {
+      _unclaimedTerminalOutputs.first.fail(
+        StateError(
+          'Too many unclaimed Terminal attachments. Reconnect the tab.',
+        ),
+      );
+    }
+    late final _TerminalAttachmentOutput handoff;
+    handoff = _TerminalAttachmentOutput(
+      terminalOutput.where((event) => event.sessionId == sessionId),
+      onClaimOrRelease: () => _unclaimedTerminalOutputs.remove(handoff),
+    );
+    _unclaimedTerminalOutputs.add(handoff);
+    return handoff;
+  }
+
+  void _discardUnclaimedTerminalOutputs() {
+    for (final handoff in _unclaimedTerminalOutputs.toList()) {
+      handoff.fail(const RuntimeConnectionLost());
+    }
+    _unclaimedTerminalOutputs.clear();
   }
 
   @override
@@ -445,11 +501,17 @@ class MobileRuntimeClient._(
       return;
     }
     final completer = _pending.remove(id);
+    final observer = _replyObservers.remove(id);
     if (completer == null || completer.isCompleted) {
       return;
     }
     if (message['ok'] == true) {
-      completer.complete(message['payload']);
+      try {
+        observer?.call(message['payload']);
+        completer.complete(message['payload']);
+      } on Object catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
     } else {
       final errorMessage =
           (message['error'] as String?) ?? 'Mobile runtime error.';
@@ -473,6 +535,7 @@ class MobileRuntimeClient._(
 
   @override
   void _handleSocketError(Object error, [StackTrace? stackTrace]) {
+    _terminalSnapshotCache.clear();
     _stopRelayRenewal();
     _relayFragmentTimer?.cancel();
     _relayFragments.clear();
@@ -501,6 +564,8 @@ class MobileRuntimeClient._(
       }
     }
     _pending.clear();
+    _replyObservers.clear();
+    _discardUnclaimedTerminalOutputs();
     // Both lanes end here so listeners can tell a dead socket from an idle
     // terminal. A half-open connection produces no error of its own, so a
     // client that stays silently open looks exactly like one with nothing to

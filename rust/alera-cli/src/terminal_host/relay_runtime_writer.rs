@@ -18,29 +18,47 @@ impl PeerWriter {
         let mut binary = false;
         let mut ordering = ClientFrameOrdering::default();
         loop {
-            // before_control can stage a later terminal frame. Drain it before
-            // accepting another terminal item, preserving the causal watermark.
-            if ordering.has_pending_terminal() {
-                let frame = ordering.take_pending_terminal().unwrap();
-                if self.send(frame, &mut binary).await.is_err() {
+            // The direct mobile writer checks control after staging terminal
+            // output. Relay must do the same: a queued snapshot response
+            // precedes every terminal frame above its causal watermark.
+            let control_frame = if ordering.has_pending_terminal() {
+                match control.try_recv() {
+                    Ok(frame) => Some(frame),
+                    Err(tokio::sync::mpsc::error::TryRecvError::Empty) => None,
+                    Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => break,
+                }
+            } else {
+                tokio::select! {
+                    frame = control.recv() => {
+                        let Some(frame) = frame else { break; };
+                        Some(frame)
+                    }
+                    frame = terminal.recv() => {
+                        let Some(frame) = frame else { break; };
+                        ordering.stage_terminal(frame);
+                        match control.try_recv() {
+                            Ok(frame) => Some(frame),
+                            Err(tokio::sync::mpsc::error::TryRecvError::Empty) => None,
+                            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => break,
+                        }
+                    }
+                }
+            };
+            if let Some(frame) = control_frame {
+                let (preceding, frame) = ordering.before_control(frame, &mut terminal);
+                let mut failed = false;
+                for item in preceding {
+                    if self.send(item, &mut binary).await.is_err() {
+                        failed = true;
+                        break;
+                    }
+                }
+                if failed || self.send(frame, &mut binary).await.is_err() {
                     break;
                 }
-                continue;
-            }
-            tokio::select! {
-                frame = control.recv() => {
-                    let Some(frame) = frame else { break; };
-                    let (preceding, frame) = ordering.before_control(frame, &mut terminal);
-                    let mut failed = false;
-                    for item in preceding {
-                        if self.send(item, &mut binary).await.is_err() { failed = true; break; }
-                    }
-                    if failed || self.send(frame, &mut binary).await.is_err() { break; }
-                }
-                frame = terminal.recv() => {
-                    let Some(frame) = frame else { break; };
-                    ordering.stage_terminal(frame);
-                    if self.send(ordering.take_pending_terminal().unwrap(), &mut binary).await.is_err() { break; }
+            } else if let Some(frame) = ordering.take_pending_terminal() {
+                if self.send(frame, &mut binary).await.is_err() {
+                    break;
                 }
             }
         }
@@ -100,6 +118,95 @@ impl PeerWriter {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16};
+
+    // Both responses were queued before the later PTY frame. Even if the
+    // select polls terminal first, the control watermark must be respected.
+    #[tokio::test]
+    async fn ordered_mobile_attachment_replies_precede_later_relay_output() {
+        let (inbox, _commands) = mpsc::unbounded_channel();
+        let (output, mut envelopes) = mpsc::channel(2);
+        let local = IdentityKeyPair::generate();
+        let ephemeral = IdentityKeyPair::generate();
+        let remote = IdentityKeyPair::generate();
+        let remote_ephemeral = IdentityKeyPair::generate();
+        let nonce = [42u8; 16];
+        let (_, session) = relay_wire::derive_sessions(
+            &local,
+            &ephemeral,
+            remote.public_bytes(),
+            remote_ephemeral.public_bytes(),
+            "runtime",
+            "mobile",
+            &nonce,
+        )
+        .unwrap();
+        let mut phone = relay_crypto::RelaySession::derive(relay_crypto::RelaySessionParameters {
+            local_static: &remote,
+            local_ephemeral: &remote_ephemeral,
+            peer_static: local.public_bytes(),
+            peer_ephemeral: ephemeral.public_bytes(),
+            runtime_id: "runtime",
+            client_id: "mobile",
+            nonce: &nonce,
+            initiator: true,
+        })
+        .unwrap();
+        let lifetime = Arc::new(socket_writer::PeerLifetime {
+            alive: AtomicBool::new(true),
+            expires_at: AtomicI64::new(chrono::Utc::now().timestamp() + 120),
+            close_code: AtomicU16::new(1013),
+            connection_id: std::sync::Mutex::new(None),
+            announce_connection: AtomicBool::new(false),
+        });
+        let (control, control_rx) = mpsc::unbounded_channel();
+        let (terminal, terminal_rx) = mpsc::channel(8);
+        let handle = ClientHandle::new(control, terminal);
+        let frame = |text: &'static str| ClientFrame::Output {
+            session_id: "session".into(),
+            data: bytes::Bytes::from_static(text.as_bytes()),
+        };
+        handle.try_send_terminal(frame("covered")).unwrap();
+        handle
+            .send_control(ClientFrame::shared_json(serde_json::json!({
+                "id": 1, "ok": true, "payload": {"snapshotBase64": "Y292ZXJlZA=="}
+            })))
+            .unwrap();
+        handle
+            .send_control(ClientFrame::shared_json(serde_json::json!({
+                "id": 2, "ok": true, "payload": {"delta": false}
+            })))
+            .unwrap();
+        handle.try_send_terminal(frame("later")).unwrap();
+        let task = tokio::spawn(
+            PeerWriter {
+                client_id: "mobile".into(),
+                session,
+                inbox,
+                output,
+                lifetime,
+            }
+            .run(control_rx, terminal_rx),
+        );
+        let mut wire = Vec::new();
+        for _ in 0..4 {
+            let mut envelope = tokio::time::timeout(Duration::from_secs(5), envelopes.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(envelope.fragments.len(), 1);
+            let decoded = phone
+                .open(&envelope.fragments.pop_front().unwrap())
+                .unwrap();
+            wire.push(serde_json::from_slice::<serde_json::Value>(&decoded).unwrap());
+            envelope.written.send(()).unwrap();
+        }
+        assert_eq!(wire[0]["payload"]["dataBase64"], "Y292ZXJlZA==");
+        assert_eq!(wire[1]["id"], 1);
+        assert_eq!(wire[2]["id"], 2);
+        assert_eq!(wire[3]["payload"]["dataBase64"], "bGF0ZXI=");
+        task.abort();
+        drop(handle);
+    }
 
     #[tokio::test]
     async fn restart_waits_for_the_response_write_receipt_and_cancellation_never_restarts() {

@@ -339,6 +339,63 @@ void main() {
     );
   });
 
+  testWidgets('split UTF-8 survives snapshot and live byte boundaries', (
+    tester,
+  ) async {
+    final bytes = utf8.encode('ABC中文😀DEF');
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = bytes.sublist(0, 4);
+    await _pumpTab(tester, client);
+    for (final byte in bytes.skip(4)) {
+      client.emitOutput('session-tab-1', .fromList([byte]));
+    }
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+    final text = _terminalOf(tester).buffer.getText();
+    expect(text, contains('ABC中文😀DEF'));
+    expect(text, isNot(contains('�')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('replacement snapshot resets incomplete old UTF-8 prefix', (
+    tester,
+  ) async {
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
+    await _pumpTab(tester, client);
+    client.emitOutput('session-tab-1', .fromList([0xe4, 0xb8]));
+    await tester.pumpAndSettle();
+    client.emitOutput(
+      'session-tab-1',
+      .fromList(utf8.encode('new 中文')),
+      replacesScrollback: true,
+    );
+    await tester.pumpAndSettle();
+    final text = _terminalOf(tester).buffer.getText();
+    expect(text, contains('new 中文'));
+    expect(text, isNot(contains('�')));
+  });
+
+  testWidgets('live PTY query arriving during replay is answered once', (
+    tester,
+  ) async {
+    final client = FakeTerminalClient()
+      ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')]
+      ..attachmentSnapshot = utf8.encode('old output\x1b[6n');
+    await _pumpTab(tester, client);
+    client.emitOutput(
+      'session-tab-1',
+      .fromList(utf8.encode('restored\x1b[6n')),
+      replacesScrollback: true,
+    );
+    client.emitOutput('session-tab-1', .fromList(utf8.encode('\x1b[6n')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(client.writes, hasLength(1));
+  });
+
   testWidgets('A resync snapshot replaces the emulator', (tester) async {
     final client = FakeTerminalClient()
       ..tabs = <WorkspaceTabSummary>[fakeTab(id: 'tab-1', title: 'Terminal 1')];
