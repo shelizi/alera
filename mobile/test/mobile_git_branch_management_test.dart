@@ -179,6 +179,8 @@ class _RemoteClient extends _Client
     };
   }
   bool reject = false;
+  bool redirectCurrentPull = false;
+  bool advanceCurrentPull = false;
   final reviews = <Map<String, Object?>>[];
   final applied = <Map<String, Object?>>[];
   @override
@@ -208,9 +210,17 @@ class _RemoteClient extends _Client
       'remote': 'origin',
       'remoteBranch': 'topic',
       'publish': false,
-      'targetWorkspaceId': null,
-      'targetWorkspaceName': null,
-      'targetInstanceId': null,
+      'targetWorkspaceId': action == MobileGitBranchRemoteAction.pull
+          ? source.workspaceId
+          : null,
+      'targetWorkspaceName': action == MobileGitBranchRemoteAction.pull
+          ? source.workspaceName
+          : null,
+      'targetInstanceId':
+          action == MobileGitBranchRemoteAction.pull &&
+              source.workspaceId != null
+          ? (redirectCurrentPull ? 'replacement-instance' : observed.instanceId)
+          : null,
     };
     return MobileGitBranchRemoteReview.fromJson(plan, observed, source, action);
   }
@@ -227,6 +237,22 @@ class _RemoteClient extends _Client
     if (action == MobileGitBranchRemoteAction.deleteRemote) {
       wire = {...wire, 'remoteItems': <Map<String, Object?>>[]};
       return review.verifyReceipt({'plan': review.plan, 'resultOid': null});
+    }
+    if (action == MobileGitBranchRemoteAction.pull &&
+        source.name == observed.branch &&
+        advanceCurrentPull) {
+      wire = {
+        ...wire,
+        'headOid': _unmerged,
+        'items': (wire['items'] as List).map((item) {
+          final row = Map<String, Object?>.from(item as Map);
+          return row['name'] == source.name ? {...row, 'oid': _unmerged} : row;
+        }).toList(),
+      };
+      return review.verifyReceipt({
+        'plan': review.plan,
+        'resultOid': _unmerged,
+      });
     }
     return review.verifyReceipt({'plan': review.plan, 'resultOid': source.oid});
   }
@@ -455,6 +481,151 @@ Future<void> _filter(WidgetTester tester, String value) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  Map<String, Object?> currentPullWire({
+    String upstream = 'origin/topic',
+    String instance = 'instance',
+    bool remoteActions = true,
+  }) => {
+    ..._wire(
+      items: [
+        {
+          ..._row('main', _head, held: true),
+          'upstream': upstream,
+          'workspaceId': 'ws',
+          'workspaceName': 'Example worktree',
+        },
+        {..._row('feature/old', _older), 'upstream': 'origin/other'},
+      ],
+      remoteItems: [
+        {..._row('origin/topic', _older, held: true), 'remote': true},
+        {..._row('origin/other', _unmerged, held: true), 'remote': true},
+      ],
+    ),
+    'instanceId': instance,
+    'remoteActions': remoteActions,
+  };
+
+  testWidgets(
+    'remote row pulls only the current upstream, confirms and updates current HEAD',
+    (tester) async {
+      final client = _RemoteClient()
+        ..wire = currentPullWire()
+        ..advanceCurrentPull = true;
+      await _mount(tester, client);
+      await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+      await _tap(tester, find.byTooltip('Actions for remote origin/other'));
+      final disabled = tester.widget<PopupMenuItem<String>>(
+        find.widgetWithText(PopupMenuItem<String>, 'Pull into Current Branch'),
+      );
+      expect(disabled.enabled, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Pull into Current Branch'));
+      expect(find.text('Current HEAD: $_head'), findsOneWidget);
+      expect(
+        find.textContaining('Fetch the latest tip of origin/topic'),
+        findsOneWidget,
+      );
+      expect(client.reviews.single['sourceBranch'], 'main');
+      expect(client.reviews.single['sourceOid'], _head);
+      expect(client.reviews.single['sourceRemote'], isFalse);
+      expect(client.applied, isEmpty);
+      await _tap(tester, find.text('Cancel'));
+      expect(client.applied, isEmpty);
+      await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+      await _tap(tester, find.text('Pull into Current Branch'));
+      await _tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Pull into Current Branch'),
+      );
+      expect(client.applied.single['targetWorkspaceId'], 'ws');
+      expect(client.applied.single['targetInstanceId'], 'instance');
+      expect(client.applied.single['remoteBranch'], 'topic');
+      expect(
+        find.text(
+          'Pulled origin/topic into main · ${_unmerged.substring(0, 12)}.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Current: main · ${_unmerged.substring(0, 12)}'),
+        findsOneWidget,
+      );
+      expect(client.mutations, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('current pull refuses stale upstream mapping before apply', (
+    tester,
+  ) async {
+    final client = _RemoteClient()..wire = currentPullWire();
+    await _mount(tester, client);
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Pull into Current Branch'));
+    client.wire = currentPullWire(upstream: 'origin/other');
+    await _tap(
+      tester,
+      find.widgetWithText(FilledButton, 'Pull into Current Branch'),
+    );
+    expect(client.applied, isEmpty);
+    expect(
+      find.textContaining('Remote branch operation not confirmed'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('current pull rejects a replacement workspace in Host review', (
+    tester,
+  ) async {
+    final client = _RemoteClient()
+      ..wire = currentPullWire()
+      ..redirectCurrentPull = true;
+    await _mount(tester, client);
+    await _tap(tester, find.widgetWithText(ChoiceChip, 'Remote'));
+    await _tap(tester, find.byTooltip('Actions for remote origin/topic'));
+    await _tap(tester, find.text('Pull into Current Branch'));
+    expect(find.text('Pull into Current Branch?'), findsNothing);
+    expect(
+      find.textContaining('Branch remote operation unavailable'),
+      findsOneWidget,
+    );
+    expect(client.applied, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  test(
+    'current upstream pull requires a complete active-worktree branch catalog',
+    () {
+      final wire = currentPullWire();
+      final catalog = MobileLocalBranchCatalog.fromJson(wire);
+      final remote = catalog.find('origin/topic', remote: true)!;
+      expect(catalog.currentUpstreamPullSource(remote)?.name, 'main');
+      expect(
+        catalog.currentUpstreamPullSource(
+          catalog.find('origin/other', remote: true)!,
+        ),
+        isNull,
+      );
+      for (final changed in [
+        {...wire, 'remoteTruncated': true},
+        {...wire, 'truncated': true},
+        {...wire, 'operationInProgress': true},
+        {...wire, 'remoteActions': false},
+        currentPullWire(upstream: 'origin/other'),
+      ]) {
+        expect(
+          MobileLocalBranchCatalog.fromJson(changed)
+              .currentUpstreamPullSource(remote),
+          isNull,
+        );
+      }
+    },
+  );
 
   testWidgets(
     'remote checkout reviews exact branch, cancel does not switch, success refreshes local branch',

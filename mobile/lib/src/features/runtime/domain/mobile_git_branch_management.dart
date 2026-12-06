@@ -109,6 +109,30 @@ class MobileGitBranchRemoteReview {
   bool get publish => plan['publish'] == true;
   String? get targetWorkspaceName => plan['targetWorkspaceName'] as String?;
 
+  /// Classic's remote-row Pull action is exclusively the current branch's
+  /// configured upstream. A different remote row must never redirect it.
+  void verifyCurrentUpstreamPull(
+    MobileLocalBranchCatalog observed,
+    MobileLocalBranch selectedUpstream,
+  ) {
+    final current = observed.currentUpstreamPullSource(selectedUpstream);
+    if (current == null) {
+      throw StateError('Selected remote is not the current upstream.');
+    }
+    MobileGitBranchRemoteReview.fromJson(
+      plan,
+      observed,
+      current,
+      MobileGitBranchRemoteAction.pull,
+    );
+    if (plan['targetWorkspaceId'] != observed.workspaceId ||
+        plan['targetInstanceId'] != observed.instanceId ||
+        '$remote/$remoteBranch' != selectedUpstream.name ||
+        publish) {
+      throw StateError('Host did not review the current worktree.');
+    }
+  }
+
   static Map<String, Object?> request(
     MobileLocalBranchCatalog observed,
     MobileLocalBranch source,
@@ -393,6 +417,26 @@ class MobileLocalBranchCatalog {
   }
 
   bool get canMutate => !truncated && !operationInProgress && items.isNotEmpty;
+
+  MobileLocalBranch? currentUpstreamPullSource(MobileLocalBranch remote) {
+    if (!remoteActions ||
+        !canMutate ||
+        remoteTruncated ||
+        !remote.remote ||
+        !validMobileLocalBranchName(remote.name) ||
+        find(remote.name, remote: true)?.matches(remote) != true) {
+      return null;
+    }
+    final current = find(branch);
+    if (current == null ||
+        !current.protected ||
+        current.oid != headOid ||
+        current.workspaceId != workspaceId ||
+        current.upstream != remote.name) {
+      return null;
+    }
+    return current;
+  }
 
   MobileLocalBranch? find(String name, {bool remote = false}) =>
       (remote ? remoteItems ?? const <MobileLocalBranch>[] : items)
