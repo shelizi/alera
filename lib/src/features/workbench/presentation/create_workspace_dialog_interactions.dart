@@ -32,43 +32,7 @@ extension _CreateWorkspaceDialogInteractions on _CreateWorkspaceDialogState {
     _update(() => _selectedParentWorkspaceId = value);
   }
 
-  void _setCreateAnother(bool value) {
-    _update(() => _createAnother = value);
-  }
-
-  void _showSelectionStep() {
-    _update(() {
-      _currentStep = 1;
-      _creationError = null;
-    });
-  }
-
-  void _continueToSettings() {
-    final sourceBranch = (_selectedSourceBranch ?? _sourceBranchController.text)
-        .trim();
-    if (sourceBranch.isEmpty) {
-      _update(() {
-        _sourceBranchError = _sourceBranchRequiredError();
-      });
-      return;
-    }
-    _update(() {
-      _currentStep = 2;
-    });
-  }
-
-  void _submitFromButton() {
-    final sourceBranch = (_selectedSourceBranch ?? _sourceBranchController.text)
-        .trim();
-    final targetBranch = _targetBranchName(sourceBranch);
-    if (targetBranch.isEmpty) {
-      _update(() {
-        _newBranchError = _targetBranchRequiredError();
-      });
-      return;
-    }
-    _submit();
-  }
+  void _submitFromButton() => _submit();
 
   void _retryBranches() {
     final project = _selectedProject;

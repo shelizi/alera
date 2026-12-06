@@ -5,13 +5,10 @@ import 'dart:async';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/buttons/alera_segmented_button.dart';
 import 'package:alera/src/design_system/feedback/alera_empty_state.dart';
-import 'package:alera/src/design_system/forms/alera_checkbox.dart';
 import 'package:alera/src/design_system/forms/alera_dropdown_field.dart';
-import 'package:alera/src/design_system/forms/alera_search_field.dart';
 import 'package:alera/src/design_system/forms/alera_text_field.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:alera/src/design_system/layout/alera_dialog.dart';
-import 'package:alera/src/design_system/menus/alera_menu_item.dart';
 import 'package:alera/src/design_system/surfaces/alera_panel.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/projects/domain/project_selection_order.dart';
@@ -84,10 +81,6 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
   String? _newBranchError;
   String? _selectedParentWorkspaceId;
   bool _reuseExistingBranch = false;
-  bool _createAnother = false;
-
-  // New state fields for 2-step flow and inline creation
-  int _currentStep = 1; // 1: Selection, 2: Config/Preview
   bool _creating = false;
   String? _creationError;
   Timer? _validationDebounce;
@@ -413,67 +406,70 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
       );
     }
 
-    final isSelectionStep = _currentStep == 1;
     final sourceBranch = _selectedSourceBranch ?? _sourceBranchController.text;
-    final step = isSelectionStep
-        ? _CreateWorkspaceSelectionStep(
-            projects: _orderedProjects,
-            selectedProject: selectedProject,
-            projectQuery: _projectQuery,
-            projectSearchController: _projectSearchController,
-            onProjectQueryChanged: _setProjectQuery,
-            onSelectProject: _selectProject,
-            getProjectActiveBranch: widget.getProjectActiveBranch,
-            reuseExistingBranch: _reuseExistingBranch,
-            onReuseExistingBranchChanged: _setReuseExistingBranch,
-            loadingBranches:
-                _loadingBranches ||
-                (_reuseExistingBranch && _loadingLocalBranches),
-            branches: _branchesForMode(_reuseExistingBranch),
-            selectedBranch: _selectedSourceBranch,
-            branchQuery: _branchQuery,
-            branchSearchController: _branchSearchController,
-            onBranchQueryChanged: _setBranchQuery,
-            onSelectBranch: _selectSourceBranch,
-            branchesError: _branchesError,
-            onRetryBranches: _retryBranches,
-            sourceBranchController: _sourceBranchController,
-            sourceBranchError: _sourceBranchError,
-            onManualSourceBranchChanged: _onManualSourceBranchChanged,
-          )
-        : _CreateWorkspaceSettingsStep(
-            project: selectedProject,
-            sourceBranch: sourceBranch,
-            reuseExistingBranch: _reuseExistingBranch,
-            newBranchController: _newBranchController,
-            newBranchError: _newBranchError,
-            branchValidationError: _branchValidationError,
-            isValidatingBranch: _isValidatingBranch,
-            onNewBranchChanged: _onNewBranchChanged,
-            nameController: _nameController,
-            nameTouched: _nameTouched,
-            onNameChanged: _onNameChanged,
-            parentCandidates: _parentCandidates,
-            selectedParentWorkspaceId: _selectedParentWorkspaceId,
-            onParentWorkspaceChanged: _setParentWorkspace,
-            creating: _creating,
-            onSubmit: _submit,
-          );
+    final selection = _CreateWorkspaceSelectionStep(
+      projects: _orderedProjects,
+      selectedProject: selectedProject,
+      projectQuery: _projectQuery,
+      projectSearchController: _projectSearchController,
+      onProjectQueryChanged: _setProjectQuery,
+      onSelectProject: _selectProject,
+      getProjectActiveBranch: widget.getProjectActiveBranch,
+      reuseExistingBranch: _reuseExistingBranch,
+      onReuseExistingBranchChanged: _setReuseExistingBranch,
+      loadingBranches:
+          _loadingBranches || (_reuseExistingBranch && _loadingLocalBranches),
+      branches: _branchesForMode(_reuseExistingBranch),
+      selectedBranch: _selectedSourceBranch,
+      branchQuery: _branchQuery,
+      branchSearchController: _branchSearchController,
+      onBranchQueryChanged: _setBranchQuery,
+      onSelectBranch: _selectSourceBranch,
+      branchesError: _branchesError,
+      onRetryBranches: _retryBranches,
+      sourceBranchController: _sourceBranchController,
+      sourceBranchError: _sourceBranchError,
+      onManualSourceBranchChanged: _onManualSourceBranchChanged,
+    );
+    final settings = _CreateWorkspaceSettingsStep(
+      project: selectedProject,
+      sourceBranch: sourceBranch,
+      reuseExistingBranch: _reuseExistingBranch,
+      newBranchController: _newBranchController,
+      newBranchError: _newBranchError,
+      branchValidationError: _branchValidationError,
+      isValidatingBranch: _isValidatingBranch,
+      onNewBranchChanged: _onNewBranchChanged,
+      nameController: _nameController,
+      nameTouched: _nameTouched,
+      onNameChanged: _onNameChanged,
+      parentCandidates: _parentCandidates,
+      selectedParentWorkspaceId: _selectedParentWorkspaceId,
+      onParentWorkspaceChanged: _setParentWorkspace,
+      creating: _creating,
+      onSubmit: _submit,
+    );
 
     return _CreateWorkspaceDialogFrame(
-      isSelectionStep: isSelectionStep,
       creating: _creating,
       creationError: _creationError,
-      step: step,
-      createAnother: _createAnother,
-      onCreateAnotherChanged: _setCreateAnother,
+      form: Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .start,
+        children: [
+          selection,
+          const SizedBox(height: AleraTokens.space16),
+          settings,
+        ],
+      ),
       onCancel: () => Navigator.of(context).pop(),
-      onBack: _showSelectionStep,
-      onContinue: selectedProject == null || _loadingBranches
-          ? null
-          : _continueToSettings,
       onCreate:
-          selectedProject == null || _creating || _branchValidationError != null
+          selectedProject == null ||
+              _creating ||
+              _loadingBranches ||
+              (_reuseExistingBranch && _loadingLocalBranches) ||
+              _isValidatingBranch ||
+              _branchValidationError != null
           ? null
           : _submitFromButton,
     );

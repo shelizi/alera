@@ -35,21 +35,16 @@ class const _EmptyProjectsDialog({
 }
 
 class const _CreateWorkspaceDialogFrame({
-  required final bool isSelectionStep,
   required final bool creating,
   required final String? creationError,
-  required final Widget step,
-  required final bool createAnother,
-  required final ValueChanged<bool> onCreateAnotherChanged,
+  required final Widget form,
   required final VoidCallback onCancel,
-  required final VoidCallback onBack,
-  required final VoidCallback? onContinue,
   required final VoidCallback? onCreate,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AleraDialog(
-      maxWidth: isSelectionStep ? 680 : 560,
+      maxWidth: 560,
       maxHeight: 740,
       child: Padding(
         padding: const EdgeInsets.all(AleraTokens.space20),
@@ -57,10 +52,17 @@ class const _CreateWorkspaceDialogFrame({
           mainAxisSize: .min,
           crossAxisAlignment: .start,
           children: <Widget>[
-            _CreateWorkspaceDialogHeader(
-              isSelectionStep: isSelectionStep,
-              creating: creating,
-              onBack: onBack,
+            Row(
+              children: [
+                const Icon(AleraIcons.gitFork, color: AleraTokens.accent),
+                const SizedBox(width: AleraTokens.space8),
+                Expanded(
+                  child: Text(
+                    context.tr('New Workspace'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: AleraTokens.space16),
             if (creationError case final error?) ...[
@@ -68,101 +70,31 @@ class const _CreateWorkspaceDialogFrame({
               const SizedBox(height: AleraTokens.space12),
             ],
             Flexible(
-              child: AnimatedSwitcher(
-                duration: AleraTokens.durationMid,
-                transitionBuilder: (child, animation) {
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0.05, 0.0),
-                        end: .zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  );
-                },
-                child: KeyedSubtree(
-                  key: ValueKey(isSelectionStep ? 'step1' : 'step2'),
-                  child: SingleChildScrollView(child: step),
-                ),
+              child: IgnorePointer(
+                ignoring: creating,
+                child: SingleChildScrollView(child: form),
               ),
             ),
             const SizedBox(height: AleraTokens.space16),
-            if (!isSelectionStep) ...<Widget>[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: AleraCheckbox(
-                  value: createAnother,
-                  enabled: !creating,
-                  onChanged: onCreateAnotherChanged,
-                  label: 'Create Another',
+            Row(
+              mainAxisAlignment: .end,
+              children: [
+                TextButton(
+                  onPressed: creating ? null : onCancel,
+                  child: Text(context.tr('Cancel')),
                 ),
-              ),
-              const SizedBox(height: AleraTokens.space8),
-            ],
-            _CreateWorkspaceDialogActions(
-              isSelectionStep: isSelectionStep,
-              creating: creating,
-              onCancel: onCancel,
-              onBack: onBack,
-              onContinue: onContinue,
-              onCreate: onCreate,
+                const SizedBox(width: AleraTokens.space8),
+                FilledButton(
+                  onPressed: onCreate,
+                  child: Text(
+                    context.tr(creating ? 'Creating…' : 'Create Workspace'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-class const _CreateWorkspaceDialogHeader({
-  required final bool isSelectionStep,
-  required final bool creating,
-  required final VoidCallback onBack,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: <Widget>[
-        if (!isSelectionStep && !creating) ...[
-          IconButton(
-            icon: const Icon(AleraIcons.back, size: 20),
-            color: AleraTokens.foregroundMuted,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            onPressed: onBack,
-          ),
-          const SizedBox(width: AleraTokens.space12),
-        ],
-        const Icon(AleraIcons.gitFork, color: AleraTokens.accent),
-        const SizedBox(width: AleraTokens.space8),
-        Expanded(
-          child: Text(
-            isSelectionStep
-                ? 'New Workspace - Selection'
-                : 'New Workspace - Settings',
-            overflow: .ellipsis,
-            maxLines: 1,
-            style: theme.textTheme.titleMedium?.copyWith(fontWeight: .bold),
-          ),
-        ),
-        const SizedBox(width: AleraTokens.space12),
-        if (creating)
-          const SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        else
-          Text(
-            isSelectionStep ? 'Step 1 of 2' : 'Step 2 of 2',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AleraTokens.foregroundFaint,
-            ),
-          ),
-      ],
     );
   }
 }
@@ -195,37 +127,6 @@ class const _CreateWorkspaceError({required final String message})
           ),
         ],
       ),
-    );
-  }
-}
-
-class const _CreateWorkspaceDialogActions({
-  required final bool isSelectionStep,
-  required final bool creating,
-  required final VoidCallback onCancel,
-  required final VoidCallback onBack,
-  required final VoidCallback? onContinue,
-  required final VoidCallback? onCreate,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: .end,
-      children: <Widget>[
-        TextButton(
-          onPressed: isSelectionStep ? onCancel : (creating ? null : onBack),
-          child: Text(isSelectionStep ? 'Cancel' : 'Back'),
-        ),
-        const SizedBox(width: AleraTokens.space8),
-        FilledButton(
-          onPressed: isSelectionStep ? onContinue : onCreate,
-          child: Text(
-            isSelectionStep
-                ? 'Continue'
-                : (creating ? 'Creating…' : 'Create Workspace'),
-          ),
-        ),
-      ],
     );
   }
 }

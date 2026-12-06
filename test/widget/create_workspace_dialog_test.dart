@@ -40,24 +40,10 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search projects'),
-      'orca',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Orca'));
+    _field(tester, 'Project').onChanged('orca');
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search source branches'),
-      'feature',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('feature/orchestration'));
-    await tester.pumpAndSettle();
-
-    // Tap Continue to go to Step 2
-    await tester.tap(find.text('Continue'));
+    _field(tester, 'Source Branch').onChanged('feature/orchestration');
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -66,6 +52,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Advanced'));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Workspace Name (Optional)'),
       'Workspace imports',
@@ -103,10 +91,6 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    // Tap Continue to go to Step 2
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
     await tester.enterText(
       find.widgetWithText(TextField, 'New Branch Name *'),
       'feature/default-source',
@@ -141,11 +125,7 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Orca'));
-    await tester.pumpAndSettle();
-
-    // Tap Continue to go to Step 2
-    await tester.tap(find.text('Continue'));
+    _field(tester, 'Project').onChanged('orca');
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -175,8 +155,8 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      // Try to continue without source branch
-      await tester.tap(find.text('Continue'));
+      // Validate both required fields from the same form.
+      await tester.tap(find.text('Create Workspace'));
       await tester.pumpAndSettle();
       expect(find.text('Source branch is required'), findsOneWidget);
 
@@ -186,8 +166,6 @@ void main() {
         'main',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
 
       // Try to create workspace without new branch name
       await tester.tap(find.text('Create Workspace'));
@@ -196,36 +174,21 @@ void main() {
     },
   );
 
-  testWidgets('shows empty states for project and branch filters', (
+  testWidgets('uses compact searchable project and branch dropdowns', (
     tester,
   ) async {
     await _pumpDialogLauncher(
       tester,
-      projects: <Project>[_project()],
-      loadBranches: (_) async => const <String>['main'],
+      projects: <Project>[_project(), _orca()],
+      loadBranches: (_) async => const <String>['main', 'develop'],
       onSubmit: (_) {},
     );
-
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search projects'),
-      'missing',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('No projects match "missing"'), findsOneWidget);
-
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search projects'),
-      '',
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Search source branches'),
-      'missing',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('No source branches match "missing"'), findsOneWidget);
+    expect(_field(tester, 'Project').filterable, isTrue);
+    expect(_field(tester, 'Source Branch').filterable, isTrue);
+    expect(find.text('Continue'), findsNothing);
+    expect(find.text('Create Workspace'), findsOneWidget);
   });
 
   testWidgets('keeps branch picker scrollable on compact desktop heights', (
@@ -254,7 +217,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Create Workspace'), findsOneWidget);
   });
 
   testWidgets('shows branch load errors and can cancel the dialog', (
@@ -319,11 +282,11 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Orca'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
+      _field(tester, 'Project').onChanged('orca');
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
       expect(parentField().entries.map((entry) => entry.value), <String?>[
         null,
         'orca-main',
@@ -333,11 +296,7 @@ void main() {
       await tester.pump();
       expect(parentField().value, 'orca-main');
 
-      await tester.tap(find.text('Back'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Alera'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
+      _field(tester, 'Project').onChanged('alera');
       await tester.pumpAndSettle();
 
       expect(parentField().value, isNull);
@@ -348,6 +307,14 @@ void main() {
     },
   );
 }
+
+AleraDropdownField<String> _field(WidgetTester tester, String label) =>
+    tester.widget<AleraDropdownField<String>>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is AleraDropdownField<String> && widget.labelText == label,
+      ),
+    );
 
 Future<void> _pumpDialogLauncher(
   WidgetTester tester, {

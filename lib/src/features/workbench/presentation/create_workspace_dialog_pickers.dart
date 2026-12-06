@@ -11,62 +11,26 @@ class const _ProjectPicker({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final normalizedQuery = query.trim().toLowerCase();
-    final filtered = <Project>[
-      for (final project in projects)
-        if (normalizedQuery.isEmpty ||
-            project.name.toLowerCase().contains(normalizedQuery) ||
-            project.repoPath.toLowerCase().contains(normalizedQuery))
-          project,
-    ];
-
-    return Column(
-      crossAxisAlignment: .start,
-      children: <Widget>[
-        Text(
-          context.tr('Project'),
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: AleraTokens.foregroundMuted,
+    return AleraDropdownField<String>(
+      value: selectedProject?.id,
+      labelText: 'Project',
+      filterable: true,
+      filterHintText: 'Search projects',
+      entries: [
+        for (final project in projects)
+          AleraDropdownFieldEntry<String>(
+            value: project.id,
+            label: project.name,
           ),
-        ),
-        const SizedBox(height: AleraTokens.space8),
-        AleraSearchField(
-          controller: controller,
-          hintText: 'Search projects',
-          onChanged: onQueryChanged,
-        ),
-        const SizedBox(height: AleraTokens.space8),
-        _PickerPanel(
-          maxHeight: 200,
-          isEmpty: filtered.isEmpty,
-          emptyMessage: 'No projects match "$query"',
-          itemCount: filtered.length,
-          itemBuilder: (context, index) {
-            final project = filtered[index];
-            final selected = project.id == selectedProject?.id;
-            final activeBranch = getProjectActiveBranch(project);
-            final subtitle =
-                project.repoPath +
-                (activeBranch != null ? '  •  ($activeBranch)' : '');
-            return AleraMenuItem(
-              label: project.name,
-              subtitle: subtitle,
-              highlightQuery: query,
-              subtitleHighlightQuery: query,
-              selected: selected,
-              leading: Icon(
-                selected ? AleraIcons.radioOn : AleraIcons.radioOff,
-                size: 16,
-                color: selected
-                    ? AleraTokens.accent
-                    : AleraTokens.foregroundFaint,
-              ),
-              onTap: () => onSelectProject(project),
-            );
-          },
-        ),
       ],
+      onChanged: (id) {
+        for (final project in projects) {
+          if (project.id == id) {
+            onSelectProject(project);
+            return;
+          }
+        }
+      },
     );
   }
 }
@@ -84,92 +48,16 @@ class const _SourceBranchPicker({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final normalizedQuery = query.trim().toLowerCase();
-    final filtered = <String>[
-      for (final branch in branches)
-        if (normalizedQuery.isEmpty ||
-            branch.toLowerCase().contains(normalizedQuery))
-          branch,
-    ];
-
-    return Column(
-      crossAxisAlignment: .start,
-      children: <Widget>[
-        Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: AleraTokens.foregroundMuted,
-          ),
-        ),
-        const SizedBox(height: AleraTokens.space8),
-        AleraSearchField(
-          controller: controller,
-          hintText: searchHint,
-          onChanged: onQueryChanged,
-        ),
-        const SizedBox(height: AleraTokens.space8),
-        _PickerPanel(
-          maxHeight: 240,
-          isEmpty: filtered.isEmpty,
-          emptyMessage: emptyMessage,
-          itemCount: filtered.length,
-          itemBuilder: (context, index) {
-            final branch = filtered[index];
-            final selected = branch == selectedBranch;
-            final isDefault = const <String>[
-              'main',
-              'origin/main',
-              'master',
-              'origin/master',
-            ].contains(branch);
-            final label = branch + (isDefault ? ' (default)' : '');
-            return AleraMenuItem(
-              label: label,
-              highlightQuery: query,
-              selected: selected,
-              leading: Icon(
-                selected ? AleraIcons.success : AleraIcons.circle,
-                size: 16,
-                color: selected
-                    ? AleraTokens.accent
-                    : AleraTokens.foregroundFaint,
-              ),
-              onTap: () => onSelectBranch(branch),
-            );
-          },
-        ),
+    return AleraDropdownField<String>(
+      value: selectedBranch,
+      labelText: label,
+      filterable: true,
+      filterHintText: searchHint,
+      entries: [
+        for (final branch in branches)
+          AleraDropdownFieldEntry<String>(value: branch, label: branch),
       ],
-    );
-  }
-}
-
-class const _PickerPanel({
-  required final double maxHeight,
-  required final bool isEmpty,
-  required final String emptyMessage,
-  required final int itemCount,
-  required final NullableIndexedWidgetBuilder itemBuilder,
-}) extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AleraTokens.radiusMd);
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      clipBehavior: .antiAlias,
-      decoration: BoxDecoration(
-        color: AleraTokens.surfaceVariant,
-        borderRadius: radius,
-        border: Border.all(color: AleraTokens.borderSubtle),
-      ),
-      child: isEmpty
-          ? AleraEmptyState(message: emptyMessage)
-          : ListView.builder(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemCount: itemCount,
-              itemBuilder: itemBuilder,
-            ),
+      onChanged: onSelectBranch,
     );
   }
 }

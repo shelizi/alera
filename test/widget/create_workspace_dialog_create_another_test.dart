@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('Create Another keeps the dialog open and resets target fields', (
+  testWidgets('Creates one workspace from the single manual form', (
     tester,
   ) async {
     final now = DateTime.utc(2026, 7, 30);
@@ -18,7 +18,6 @@ void main() {
       updatedAt: now,
     );
     final createdBranches = <String>[];
-    var createdCallbacks = 0;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -61,7 +60,6 @@ void main() {
                               setupReport: .empty,
                             );
                           },
-                      onWorkspaceCreated: (_) => createdCallbacks += 1,
                     ),
                   );
                 },
@@ -75,39 +73,18 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
+    expect(find.text('Continue'), findsNothing);
+    expect(find.text('Create Another'), findsNothing);
+    expect(find.text('Agent Profile'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextField, 'New Branch Name *'),
       'feature/one',
     );
-    await tester.tap(find.text('Create Another'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Create Workspace'));
     await tester.pumpAndSettle();
 
     expect(createdBranches, <String>['feature/one']);
-    expect(createdCallbacks, 1);
-    expect(find.text('New Workspace - Settings'), findsOneWidget);
-    expect(
-      tester
-          .widget<TextField>(
-            find.widgetWithText(TextField, 'New Branch Name *'),
-          )
-          .controller
-          ?.text,
-      isEmpty,
-    );
-
-    await tester.enterText(
-      find.widgetWithText(TextField, 'New Branch Name *'),
-      'feature/two',
-    );
-    await tester.tap(find.text('Create Workspace'));
-    await tester.pumpAndSettle();
-
-    expect(createdBranches, <String>['feature/one', 'feature/two']);
-    expect(createdCallbacks, 2);
-    expect(find.text('New Workspace - Settings'), findsOneWidget);
+    expect(find.text('New Workspace'), findsNothing);
   });
 }

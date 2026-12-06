@@ -21,12 +21,12 @@ void _registerCreateWorkspaceDialogBranchTests() {
     await tester.tap(find.text('Existing Branch'));
     await tester.pumpAndSettle();
     expect(find.text('origin/main (default)'), findsNothing);
-    await tester.tap(find.text('feature/reuse-me'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue'));
+    _field(tester, 'Existing Branch').onChanged('feature/reuse-me');
     await tester.pumpAndSettle();
 
-    expect(find.widgetWithText(TextField, 'Existing Branch *'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'New Branch Name *'), findsNothing);
+    await tester.tap(find.text('Advanced'));
+    await tester.pumpAndSettle();
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Workspace Name (Optional)'),
@@ -71,8 +71,6 @@ void _registerCreateWorkspaceDialogBranchTests() {
     expect(find.text('main (default)'), findsNothing);
     expect(find.text('develop'), findsNothing);
 
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Create Workspace'));
     await tester.pumpAndSettle();
 
@@ -107,7 +105,7 @@ void _registerCreateWorkspaceDialogBranchTests() {
     await tester.pumpAndSettle();
 
     expect(branchExistsCalls, 2);
-    expect(find.text('main (default)'), findsOneWidget);
+    expect(_field(tester, 'Existing Branch').value, 'main');
     expect(find.text('origin/main (default)'), findsNothing);
   });
 
@@ -126,20 +124,10 @@ void _registerCreateWorkspaceDialogBranchTests() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
 
-      // Tap Continue to validate Step 1 branch exists
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // We should remain in Step 1 due to validation or see error if we try to proceed without a branch
       final sourceField = find.widgetWithText(TextField, 'Source Branch');
       await tester.enterText(sourceField, 'release/manual');
       await tester.pumpAndSettle();
 
-      // Tap Continue to go to Step 2
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Now we are in Step 2, test validation errors
       await tester.tap(find.text('Create Workspace'));
       await tester.pumpAndSettle();
       expect(find.text('New branch name is required'), findsOneWidget);
@@ -178,10 +166,6 @@ void _registerCreateWorkspaceDialogBranchTests() {
     );
     await tester.pumpAndSettle();
 
-    // Go to Step 2
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
     final newBranchField = find.widgetWithText(TextField, 'New Branch Name *');
     await tester.enterText(newBranchField, 'feature/new-branch-submit');
     await tester.pumpAndSettle();
@@ -202,14 +186,12 @@ void _registerCreateWorkspaceDialogBranchTests() {
     );
     await tester.pumpAndSettle();
 
-    // Go to Step 2
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
     await tester.enterText(
       find.widgetWithText(TextField, 'New Branch Name *'),
       'feature/name-submit',
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
     final nameField = find.widgetWithText(
       TextField,
