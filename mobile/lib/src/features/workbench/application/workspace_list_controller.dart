@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
 import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
@@ -31,6 +32,7 @@ const Set<String> _refreshEvents = <String>{
 class const WorkspaceListData({
   final List<WorkspaceSectionSummary> sections = const [],
   final bool supportsSections = false,
+  final Object? source,
   required final List<WorkspaceSummary> workspaces,
   required final List<ProjectSummary> projects,
   required this.supportsMutations,
@@ -66,28 +68,54 @@ class const WorkspaceListData({
 class WorkspaceListController extends _$WorkspaceListController {
   @override
   Future<WorkspaceListData> build(String hostId) async {
+    var active = true;
+    final gate = MobileListRefreshGate(() {
+      if (active && ref.mounted) ref.invalidateSelf();
+    });
+    ref.onDispose(() {
+      active = false;
+      gate.dispose();
+    });
     final client = await ref.watch(workspaceClientProvider(hostId).future);
     final fullSidebar = client.supportsWorkspaceSidebarParity;
-    if (ref.mounted) {
+    if (active && ref.mounted) {
       final subscription = client.events.listen((event) {
-        if (ref.mounted && _refreshEvents.contains(event.name)) {
-          ref.invalidateSelf();
+        if (active && ref.mounted && _refreshEvents.contains(event.name)) {
+          gate.changed(
+            coalesce: const {
+              'agentPresenceChanged',
+              'workspaceActivityChanged',
+              'workspaceTabsChanged',
+            }.contains(event.name),
+          );
         }
       });
       ref.onDispose(subscription.cancel);
     }
     // Keep legacy Hosts usable with their original read-only listing methods.
-    final snapshot = fullSidebar
-        ? await client.workspaceSidebarSnapshot()
-        : WorkspaceSidebarSnapshot(
-            projects: await client.listProjects(),
-            workspaces: await client.listWorkspaces(),
-            tags: const <WorkspaceTagSummary>[],
-            activity: const <String, DateTime>{},
-            viewPrefs: const MobileViewPrefs(),
-            confirmWorkspaceRemoval: true,
-          );
+    final WorkspaceSidebarSnapshot snapshot;
+    try {
+      if (fullSidebar) {
+        snapshot = await client.workspaceSidebarSnapshot();
+      } else {
+        final (projects, workspaces) = await (
+          client.listProjects(),
+          client.listWorkspaces(),
+        ).wait;
+        snapshot = WorkspaceSidebarSnapshot(
+          projects: projects,
+          workspaces: workspaces,
+          tags: const <WorkspaceTagSummary>[],
+          activity: const <String, DateTime>{},
+          viewPrefs: const MobileViewPrefs(),
+          confirmWorkspaceRemoval: true,
+        );
+      }
+    } finally {
+      gate.settled();
+    }
     return WorkspaceListData(
+      source: client,
       sections: snapshot.sections,
       supportsSections:
           fullSidebar &&

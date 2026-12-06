@@ -13,6 +13,8 @@ import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/settings/application/host_settings_controller.dart';
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_list_visit_cache.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_list_visit_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,18 +25,84 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(projectsControllerProvider(host.id));
+    final connection = ref.watch(hostConnectionControllerProvider(host.id));
+    final source =
+        connection is AsyncData &&
+            !connection.isLoading &&
+            connection.value?.isConnectionUsable == true
+        ? connection.value
+        : null;
+    final snapshot = state.value;
+    final sameSource =
+        snapshot != null &&
+        (snapshot.source == null
+            ? state is AsyncData && !state.isLoading
+            : identical(snapshot.source, source));
+    final verified = sameSource && state is AsyncData && !state.isLoading;
+    final showList = sameSource && !state.hasError && snapshot.supported;
     return Scaffold(
       appBar: AppBar(title: const Text('Projects')),
       body: SafeArea(
-        child: switch (state) {
-          AsyncData(value: final snapshot) when !snapshot.supported =>
-            const _UnsupportedState(),
-          AsyncData(value: final snapshot) => RefreshIndicator(
+        child: showList
+            ? _buildList(context, ref, snapshot, verified)
+            : verified && !snapshot.supported
+            ? const _UnsupportedState()
+            : state.hasError
+            ? _ErrorState(
+                error: state.error!,
+                onRetry: () => unawaited(
+                  ref
+                      .read(hostConnectionControllerProvider(host.id).notifier)
+                      .reconnectNow(),
+                ),
+              )
+            : MobileCachedListPreview(
+                scope: (host.id, MobileListKind.projects),
+                source: source,
+                fallback: const Center(child: CircularProgressIndicator()),
+              ),
+      ),
+      floatingActionButton: verified && snapshot.supported
+          ? FloatingActionButton.extended(
+              onPressed: () => _addProject(context, ref),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Project'),
+            )
+          : null,
+    );
+  }
+
+  Widget _buildList(
+    BuildContext context,
+    WidgetRef ref,
+    ProjectManagementSnapshot snapshot,
+    bool verified,
+  ) {
+    final keys = {
+      for (var i = 0; i < snapshot.projects.length; i++)
+        snapshot.projects[i].id: i,
+    };
+    return MobileListViewport(
+      key: ValueKey((host.id, snapshot.source)),
+      scope: (host.id, MobileListKind.projects),
+      source: snapshot.source,
+      viewKey: 'projects',
+      verified: verified,
+      labels: snapshot.projects.length > MobileListVisitCache.maxLabels
+          ? null
+          : [
+              for (final project in snapshot.projects)
+                MobileListLabel(title: project.name),
+            ],
+      builder: (scroll) => Stack(
+        children: [
+          RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(projectsControllerProvider(host.id));
               await ref.read(projectsControllerProvider(host.id).future);
             },
             child: CustomScrollView(
+              controller: scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
                 if (snapshot.cloneJobs.isNotEmpty)
@@ -46,25 +114,29 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
                       0,
                     ),
                     sliver: SliverList.list(
-                      children: <Widget>[
+                      children: [
                         for (final job in snapshot.cloneJobs.take(5))
-                          _CloneJobCard(
-                            job: job,
-                            onCancel: job.isActive
-                                ? () => ref
-                                      .read(
-                                        projectsControllerProvider(host.id)
-                                            .notifier,
-                                      )
-                                      .cancelClone(job.id)
-                                : null,
-                            onOpen: job.workspaceId == null
-                                ? null
-                                : () => _openWorkspace(
-                                    context,
-                                    ref,
-                                    job.workspaceId!,
-                                  ),
+                          IgnorePointer(
+                            key: ValueKey(job.id),
+                            ignoring: !verified,
+                            child: _CloneJobCard(
+                              job: job,
+                              onCancel: job.isActive
+                                  ? () => ref
+                                        .read(
+                                          projectsControllerProvider(host.id)
+                                              .notifier,
+                                        )
+                                        .cancelClone(job.id)
+                                  : null,
+                              onOpen: job.workspaceId == null
+                                  ? null
+                                  : () => _openWorkspace(
+                                      context,
+                                      ref,
+                                      job.workspaceId!,
+                                    ),
+                            ),
                           ),
                       ],
                     ),
@@ -82,15 +154,21 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
                     ),
                     sliver: SliverList.builder(
                       itemCount: snapshot.projects.length,
+                      findChildIndexCallback: (key) =>
+                          key is ValueKey ? keys[key.value] : null,
                       itemBuilder: (context, index) {
                         final project = snapshot.projects[index];
-                        return _ProjectListTile(
-                          project: project,
-                          onAction: (action) => _handleProjectAction(
-                            context,
-                            ref,
-                            project,
-                            action,
+                        return IgnorePointer(
+                          key: ValueKey(project.id),
+                          ignoring: !verified,
+                          child: _ProjectListTile(
+                            project: project,
+                            onAction: (action) => _handleProjectAction(
+                              context,
+                              ref,
+                              project,
+                              action,
+                            ),
                           ),
                         );
                       },
@@ -99,24 +177,15 @@ class const ProjectsScreen({super.key, required final PairedHostProfile host})
               ],
             ),
           ),
-          AsyncError(:final error) => _ErrorState(
-            error: error,
-            onRetry: () => unawaited(
-              ref
-                  .read(hostConnectionControllerProvider(host.id).notifier)
-                  .reconnectNow(),
+          if (!verified)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(minHeight: 2),
             ),
-          ),
-          _ => const Center(child: CircularProgressIndicator()),
-        },
+        ],
       ),
-      floatingActionButton: state.value?.supported == true
-          ? FloatingActionButton.extended(
-              onPressed: () => _addProject(context, ref),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Project'),
-            )
-          : null,
     );
   }
 

@@ -125,12 +125,17 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
 }) {
   final normalizedQuery = searchQuery.trim().toLowerCase();
   final clock = (now ?? DateTime.now()).toUtc();
-  final workspacesWithAgentPresence = <String>{
-    for (final status in agentPresence) status.workspaceId,
+  final presenceByWorkspace = <String, List<AgentPresenceSummary>>{};
+  for (final status in agentPresence) {
+    presenceByWorkspace.putIfAbsent(status.workspaceId, () => []).add(status);
+  }
+  final matchingSectionIds = <String>{
+    for (final section in sections)
+      if (section.name.toLowerCase().contains(normalizedQuery)) section.id,
   };
   bool hasActivity(WorkspaceSummary workspace) {
     return (terminalTabCountByWorkspaceId[workspace.id] ?? 0) > 0 ||
-        workspacesWithAgentPresence.contains(workspace.id);
+        presenceByWorkspace.containsKey(workspace.id);
   }
 
   final visibleWorkspaces = <WorkspaceSummary>[
@@ -144,11 +149,7 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
           _matchesSearch(
             workspace,
             projectById[workspace.projectId],
-            sections.any(
-                  (section) =>
-                      section.id == workspace.sectionId &&
-                      section.name.toLowerCase().contains(normalizedQuery),
-                )
+            matchingSectionIds.contains(workspace.sectionId)
                 ? ''
                 : normalizedQuery,
           ))
@@ -160,7 +161,7 @@ _PreparedWorkspaceListing _prepareWorkspaceListing({
           ? mobileAgentActivityRank(
               attention: mobileWorkspaceAttention(
                 workspaceId: workspace.id,
-                statuses: agentPresence,
+                statuses: presenceByWorkspace[workspace.id] ?? const [],
                 now: clock,
               ),
               fallback:
