@@ -22,6 +22,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
     this.includeBranches = false,
     this.changedFiles = const [],
     this.changedFilesTruncated = false,
+    this.embedded = false,
   });
 
   final String hostId;
@@ -32,6 +33,7 @@ class WorkspaceGitRevisionPatchScreen extends ConsumerStatefulWidget {
   final bool includeBranches;
   final List<MobileWorkspaceGitChangedFile> changedFiles;
   final bool changedFilesTruncated;
+  final bool embedded;
 
   @override
   ConsumerState<WorkspaceGitRevisionPatchScreen> createState() =>
@@ -150,7 +152,10 @@ class _WorkspaceGitRevisionPatchScreenState
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    primary: !widget.embedded,
     appBar: AppBar(
+      primary: !widget.embedded,
+      automaticallyImplyLeading: !widget.embedded,
       title: Text(
         'Diff: ${workspaceFileBaseName(_path)}',
         overflow: TextOverflow.ellipsis,

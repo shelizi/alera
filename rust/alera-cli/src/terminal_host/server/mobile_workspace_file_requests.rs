@@ -686,6 +686,33 @@ fn validate_mobile_full_context_deltas(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MobileGitDiffArea {
+    Staged,
+    Unstaged,
+    Untracked,
+}
+
+impl MobileGitDiffArea {
+    fn from_payload(payload: &Value) -> HostResult<Option<Self>> {
+        match payload.get("area") {
+            None => Ok(None),
+            Some(Value::String(area)) if area == "staged" => Ok(Some(Self::Staged)),
+            Some(Value::String(area)) if area == "unstaged" => Ok(Some(Self::Unstaged)),
+            Some(Value::String(area)) if area == "untracked" => Ok(Some(Self::Untracked)),
+            _ => Err(HostError::format("Invalid Git diff area.")),
+        }
+    }
+
+    fn wire_name(self) -> &'static str {
+        match self {
+            Self::Staged => "staged",
+            Self::Unstaged => "unstaged",
+            Self::Untracked => "untracked",
+        }
+    }
+}
+
 async fn read_mobile_workspace_diff(
     runtime_store: &RuntimeStore,
     payload: &Value,
@@ -693,10 +720,11 @@ async fn read_mobile_workspace_diff(
     let workspace = workspace_for_mobile_file_request(runtime_store, payload).await?;
     let requested_path = require_string_key(payload, "relativePath")?;
     let full_context = mobile_git_full_context(payload)?;
+    let area = MobileGitDiffArea::from_payload(payload)?;
     let known_roots = known_workspace_paths(runtime_store).await?;
     spawn_blocking_workspace("Workspace Git diff", move || {
         let root = open_validated_mobile_workspace_root(&workspace.path, known_roots)?;
-        workspace_git_patch_with_context(root.canonical_path(), &requested_path, full_context)
+        workspace_git_patch_scoped(root.canonical_path(), &requested_path, full_context, area)
     })
     .await
 }
@@ -706,10 +734,20 @@ fn workspace_git_patch(root: &Path, relative_path: &str) -> HostResult<Value> {
     workspace_git_patch_with_context(root, relative_path, false)
 }
 
+#[cfg(test)]
 fn workspace_git_patch_with_context(
     root: &Path,
     relative_path: &str,
     full_context: bool,
+) -> HostResult<Value> {
+    workspace_git_patch_scoped(root, relative_path, full_context, None)
+}
+
+fn workspace_git_patch_scoped(
+    root: &Path,
+    relative_path: &str,
+    full_context: bool,
+    area: Option<MobileGitDiffArea>,
 ) -> HostResult<Value> {
     let path = Path::new(relative_path);
     if path.as_os_str().is_empty()
@@ -741,18 +779,42 @@ fn workspace_git_patch_with_context(
             "Workspace Git root is not the selected workspace.",
         ));
     }
-    let tree = repo
-        .head()
-        .and_then(|head| head.peel_to_tree())
-        .map_err(|_| HostError::state("Workspace has no Git HEAD to compare."))?;
     let mut options = mobile_git_diff_options(relative_path, full_context);
-    let diff = repo
-        .diff_tree_to_workdir_with_index(Some(&tree), Some(&mut options))
-        .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
-    validate_mobile_full_context_deltas(&diff, path, full_context)?;
+    // Preserve the original HEAD-to-worktree request for older phones.
+    let tree = match area {
+        None | Some(MobileGitDiffArea::Staged) => match repo.head() {
+            Ok(head) => Some(head.peel_to_tree().map_err(|_| {
+                HostError::state("Workspace has no Git HEAD to compare.")
+            })?),
+            Err(error) if area == Some(MobileGitDiffArea::Staged)
+                && error.code() == git2::ErrorCode::UnbornBranch => None,
+            Err(_) => return Err(HostError::state("Workspace has no Git HEAD to compare.")),
+        },
+        _ => None,
+    };
+    let diff = match area {
+        None => repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut options)),
+        Some(MobileGitDiffArea::Staged) => {
+            repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut options))
+        }
+        Some(MobileGitDiffArea::Unstaged) => {
+            repo.diff_index_to_workdir(None, Some(&mut options))
+        }
+        Some(MobileGitDiffArea::Untracked) => {
+            options.include_untracked(true).show_untracked_content(true);
+            repo.diff_index_to_workdir(None, Some(&mut options))
+        }
+    }
+    .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
+    validate_mobile_full_context_deltas(&diff, path, full_context || area.is_some())?;
     let mut patch = Vec::new();
     let mut truncated = false;
-    diff.print(DiffFormat::Patch, |_delta, _hunk, line| {
+    diff.print(DiffFormat::Patch, |delta, _hunk, line| {
+        if area == Some(MobileGitDiffArea::Untracked)
+            && delta.status() != git2::Delta::Untracked
+        {
+            return true;
+        }
         // libgit2 provides the line bytes without the patch prefix. Preserve
         // it explicitly for additions, removals and unchanged context lines.
         let prefix = line.origin();
@@ -772,12 +834,16 @@ fn workspace_git_patch_with_context(
         true
     })
     .map_err(|error| HostError::state(format!("Git diff failed: {error}")))?;
-    Ok(json!({
+    let mut response = json!({
         "relativePath": relative_path,
         "patch": String::from_utf8_lossy(&patch),
         "truncated": truncated,
         "fullContext": full_context,
-    }))
+    });
+    if let Some(area) = area {
+        response["area"] = json!(area.wire_name());
+    }
+    Ok(response)
 }
 
 const MAX_MOBILE_GIT_STATUS_ITEMS: usize = 200;
@@ -854,6 +920,7 @@ fn workspace_git_status(root: &Path) -> HostResult<Value> {
             "status": label,
             "staged": staged,
             "unstaged": unstaged,
+            "untracked": status.contains(Status::WT_NEW),
         }));
         if items.len() > MAX_MOBILE_GIT_STATUS_ITEMS {
             break;
@@ -2600,6 +2667,56 @@ mod tests {
                 .any(|item| { item["relativePath"] == "added.txt" && item["status"] == "added" })
         );
         assert_eq!(result["truncated"], false);
+    }
+
+    #[test]
+    fn mobile_git_diff_areas_keep_staged_unstaged_and_untracked_separate() {
+        use super::{MobileGitDiffArea, workspace_git_patch_scoped};
+        use MobileGitDiffArea::{Staged, Unstaged, Untracked};
+        assert_eq!(MobileGitDiffArea::from_payload(&json!({})).unwrap(), None);
+        assert_eq!(MobileGitDiffArea::from_payload(&json!({"area":"staged"})).unwrap(), Some(Staged));
+        assert!(MobileGitDiffArea::from_payload(&json!({"area":"all"})).is_err());
+        assert!(MobileGitDiffArea::from_payload(&json!({"area":null})).is_err());
+        let directory = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
+        let repo = git2::Repository::init(&root).unwrap();
+        let path = Path::new("change.txt");
+        std::fs::write(root.join(path), "head version\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[]).unwrap();
+        std::fs::write(root.join(path), "staged version\n").unwrap();
+        index.add_path(path).unwrap();
+        index.write().unwrap();
+        std::fs::write(root.join(path), "worktree version\n").unwrap();
+        std::fs::write(root.join("new.txt"), "untracked version\n").unwrap();
+        let staged = workspace_git_patch_scoped(&root, "change.txt", false, Some(Staged)).unwrap();
+        assert_eq!(staged["area"], "staged");
+        let patch = staged["patch"].as_str().unwrap();
+        assert!(patch.contains("-head version") && patch.contains("+staged version"));
+        assert!(!patch.contains("worktree version"));
+        let unstaged = workspace_git_patch_scoped(&root, "change.txt", true, Some(Unstaged)).unwrap();
+        assert_eq!(unstaged["area"], "unstaged");
+        let patch = unstaged["patch"].as_str().unwrap();
+        assert!(patch.contains("-staged version") && patch.contains("+worktree version"));
+        assert!(!patch.contains("head version"));
+        let untracked = workspace_git_patch_scoped(&root, "new.txt", false, Some(Untracked)).unwrap();
+        assert_eq!(untracked["area"], "untracked");
+        assert!(untracked["patch"].as_str().unwrap().contains("+untracked version"));
+        assert_eq!(workspace_git_patch_scoped(&root, "change.txt", false, Some(Untracked)).unwrap()["patch"], "");
+        assert_eq!(workspace_git_patch_scoped(&root, "new.txt", false, Some(Unstaged)).unwrap()["patch"], "");
+        assert!(workspace_git_patch_scoped(&root, ".git/config", false, Some(Staged)).is_err());
+        std::fs::create_dir(root.join("nested")).unwrap();
+        std::fs::write(root.join("nested/private.txt"), "other file\n").unwrap();
+        let directory_patch = workspace_git_patch_scoped(&root, "nested", false, Some(Untracked));
+        assert!(directory_patch.is_err() || directory_patch.unwrap()["patch"] == "");
+        let status = workspace_git_status(&root).unwrap();
+        assert!(status["items"].as_array().unwrap().iter().any(|item|
+            item["relativePath"] == "new.txt" && item["untracked"] == true
+        ));
     }
 
     #[test]

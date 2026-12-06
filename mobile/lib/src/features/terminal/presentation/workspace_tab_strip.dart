@@ -189,6 +189,8 @@ class const _TabChip({
             ? AgentRunStateIndicator(status: status)
             : tab.kind == 'gitHistory'
             ? const Icon(Icons.account_tree_outlined, size: AleraTokens.iconSm)
+            : tab.kind == 'gitDiff'
+            ? const Icon(Icons.difference_outlined, size: AleraTokens.iconSm)
             : null,
         label: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: _tabTitleMaxWidth(tab.kind)),

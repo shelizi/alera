@@ -89,6 +89,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_PAGING_CAPABILITY: &str =
     "mobileWorkspaceGitHistoryPagingV1";
 pub const RUNTIME_HOST_MOBILE_GIT_COMPARE_CAPABILITY: &str = "mobileWorkspaceGitCompareV1";
 pub const RUNTIME_HOST_MOBILE_GIT_FULL_CONTEXT_CAPABILITY: &str = "mobileWorkspaceGitFullContextV1";
+pub const RUNTIME_HOST_MOBILE_GIT_DIFF_AREA_CAPABILITY: &str = "mobileWorkspaceGitDiffAreaV1";
 pub const RUNTIME_HOST_MOBILE_GIT_FAVORITES_CAPABILITY: &str = "mobileProjectGitFavoritesV1";
 pub const RUNTIME_HOST_MOBILE_TAB_PIN_CAPABILITY: &str = "mobileTabPinV1";
 pub const RUNTIME_HOST_MOBILE_AGENT_INTERRUPT_CAPABILITY: &str = "mobileAgentInterruptV1";

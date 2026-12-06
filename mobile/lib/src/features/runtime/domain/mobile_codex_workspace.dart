@@ -412,17 +412,28 @@ class const MobileWorkspaceFileRange({
   required final List<int> bytes,
 });
 
+enum MobileGitDiffArea {
+  untracked('Untracked'),
+  unstaged('Unstaged'),
+  staged('Staged');
+
+  const MobileGitDiffArea(this.label);
+  final String label;
+}
+
 class const MobileWorkspaceFileDiff({
   required final String relativePath,
   required final String patch,
   required final bool truncated,
   final bool fullContext = false,
+  final String? area,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceFileDiff(
     relativePath: json.requiredString('relativePath'),
     patch: json['patch'] as String? ?? '',
     truncated: json['truncated'] == true,
     fullContext: json['fullContext'] == true,
+    area: json.optionalString('area'),
   );
 }
 
@@ -431,12 +442,14 @@ class const MobileWorkspaceGitStatusEntry({
   required final String status,
   final bool staged = false,
   final bool unstaged = false,
+  final bool untracked = false,
 }) {
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceGitStatusEntry(
     relativePath: json.requiredString('relativePath'),
     status: json['status'] as String? ?? 'modified',
     staged: json['staged'] == true,
     unstaged: json['unstaged'] == true,
+    untracked: json['untracked'] == true,
   );
 }
 

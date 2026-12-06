@@ -228,6 +228,8 @@ abstract interface class MobileAgentTerminalClient {
 const String mobileCodexWorkspaceFilesCapability =
     'mobileCodexWorkspaceFilesV1';
 const String mobileWorkspaceFileDiffCapability = 'mobileWorkspaceFileDiffV1';
+const String mobileWorkspaceGitDiffAreaCapability =
+    'mobileWorkspaceGitDiffAreaV1';
 const String mobileWorkspaceGitStatusCapability = 'mobileWorkspaceGitStatusV1';
 const String mobileWorkspaceGitStageCapability = 'mobileWorkspaceGitStageV1';
 const String mobileWorkspaceGitCommitCapability = 'mobileWorkspaceGitCommitV1';

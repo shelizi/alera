@@ -372,6 +372,10 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceFileDiff =>
       runtimeCapabilities.contains(mobileWorkspaceFileDiffCapability);
 
+  bool get supportsWorkspaceGitDiffArea =>
+      supportsWorkspaceFileDiff &&
+      runtimeCapabilities.contains(mobileWorkspaceGitDiffAreaCapability);
+
   bool get supportsWorkspaceGitStatus =>
       runtimeCapabilities.contains(mobileWorkspaceGitStatusCapability);
 
@@ -1165,6 +1169,34 @@ mixin MobileRuntimeCodexWorkspaceRequests
       },
     );
     return MobileWorkspaceFileDiff.fromJson(payload);
+  }
+
+  /// Exact HEAD/index/worktree area. Older hosts may silently ignore unknown
+  /// request fields, so both capability and response identity are required.
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFileArea({
+    required String workspaceId,
+    required String relativePath,
+    required MobileGitDiffArea area,
+    bool fullContext = false,
+  }) async {
+    if (!supportsWorkspaceGitDiffArea ||
+        (fullContext && !supportsWorkspaceGitFullContext)) {
+      throw UnsupportedError('Update the Host for scoped Git diffs.');
+    }
+    final result = MobileWorkspaceFileDiff.fromJson(
+      await requestMap('mobile.workspaceFile.diff', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'area': area.name,
+        if (fullContext) 'fullContext': true,
+      }),
+    );
+    if (result.area != area.name ||
+        result.relativePath != relativePath ||
+        result.fullContext != fullContext) {
+      throw StateError('Host did not confirm the exact Git diff area.');
+    }
+    return result;
   }
 
   Future<MobileWorkspaceFileDiff> diffWorkspaceFileFullContext({

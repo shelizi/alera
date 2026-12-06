@@ -1,0 +1,392 @@
+import 'dart:async';
+
+import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/terminal_tab_view.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/fake_terminal_client.dart';
+
+const _base = '1111111111111111111111111111111111111111';
+const _head = '2222222222222222222222222222222222222222';
+const _newHead = '3333333333333333333333333333333333333333';
+
+class _GitTabs extends FakeTerminalClient {
+  @override
+  bool get supportsWorkspaceGitStatus => true;
+  @override
+  bool get supportsWorkspaceGitCompare => true;
+}
+
+typedef _AreaRequest = (String, String, MobileGitDiffArea, bool);
+typedef _RevisionRequest = (String, String?, String, String, bool);
+
+class _GitRuntime implements MobileRuntimeClient {
+  bool scoped = true;
+  bool wrongArea = false;
+  int statuses = 0;
+  bool deferFirst = false;
+  Completer<MobileWorkspaceFileDiff>? pending;
+  final areas = <_AreaRequest>[];
+  final comparisons = <(String, String?, String)>[];
+  final revisions = <_RevisionRequest>[];
+
+  @override
+  bool get supportsWorkspaceGitStatus => true;
+  @override
+  bool get supportsWorkspaceGitDiffArea => scoped;
+  @override
+  bool get supportsWorkspaceGitCompare => true;
+  @override
+  bool get supportsWorkspaceGitBranchHistory => true;
+  @override
+  bool get supportsWorkspaceGitFullContext => true;
+
+  @override
+  Future<MobileWorkspaceGitStatus> loadWorkspaceGitStatus(
+    String workspaceId,
+  ) async {
+    expect(workspaceId, 'workspace-1');
+    statuses++;
+    return const MobileWorkspaceGitStatus(
+      items: [
+        MobileWorkspaceGitStatusEntry(
+          relativePath: 'src/a.dart',
+          status: 'modified',
+          staged: true,
+          unstaged: true,
+        ),
+        MobileWorkspaceGitStatusEntry(
+          relativePath: 'src/new.dart',
+          status: 'added',
+          unstaged: true,
+          untracked: true,
+        ),
+      ],
+      truncated: false,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceFileDiff> diffWorkspaceFileArea({
+    required String workspaceId,
+    required String relativePath,
+    required MobileGitDiffArea area,
+    bool fullContext = false,
+  }) async {
+    areas.add((workspaceId, relativePath, area, fullContext));
+    if (deferFirst && areas.length == 1) {
+      return (pending = Completer<MobileWorkspaceFileDiff>()).future;
+    }
+    return MobileWorkspaceFileDiff(
+      relativePath: relativePath,
+      patch: '@@ -1 +1 @@\n-before\n+${area.name} $relativePath',
+      truncated: false,
+      fullContext: fullContext,
+      area: wrongArea ? 'staged' : area.name,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitComparison> compareWorkspaceGitBranchCommits({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+  }) async {
+    comparisons.add((workspaceId, baseCommit, targetCommit));
+    return MobileWorkspaceGitComparison(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      includeBranches: true,
+      items: const [
+        MobileWorkspaceGitChangedFile(
+          relativePath: 'src/a.dart',
+          status: 'modified',
+        ),
+        MobileWorkspaceGitChangedFile(
+          relativePath: 'src/b.dart',
+          status: 'modified',
+        ),
+      ],
+      truncated: false,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceGitRevisionPatch> loadWorkspaceGitBranchRevisionPatch({
+    required String workspaceId,
+    String? baseCommit,
+    required String targetCommit,
+    required String relativePath,
+    bool fullContext = false,
+  }) async {
+    revisions.add((
+      workspaceId,
+      baseCommit,
+      targetCommit,
+      relativePath,
+      fullContext,
+    ));
+    return MobileWorkspaceGitRevisionPatch(
+      baseCommit: baseCommit,
+      targetCommit: targetCommit,
+      relativePath: relativePath,
+      includeBranches: true,
+      fullContext: fullContext,
+      truncated: false,
+      patch: '@@ -1 +1 @@\n-before\n+$relativePath $targetCommit',
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Connection extends HostConnectionController {
+  _Connection(this.client);
+  final MobileRuntimeClient client;
+  @override
+  Future<MobileRuntimeClient> build(String hostId) async => client;
+}
+
+WorkspaceTabSummary _tab(
+  String id,
+  String title,
+  Map<String, Object?> payload,
+) => WorkspaceTabSummary(
+  id: id,
+  workspaceId: 'workspace-1',
+  kind: 'gitDiff',
+  title: title,
+  payload: payload,
+);
+
+Future<_GitTabs> _mount(
+  WidgetTester tester,
+  _GitRuntime runtime,
+  List<WorkspaceTabSummary> tabs,
+) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final client = _GitTabs()..tabs = tabs;
+  addTearDown(client.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        terminalClientProvider('host-1').overrideWith((ref) async => client),
+        workspaceClientProvider('host-1').overrideWith((ref) async => client),
+        hostConnectionControllerProvider.overrideWith2(
+          (_) => _Connection(runtime),
+        ),
+      ],
+      child: MaterialApp(
+        home: WorkspaceTabsScreen(
+          hostId: 'host-1',
+          initialTabId: tabs.first.id,
+          selectFallbackTab: false,
+          workspace: const WorkspaceSummary(
+            id: 'workspace-1',
+            projectId: 'project-1',
+            name: 'Workspace',
+            path: '/repo',
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  return client;
+}
+
+String _patch(WidgetTester tester) =>
+    tester.widget<MobileGitPatchView>(find.byType(MobileGitPatchView)).patch;
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets(
+    'desktop working-tree all-files diff preserves staged, unstaged and untracked identity',
+    (tester) async {
+      final runtime = _GitRuntime();
+      final client = await _mount(tester, runtime, [
+        _tab('all', 'All Changes', {'gitDiffScope': 'all'}),
+        fakeTab(id: 'term', title: 'Terminal'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(runtime.statuses, 1);
+      expect(runtime.areas, [
+        ('workspace-1', 'src/a.dart', MobileGitDiffArea.unstaged, false),
+      ]);
+      expect(_patch(tester), contains('unstaged src/a.dart'));
+      await _tap(tester, find.byTooltip('Next changed area'));
+      expect(_patch(tester), contains('staged src/a.dart'));
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(runtime.areas.last, (
+        'workspace-1',
+        'src/a.dart',
+        MobileGitDiffArea.staged,
+        true,
+      ));
+      await _tap(tester, find.text('src/a.dart'));
+      await tester.enterText(find.byType(TextField).last, 'untracked');
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('src/new.dart'));
+      expect(runtime.areas.last, (
+        'workspace-1',
+        'src/new.dart',
+        MobileGitDiffArea.untracked,
+        true,
+      ));
+      expect(_patch(tester), contains('untracked src/new.dart'));
+      expect(client.attachments, isEmpty);
+      await _tap(tester, find.text('Terminal'));
+      expect(find.byType(TerminalTabView), findsOneWidget);
+      expect(client.attachments.single.tabId, 'term');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'saved branch comparison uses pinned OIDs and retargeting replaces the comparison',
+    (tester) async {
+      final runtime = _GitRuntime();
+      final initial = _tab('compare', 'Compare main...topic', {
+        'gitDiffScope': 'all',
+        'gitDiffSource': 'branchCompare',
+        'gitBranchCompareMode': 'mergeBase',
+        'gitDiffCommitOid': _head,
+        'gitDiffParentOid': _base,
+        'gitBranchCompareBaseRef': 'main',
+        'gitBranchCompareHeadRef': 'topic',
+      });
+      final client = await _mount(tester, runtime, [initial]);
+      await tester.pumpAndSettle();
+      expect(runtime.comparisons, [('workspace-1', _base, _head)]);
+      expect(runtime.revisions, [
+        ('workspace-1', _base, _head, 'src/a.dart', false),
+      ]);
+      expect(find.byType(WorkspaceGitRevisionPatchScreen), findsOneWidget);
+      await _tap(tester, find.byTooltip('Next changed file'));
+      expect(runtime.revisions.last, (
+        'workspace-1',
+        _base,
+        _head,
+        'src/b.dart',
+        false,
+      ));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceTabsScreen)),
+      );
+      client.tabs = [
+        _tab(initial.id, initial.title, {
+          ...initial.payload,
+          'gitDiffCommitOid': _newHead,
+        }),
+      ];
+      container.invalidate(tabsControllerProvider('host-1', 'workspace-1'));
+      await tester.pumpAndSettle();
+      expect(runtime.comparisons.last, ('workspace-1', _base, _newHead));
+      expect(runtime.revisions.last, (
+        'workspace-1',
+        _base,
+        _newHead,
+        'src/a.dart',
+        false,
+      ));
+      expect(_patch(tester), contains(_newHead));
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'single-area diff rejects a wrong area response and old Hosts never fall back to HEAD',
+    (tester) async {
+      final runtime = _GitRuntime()..wrongArea = true;
+      final client = await _mount(tester, runtime, [
+        _tab('single', 'Unstaged a.dart', {
+          'gitDiffScope': 'file',
+          'gitDiffArea': 'unstaged',
+          'filePath': 'src/a.dart',
+        }),
+      ]);
+      await tester.pumpAndSettle();
+      expect(runtime.statuses, 0);
+      expect(runtime.areas.single, (
+        'workspace-1',
+        'src/a.dart',
+        MobileGitDiffArea.unstaged,
+        false,
+      ));
+      expect(find.byType(MobileGitPatchView), findsNothing);
+      expect(find.textContaining('Git patch does not match'), findsOneWidget);
+      runtime.scoped = false;
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkspaceTabsScreen)),
+      );
+      container.invalidate(hostConnectionControllerProvider('host-1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Update the Host for staged'), findsOneWidget);
+      expect(runtime.areas, hasLength(1));
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('late working-tree patch cannot replace a newly selected area', (
+    tester,
+  ) async {
+    final runtime = _GitRuntime()..deferFirst = true;
+    await _mount(tester, runtime, [
+      _tab('fileAll', 'All a.dart', {
+        'gitDiffScope': 'fileAll',
+        'filePath': 'src/a.dart',
+      }),
+    ]);
+    // Advance the provider/FutureBuilder chain without waiting for the
+    // intentionally unresolved patch or its indeterminate progress spinner.
+    for (var frame = 0; frame < 20 && runtime.areas.isEmpty; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(runtime.areas.single, (
+      'workspace-1',
+      'src/a.dart',
+      MobileGitDiffArea.untracked,
+      false,
+    ));
+    await _tap(tester, find.byTooltip('Next changed area'));
+    expect(_patch(tester), contains('unstaged src/a.dart'));
+    runtime.pending!.complete(
+      const MobileWorkspaceFileDiff(
+        relativePath: 'src/a.dart',
+        patch: 'stale patch',
+        truncated: false,
+        area: 'untracked',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(_patch(tester), contains('unstaged src/a.dart'));
+    expect(tester.takeException(), isNull);
+  });
+}

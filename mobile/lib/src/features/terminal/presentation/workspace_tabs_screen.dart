@@ -29,6 +29,9 @@ import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_co
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_navigation.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_history_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_revision_patch_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+import 'package:alera_mobile/src/design_system/forms/alera_search_field.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_editor_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
@@ -40,6 +43,7 @@ import 'package:logging/logging.dart';
 part 'workspace_tab_strip.dart';
 part 'workspace_tabs_close.dart';
 part 'workspace_tab_git_history.dart';
+part 'workspace_tab_git_diff.dart';
 part 'workspace_tab_editor.dart';
 
 /// Tabs of one workspace: a horizontally scrollable chip switcher with one
@@ -705,6 +709,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final files = client as MobileCodexWorkspaceClient;
     return switch (tab.kind) {
       'gitHistory' => files.supportsWorkspaceGitHistory,
+      'gitDiff' =>
+        files.supportsWorkspaceGitStatus ||
+            files.supportsWorkspaceGitCompare ||
+            files.supportsCodexWorkspaceFiles,
       'editor' => files.supportsCodexWorkspaceFiles,
       _ => false,
     };
@@ -972,6 +980,25 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     )),
                     hostId: widget.hostId,
                     workspace: widget.workspace,
+                    tab: tab,
+                  ),
+                final WorkspaceTabSummary tab when tab.kind == 'gitDiff' =>
+                  _DesktopGitDiffTab(
+                    key: ValueKey((
+                      scope,
+                      tab.id,
+                      tab.payload['gitDiffRoot'],
+                      tab.payload['gitDiffSource'],
+                      tab.payload['gitDiffScope'],
+                      tab.payload['gitDiffArea'],
+                      tab.payload['filePath'],
+                      tab.payload['gitDiffOldPath'],
+                      tab.payload['gitDiffCommitOid'],
+                      tab.payload['gitDiffParentOid'],
+                      tab.payload['gitBranchCompareMode'],
+                    )),
+                    hostId: widget.hostId,
+                    workspaceId: tab.workspaceId,
                     tab: tab,
                   ),
                 final WorkspaceTabSummary tab when tab.kind == 'editor' =>
