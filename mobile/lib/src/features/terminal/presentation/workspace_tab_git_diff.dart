@@ -454,58 +454,77 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Row(
-        children: [
-          IconButton(
-            tooltip: 'Previous changed area',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: _index > 0 ? () => _select(_index - 1) : null,
-          ),
-          Expanded(
-            child: TextButton(
-              onPressed: _chooseFile,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    _file.path,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    '${_file.area.label} · ${_index + 1}/${widget.catalog.files.length}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final navigation = <Widget>[
+            IconButton(
+              tooltip: 'Previous changed area',
+              icon: const Icon(Icons.chevron_left),
+              onPressed: _index > 0 ? () => _select(_index - 1) : null,
+            ),
+            Expanded(
+              child: TextButton(
+                onPressed: _chooseFile,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: _file.path,
+                      child: Text(
+                        _file.path,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${_file.area.label} · ${_index + 1}/${widget.catalog.files.length}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Next changed area',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: _index + 1 < widget.catalog.files.length
-                ? () => _select(_index + 1)
-                : null,
-          ),
-          if (ref
-                  .watch(hostConnectionControllerProvider(widget.hostId))
-                  .value
-                  ?.supportsWorkspaceGitFullContext ==
-              true)
             IconButton(
-              tooltip: _fullContext ? 'Show patch context' : 'Show full file',
-              icon: Icon(_fullContext ? Icons.unfold_less : Icons.unfold_more),
-              onPressed: () => setState(() {
-                _fullContext = !_fullContext;
-                _patch = _fetch(_file, _fullContext);
-              }),
+              tooltip: 'Next changed area',
+              icon: const Icon(Icons.chevron_right),
+              onPressed: _index + 1 < widget.catalog.files.length
+                  ? () => _select(_index + 1)
+                  : null,
             ),
-          IconButton(
-            tooltip: 'Refresh changed files',
-            icon: const Icon(Icons.refresh),
-            onPressed: widget.refreshCatalog,
-          ),
-        ],
+          ];
+          final actions = <Widget>[
+            if (ref
+                    .watch(hostConnectionControllerProvider(widget.hostId))
+                    .value
+                    ?.supportsWorkspaceGitFullContext ==
+                true)
+              IconButton(
+                tooltip: _fullContext ? 'Show patch context' : 'Show full file',
+                icon: Icon(
+                  _fullContext ? Icons.unfold_less : Icons.unfold_more,
+                ),
+                onPressed: () => setState(() {
+                  _fullContext = !_fullContext;
+                  _patch = _fetch(_file, _fullContext);
+                }),
+              ),
+            IconButton(
+              tooltip: 'Refresh changed files',
+              icon: const Icon(Icons.refresh),
+              onPressed: widget.refreshCatalog,
+            ),
+          ];
+          final narrow =
+              constraints.maxWidth < 400 ||
+              MediaQuery.textScalerOf(context).scale(14) > 17;
+          if (!narrow) return Row(children: [...navigation, ...actions]);
+          return Column(
+            children: [
+              Row(children: navigation),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+            ],
+          );
+        },
       ),
       if (widget.catalog.truncated)
         const Padding(

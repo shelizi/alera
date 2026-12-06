@@ -176,9 +176,11 @@ WorkspaceTabSummary _tab(
 Future<_GitTabs> _mount(
   WidgetTester tester,
   _GitRuntime runtime,
-  List<WorkspaceTabSummary> tabs,
-) async {
-  tester.view.physicalSize = const Size(390, 844);
+  List<WorkspaceTabSummary> tabs, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -194,6 +196,11 @@ Future<_GitTabs> _mount(
         ),
       ],
       child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: WorkspaceTabsScreen(
           hostId: 'host-1',
           initialTabId: tabs.first.id,
@@ -224,6 +231,37 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+  testWidgets(
+    'narrow Git Diff keeps filename navigation and actions reachable',
+    (tester) async {
+      final runtime = _GitRuntime();
+      await _mount(
+        tester,
+        runtime,
+        [
+          _tab('all', 'All Changes', {'gitDiffScope': 'all'}),
+        ],
+        size: const Size(320, 640),
+        textScale: 1.25,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('src/a.dart').hitTestable(), findsOneWidget);
+      expect(
+        tester.getCenter(find.byTooltip('Show full file')).dy,
+        greaterThan(tester.getCenter(find.byTooltip('Next changed area')).dy),
+      );
+      await _tap(tester, find.byTooltip('Next changed area'));
+      expect(_patch(tester), contains('staged src/a.dart'));
+      await _tap(tester, find.byTooltip('Show full file'));
+      expect(runtime.areas.last.$4, isTrue);
+      await _tap(tester, find.text('src/a.dart'));
+      expect(find.text('src/new.dart').hitTestable(), findsOneWidget);
+      await _tap(tester, find.text('src/new.dart'));
+      expect(_patch(tester), contains('untracked src/new.dart'));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'desktop working-tree all-files diff preserves staged, unstaged and untracked identity',

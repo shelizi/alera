@@ -120,8 +120,13 @@ WorkspaceTabSummary _fileTab(String id, String title, String path) =>
       payload: {'filePath': path},
     );
 
-Future<FakeTerminalClient> _mount(WidgetTester tester, _Files files) async {
-  tester.view.physicalSize = const Size(390, 844);
+Future<FakeTerminalClient> _mount(
+  WidgetTester tester,
+  _Files files, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -152,6 +157,11 @@ Future<FakeTerminalClient> _mount(WidgetTester tester, _Files files) async {
         ),
       ],
       child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: Builder(
           builder: (context) => Scaffold(
             body: FilledButton(
@@ -210,6 +220,35 @@ Future<void> _save(WidgetTester tester, {bool settle = true}) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets(
+    'narrow embedded editor keeps text and save accessible above keyboard',
+    (tester) async {
+      final files = _Files();
+      final terminal = await _mount(
+        tester,
+        files,
+        size: const Size(320, 640),
+        textScale: 1.25,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      await tester.enterText(_field, 'void main() { print("mobile"); }');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+      await tester.pumpAndSettle();
+      expect(_field.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Save file').hitTestable(), findsOneWidget);
+      expect(
+        find.byTooltip('Unsaved file edits').hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await _save(tester);
+      expect(files.saves, hasLength(1));
+      expect(terminal.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'desktop editor opens directly, preserves drafts and saves repeatedly without leaving the workspace',

@@ -220,6 +220,7 @@ Future<void> _mount(
   WidgetTester tester,
   _DashboardClient client, {
   bool animated = false,
+  double textScale = 1,
 }) async {
   addTearDown(client.dispose);
   await tester.pumpWidget(
@@ -228,8 +229,13 @@ Future<void> _mount(
         terminalClientProvider('host-1').overrideWith((ref) async => client),
         workspaceClientProvider('host-1').overrideWith((ref) async => client),
       ],
-      child: const MaterialApp(
-        home: MobileAgentDashboardScreen(hostId: 'host-1'),
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const MobileAgentDashboardScreen(hostId: 'host-1'),
       ),
     ),
   );
@@ -243,6 +249,39 @@ Future<void> _mount(
 }
 
 void main() {
+  testWidgets(
+    '320dp dashboard keeps direct actions and context available with larger text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = _DashboardClient()
+        ..contextSupported = true
+        ..supportsVerifiedAgentSteer = true
+        ..supportsTabPin = true
+        ..tabs = [
+          fakeTab(
+            id: 'tab-1',
+            title: 'Codex',
+            updatedAtRevision: '2026-12-06T00:00:00Z',
+          ),
+        ];
+      await _mount(tester, client, textScale: 1.25);
+      expect(find.text('Context').hitTestable(), findsOneWidget);
+      expect(find.text('Steer').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Pin Agent to top').hitTestable(), findsOneWidget);
+      expect(
+        tester.getSize(find.byTooltip('Pin Agent to top')).width,
+        greaterThanOrEqualTo(48),
+      );
+      await tester.tap(find.text('Context'));
+      await tester.pumpAndSettle();
+      expect(find.text('Original goal'), findsOneWidget);
+      expect(client.attachments, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'scoped Context summarizes only after confirmation and hides rebound conversation',
     (tester) async {

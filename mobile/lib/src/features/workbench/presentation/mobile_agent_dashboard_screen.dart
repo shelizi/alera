@@ -969,160 +969,210 @@ class const _AgentDashboardTile({
         horizontal: AleraTokens.space12,
         vertical: AleraTokens.space4,
       ),
-      child: ListTile(
-        onTap: onTap,
-        leading: AgentIdentityIcon(
-          agentType: presence.agentType,
-          size: AleraTokens.space24,
-        ),
-        title: Row(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Text(entry.agentName, maxLines: 1, overflow: .ellipsis),
-            ),
-            if (onPin != null || entry.isPinned)
-              IconButton(
-                tooltip: entry.isPinned ? 'Unpin Agent' : 'Pin Agent to top',
-                icon: Icon(
-                  entry.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  size: 18,
-                ),
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                padding: EdgeInsets.zero,
-                onPressed: onPin,
-              ),
-            AgentRunStateIndicator(status: presence),
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: .start,
-          children: [
-            Text(
-              '${entry.projectName} / ${entry.workspace.name}',
-              maxLines: 1,
-              overflow: .ellipsis,
-            ),
-            if (onRead != null || hidden)
-              Text(
-                [
-                  if (onRead != null) unread ? 'Unread' : 'Read',
-                  if (hidden) 'Hidden',
-                ].join(' · '),
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            if (entry.needsReview)
-              Text(
-                'Needs review',
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            if (summary.trim().isNotEmpty)
-              Text(
-                summary,
-                maxLines: expanded ? null : 2,
-                overflow: expanded ? null : TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            if (progress.trim().isNotEmpty && progress != summary)
-              Text(
-                progress,
-                maxLines: expanded ? null : 2,
-                overflow: expanded ? null : TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            if (showSteer)
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  alignment: Alignment.centerLeft,
-                ),
-                icon: const Icon(Icons.edit_note, size: 18),
-                label: const Text('Steer'),
-                onPressed: onSteer,
-              ),
-            if (hasDetails)
-              TextButton.icon(
-                key: ValueKey(('dashboard-details', entry.identity)),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  alignment: Alignment.centerLeft,
-                ),
-                icon: Icon(
-                  expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                ),
-                label: Text(
-                  expanded
-                      ? 'Collapse details'
-                      : timeline.isEmpty
-                      ? 'Expand details'
-                      : 'Details · Timeline (${timeline.length})',
-                ),
-                onPressed: onExpand,
-              ),
-            if (expanded)
-              for (final event in timeline)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AleraTokens.space8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${event.kind} · ${event.at}',
-                        style: Theme.of(context).textTheme.labelSmall,
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: onTap,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          AgentIdentityIcon(
+                            agentType: presence.agentType,
+                            size: AleraTokens.space24,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.agentName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                Text(
+                                  '${entry.projectName} / ${entry.workspace.name}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        (event.summary ?? '').trim().isNotEmpty
-                            ? event.summary!
-                            : event.text,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-          ],
-        ),
-        trailing: PopupMenuButton<String>(
-          tooltip: 'Agent actions',
-          onSelected: (action) {
-            switch (action) {
-              case 'open':
-                onTap();
-              case 'context':
-                onContext();
-              case 'read':
-                onRead?.call();
-              case 'hide':
-                onToggleHidden();
-              case 'interrupt':
-                onInterrupt?.call();
-              case 'close':
-                onClose?.call();
-            }
-          },
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'open', child: Text('Open Terminal')),
-            const PopupMenuItem(value: 'context', child: Text('View Context')),
-            if (onRead != null)
-              PopupMenuItem(
-                value: 'read',
-                child: Text(unread ? 'Mark as read' : 'Mark as unread'),
-              ),
-            PopupMenuItem(
-              value: 'hide',
-              child: Text(hidden ? 'Show card' : 'Hide card (keeps running)'),
+                AgentRunStateIndicator(status: presence),
+                if (onPin != null || entry.isPinned)
+                  IconButton(
+                    tooltip: entry.isPinned
+                        ? 'Unpin Agent'
+                        : 'Pin Agent to top',
+                    icon: Icon(
+                      entry.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                      size: 18,
+                    ),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                      fixedSize: const Size.square(48),
+                      visualDensity: VisualDensity.standard,
+                      padding: EdgeInsets.zero,
+                    ),
+                    onPressed: onPin,
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'Agent actions',
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'open':
+                        onTap();
+                      case 'context':
+                        onContext();
+                      case 'read':
+                        onRead?.call();
+                      case 'hide':
+                        onToggleHidden();
+                      case 'interrupt':
+                        onInterrupt?.call();
+                      case 'close':
+                        onClose?.call();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'open',
+                      child: Text('Open Terminal'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'context',
+                      child: Text('View Context'),
+                    ),
+                    if (onRead != null)
+                      PopupMenuItem(
+                        value: 'read',
+                        child: Text(unread ? 'Mark as read' : 'Mark as unread'),
+                      ),
+                    PopupMenuItem(
+                      value: 'hide',
+                      child: Text(
+                        hidden ? 'Show card' : 'Hide card (keeps running)',
+                      ),
+                    ),
+                    if (onInterrupt != null)
+                      const PopupMenuItem(
+                        value: 'interrupt',
+                        child: Text('Interrupt Agent'),
+                      ),
+                    PopupMenuItem(
+                      value: 'close',
+                      enabled: onClose != null,
+                      child: const Text('Close Terminal'),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            if (onInterrupt != null)
-              const PopupMenuItem(
-                value: 'interrupt',
-                child: Text('Interrupt Agent'),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (onRead != null || hidden)
+                    Text(
+                      [
+                        if (onRead != null) unread ? 'Unread' : 'Read',
+                        if (hidden) 'Hidden',
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  if (entry.needsReview)
+                    Text(
+                      'Needs review',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  if (summary.trim().isNotEmpty)
+                    Text(
+                      summary,
+                      maxLines: expanded ? null : 2,
+                      overflow: expanded ? null : TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (progress.trim().isNotEmpty && progress != summary)
+                    Text(
+                      progress,
+                      maxLines: expanded ? null : 2,
+                      overflow: expanded ? null : TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 0,
+                    children: [
+                      TextButton.icon(
+                        onPressed: onContext,
+                        icon: const Icon(Icons.subject, size: 18),
+                        label: const Text('Context'),
+                      ),
+                      if (showSteer)
+                        TextButton.icon(
+                          icon: const Icon(Icons.edit_note, size: 18),
+                          label: const Text('Steer'),
+                          onPressed: onSteer,
+                        ),
+                      if (hasDetails)
+                        TextButton.icon(
+                          key: ValueKey(('dashboard-details', entry.identity)),
+                          icon: Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                          ),
+                          label: Text(
+                            expanded
+                                ? 'Collapse details'
+                                : timeline.isEmpty
+                                ? 'Expand details'
+                                : 'Details · Timeline (${timeline.length})',
+                          ),
+                          onPressed: onExpand,
+                        ),
+                    ],
+                  ),
+                  if (expanded)
+                    for (final event in timeline)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: AleraTokens.space8,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${event.kind} · ${event.at}',
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                            Text(
+                              (event.summary ?? '').trim().isNotEmpty
+                                  ? event.summary!
+                                  : event.text,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
               ),
-            PopupMenuItem(
-              value: 'close',
-              enabled: onClose != null,
-              child: const Text('Close Terminal'),
             ),
           ],
         ),

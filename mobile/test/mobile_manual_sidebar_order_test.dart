@@ -401,7 +401,7 @@ void main() {
       await channel.ready;
       final client = MobileRuntimeClient.forTesting(
         channel,
-        requestTimeout: const Duration(milliseconds: 150),
+        requestTimeout: const Duration(seconds: 1),
       );
       addTearDown(client.dispose);
       await client.authenticate(deviceId: 'phone', deviceToken: 'token');

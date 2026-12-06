@@ -94,9 +94,11 @@ WorkspaceTabSummary _markdown(String path, {String? fragment}) =>
 Future<FakeTerminalClient> _mount(
   WidgetTester tester,
   _Files runtime,
-  WorkspaceTabSummary tab,
-) async {
-  tester.view.physicalSize = const Size(390, 844);
+  WorkspaceTabSummary tab, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -113,8 +115,13 @@ Future<FakeTerminalClient> _mount(
           (_) => _Connection(runtime),
         ),
       ],
-      child: const MaterialApp(
-        home: WorkspaceTabsScreen(
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const WorkspaceTabsScreen(
           hostId: 'host-1',
           initialTabId: 'markdown',
           selectFallbackTab: false,
@@ -140,6 +147,31 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('narrow Markdown preview keeps Source and Preview accessible', (
+    tester,
+  ) async {
+    final runtime = _Files();
+    final terminal = await _mount(
+      tester,
+      runtime,
+      _markdown('docs/a.md', fragment: '中文-setup'),
+      size: const Size(320, 640),
+      textScale: 1.25,
+    );
+    expect(
+      find.byKey(const ValueKey('markdown-saved-heading')).hitTestable(),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Source'));
+    expect(find.byType(SelectableText), findsOneWidget);
+    await _tap(tester, find.text('Preview'));
+    expect(
+      find.byKey(const ValueKey('markdown-saved-heading')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(terminal.attachments, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'saved Markdown tab reveals the exact native heading, toggles source, and switches to terminal',

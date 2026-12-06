@@ -288,6 +288,8 @@ void main() {
       ],
     );
 
+    await tester.ensureVisible(find.text('Alera / workspace-main'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Alera / workspace-main'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Alera / workspace-feature').last);
@@ -319,6 +321,8 @@ void main() {
       ],
     );
 
+    await tester.ensureVisible(find.text('Alera / workspace-main'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Alera / workspace-main'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('project-2 / other-project-workspace').last);
@@ -402,6 +406,20 @@ Future<void> _pumpCreateScreen(
 
 /// Opens the attachment sheet and taps one source.
 Future<void> _openAttachmentSource(WidgetTester tester, String source) async {
+  if (find.text('Add Attachment').evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      find.text('Add Attachment'),
+      -140,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+  }
+  await tester.ensureVisible(find.text('Add Attachment'));
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Add Attachment'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(source));
