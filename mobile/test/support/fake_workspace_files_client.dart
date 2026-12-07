@@ -181,6 +181,29 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
 
   @override
   bool get supportsWorkspaceTextTrash => false;
+  @override
+  bool get supportsWorkspaceNativeTrash => false;
+
+  @override
+  Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
+    required String workspaceId,
+    required String relativePath,
+    required bool isDirectory,
+  }) async => throw UnsupportedError('Fake Host does not support native recovery.');
+
+  @override
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review) async =>
+      throw UnsupportedError('Fake Host does not support native recovery.');
+
+  @override
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async =>
+      throw UnsupportedError('Fake Host does not support native recovery.');
+
+  @override
+  Future<String> restoreWorkspaceNativeFromTrash({
+    required String workspaceId,
+    required MobileWorkspaceTrashEntry item,
+  }) async => throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override
   Future<MobileWorkspaceTrashEntry> moveWorkspaceTextToTrash({

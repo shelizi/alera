@@ -50,6 +50,7 @@ enum _ExplorerAction {
   move,
   duplicate,
   recovery,
+  nativeRecovery,
 }
 
 enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery }
@@ -592,6 +593,13 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.drive_file_move_outline,
                       'Move text file',
                     ),
+                  if (client.supportsWorkspaceNativeTrash &&
+                      (entry.isDirectory || entry.sizeBytes <= maxMobileWorkspaceRegularRenameBytes))
+                    item(
+                      _ExplorerAction.nativeRecovery,
+                      Icons.delete_outline,
+                      entry.isDirectory ? 'Move folder to recovery' : 'Move file to recovery',
+                    ),
                   if (textCandidate && client.supportsWorkspaceTextTrash)
                     item(
                       _ExplorerAction.recovery,
@@ -723,6 +731,8 @@ class _WorkspaceDirectoryBrowserScreenState
             entry.relativePath,
             shortcut: WorkspaceFileShortcut.recovery,
           );
+        case _ExplorerAction.nativeRecovery:
+          await _moveToNativeRecovery(entry, client, generation);
       }
     } on Object catch (error, trace) {
       _logger.warning('Explorer shortcut unavailable', error, trace);
@@ -735,6 +745,93 @@ class _WorkspaceDirectoryBrowserScreenState
       }
     } finally {
       _showingActions = false;
+    }
+  }
+
+  Future<void> _moveToNativeRecovery(
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
+  ) async {
+    if (_copyBusy || _pasteDialogOpen || !client.supportsWorkspaceNativeTrash ||
+        (!entry.isDirectory && entry.sizeBytes > maxMobileWorkspaceRegularRenameBytes)) {
+      return;
+    }
+    final directory = _directory;
+    bool current() => mounted && _generation == generation &&
+        _directory == directory && _verified && !_loading &&
+        _items.contains(entry) && identical(_source, client) &&
+        identical(_currentSource(), client) && client.supportsWorkspaceNativeTrash &&
+        ModalRoute.of(context)?.isCurrent == true;
+    if (!current()) return;
+    var attempted = false;
+    _pasteDialogOpen = true;
+    try {
+      setState(() => _copyBusy = true);
+      final review = await client.reviewWorkspaceNativeTrash(
+        workspaceId: widget.workspaceId, relativePath: entry.relativePath,
+        isDirectory: entry.isDirectory,
+      );
+      if (!mounted || !current()) return;
+      if (review.workspaceId != widget.workspaceId ||
+          review.relativePath != entry.relativePath || review.isDirectory != entry.isDirectory ||
+          (!entry.isDirectory && review.sizeBytes != entry.sizeBytes)) {
+        throw StateError('Host reviewed a different recovery item.');
+      }
+      setState(() => _copyBusy = false);
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(entry.isDirectory ? 'Move folder to recovery?' : 'Move file to recovery?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText('/${entry.relativePath}'),
+              const SizedBox(height: 12),
+              Text('${review.entryCount} entries · ${review.sizeBytes} bytes'),
+              const SizedBox(height: 12),
+              const Text('The original is moved to the Host recovery store. It can be restored without overwriting another file. The recovery store must be on the same filesystem.'),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: const Text('Move to recovery')),
+          ],
+        ),
+      );
+      if (accepted != true || !current()) return;
+      attempted = true;
+      setState(() {
+        _copyBusy = true;
+        final path = _copied?.relativePath.toLowerCase();
+        final original = entry.relativePath.toLowerCase();
+        if (path == original || (path?.startsWith('$original/') ?? false)) {
+          _copied = null;
+        }
+      });
+      _invalidateWorkspace();
+      final receipt = await client.moveWorkspaceNativeToTrash(review);
+      if (!receipt.isNative || receipt.relativePath != review.relativePath ||
+          receipt.isDirectory != review.isDirectory || receipt.sha256 != review.sha256 ||
+          receipt.entryCount != review.entryCount || receipt.sizeBytes != review.sizeBytes) {
+        throw StateError('Recovery receipt did not match.');
+      }
+      if (current()) _copyNotice('Moved to recovery: ${entry.relativePath}');
+    } on Object catch (error, trace) {
+      _logger.warning('Native recovery operation not confirmed', error, trace);
+      _copyNotice(attempted
+          ? 'Recovery operation not confirmed. Check the recovery list and refresh before retrying.'
+          : 'Cannot review this item. Refresh and try again.');
+    } finally {
+      _pasteDialogOpen = false;
+      if (mounted) {
+        if (attempted && _directory == directory && identical(client, _currentSource())) {
+          await _load(reset: true);
+        }
+        if (mounted) setState(() => _copyBusy = false);
+      }
     }
   }
 
@@ -1810,7 +1907,7 @@ class _WorkspaceDirectoryBrowserScreenState
         if (!_verified ||
             client == null ||
             !identical(client, _source) ||
-            !client.supportsWorkspaceTextTrash) {
+            (!client.supportsWorkspaceTextTrash && !client.supportsWorkspaceNativeTrash)) {
           return;
         }
         await Navigator.of(context).push<void>(
@@ -1860,7 +1957,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final canSearchContent = client?.supportsWorkspaceContentSearch == true;
     final canCreate = verified && client.supportsWorkspaceTextCreate;
     final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
-    final canTrash = verified && client.supportsWorkspaceTextTrash;
+    final canTrash = verified && (client.supportsWorkspaceTextTrash || client.supportsWorkspaceNativeTrash);
     final copied = _copied;
     return PopScope(
       canPop: !_copyBusy && _directory.isEmpty,

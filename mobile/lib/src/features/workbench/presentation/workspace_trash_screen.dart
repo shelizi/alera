@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-/// Lists only this workspace's Runtime-owned recovery records. Restoring
-/// never replaces an existing path, and there is no permanent-delete action.
+/// Both recovery stores are scoped to the paired Host. A refreshed connection
+/// must be reviewed again; restoring never replaces an existing path.
 class WorkspaceTrashScreen extends ConsumerStatefulWidget {
   const WorkspaceTrashScreen({
     super.key,
@@ -23,10 +23,24 @@ class WorkspaceTrashScreen extends ConsumerStatefulWidget {
       _WorkspaceTrashScreenState();
 }
 
+class _RecoverySnapshot {
+  const _RecoverySnapshot(this.client, this.text, this.native, this.errors);
+  final MobileRuntimeClient client;
+  final MobileWorkspaceTrashList? text;
+  final MobileWorkspaceTrashList? native;
+  final List<String> errors;
+
+  List<MobileWorkspaceTrashEntry> get items => [
+    ...?native?.items,
+    ...?text?.items,
+  ]..sort((a, b) => b.deletedAtMs.compareTo(a.deletedAtMs));
+}
+
 class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
   static final Logger _logger = Logger('WorkspaceTrashScreen');
-  late Future<MobileWorkspaceTrashList> _trash;
+  late Future<_RecoverySnapshot> _trash;
   String? _restoringId;
+  bool _confirming = false;
 
   @override
   void initState() {
@@ -34,145 +48,218 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
     _trash = _load();
   }
 
-  Future<MobileWorkspaceTrashList> _load() async {
+  Future<_RecoverySnapshot> _load() async {
     final client = await ref.read(
       hostConnectionControllerProvider(widget.hostId).future,
     );
-    return client.listWorkspaceTextTrash(widget.workspaceId);
+    MobileWorkspaceTrashList? text;
+    MobileWorkspaceTrashList? native;
+    final errors = <String>[];
+    // Keep legacy recovery available even if the native store has a problem.
+    if (client.supportsWorkspaceTextTrash) {
+      try {
+        text = await client.listWorkspaceTextTrash(widget.workspaceId);
+      } on Object catch (error, trace) {
+        _logger.warning('Could not list text recovery', error, trace);
+        errors.add('Unable to list text recovery files.');
+      }
+    }
+    if (client.supportsWorkspaceNativeTrash) {
+      try {
+        native = await client.listWorkspaceNativeTrash(widget.workspaceId);
+      } on Object catch (error, trace) {
+        _logger.warning('Could not list native recovery', error, trace);
+        errors.add('Unable to list native recovery items.');
+      }
+    }
+    return _RecoverySnapshot(client, text, native, errors);
   }
 
-  void _refresh() => setState(() => _trash = _load());
+  void _refresh() {
+    if (!mounted) return;
+    final next = _load();
+    setState(() {
+      _trash = next;
+    });
+  }
 
-  Future<void> _restore(MobileWorkspaceTrashEntry item) async {
-    if (_restoringId != null) return;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore this text file?'),
-        content: Text(
-          'Restore ${item.relativePath} to the original folder? An existing file will not be overwritten. The backup is retained if restoration fails.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
-    );
-    if (accepted != true || !mounted) return;
-    setState(() => _restoringId = item.id);
+  MobileRuntimeClient? _currentClient() {
+    final connection = ref.read(hostConnectionControllerProvider(widget.hostId));
+    return connection is AsyncData && !connection.isLoading
+        ? connection.value : null;
+  }
+
+  String _itemKey(MobileWorkspaceTrashEntry item) =>
+      item.isNative ? 'native:${item.id}' : item.id;
+
+  Future<void> _restore(_RecoverySnapshot snapshot, MobileWorkspaceTrashEntry item) async {
+    if (_restoringId != null || !identical(_currentClient(), snapshot.client)) {
+      return;
+    }
+    final client = snapshot.client;
+    final key = _itemKey(item);
+    setState(() {
+      _restoringId = key;
+      _confirming = true;
+    });
+    var attempted = false;
     try {
-      final client = await ref.read(
-        hostConnectionControllerProvider(widget.hostId).future,
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(item.isDirectory
+              ? 'Restore this folder?'
+              : item.isNative ? 'Restore this file?' : 'Restore this text file?'),
+          content: Text(
+            'Restore ${item.relativePath} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Restore'),
+            ),
+          ],
+        ),
       );
-      await client.restoreWorkspaceTextFromTrash(
-        workspaceId: widget.workspaceId,
-        trashId: item.id,
+      if (accepted != true || !mounted || !identical(_currentClient(), client) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      attempted = true;
+      setState(() => _confirming = false);
+      final restored = item.isNative
+          ? await client.restoreWorkspaceNativeFromTrash(workspaceId: widget.workspaceId, item: item)
+          : await client.restoreWorkspaceTextFromTrash(workspaceId: widget.workspaceId, trashId: item.id);
+      if (restored != item.relativePath) {
+        throw StateError('Recovery receipt did not match the selected path.');
+      }
+      if (!mounted || !identical(_currentClient(), client)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Restored ${item.relativePath}')),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Restored ${item.relativePath}')));
-      _refresh();
     } on MobileRuntimeConflictException catch (error, trace) {
       _logger.warning('Recovery path already occupied', error, trace);
-      if (mounted) {
+      if (mounted && identical(_currentClient(), client)) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Restore blocked: a file already exists at this path.',
-            ),
-          ),
+          const SnackBar(content: Text('Restore blocked: a file already exists at this path.')),
         );
       }
     } on Object catch (error, trace) {
-      _logger.warning('Could not restore workspace text', error, trace);
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Restore failed: $error')));
+      _logger.warning('Could not restore workspace item', error, trace);
+      if (mounted && identical(_currentClient(), client)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Restore not confirmed. Refresh and check the original path before retrying.')),
+        );
       }
     } finally {
-      if (mounted) setState(() => _restoringId = null);
+      if (mounted) {
+        setState(() {
+          _restoringId = null;
+          _confirming = false;
+        });
+        if (attempted) _refresh();
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Recoverable files'),
-      actions: <Widget>[
-        IconButton(
-          tooltip: 'Refresh recovered files',
-          icon: const Icon(Icons.refresh),
-          onPressed: _restoringId == null ? _refresh : null,
+  Widget build(BuildContext context) {
+    final provider = hostConnectionControllerProvider(widget.hostId);
+    final connection = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      if (next is AsyncData && !next.isLoading &&
+          (previous?.isLoading != false || previous?.hasError == true ||
+              !identical(previous?.value, next.value))) {
+        _refresh();
+      }
+    });
+    final client = connection is AsyncData && !connection.isLoading
+        ? connection.value : null;
+    return PopScope(
+      canPop: _restoringId == null,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Recoverable files'),
+          actions: <Widget>[
+            IconButton(
+              tooltip: 'Refresh recovered files',
+              icon: const Icon(Icons.refresh),
+              onPressed: _restoringId == null ? _refresh : null,
+            ),
+          ],
         ),
-      ],
-    ),
-    body: SafeArea(
-      child: FutureBuilder<MobileWorkspaceTrashList>(
-        future: _trash,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: AleraTokens.contentPadding,
-                child: Text('Unable to list recovery files: ${snapshot.error}'),
-              ),
-            );
-          }
-          final data = snapshot.data;
-          if (data == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return ListView(
-            children: <Widget>[
-              Padding(
-                padding: AleraTokens.contentPadding,
-                child: Text(
-                  'Stored on the paired host, outside the workspace. No automatic purge or permanent-delete control. Limit ${data.limit} files / ${data.capacityBytes ~/ (1024 * 1024)} MiB.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-              if (data.items.isEmpty)
-                const ListTile(
-                  leading: Icon(Icons.delete_outline),
-                  title: Text('No recoverable files'),
-                ),
-              for (final item in data.items)
-                ListTile(
-                  key: ValueKey<String>(item.id),
-                  leading: const Icon(Icons.restore_from_trash_outlined),
-                  title: Text(
-                    item.relativePath,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+        body: SafeArea(
+          child: FutureBuilder<_RecoverySnapshot>(
+            future: _trash,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: AleraTokens.contentPadding,
+                    child: Text('Unable to list recovery files: ${snapshot.error}'),
                   ),
-                  subtitle: Text(
-                    '${item.sizeBytes} bytes · ${DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs).toLocal()}',
-                    maxLines: 2,
+                );
+              }
+              final data = snapshot.data;
+              if (data == null || snapshot.connectionState != ConnectionState.done ||
+                  !identical(client, data.client)) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return ListView(
+                children: <Widget>[
+                  Padding(
+                    padding: AleraTokens.contentPadding,
+                    child: Text(
+                      'Stored on the paired host, outside the workspace. No automatic purge or permanent-delete control.'
+                      '${data.native == null ? '' : '\nFiles and folders: limit ${data.native!.limit} items / ${data.native!.capacityBytes ~/ (1024 * 1024)} MiB.'}'
+                      '${data.text == null ? '' : '\nText backups: limit ${data.text!.limit} files / ${data.text!.capacityBytes ~/ (1024 * 1024)} MiB.'}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ),
-                  trailing: _restoringId == item.id
-                      ? const SizedBox(
-                          width: 28,
-                          height: 28,
-                          child: CircularProgressIndicator(),
-                        )
-                      : TextButton(
-                          onPressed: _restoringId == null
-                              ? () => _restore(item)
-                              : null,
-                          child: const Text('Restore'),
-                        ),
-                ),
-            ],
-          );
-        },
+                  for (final error in data.errors)
+                    ListTile(leading: const Icon(Icons.error_outline), title: Text(error)),
+                  if (data.items.isEmpty && data.errors.isEmpty)
+                    const ListTile(
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('No recoverable files'),
+                    ),
+                  for (final item in data.items)
+                    ListTile(
+                      key: ValueKey<String>(_itemKey(item)),
+                      leading: Icon(item.isDirectory
+                          ? Icons.folder_outlined : Icons.restore_from_trash_outlined),
+                      title: Text(
+                        item.relativePath,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${item.isDirectory ? '${item.entryCount} entries · ' : ''}${item.sizeBytes} bytes · ${DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs).toLocal()}',
+                        maxLines: 2,
+                      ),
+                      trailing: _restoringId == _itemKey(item) && !_confirming
+                          ? const SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: CircularProgressIndicator(),
+                            )
+                          : TextButton(
+                              onPressed: _restoringId == null
+                                  ? () => _restore(data, item)
+                                  : null,
+                              child: const Text('Restore'),
+                            ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

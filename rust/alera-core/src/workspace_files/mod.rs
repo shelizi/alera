@@ -26,6 +26,9 @@ pub use relocate_directory::{
     review_directory_relocation_source, review_directory_relocation, relocate_directory_from_root,
     DirectoryCopyReview, MAX_REMOTE_DIRECTORY_COPY_BYTES,
     review_directory_copy_source, review_directory_copy, copy_directory_from_root,
+    NativeTrashEntry, NativeTrashReview, NativeTrashRoot, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
+    open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
+    list_workspace_native_trash, restore_workspace_native_from_trash,
 };
 pub use rename_regular::{
     MAX_REMOTE_REGULAR_RENAME_BYTES, RegularRenameReview, review_regular_file_rename,

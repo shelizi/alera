@@ -55,6 +55,8 @@ class _Files implements MobileRuntimeClient {
   bool get supportsWorkspaceTextMove => true;
   @override
   bool get supportsWorkspaceTextTrash => true;
+  @override
+  bool get supportsWorkspaceNativeTrash => false;
 
   @override
   Future<MobileWorkspaceFileRange> readWorkspaceFile({

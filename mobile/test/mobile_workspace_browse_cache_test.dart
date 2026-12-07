@@ -90,6 +90,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextTrash => false;
   @override
+  bool get supportsWorkspaceNativeTrash => false;
+  @override
   bool get supportsWorkspaceFileDiff => false;
   @override
   bool get supportsWorkspaceGitFileHistory => false;

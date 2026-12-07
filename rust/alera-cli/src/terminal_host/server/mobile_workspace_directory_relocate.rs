@@ -8,6 +8,8 @@ use alera_core::workspace_files::{
     DirectoryRelocationReview, WorkspaceFileRoot, review_directory_relocation_source,
     review_directory_relocation, relocate_directory_from_root,
     DirectoryCopyReview, review_directory_copy_source, review_directory_copy, copy_directory_from_root,
+    open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
+    list_workspace_native_trash, restore_workspace_native_from_trash, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -175,6 +177,70 @@ pub(super) async fn handle_copy(store: &RuntimeStore, operation: MobileWorkspace
         } else {
             Ok(json!({"workspaceId":workspace.id,"relativePath":path,"destination":reviewed.destination,
                 "entryCount":reviewed.entries,"totalBytes":reviewed.total_bytes,"token":current}))
+        }
+    }).await
+}
+
+pub(super) async fn handle_trash(store: &RuntimeStore, runtime_dir: &Path, operation: MobileWorkspaceFileOperation, payload: &Value) -> HostResult<Value> {
+    use MobileWorkspaceFileOperation::*;
+    if !cfg!(any(windows, target_os = "linux")) {
+        return Err(HostError::state("Native recovery is not supported on this Host"));
+    }
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let path = if operation == WorkspaceNativeTrashList {
+        String::new()
+    } else { require_string_key(payload, "relativePath")? };
+    let restore_id = if operation == WorkspaceNativeTrashRestore {
+        Some(require_string_key(payload, "trashId")?)
+    } else { None };
+    let restore_sha = if restore_id.is_some() {
+        Some(require_string_key(payload, "sha256")?)
+    } else { None };
+    let expected = if operation == WorkspaceNativeTrashMove {
+        Some(require_string_key(payload, "expectedToken")?)
+    } else { None };
+    if matches!(operation, WorkspaceNativeTrashMove | WorkspaceNativeTrashRestore) &&
+        payload.get("confirmed") != Some(&Value::Bool(true)) {
+        return Err(HostError::format("Recovery mutation requires explicit confirmation"));
+    }
+    let is_directory = if matches!(operation, WorkspaceNativeTrashReview | WorkspaceNativeTrashMove) {
+        payload.get("isDirectory").and_then(Value::as_bool)
+            .ok_or_else(|| HostError::format("Missing isDirectory"))?
+    } else { false };
+    let roots = known_workspace_paths(store).await?;
+    let runtime_dir = runtime_dir.to_path_buf();
+    spawn_blocking_workspace("Reviewed native workspace recovery", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        let trash = open_workspace_native_trash(&runtime_dir, &workspace.id, &workspace.instance_id, &root)
+            .map_err(workspace_file_error)?;
+        if operation == WorkspaceNativeTrashList {
+            let items = list_workspace_native_trash(&trash).map_err(workspace_file_error)?;
+            return Ok(json!({"items":items,"limit":MAX_NATIVE_TRASH_RECORDS,"capacityBytes":MAX_NATIVE_TRASH_BYTES}));
+        }
+        check_registered_boundaries(&root, &roots, &path, "")?;
+        if let (Some(id), Some(sha)) = (restore_id, restore_sha) {
+            let result = restore_workspace_native_from_trash(&root, &trash, &id, &path, &sha);
+            mobile_workspace_content_index::note_change(root.canonical_path(), None);
+            let restored = result.map_err(workspace_file_error)?;
+            return Ok(json!({"workspaceId":workspace.id,"trashId":id,"relativePath":restored,"sha256":sha,"restored":true}));
+        }
+        let reviewed = review_native_trash_source(&root, &path, is_directory).map_err(workspace_file_error)?;
+        let snapshot = json!([root.canonical_path().to_string_lossy(),workspace.instance_id,path,"native-recovery",reviewed]);
+        let current = hex::encode(Sha256::digest(snapshot.to_string().as_bytes()));
+        if let Some(expected) = expected {
+            if current != expected {
+                return Err(HostError::state("Workspace or source changed; review again"));
+            }
+            let result = move_workspace_native_to_trash(&root, &trash, &path, &reviewed);
+            mobile_workspace_content_index::note_change(root.canonical_path(), None);
+            let item = result.map_err(workspace_file_error)?;
+            Ok(json!({"workspaceId":workspace.id,"relativePath":path,"token":current,"trashed":true,"item":item}))
+        } else {
+            Ok(json!({"workspaceId":workspace.id,"relativePath":path,"isDirectory":reviewed.is_directory,
+                "entryCount":reviewed.entry_count,"sizeBytes":reviewed.size_bytes,"sha256":reviewed.sha256,"token":current}))
         }
     }).await
 }

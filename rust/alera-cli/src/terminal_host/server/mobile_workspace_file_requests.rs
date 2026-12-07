@@ -289,6 +289,12 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceDirectoryCopy => {
             mobile_workspace_directory_relocate::handle_copy(&runtime_store, operation, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashReview |
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashMove |
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashList |
+        MobileWorkspaceFileOperation::WorkspaceNativeTrashRestore => {
+            mobile_workspace_directory_relocate::handle_trash(&runtime_store, &runtime_dir, operation, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceFileMove => {
             move_mobile_workspace_text(&runtime_store, payload).await
         }

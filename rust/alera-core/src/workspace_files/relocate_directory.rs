@@ -8,6 +8,14 @@ pub use copy_directory::{
     DirectoryCopyReview, MAX_REMOTE_DIRECTORY_COPY_BYTES,
     review_directory_copy_source, review_directory_copy, copy_directory_from_root,
 };
+#[path = "trash_native.rs"]
+mod trash_native;
+pub use trash_native::{
+    NativeTrashEntry, NativeTrashReview, NativeTrashRoot, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
+    open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
+    list_workspace_native_trash, restore_workspace_native_from_trash,
+};
+
 pub const MAX_REMOTE_DIRECTORY_RELOCATE_ENTRIES: usize = 4096;
 const MAX_DEPTH: usize = 32;
 
@@ -197,8 +205,14 @@ pub fn relocate_directory_from_root(root: &WorkspaceFileRoot, path: &str, direct
     Ok(destination)
 }
 
-#[cfg(windows)]
 fn rename_no_replace(root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: &Dir, directory: &str, name: &str, expected_identity: u64)
+    -> Result<(), WorkspaceFileError>
+{
+    rename_entry_no_replace(src, old_name, dst, &root.canonical_path().join(directory), name, expected_identity, true)
+}
+
+#[cfg(windows)]
+fn rename_entry_no_replace(src: &Dir, old_name: &str, dst: &Dir, target_parent: &Path, name: &str, expected_identity: u64, is_directory: bool)
     -> Result<(), WorkspaceFileError>
 {
     use cap_fs_ext::{OpenOptionsExt, OpenOptionsMaybeDirExt};
@@ -218,9 +232,9 @@ fn rename_no_replace(root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: &
     extern "system" {
         fn SetFileInformationByHandle(handle: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, size: u32) -> i32;
     }
-    let target_parent = root.canonical_path().join(directory);
-    if Handle::from_path(&target_parent).map_err(|e| WorkspaceFileError::from_io(e, directory))?
-        != directory_identity(dst, directory)? {
+    let context = target_parent.to_string_lossy();
+    if Handle::from_path(target_parent).map_err(|e| WorkspaceFileError::from_io(e, context.as_ref()))?
+        != directory_identity(dst, &context)? {
         return Err(conflict("Destination parent changed"));
     }
     let mut options = OpenOptions::new();
@@ -229,7 +243,7 @@ fn rename_no_replace(root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: &
     options.share_mode(0x1 | 0x2); // deny other DELETE opens during rename
     let source = src.open_with(old_name, &options).map_err(|e| WorkspaceFileError::from_io(e, old_name))?.into_std();
     let metadata = source.metadata().map_err(|e| WorkspaceFileError::from_io(e, old_name))?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() ||
+    if metadata.file_type().is_symlink() || (if is_directory { !metadata.is_dir() } else { !metadata.is_file() }) ||
         hash_identity(&Handle::from_file(source.try_clone().map_err(|e| WorkspaceFileError::from_io(e, old_name))?)
             .map_err(|e| WorkspaceFileError::from_io(e, old_name))?) != expected_identity {
         return Err(conflict("Directory identity changed"));
@@ -237,7 +251,10 @@ fn rename_no_replace(root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: &
     let target = target_parent.join(name);
     let wide: Vec<u16> = target.as_os_str().encode_wide().collect();
     let offset = std::mem::offset_of!(RenameInfo, file_name);
-    let size = (offset + wide.len() * 2).max(std::mem::size_of::<RenameInfo>());
+    // FileNameLength excludes the terminator, but the Win32 rename path
+    // conversion also requires a terminating UTF-16 NUL. Do not rely on
+    // incidental alignment padding when the name ends on a word boundary.
+    let size = (offset + (wide.len() + 1) * 2).max(std::mem::size_of::<RenameInfo>());
     let mut buffer = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
     let info = buffer.as_mut_ptr().cast::<RenameInfo>();
     // SAFETY: aligned zero-initialized storage has room for the entire counted
@@ -252,18 +269,33 @@ fn rename_no_replace(root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: &
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             return Err(conflict("Destination exists; nothing was overwritten"));
         }
-        return Err(WorkspaceFileError::from_io(error, "Directory relocation"));
+        if error.raw_os_error() == Some(17) {
+            return Err(WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported,
+                "Source and destination must be on the same filesystem; source retained"));
+        }
+        return Err(WorkspaceFileError::from_io(error, "Native relocation"));
     }
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
-fn rename_no_replace(_root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: &Dir, _directory: &str, name: &str, expected_identity: u64)
+fn rename_entry_no_replace(src: &Dir, old_name: &str, dst: &Dir, _target_parent: &Path, name: &str, expected_identity: u64, is_directory: bool)
     -> Result<(), WorkspaceFileError>
 {
     use std::os::fd::AsRawFd;
-    let current = src.open_dir_nofollow(old_name).map_err(|e| WorkspaceFileError::from_io(e, old_name))?;
-    if hash_identity(&directory_identity(&current, old_name)?) != expected_identity {
+    let current = if is_directory {
+        let current = src.open_dir_nofollow(old_name).map_err(|e| WorkspaceFileError::from_io(e, old_name))?;
+        directory_identity(&current, old_name)?
+    } else {
+        let mut options = OpenOptions::new();
+        options.read(true).follow(FollowSymlinks::No);
+        let current = src.open_with(old_name, &options).map_err(|e| WorkspaceFileError::from_io(e, old_name))?.into_std();
+        if !current.metadata().map_err(|e| WorkspaceFileError::from_io(e, old_name))?.is_file() {
+            return Err(conflict("File type changed"));
+        }
+        Handle::from_file(current).map_err(|e| WorkspaceFileError::from_io(e, old_name))?
+    };
+    if hash_identity(&current) != expected_identity {
         return Err(conflict("Directory identity changed"));
     }
     let old = std::ffi::CString::new(old_name).map_err(|_| invalid("Invalid source name"))?;
@@ -271,13 +303,18 @@ fn rename_no_replace(_root: &WorkspaceFileRoot, src: &Dir, old_name: &str, dst: 
     // SAFETY: both directory descriptors and NUL-terminated names stay live.
     // RENAME_NOREPLACE prevents clobber even if another writer races review.
     if unsafe { libc::renameat2(src.as_raw_fd(), old.as_ptr(), dst.as_raw_fd(), new.as_ptr(), libc::RENAME_NOREPLACE) } != 0 {
-        return Err(WorkspaceFileError::from_io(std::io::Error::last_os_error(), "Directory relocation"));
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::EXDEV) {
+            return Err(WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported,
+                "Source and destination must be on the same filesystem; source retained"));
+        }
+        return Err(WorkspaceFileError::from_io(error, "Native relocation"));
     }
     Ok(())
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn rename_no_replace(_root: &WorkspaceFileRoot, _src: &Dir, _old_name: &str, _dst: &Dir, _directory: &str, _name: &str, _identity: u64)
+fn rename_entry_no_replace(_src: &Dir, _old_name: &str, _dst: &Dir, _target_parent: &Path, _name: &str, _identity: u64, _is_directory: bool)
     -> Result<(), WorkspaceFileError>
 {
     Err(WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported, "Directory relocation is not supported on this Host"))
@@ -286,6 +323,21 @@ fn rename_no_replace(_root: &WorkspaceFileRoot, _src: &Dir, _old_name: &str, _ds
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_rename_uses_exact_target_names_at_every_utf16_alignment() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = open_workspace_file_root(&temp.path().to_string_lossy()).unwrap();
+        for name in ["a", "ab", "abc", "abcd", "abcde", "abcdef", "\u{8cc7}\u{6599}", "\u{8cc7}\u{6599}x", "\u{1f4c1}"] {
+            fs::create_dir(temp.path().join("src")).unwrap();
+            fs::write(temp.path().join("src/file.bin"), [0, 255]).unwrap();
+            let review = review_directory_relocation(&root, "src", "", name).unwrap();
+            assert_eq!(relocate_directory_from_root(&root, "src", "", name, &review).unwrap(), name);
+            assert_eq!(fs::read(temp.path().join(name).join("file.bin")).unwrap(), [0, 255]);
+            assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+            fs::remove_dir_all(temp.path().join(name)).unwrap();
+        }
+    }
 
     #[test]
     fn directory_relocation_preserves_tree_and_refuses_overwrite_and_stale_review() {

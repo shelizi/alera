@@ -1019,6 +1019,96 @@ mixin MobileRuntimeCodexWorkspaceRequests
     return response.requiredString('relativePath');
   }
 
+  bool get supportsWorkspaceNativeTrash =>
+      runtimeCapabilities.contains(mobileWorkspaceNativeTrashCapability);
+
+  Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
+    required String workspaceId,
+    required String relativePath,
+    required bool isDirectory,
+  }) async {
+    if (!supportsWorkspaceNativeTrash) {
+      throw UnsupportedError('Update the paired Host for native recovery.');
+    }
+    final review = MobileWorkspaceNativeTrashReview.fromJson(
+      await requestMap('mobile.workspaceRecovery.review', {
+        'workspaceId': workspaceId, 'relativePath': relativePath, 'isDirectory': isDirectory,
+      }, const Duration(minutes: 2)),
+    );
+    if (review.workspaceId != workspaceId || review.relativePath != relativePath ||
+        review.isDirectory != isDirectory) {
+      throw StateError('Host did not review the requested recovery item.');
+    }
+    return review;
+  }
+
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review) async {
+    if (!supportsWorkspaceNativeTrash) {
+      throw UnsupportedError('Update the paired Host for native recovery.');
+    }
+    final response = await requestMap('mobile.workspaceRecovery.trash', {
+      'workspaceId': review.workspaceId, 'relativePath': review.relativePath,
+      'isDirectory': review.isDirectory, 'expectedToken': review.token, 'confirmed': true,
+    }, const Duration(minutes: 2));
+    if (response['workspaceId'] != review.workspaceId ||
+        response['relativePath'] != review.relativePath ||
+        response['token'] != review.token || response['trashed'] != true) {
+      throw StateError('Host did not confirm the requested recovery operation.');
+    }
+    final item = MobileWorkspaceTrashEntry.fromJson(asJsonMap(response['item']));
+    if (!item.isNative || item.relativePath != review.relativePath ||
+        item.isDirectory != review.isDirectory || item.entryCount != review.entryCount ||
+        item.sizeBytes != review.sizeBytes || item.sha256 != review.sha256 ||
+        !_validNativeTrashEntry(item)) {
+      throw StateError('Host recovery receipt did not match the review.');
+    }
+    return item;
+  }
+
+  bool _validNativeTrashEntry(MobileWorkspaceTrashEntry item) =>
+      item.isNative &&
+      RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$').hasMatch(item.id) &&
+      RegExp(r'^[0-9a-f]{64}$').hasMatch(item.sha256) &&
+      item.relativePath.isNotEmpty && item.sizeBytes >= 0 &&
+      item.sizeBytes <= maxMobileWorkspaceDirectoryCopyBytes &&
+      item.entryCount >= 0 && item.entryCount <= maxMobileWorkspaceDirectoryRelocateEntries &&
+      (item.isDirectory || (item.entryCount == 1 && item.sizeBytes <= maxMobileWorkspaceRegularRenameBytes));
+
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async {
+    if (!supportsWorkspaceNativeTrash) {
+      throw UnsupportedError('Update the paired Host for native recovery.');
+    }
+    final result = MobileWorkspaceTrashList.fromJson(
+      await requestMap('mobile.workspaceRecovery.list', {'workspaceId': workspaceId}),
+    );
+    if (result.limit != 64 || result.capacityBytes != 1024 * 1024 * 1024 ||
+        result.items.length > result.limit ||
+        result.items.any((item) => !_validNativeTrashEntry(item)) ||
+        result.items.map((item) => item.id).toSet().length != result.items.length) {
+      throw const FormatException('Invalid native recovery list.');
+    }
+    return result;
+  }
+
+  Future<String> restoreWorkspaceNativeFromTrash({
+    required String workspaceId,
+    required MobileWorkspaceTrashEntry item,
+  }) async {
+    if (!supportsWorkspaceNativeTrash || !_validNativeTrashEntry(item)) {
+      throw StateError('Invalid or unsupported native recovery item.');
+    }
+    final response = await requestMap('mobile.workspaceRecovery.restore', {
+      'workspaceId': workspaceId, 'trashId': item.id,
+      'relativePath': item.relativePath, 'sha256': item.sha256, 'confirmed': true,
+    }, const Duration(minutes: 2));
+    if (response['workspaceId'] != workspaceId ||
+        response['trashId'] != item.id || response['relativePath'] != item.relativePath ||
+        response['sha256'] != item.sha256 || response['restored'] != true) {
+      throw StateError('Host did not confirm the requested recovery restoration.');
+    }
+    return item.relativePath;
+  }
+
   bool get supportsWorkspaceTextTrash =>
       runtimeCapabilities.contains(mobileWorkspaceTextTrashCapability);
 

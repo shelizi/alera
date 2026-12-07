@@ -432,6 +432,7 @@ const String mobileWorkspaceDirectoryCopyCapability = 'mobileWorkspaceDirectoryC
 const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
+const String mobileWorkspaceNativeTrashCapability = 'mobileWorkspaceNativeTrashV1';
 const String mobileWorkspaceTextMoveCapability = 'mobileWorkspaceTextMoveV1';
 const String mobilePromptFileUploadCapability = 'mobilePromptFileUploadV1';
 const String mobilePromptAttachmentReadCapability =
@@ -621,6 +622,18 @@ abstract interface class MobileCodexWorkspaceClient {
     required String relativePath,
     required String destinationDirectory,
     required String expectedSha256,
+  });
+  bool get supportsWorkspaceNativeTrash;
+  Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
+    required String workspaceId,
+    required String relativePath,
+    required bool isDirectory,
+  });
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review);
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId);
+  Future<String> restoreWorkspaceNativeFromTrash({
+    required String workspaceId,
+    required MobileWorkspaceTrashEntry item,
   });
   bool get supportsWorkspaceTextTrash;
   Future<MobileWorkspaceTrashEntry> moveWorkspaceTextToTrash({

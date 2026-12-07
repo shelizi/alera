@@ -192,6 +192,10 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceDirectoryCopySelect,
     WorkspaceDirectoryCopyReview,
     WorkspaceDirectoryCopy,
+    WorkspaceNativeTrashReview,
+    WorkspaceNativeTrashMove,
+    WorkspaceNativeTrashList,
+    WorkspaceNativeTrashRestore,
     WorkspaceFileMove,
     WorkspaceFileTrash,
     WorkspaceTrashList,
@@ -439,6 +443,18 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
+        ),
+        "mobile.workspaceRecovery.review" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashReview),
+        ),
+        "mobile.workspaceRecovery.trash" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashMove),
+        ),
+        "mobile.workspaceRecovery.list" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashList),
+        ),
+        "mobile.workspaceRecovery.restore" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashRestore),
         ),
         "mobile.workspaceDirectory.copySelect" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopySelect),

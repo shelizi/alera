@@ -262,6 +262,64 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceDirectoryCreate => false;
   @override
   bool get supportsWorkspaceTextTrash => textMutations;
+
+  bool nativeRecoverySupported = false;
+  bool rejectNativeReview = false;
+  bool wrongNativeReceipt = false;
+  bool rejectNativeRestore = false;
+  final nativeReviews = <(String, bool)>[];
+  final nativeMoves = <MobileWorkspaceNativeTrashReview>[];
+  final nativeRestores = <String>[];
+  final nativeItems = <MobileWorkspaceTrashEntry>[];
+
+  @override
+  bool get supportsWorkspaceNativeTrash => nativeRecoverySupported;
+
+  @override
+  Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
+    required String workspaceId,
+    required String relativePath,
+    required bool isDirectory,
+  }) async {
+    nativeReviews.add((relativePath, isDirectory));
+    if (rejectNativeReview) throw StateError('Source changed');
+    return MobileWorkspaceNativeTrashReview(
+      workspaceId: workspaceId, relativePath: relativePath, isDirectory: isDirectory,
+      entryCount: 1, sizeBytes: 5, sha256: 'a' * 64, token: 'b' * 64,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review) async {
+    nativeMoves.add(review);
+    final item = MobileWorkspaceTrashEntry(
+      id: '01234567-89ab-cdef-0123-456789abcdef',
+      relativePath: wrongNativeReceipt ? 'wrong' : review.relativePath,
+      sha256: review.sha256, sizeBytes: review.sizeBytes, deletedAtMs: 42,
+      isDirectory: review.isDirectory, entryCount: review.entryCount, storage: 'native',
+    );
+    if (!wrongNativeReceipt) nativeItems.add(item);
+    return item;
+  }
+
+  @override
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async =>
+      MobileWorkspaceTrashList(items: List.of(nativeItems), limit: 64, capacityBytes: 1024 * 1024 * 1024);
+
+  @override
+  Future<MobileWorkspaceTrashList> listWorkspaceTextTrash(String workspaceId) async =>
+      const MobileWorkspaceTrashList(items: [], limit: 64, capacityBytes: 16 * 1024 * 1024);
+
+  @override
+  Future<String> restoreWorkspaceNativeFromTrash({
+    required String workspaceId,
+    required MobileWorkspaceTrashEntry item,
+  }) async {
+    nativeRestores.add(item.id);
+    if (rejectNativeRestore) throw StateError('Destination occupied');
+    nativeItems.removeWhere((entry) => entry.id == item.id);
+    return item.relativePath;
+  }
   @override
   bool get supportsWorkspaceTextEdit => textMutations;
   @override
@@ -623,7 +681,7 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     directories.add((relativePath, showHidden));
-    if (relocatedFolderSource != null || copiedFolderPaths.isNotEmpty) {
+    if (relocatedFolderSource != null || copiedFolderPaths.isNotEmpty || nativeItems.isNotEmpty) {
       final old = relocatedFolderSource;
       final target = relocatedFolderDestination;
       String rewrite(String path) => old != null && (path == old || path.startsWith('$old/'))
@@ -639,6 +697,10 @@ class _Host implements MobileRuntimeClient {
           }
         }
         for (final destination in destinations) {
+          if (nativeItems.any((item) => destination == item.relativePath ||
+              destination.startsWith('${item.relativePath}/'))) {
+            continue;
+          }
           final slash = destination.lastIndexOf('/');
           if ((slash < 0 ? '' : destination.substring(0, slash)) == relativePath) {
             items.add(MobileWorkspaceDirectoryEntry(
@@ -1341,6 +1403,89 @@ void main() {
     },
   );
 
+  testWidgets('folder recovery reviews tree, confirms move and restores through recovery list', (tester) async {
+    final host = _Host()..nativeRecoverySupported = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Move folder to recovery'));
+    expect(find.text('Move folder to recovery?'), findsOneWidget);
+    expect(find.text('/src/nested'), findsOneWidget);
+    expect(find.text('1 entries · 5 bytes'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.nativeMoves, isEmpty);
+    expect(find.byKey(const ValueKey('src/nested')), findsOneWidget);
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Move folder to recovery'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move to recovery'));
+    expect(host.nativeMoves.single.relativePath, 'src/nested');
+    expect(host.nativeMoves.single.isDirectory, isTrue);
+    expect(find.byKey(const ValueKey('src/nested')), findsNothing);
+    await _tap(tester, find.byTooltip('Folder actions'));
+    await _tap(tester, find.text('Recoverable files'));
+    expect(find.text('src/nested'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(TextButton, 'Restore'));
+    expect(find.text('Restore this folder?'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.nativeRestores, isEmpty);
+    host.rejectNativeRestore = true;
+    await _tap(tester, find.widgetWithText(TextButton, 'Restore'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.nativeItems, hasLength(1));
+    expect(find.text('src/nested'), findsOneWidget);
+    host.rejectNativeRestore = false;
+    await _tap(tester, find.widgetWithText(TextButton, 'Restore'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.nativeRestores, hasLength(2));
+    expect(host.nativeItems, isEmpty);
+    expect(find.text('No recoverable files'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('src/nested')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('binary recovery rejects uncertain receipt and never downloads file', (tester) async {
+    final host = _Host()..nativeRecoverySupported = true..binaryFile = true..wrongNativeReceipt = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    final sheetScroll = find.descendant(
+      of: find.byType(BottomSheet), matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(find.text('Move file to recovery'), 160, scrollable: sheetScroll);
+    await _tap(tester, find.text('Move file to recovery'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move to recovery'));
+    expect(host.nativeMoves.single.relativePath, 'src/nested/leaf.dart');
+    expect(host.nativeMoves.single.isDirectory, isFalse);
+    expect(find.text('Recovery operation not confirmed. Check the recovery list and refresh before retrying.'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsOneWidget);
+  });
+
+  testWidgets('native recovery confirmation is scoped to original Host', (tester) async {
+    final host = _Host()..nativeRecoverySupported = true;
+    final replacement = _Host()..nativeRecoverySupported = true;
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _openFileActions(tester);
+    final sheetScroll = find.descendant(
+      of: find.byType(BottomSheet), matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(find.text('Move file to recovery'), 160, scrollable: sheetScroll);
+    await _tap(tester, find.text('Move file to recovery'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+    );
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move to recovery'));
+    expect(host.nativeMoves, isEmpty);
+    expect(replacement.nativeMoves, isEmpty);
+    expect(host.fileReads, isEmpty);
+  });
+
   testWidgets('folder copy blocks descendants, reviews bytes and keeps original tree', (tester) async {
     final host = _Host()..folderCopySupported = true;
     await _mount(tester, host, _browser);
@@ -1582,6 +1727,7 @@ void main() {
     expect(find.text('Rename folder'), findsNothing);
     expect(find.text('Copy folder'), findsNothing);
     expect(find.text('Duplicate folder'), findsNothing);
+    expect(find.text('Move folder to recovery'), findsNothing);
   });
 
   testWidgets('regular copy pastes binary files without downloading and keeps the source', (tester) async {

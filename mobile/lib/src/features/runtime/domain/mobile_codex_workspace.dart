@@ -375,19 +375,59 @@ class const MobileWorkspaceTextSaveResult({
   );
 }
 
+class const MobileWorkspaceNativeTrashReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final bool isDirectory,
+  required final int entryCount,
+  required final int sizeBytes,
+  required final String sha256,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final count = json['entryCount'];
+    final bytes = json['sizeBytes'];
+    final directory = json['isDirectory'];
+    final sha = json.requiredString('sha256');
+    final token = json.requiredString('token');
+    final digest = RegExp(r'^[a-f0-9]{64}$');
+    if (directory is! bool || count is! int || count < 0 ||
+        count > maxMobileWorkspaceDirectoryRelocateEntries ||
+        bytes is! int || bytes < 0 || bytes > maxMobileWorkspaceDirectoryCopyBytes ||
+        (!directory && (count != 1 || bytes > maxMobileWorkspaceRegularRenameBytes)) ||
+        !digest.hasMatch(sha) || !digest.hasMatch(token)) {
+      throw const FormatException('Invalid native recovery review.');
+    }
+    return MobileWorkspaceNativeTrashReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      isDirectory: directory, entryCount: count, sizeBytes: bytes,
+      sha256: sha, token: token,
+    );
+  }
+}
+
 class const MobileWorkspaceTrashEntry({
   required final String id,
   required final String relativePath,
   required final String sha256,
   required final int sizeBytes,
   required final int deletedAtMs,
+  final bool isDirectory = false,
+  final int entryCount = 1,
+  final String storage = 'text',
 }) {
+  bool get isNative => storage == 'native';
+
   factory fromJson(Map<String, Object?> json) => MobileWorkspaceTrashEntry(
     id: json.requiredString('id'),
     relativePath: json.requiredString('relativePath'),
     sha256: json.requiredString('sha256'),
     sizeBytes: json['sizeBytes'] is int ? json['sizeBytes']! as int : 0,
     deletedAtMs: json['deletedAtMs'] is int ? json['deletedAtMs']! as int : 0,
+    isDirectory: json['isDirectory'] == true,
+    entryCount: json['entryCount'] is int ? json['entryCount']! as int : 1,
+    storage: json['storage'] == 'native' ? 'native' : 'text',
   );
 }
 
