@@ -3,6 +3,8 @@
 const mobileWorkspaceUploadCapability = 'mobileWorkspaceUploadV1';
 const maxMobileWorkspaceUploadBytes = 64 * 1024 * 1024;
 const mobileWorkspaceUploadChunkBytes = 256 * 1024;
+const maxMobileWorkspaceBatchUploadFiles = 50;
+const maxMobileWorkspaceBatchUploadBytes = 256 * 1024 * 1024;
 
 class const MobileWorkspaceUploadReview({
   required final String workspaceId,

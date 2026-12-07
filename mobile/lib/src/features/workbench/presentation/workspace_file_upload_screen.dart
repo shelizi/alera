@@ -6,6 +6,8 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_file_picker.dart';
+import 'package:alera_mobile/src/features/workbench/infra/workspace_batch_file_picker.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_batch_upload_screen.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,6 +126,58 @@ class _WorkspaceFileUploadScreenState
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickBatch() async {
+    if (!_current || _busy || _receipt != null || _uncertain) return;
+    final epoch = ++_epoch;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    var attempted = false;
+    try {
+      final files = await ref
+          .read(workspaceBatchFilePickerProvider)
+          .pickFiles();
+      if (!mounted || !_current || _epoch != epoch || files.isEmpty) return;
+      if (files.length > maxMobileWorkspaceBatchUploadFiles) {
+        throw const WorkspaceBatchSelectionLimit();
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => WorkspaceBatchUploadScreen(
+            hostId: widget.hostId,
+            workspaceId: widget.workspaceId,
+            directory: widget.directory,
+            client: widget.client,
+            files: List.unmodifiable(files),
+            isCurrent: () => _current && _epoch == epoch,
+            onCommitAttempted: () {
+              attempted = true;
+              widget.onCommitAttempted();
+            },
+          ),
+        ),
+      );
+    } on WorkspaceBatchSelectionLimit {
+      if (_current && _epoch == epoch) {
+        setState(() => _notice = 'Choose up to 50 files at a time.');
+      }
+    } on Object {
+      if (_current && _epoch == epoch) {
+        setState(() => _notice = 'Could not read the selected device files.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        // Once a batch may have published a file, return directly to Explorer
+        // so it refreshes rather than allowing an upload against an old view.
+        if (attempted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      }
     }
   }
 
@@ -301,6 +355,13 @@ class _WorkspaceFileUploadScreenState
                   source == null ? 'Choose file' : 'Choose another file',
                 ),
               ),
+              if (source == null)
+                OutlinedButton.icon(
+                  key: const ValueKey('workspace-upload-multiple'),
+                  onPressed: locked ? null : _pickBatch,
+                  icon: const Icon(Icons.file_copy_outlined),
+                  label: const Text('Choose multiple files'),
+                ),
               if (source != null) ...[
                 Text(source.name),
                 Text(_size(source.sizeBytes)),
