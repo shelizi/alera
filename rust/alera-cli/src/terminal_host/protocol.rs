@@ -98,6 +98,7 @@ pub const RUNTIME_HOST_MOBILE_GIT_FILE_LATEST_CAPABILITY: &str = "mobileWorkspac
 pub const RUNTIME_HOST_MOBILE_GIT_BLAME_CAPABILITY: &str = "mobileWorkspaceGitBlameV1";
 pub const RUNTIME_HOST_MOBILE_GIT_ARCHIVE_CAPABILITY: &str = "mobileWorkspaceGitArchiveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_DISCARD_CAPABILITY: &str = "mobileWorkspaceGitDiscardV1";
+pub const RUNTIME_HOST_MOBILE_GIT_IGNORE_CAPABILITY: &str = "mobileWorkspaceGitIgnoreV1";
 pub const RUNTIME_HOST_MOBILE_GIT_HISTORY_CAPABILITY: &str = "mobileWorkspaceGitHistoryV1";
 pub const RUNTIME_HOST_MOBILE_GIT_BRANCH_HISTORY_CAPABILITY: &str =
     "mobileWorkspaceGitBranchHistoryV1";

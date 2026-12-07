@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
+import 'package:alera_mobile/src/app/horizontal_page_transition.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -287,6 +288,41 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceGitSync => false;
   @override
   bool get supportsWorkspaceGitDiscard => true;
+  bool ignoreSupported = false;
+  bool ignoreFailure = false;
+  bool ignoreOverridden = false;
+  final ignoreReviews = <String>[];
+  final ignoredFiles = <String>[];
+
+  @override
+  bool get supportsWorkspaceGitIgnore => ignoreSupported;
+
+  @override
+  Future<MobileGitIgnoreReview> reviewWorkspaceGitIgnore(
+    String workspaceId,
+    String relativePath,
+  ) async {
+    ignoreReviews.add(relativePath);
+    return MobileGitIgnoreReview(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      pattern: '/$relativePath',
+      token: 'a' * 64,
+    );
+  }
+
+  @override
+  Future<MobileGitIgnoreResult> ignoreWorkspaceGitFile(
+    MobileGitIgnoreReview review,
+  ) async {
+    ignoredFiles.add(review.relativePath);
+    if (ignoreFailure) throw StateError('Ignore review expired');
+    if (!ignoreOverridden) {
+      customChanges = (await loadWorkspaceGitStatus(review.workspaceId))
+          .items.where((item) => item.relativePath != review.relativePath).toList();
+    }
+    return MobileGitIgnoreResult(added: true, ignored: !ignoreOverridden);
+  }
   @override
   bool get supportsWorkspaceGitCommit => true;
   @override
@@ -642,17 +678,24 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 Future<void> _edge(WidgetTester tester, {bool right = false}) async {
   final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
   final direction = right ? -1.0 : 1.0;
+  final route = ModalRoute.of(tester.element(find.byType(Scaffold).last));
+  final previewsPage = route is PageRoute<dynamic> && route.popGestureEnabled;
   final gesture = await tester.startGesture(Offset(right ? width - 4 : 4, 240));
   await gesture.moveBy(Offset(direction * 40, 0));
   await tester.pump();
   await gesture.moveBy(Offset(direction * 110, 0));
   await tester.pump();
-  expect(
-    find.byWidgetPredicate(
-      (w) => w is Container && w.constraints?.maxWidth == 38,
-    ),
-    findsOneWidget,
-  );
+  if (route is PageRoute<dynamic>) {
+    final slide = AleraBackSlide.of(route);
+    if (previewsPage) {
+      expect(slide.value * direction, greaterThan(0.2));
+      expect(find.byWidgetPredicate((w) =>
+          w is FractionalTranslation && w.translation.dx * direction > 0.2),
+          findsWidgets);
+    } else {
+      expect(slide.value, 0);
+    }
+  }
   await gesture.up();
   await tester.pumpAndSettle();
 }
@@ -1735,6 +1778,46 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('untracked file ignore review cancels, then refreshes Git status', (tester) async {
+    final host = _Host()..ignoreSupported = true;
+    await _mount(tester, host, _status);
+    final untracked = find.byKey(const ValueKey(('changes', 'new.txt')));
+    final menu = find.descendant(of: untracked, matching: find.byTooltip('Git staging actions'));
+    await _tap(tester, menu);
+    await _tap(tester, find.text('Add to .gitignore'));
+    expect(find.text('Add to .gitignore?'), findsOneWidget);
+    expect(find.textContaining('Rule: /new.txt'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.ignoredFiles, isEmpty);
+    await _tap(tester, menu);
+    await _tap(tester, find.text('Add to .gitignore'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Add rule'));
+    expect(host.ignoreReviews, ['new.txt', 'new.txt']);
+    expect(host.ignoredFiles, ['new.txt']);
+    expect(untracked, findsNothing);
+    expect(host.stages, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ignore action rejects uncertain results and is hidden on old Host', (tester) async {
+    final host = _Host()..ignoreSupported = true..ignoreFailure = true;
+    await _mount(tester, host, _status);
+    final untracked = find.byKey(const ValueKey(('changes', 'new.txt')));
+    final menu = find.descendant(of: untracked, matching: find.byTooltip('Git staging actions'));
+    await _tap(tester, menu);
+    await _tap(tester, find.text('Add to .gitignore'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Add rule'));
+    expect(host.ignoredFiles, ['new.txt']);
+    expect(find.text('Ignore not confirmed. Refresh Git status before retrying.'), findsOneWidget);
+    expect(untracked, findsOneWidget);
+    expect(host.stages, isEmpty);
+    host.ignoreSupported = false;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await _mount(tester, host, _status);
+    expect(menu, findsNothing);
+  });
 
   testWidgets(
     'source control direct controls and exact staged, unstaged and untracked patches',

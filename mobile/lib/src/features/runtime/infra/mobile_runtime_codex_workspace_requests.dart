@@ -18,6 +18,7 @@ mixin MobileRuntimeCodexWorkspaceRequests
         MobileWorkspaceGitFileLatestClient,
         MobileWorkspaceGitBlameClient,
         MobileWorkspaceGitDiscardClient,
+        MobileWorkspaceGitIgnoreClient,
         MobileWorkspaceContentSearchClient,
         MobileWorkspaceContentOptionsClient {
   Set<String> get runtimeCapabilities;
@@ -906,6 +907,57 @@ mixin MobileRuntimeCodexWorkspaceRequests
       throw StateError('Host did not confirm the selected stash pop result.');
     }
     return MobileGitStashPopResult(state: state, dropConfirmed: confirmed);
+  }
+
+  @override
+  bool get supportsWorkspaceGitIgnore =>
+      runtimeCapabilities.contains(mobileWorkspaceGitIgnoreCapability);
+
+  @override
+  Future<MobileGitIgnoreReview> reviewWorkspaceGitIgnore(
+    String workspaceId,
+    String relativePath,
+  ) async {
+    if (!supportsWorkspaceGitIgnore) {
+      throw UnsupportedError('Update the Host for Git ignore rules.');
+    }
+    final review = MobileGitIgnoreReview.fromJson(
+      await requestMap('mobile.workspaceGit.ignoreReview', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+      }),
+    );
+    if (review.workspaceId != workspaceId ||
+        review.relativePath != relativePath) {
+      throw StateError('Host did not review the selected file.');
+    }
+    return review;
+  }
+
+  @override
+  Future<MobileGitIgnoreResult> ignoreWorkspaceGitFile(
+    MobileGitIgnoreReview review,
+  ) async {
+    if (!supportsWorkspaceGitIgnore) {
+      throw UnsupportedError('Update the Host for Git ignore rules.');
+    }
+    final result = await requestMap('mobile.workspaceGit.ignore', {
+      'workspaceId': review.workspaceId,
+      'relativePath': review.relativePath,
+      'expectedToken': review.token,
+      'confirmed': true,
+    });
+    if (result['workspaceId'] != review.workspaceId ||
+        result['relativePath'] != review.relativePath ||
+        result['pattern'] != review.pattern ||
+        result['added'] is! bool ||
+        result['ignored'] is! bool) {
+      throw StateError('Host did not confirm the selected ignore rule.');
+    }
+    return MobileGitIgnoreResult(
+      added: result['added'] as bool,
+      ignored: result['ignored'] as bool,
+    );
   }
 
   @override
