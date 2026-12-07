@@ -78,6 +78,26 @@ class TerminalSessionController extends _$TerminalSessionController {
 
   bool get supportsRestart => _client?.supportsTerminalRestart ?? false;
 
+  /// Local proof for a one-shot shortcut chosen while a sheet is open.
+  int? get inputAttachmentRevision {
+    if (_disposed || _recovering || _initialAttaching || _desktopReclaimed) {
+      return null;
+    }
+    final session = state.value;
+    if (state is! AsyncData<TerminalTabSession> ||
+        session == null ||
+        !session.running ||
+        session.sessionId != _sessionId) {
+      return null;
+    }
+    final current = ref.read(terminalClientProvider(hostId));
+    if (current is! AsyncData<MobileTerminalClient> ||
+        !identical(current.value, _client)) {
+      return null;
+    }
+    return _attachmentRevision;
+  }
+
   /// Only an already bound, ready UI attachment may authorize moved Tab
   /// deletion. This never triggers provider creation or a new Host attach.
   String? get attachedViewLeaseId {

@@ -432,8 +432,9 @@ class _WorkingTreeAreaPatchState extends ConsumerState<_WorkingTreeAreaPatch> {
   }
 
   void _select(int index) {
-    if (index < 0 || index >= widget.catalog.files.length || index == _index)
+    if (index < 0 || index >= widget.catalog.files.length || index == _index) {
       return;
+    }
     setState(() {
       _index = index;
       _patch = _fetch(_file, _fullContext);

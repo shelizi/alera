@@ -204,8 +204,9 @@ class _WorkspaceFileViewerScreenState
       if (!_isCurrent(generation, client)) {
         throw StateError('File preview cancelled.');
       }
-      if (result.relativePath != widget.relativePath)
+      if (result.relativePath != widget.relativePath) {
         throw const FormatException('Host returned another file.');
+      }
       _cache.recordText(scope, client, result);
       _previewReady = true;
       return result;
@@ -753,7 +754,7 @@ class _WorkspaceFileViewerScreenState
                         ],
                       );
                     }
-                    if (connection.hasError)
+                    if (connection.hasError) {
                       return Center(
                         child: TextButton.icon(
                           onPressed: _reload,
@@ -761,6 +762,7 @@ class _WorkspaceFileViewerScreenState
                           label: const Text('Retry connection'),
                         ),
                       );
+                    }
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (widget.markdownTab && !preview.isText) {

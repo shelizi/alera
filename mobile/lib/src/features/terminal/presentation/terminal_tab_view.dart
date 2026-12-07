@@ -126,8 +126,9 @@ class _TerminalTabViewState extends ConsumerState<TerminalTabView> {
 
   void _draftChanged(TextEditingValue value) {
     if (widget.expectedSessionId == null ||
-        widget.expectedSessionId == _draftSessionId)
+        widget.expectedSessionId == _draftSessionId) {
       widget.onDraftChanged?.call(value);
+    }
   }
 
   @override

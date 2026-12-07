@@ -280,16 +280,18 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _entryActions(MobileWorkspaceDirectoryEntry entry) async {
-    if (_showingActions || _loading || !_verified || !_items.contains(entry))
+    if (_showingActions || _loading || !_verified || !_items.contains(entry)) {
       return;
+    }
     final client = ref
         .read(hostConnectionControllerProvider(widget.hostId))
         .value;
     final generation = _generation;
     if (client == null ||
         !identical(client, _source) ||
-        !identical(client, _currentSource()))
+        !identical(client, _currentSource())) {
       return;
+    }
     // Directories have no text mutation RPC; file operations are verified
     // against a fresh complete UTF-8 preview before opening a write dialog.
     final textCandidate =
