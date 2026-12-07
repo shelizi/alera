@@ -2,13 +2,97 @@
 //! no-start Runtime Host CLI. No credentials enter the GPUI state.
 use super::*;
 
+#[path = "private_cloud_credentials.rs"]
+mod credentials;
+use credentials::LocalCredentials;
+
+#[derive(Default)]
+pub(super) struct PrivatePreferenceState {
+    review: Option<serde_json::Value>,
+    choices: serde_json::Map<String, serde_json::Value>,
+    history: Vec<u64>,
+    pending: bool,
+    message: String,
+}
+
+enum PreferenceAction {
+    Review(Option<u64>),
+    History,
+    Apply(bool),
+    Retry,
+}
+
+impl PrivatePreferenceState {
+    fn set_review(&mut self, review: serde_json::Value) {
+        self.choices.clear();
+        if let Some(differences) = review["differences"].as_array() {
+            for row in differences {
+                if let (Some(path), Some(choice)) =
+                    (row["path"].as_str(), row["defaultChoice"].as_str())
+                {
+                    if matches!(choice, "local" | "remote") {
+                        self.choices.insert(path.into(), serde_json::json!(choice));
+                    }
+                }
+            }
+        }
+        self.pending = review["pending"] == true;
+        self.review = Some(review);
+    }
+    fn choose_all(&mut self, choice: &str) {
+        if let Some(rows) = self
+            .review
+            .as_ref()
+            .and_then(|review| review["differences"].as_array())
+        {
+            self.choices = rows
+                .iter()
+                .filter_map(|row| {
+                    row["path"]
+                        .as_str()
+                        .map(|path| (path.to_owned(), serde_json::json!(choice)))
+                })
+                .collect();
+        }
+    }
+    fn ready(&self) -> bool {
+        self.review
+            .as_ref()
+            .and_then(|v| v["differences"].as_array())
+            .is_some_and(|rows| {
+                rows.iter().all(|row| {
+                    row["path"]
+                        .as_str()
+                        .is_some_and(|path| self.choices.contains_key(path))
+                })
+            })
+    }
+}
+
 enum CloudAction {
     Refresh,
     SetOrigin(String),
-    SetEnabled { origin: String, enabled: bool },
+    SetEnabled {
+        origin: String,
+        enabled: bool,
+    },
     SignIn(&'static str),
+    SignInLocal {
+        origin: String,
+        credentials: LocalCredentials,
+    },
     SignOut,
     CancelSignIn,
+}
+
+fn preference_value(value: &serde_json::Value) -> String {
+    if value.is_null() {
+        return "Not set".into();
+    }
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string())
 }
 
 fn browser_url(provider: &str, value: &str) -> bool {
@@ -29,6 +113,40 @@ impl Workbench {
         self.run_private_cloud(CloudAction::Refresh, cx);
     }
 
+    fn prompt_private_cloud_local(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.private_cloud_busy {
+            return;
+        }
+        let Some(snapshot) = self.private_cloud_snapshot.as_ref() else {
+            return;
+        };
+        if snapshot["cloudEnabled"] != true
+            || snapshot["canEnable"] != true
+            || snapshot["accountOperationPending"] != false
+            || snapshot["account"].is_object()
+        {
+            return;
+        }
+        let Some(origin) = snapshot["activeOrigin"].as_str().map(str::to_owned) else {
+            return;
+        };
+        match credentials::prompt(window, &origin) {
+            Ok(Some(credentials)) => self.run_private_cloud(
+                CloudAction::SignInLocal {
+                    origin,
+                    credentials,
+                },
+                cx,
+            ),
+            Ok(None) => {}
+            Err(_) => {
+                self.private_cloud_status =
+                    "Secure local sign-in dialog unavailable. Sign in using Classic.".into();
+                cx.notify();
+            }
+        }
+    }
+
     fn run_private_cloud(&mut self, action: CloudAction, cx: &mut Context<Self>) {
         if self.private_cloud_busy {
             return;
@@ -42,6 +160,7 @@ impl Workbench {
             cx.notify();
             return;
         };
+        self.private_cloud_preferences = PrivatePreferenceState::default();
         let replace_draft = matches!(&action, CloudAction::SetOrigin(_))
             || self.private_cloud_input.read(cx).query().is_empty()
             || self
@@ -65,6 +184,10 @@ impl Workbench {
                             let url = reply["authorizationUrl"].as_str().filter(|url| browser_url(provider,url))
                                 .ok_or_else(|| std::io::Error::other("Unexpected provider authorization URL"))?.to_owned();
                             return Ok((bridge.private_cloud_status().ok(),Some(url)));
+                        }
+                        CloudAction::SignInLocal { origin, credentials } => {
+                            bridge.private_cloud_sign_in_local(&origin, &credentials.login, &credentials.password)?;
+                            bridge.private_cloud_status()?
                         }
                         CloudAction::SignOut => { bridge.private_cloud_sign_out()?; bridge.private_cloud_status()? }
                         CloudAction::CancelSignIn => { bridge.private_cloud_cancel_sign_in()?; bridge.private_cloud_status()? }
@@ -100,6 +223,286 @@ impl Workbench {
             }).ok();
         }).detach();
         cx.notify();
+    }
+
+    fn run_private_preferences(&mut self, action: PreferenceAction, cx: &mut Context<Self>) {
+        use serde_json::json;
+        if self.private_cloud_busy {
+            return;
+        }
+        let Some(snapshot) = self.private_cloud_snapshot.as_ref() else {
+            return;
+        };
+        if snapshot["cloudEnabled"] != true
+            || snapshot["canEnable"] != true
+            || snapshot["accountOperationPending"] != false
+        {
+            return;
+        }
+        let (Some(origin), Some(account)) = (
+            snapshot["activeOrigin"].as_str(),
+            snapshot["account"]["accountId"].as_str(),
+        ) else {
+            return;
+        };
+        let origin = origin.to_owned();
+        let account = account.to_owned();
+        let state = &self.private_cloud_preferences;
+        let (verb, operation) = match action {
+            PreferenceAction::Review(revision) => ("review", json!({"revision":revision})),
+            PreferenceAction::History => ("history", json!({})),
+            PreferenceAction::Retry if state.pending => ("retry", json!({})),
+            PreferenceAction::Apply(upload) if state.ready() => {
+                let review = state.review.as_ref().unwrap();
+                (
+                    "apply",
+                    json!({
+                        "fingerprint":review["fingerprint"],
+                    "reviewStamp":review["reviewStamp"],
+                        "headRevision":review["headRevision"],
+                        "sourceRevision":review["sourceRevision"],
+                        "choices":state.choices,
+                        "upload":upload,
+                    }),
+                )
+            }
+            _ => return,
+        };
+        let Some(bridge) = self.runtime_bridge.clone() else {
+            return;
+        };
+        self.private_cloud_busy = true;
+        self.private_cloud_request = self.private_cloud_request.wrapping_add(1);
+        let request = self.private_cloud_request;
+        self.private_cloud_preferences.message = "Contacting your private server…".into();
+        cx.spawn(async move |view,cx|{
+            let result=cx.background_spawn(async move{
+                bridge.private_cloud_preferences(verb,&origin,&account,&operation)
+            }).await;
+            view.update(cx,|view,cx|{
+                if view.private_cloud_request!=request {return;}
+                view.private_cloud_busy=false;
+                let state=&mut view.private_cloud_preferences;
+                match result{
+                    Ok(value) if verb=="review" && value["fingerprint"].as_str().is_some() && value["reviewStamp"].as_str().is_some() && value["differences"].is_array()=>{
+                        state.set_review(value);
+                        state.message="Review the differences, then choose how to apply.".into();
+                    }
+                    Ok(value) if verb=="history" && value["revisions"].is_array()=>{
+                        state.history=value["revisions"].as_array().unwrap().iter().filter_map(serde_json::Value::as_u64).take(100).collect();
+                        state.message=if state.history.is_empty(){"No shared revisions yet.".into()}else{"Choose a revision to review before restoring.".into()};
+                    }
+                    Ok(value) if verb=="apply" || verb=="retry"=>{
+                        state.pending=value["pending"]==true;
+                        state.review=None;
+                        state.choices.clear();
+                        state.history.clear();
+                        state.message=if state.pending{
+                            "Applied locally. Upload not confirmed; retry the pending upload.".into()
+                        }else if verb=="retry"{
+                            "Pending upload completed.".into()
+                        }else{
+                            "Preferences applied.".into()
+                        };
+                        view.refresh_shared_desktop_settings(cx);
+                    }
+                    _=>{
+                        // Do not retry a stale proposal or silently issue a new upload.
+                        state.review=None;
+                        state.choices.clear();
+                        state.message="Private preference operation failed. Review again; a pending upload may remain.".into();
+                    }
+                }
+                cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
+    }
+
+    fn render_private_preferences(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let state = &self.private_cloud_preferences;
+        let idle = !self.private_cloud_busy;
+        let mut panel=div().flex().flex_col().gap_2().pt_3()
+            .child(div().text_sm().child("Private preference sync"))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences."))
+            .child(div().flex().flex_wrap().gap_2()
+                .child(native_components::compact_action("private-prefs-review","Review changes",idle)
+                    .on_click(cx.listener(|view,_,_,cx|view.run_private_preferences(PreferenceAction::Review(None),cx))))
+                .child(native_components::compact_action("private-prefs-history","History",idle)
+                    .on_click(cx.listener(|view,_,_,cx|view.run_private_preferences(PreferenceAction::History,cx))))
+                .when(state.pending,|row|row.child(native_components::compact_action("private-prefs-retry","Retry pending upload",idle)
+                    .on_click(cx.listener(|view,_,_,cx|view.run_private_preferences(PreferenceAction::Retry,cx))))));
+        if !state.history.is_empty() {
+            let mut history = div().flex().flex_wrap().gap_1();
+            for revision in state.history.iter().copied() {
+                history = history.child(
+                    native_components::compact_action(
+                        format!("private-prefs-revision-{revision}"),
+                        format!("v{revision}"),
+                        idle,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.run_private_preferences(PreferenceAction::Review(Some(revision)), cx)
+                    })),
+                );
+            }
+            panel = panel.child(history);
+        }
+        if let Some(review) = state.review.as_ref() {
+            let rows = review["differences"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let head = review["headRevision"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "None".into());
+            let source = review["sourceRevision"]
+                .as_u64()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "Empty".into());
+            panel = panel
+                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                    "Shared v{head} · Reviewing v{source} · {} differences",
+                    rows.len()
+                )))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            native_components::compact_action(
+                                "private-prefs-keep-local",
+                                "Keep all local",
+                                idle,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.private_cloud_preferences.choose_all("local");
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            native_components::compact_action(
+                                "private-prefs-keep-remote",
+                                "Keep all server",
+                                idle,
+                            )
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.private_cloud_preferences.choose_all("remote");
+                                cx.notify();
+                            })),
+                        ),
+                );
+            for (index, row) in rows.iter().enumerate() {
+                let Some(path) = row["path"].as_str() else {
+                    continue;
+                };
+                let label = path
+                    .trim_start_matches("/desktop/settings/")
+                    .replace('/', " / ");
+                let local = preference_value(&row["local"]);
+                let remote = preference_value(&row["remote"]);
+                let choice = state.choices.get(path).and_then(serde_json::Value::as_str);
+                let local_path = path.to_owned();
+                let remote_path = path.to_owned();
+                panel = panel.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .py_1()
+                        .child(div().text_xs().child(label))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(format!("Local: {local}  |  Server: {remote}")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .child(
+                                    native_components::compact_action(
+                                        format!("private-prefs-local-{index}"),
+                                        if choice == Some("local") {
+                                            "Keep local ✓"
+                                        } else {
+                                            "Keep local"
+                                        },
+                                        idle,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.private_cloud_preferences.choices.insert(
+                                                local_path.clone(),
+                                                serde_json::json!("local"),
+                                            );
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    native_components::compact_action(
+                                        format!("private-prefs-remote-{index}"),
+                                        if choice == Some("remote") {
+                                            "Keep server ✓"
+                                        } else {
+                                            "Keep server"
+                                        },
+                                        idle,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.private_cloud_preferences.choices.insert(
+                                                remote_path.clone(),
+                                                serde_json::json!("remote"),
+                                            );
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        ),
+                );
+            }
+            let ready = idle && state.ready();
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        native_components::compact_action(
+                            "private-prefs-apply",
+                            "Apply locally",
+                            ready,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.run_private_preferences(PreferenceAction::Apply(false), cx)
+                        })),
+                    )
+                    .child(
+                        native_components::compact_action(
+                            "private-prefs-publish",
+                            "Apply & upload",
+                            ready,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.run_private_preferences(PreferenceAction::Apply(true), cx)
+                        })),
+                    ),
+            );
+        }
+        panel
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(state.message.clone()),
+            )
+            .into_any_element()
     }
 
     pub(super) fn render_private_cloud_settings(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -228,6 +631,16 @@ impl Workbench {
                         .gap_2()
                         .child(
                             native_components::compact_action(
+                                "private-cloud-local",
+                                "Sign in with local account",
+                                idle && !pending && can_enable && cfg!(windows),
+                            )
+                            .on_click(cx.listener(
+                                |view, _, window, cx| view.prompt_private_cloud_local(window, cx),
+                            )),
+                        )
+                        .child(
+                            native_components::compact_action(
                                 "private-cloud-google",
                                 "Sign in with Google",
                                 idle && !pending,
@@ -266,6 +679,17 @@ impl Workbench {
                 })),
             );
         }
+        if enabled && signed_in && can_enable {
+            panel = panel.child(self.render_private_preferences(cx));
+        }
+        if enabled && !signed_in && !cfg!(windows) {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("Local password sign-in requires Classic on this platform."),
+            );
+        }
         panel.child(div().text_xs().text_color(rgb(MUTED)).child("Approve runtime and mobile keys with the private server administrator. Push delivery and public MCP are disabled."))
             .child(div().text_xs().text_color(rgb(MUTED)).child(self.private_cloud_status.clone()))
             .into_any_element()
@@ -274,7 +698,22 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::browser_url;
+    use super::{browser_url, PrivatePreferenceState};
+    #[test]
+    fn private_preference_review_requires_every_difference_and_resets_choices() {
+        let mut state = PrivatePreferenceState::default();
+        assert!(!state.ready());
+        state.set_review(serde_json::json!({"pending":true,"differences":[{"path":"/desktop/settings/terminal/fontSize","defaultChoice":null},{"path":"/desktop/settings/terminal/cursorBlink","defaultChoice":"local"}]}));
+        assert!(!state.ready());
+        assert!(state.pending);
+        state.choose_all("remote");
+        assert!(state.ready());
+        assert!(state.choices.values().all(|v| v == "remote"));
+        state.set_review(serde_json::json!({"pending":false,"differences":[{"path":"/desktop/settings/editor/tabSize","defaultChoice":null}]}));
+        assert!(!state.pending);
+        assert!(!state.ready());
+        assert!(state.choices.is_empty());
+    }
     #[test]
     fn private_cloud_browser_url_is_bound_to_oauth_provider() {
         assert!(browser_url(
