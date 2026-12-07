@@ -155,6 +155,8 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_DIRECTORY_COPY_CAPABILITY,
     #[cfg(any(windows, target_os = "linux"))]
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_NATIVE_TRASH_CAPABILITY,
+    #[cfg(windows)]
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_CROSS_VOLUME_TRASH_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY,
     RUNTIME_HOST_AUTOMATIONS_CAPABILITY,
@@ -283,6 +285,8 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceRecovery.trash"));
         assert!(mobile_request_allowed("mobile.workspaceRecovery.list"));
         assert!(mobile_request_allowed("mobile.workspaceRecovery.restore"));
+        #[cfg(windows)]
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_CROSS_VOLUME_TRASH_CAPABILITY));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceFile.move"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY));

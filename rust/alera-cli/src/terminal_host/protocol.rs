@@ -82,6 +82,8 @@ pub const RUNTIME_HOST_MOBILE_DIRECTORY_RELOCATE_CAPABILITY: &str = "mobileWorks
 pub const RUNTIME_HOST_MOBILE_DIRECTORY_COPY_CAPABILITY: &str = "mobileWorkspaceDirectoryCopyV1";
 #[cfg(any(windows, target_os = "linux"))]
 pub const RUNTIME_HOST_MOBILE_NATIVE_TRASH_CAPABILITY: &str = "mobileWorkspaceNativeTrashV1";
+#[cfg(windows)]
+pub const RUNTIME_HOST_MOBILE_CROSS_VOLUME_TRASH_CAPABILITY: &str = "mobileWorkspaceCrossVolumeTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY: &str = "mobileWorkspaceTextTrashV1";
 pub const RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY: &str = "mobileWorkspaceTextMoveV1";
 pub const RUNTIME_HOST_MOBILE_GIT_STAGE_CAPABILITY: &str = "mobileWorkspaceGitStageV1";

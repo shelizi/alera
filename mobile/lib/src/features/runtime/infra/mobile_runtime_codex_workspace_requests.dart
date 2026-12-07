@@ -1022,6 +1022,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceNativeTrash =>
       runtimeCapabilities.contains(mobileWorkspaceNativeTrashCapability);
 
+  bool get supportsWorkspaceCrossVolumeTrash =>
+      supportsWorkspaceNativeTrash && runtimeCapabilities.contains(mobileWorkspaceCrossVolumeTrashCapability);
+
   Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
     required String workspaceId,
     required String relativePath,
@@ -1042,13 +1045,19 @@ mixin MobileRuntimeCodexWorkspaceRequests
     return review;
   }
 
-  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review) async {
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(
+    MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false}
+  ) async {
     if (!supportsWorkspaceNativeTrash) {
       throw UnsupportedError('Update the paired Host for native recovery.');
+    }
+    if (allowCrossVolume && !supportsWorkspaceCrossVolumeTrash) {
+      throw UnsupportedError('Update the paired Host for cross-volume recovery.');
     }
     final response = await requestMap('mobile.workspaceRecovery.trash', {
       'workspaceId': review.workspaceId, 'relativePath': review.relativePath,
       'isDirectory': review.isDirectory, 'expectedToken': review.token, 'confirmed': true,
+      if (allowCrossVolume) 'allowCrossVolume': true,
     }, const Duration(minutes: 2));
     if (response['workspaceId'] != review.workspaceId ||
         response['relativePath'] != review.relativePath ||
@@ -1059,7 +1068,8 @@ mixin MobileRuntimeCodexWorkspaceRequests
     if (!item.isNative || item.relativePath != review.relativePath ||
         item.isDirectory != review.isDirectory || item.entryCount != review.entryCount ||
         item.sizeBytes != review.sizeBytes || item.sha256 != review.sha256 ||
-        !_validNativeTrashEntry(item)) {
+        !_validNativeTrashEntry(item) || (item.copyBased && !allowCrossVolume) ||
+        item.sourceCleanupPending) {
       throw StateError('Host recovery receipt did not match the review.');
     }
     return item;
@@ -1072,7 +1082,17 @@ mixin MobileRuntimeCodexWorkspaceRequests
       item.relativePath.isNotEmpty && item.sizeBytes >= 0 &&
       item.sizeBytes <= maxMobileWorkspaceDirectoryCopyBytes &&
       item.entryCount >= 0 && item.entryCount <= maxMobileWorkspaceDirectoryRelocateEntries &&
-      (item.isDirectory || (item.entryCount == 1 && item.sizeBytes <= maxMobileWorkspaceRegularRenameBytes));
+      (item.isDirectory || (item.entryCount == 1 && item.sizeBytes <= maxMobileWorkspaceRegularRenameBytes)) &&
+      (!item.sourceCleanupPending || item.copyBased) &&
+      (item.sourceCleanupPending
+        ? item.quarantineRelativePath == _recoveryQuarantinePath(item)
+        : item.quarantineRelativePath == null);
+
+  String _recoveryQuarantinePath(MobileWorkspaceTrashEntry item) {
+    final separator = item.relativePath.lastIndexOf('/');
+    final parent = separator < 0 ? '' : item.relativePath.substring(0, separator + 1);
+    return '$parent.alera-mobile-recovery-${item.id}.tmp';
+  }
 
   Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async {
     if (!supportsWorkspaceNativeTrash) {
@@ -1093,13 +1113,19 @@ mixin MobileRuntimeCodexWorkspaceRequests
   Future<String> restoreWorkspaceNativeFromTrash({
     required String workspaceId,
     required MobileWorkspaceTrashEntry item,
+    bool allowCrossVolume = false,
   }) async {
     if (!supportsWorkspaceNativeTrash || !_validNativeTrashEntry(item)) {
       throw StateError('Invalid or unsupported native recovery item.');
     }
+    if ((allowCrossVolume && !supportsWorkspaceCrossVolumeTrash) ||
+        (item.copyBased && !allowCrossVolume)) {
+      throw UnsupportedError('Cross-volume restoration requires a compatible Host and explicit confirmation.');
+    }
     final response = await requestMap('mobile.workspaceRecovery.restore', {
       'workspaceId': workspaceId, 'trashId': item.id,
       'relativePath': item.relativePath, 'sha256': item.sha256, 'confirmed': true,
+      if (allowCrossVolume) 'allowCrossVolume': true,
     }, const Duration(minutes: 2));
     if (response['workspaceId'] != workspaceId ||
         response['trashId'] != item.id || response['relativePath'] != item.relativePath ||

@@ -8,8 +8,8 @@ use alera_core::workspace_files::{
     DirectoryRelocationReview, WorkspaceFileRoot, review_directory_relocation_source,
     review_directory_relocation, relocate_directory_from_root,
     DirectoryCopyReview, review_directory_copy_source, review_directory_copy, copy_directory_from_root,
-    open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
-    list_workspace_native_trash, restore_workspace_native_from_trash, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
+    open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash_with_cross_volume,
+    list_workspace_native_trash, restore_workspace_native_from_trash_with_cross_volume, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -196,6 +196,12 @@ pub(super) async fn handle_trash(store: &RuntimeStore, runtime_dir: &Path, opera
     let restore_id = if operation == WorkspaceNativeTrashRestore {
         Some(require_string_key(payload, "trashId")?)
     } else { None };
+    let allow_cross_volume = match payload.get("allowCrossVolume") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) if cfg!(windows) => true,
+        Some(Value::Bool(true)) => return Err(HostError::state("Cross-volume recovery is not supported on this Host")),
+        _ => return Err(HostError::format("Invalid allowCrossVolume flag")),
+    };
     let restore_sha = if restore_id.is_some() {
         Some(require_string_key(payload, "sha256")?)
     } else { None };
@@ -222,7 +228,7 @@ pub(super) async fn handle_trash(store: &RuntimeStore, runtime_dir: &Path, opera
         }
         check_registered_boundaries(&root, &roots, &path, "")?;
         if let (Some(id), Some(sha)) = (restore_id, restore_sha) {
-            let result = restore_workspace_native_from_trash(&root, &trash, &id, &path, &sha);
+            let result = restore_workspace_native_from_trash_with_cross_volume(&root, &trash, &id, &path, &sha, allow_cross_volume);
             mobile_workspace_content_index::note_change(root.canonical_path(), None);
             let restored = result.map_err(workspace_file_error)?;
             return Ok(json!({"workspaceId":workspace.id,"trashId":id,"relativePath":restored,"sha256":sha,"restored":true}));
@@ -234,7 +240,7 @@ pub(super) async fn handle_trash(store: &RuntimeStore, runtime_dir: &Path, opera
             if current != expected {
                 return Err(HostError::state("Workspace or source changed; review again"));
             }
-            let result = move_workspace_native_to_trash(&root, &trash, &path, &reviewed);
+            let result = move_workspace_native_to_trash_with_cross_volume(&root, &trash, &path, &reviewed, allow_cross_volume);
             mobile_workspace_content_index::note_change(root.canonical_path(), None);
             let item = result.map_err(workspace_file_error)?;
             Ok(json!({"workspaceId":workspace.id,"relativePath":path,"token":current,"trashed":true,"item":item}))

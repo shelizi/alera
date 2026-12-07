@@ -183,6 +183,8 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   bool get supportsWorkspaceTextTrash => false;
   @override
   bool get supportsWorkspaceNativeTrash => false;
+  @override
+  bool get supportsWorkspaceCrossVolumeTrash => false;
 
   @override
   Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
@@ -192,7 +194,7 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   }) async => throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override
-  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review) async =>
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false}) async =>
       throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override
@@ -203,6 +205,7 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   Future<String> restoreWorkspaceNativeFromTrash({
     required String workspaceId,
     required MobileWorkspaceTrashEntry item,
+    bool allowCrossVolume = false,
   }) async => throw UnsupportedError('Fake Host does not support native recovery.');
 
   @override

@@ -14,6 +14,7 @@ pub use trash_native::{
     NativeTrashEntry, NativeTrashReview, NativeTrashRoot, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
     open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
     list_workspace_native_trash, restore_workspace_native_from_trash,
+    move_workspace_native_to_trash_with_cross_volume, restore_workspace_native_from_trash_with_cross_volume,
 };
 
 pub const MAX_REMOTE_DIRECTORY_RELOCATE_ENTRIES: usize = 4096;
@@ -33,6 +34,17 @@ fn invalid(message: &str) -> WorkspaceFileError {
 
 fn conflict(message: &str) -> WorkspaceFileError {
     WorkspaceFileError::new(WorkspaceFileErrorKind::Conflict, message)
+}
+
+const CROSS_FILESYSTEM_MESSAGE: &str = "Source and destination must be on the same filesystem; source retained";
+
+fn cross_filesystem_error() -> WorkspaceFileError {
+    WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported, CROSS_FILESYSTEM_MESSAGE)
+}
+
+#[cfg(windows)]
+fn is_cross_filesystem_error(error: &WorkspaceFileError) -> bool {
+    error.kind == WorkspaceFileErrorKind::Unsupported && error.context == CROSS_FILESYSTEM_MESSAGE
 }
 
 fn safe_component(part: &str) -> bool {
@@ -270,8 +282,7 @@ fn rename_entry_no_replace(src: &Dir, old_name: &str, dst: &Dir, target_parent: 
             return Err(conflict("Destination exists; nothing was overwritten"));
         }
         if error.raw_os_error() == Some(17) {
-            return Err(WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported,
-                "Source and destination must be on the same filesystem; source retained"));
+            return Err(cross_filesystem_error());
         }
         return Err(WorkspaceFileError::from_io(error, "Native relocation"));
     }
@@ -305,8 +316,7 @@ fn rename_entry_no_replace(src: &Dir, old_name: &str, dst: &Dir, _target_parent:
     if unsafe { libc::renameat2(src.as_raw_fd(), old.as_ptr(), dst.as_raw_fd(), new.as_ptr(), libc::RENAME_NOREPLACE) } != 0 {
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() == Some(libc::EXDEV) {
-            return Err(WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported,
-                "Source and destination must be on the same filesystem; source retained"));
+            return Err(cross_filesystem_error());
         }
         return Err(WorkspaceFileError::from_io(error, "Native relocation"));
     }

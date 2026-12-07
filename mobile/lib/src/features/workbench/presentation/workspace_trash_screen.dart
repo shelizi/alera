@@ -97,6 +97,8 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       return;
     }
     final client = snapshot.client;
+    final crossVolume = item.isNative && client.supportsWorkspaceCrossVolumeTrash;
+    if (item.copyBased && !crossVolume) return;
     final key = _itemKey(item);
     setState(() {
       _restoringId = key;
@@ -107,11 +109,14 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       final accepted = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: Text(item.isDirectory
               ? 'Restore this folder?'
               : item.isNative ? 'Restore this file?' : 'Restore this text file?'),
           content: Text(
-            'Restore ${item.relativePath} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.',
+            'Restore ${item.relativePath} to the original folder? An existing path will not be overwritten. The recovery item is retained if restoration is blocked.'
+            '${crossVolume ? '\n\nCross-volume restoration verifies the copy before retiring the backup. Original ACLs, timestamps and filesystem metadata may differ.' : ''}'
+            '${item.sourceCleanupPending ? '\n\nThe original cleanup may be incomplete. The Host will not discard unreviewed data.' : ''}',
           ),
           actions: <Widget>[
             TextButton(
@@ -132,7 +137,7 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
       attempted = true;
       setState(() => _confirming = false);
       final restored = item.isNative
-          ? await client.restoreWorkspaceNativeFromTrash(workspaceId: widget.workspaceId, item: item)
+          ? await client.restoreWorkspaceNativeFromTrash(workspaceId: widget.workspaceId, item: item, allowCrossVolume: crossVolume)
           : await client.restoreWorkspaceTextFromTrash(workspaceId: widget.workspaceId, trashId: item.id);
       if (restored != item.relativePath) {
         throw StateError('Recovery receipt did not match the selected path.');
@@ -238,8 +243,10 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
-                        '${item.isDirectory ? '${item.entryCount} entries · ' : ''}${item.sizeBytes} bytes · ${DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs).toLocal()}',
-                        maxLines: 2,
+                        '${item.isDirectory ? '${item.entryCount} entries · ' : ''}${item.sizeBytes} bytes · ${DateTime.fromMillisecondsSinceEpoch(item.deletedAtMs).toLocal()}'
+                        '${item.copyBased ? '\nCross-volume copy' : ''}'
+                        '${item.sourceCleanupPending ? '\nCleanup may be incomplete. Inspect: ${item.quarantineRelativePath}' : ''}',
+                        maxLines: item.sourceCleanupPending ? 6 : 3,
                       ),
                       trailing: _restoringId == _itemKey(item) && !_confirming
                           ? const SizedBox(
@@ -248,7 +255,8 @@ class _WorkspaceTrashScreenState extends ConsumerState<WorkspaceTrashScreen> {
                               child: CircularProgressIndicator(),
                             )
                           : TextButton(
-                              onPressed: _restoringId == null
+                              onPressed: _restoringId == null &&
+                                  (!item.copyBased || data.client.supportsWorkspaceCrossVolumeTrash)
                                   ? () => _restore(data, item)
                                   : null,
                               child: const Text('Restore'),

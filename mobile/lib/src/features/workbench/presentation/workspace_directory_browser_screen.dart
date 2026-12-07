@@ -779,6 +779,7 @@ class _WorkspaceDirectoryBrowserScreenState
         throw StateError('Host reviewed a different recovery item.');
       }
       setState(() => _copyBusy = false);
+      final crossVolume = client.supportsWorkspaceCrossVolumeTrash;
       final accepted = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
@@ -792,7 +793,9 @@ class _WorkspaceDirectoryBrowserScreenState
               const SizedBox(height: 12),
               Text('${review.entryCount} entries · ${review.sizeBytes} bytes'),
               const SizedBox(height: 12),
-              const Text('The original is moved to the Host recovery store. It can be restored without overwriting another file. The recovery store must be on the same filesystem.'),
+              Text(crossVolume
+                  ? 'The original is moved to the Host recovery store without overwriting. On another volume, the Host verifies a complete copy before retiring the original. File bytes and folders are preserved, but original ACLs, timestamps and filesystem metadata may differ. Unsupported data streams are refused.'
+                  : 'The original is moved to the Host recovery store. It can be restored without overwriting another file. The recovery store must be on the same filesystem.'),
             ],
           ),
           actions: [
@@ -812,7 +815,7 @@ class _WorkspaceDirectoryBrowserScreenState
         }
       });
       _invalidateWorkspace();
-      final receipt = await client.moveWorkspaceNativeToTrash(review);
+      final receipt = await client.moveWorkspaceNativeToTrash(review, allowCrossVolume: crossVolume);
       if (!receipt.isNative || receipt.relativePath != review.relativePath ||
           receipt.isDirectory != review.isDirectory || receipt.sha256 != review.sha256 ||
           receipt.entryCount != review.entryCount || receipt.sizeBytes != review.sizeBytes) {

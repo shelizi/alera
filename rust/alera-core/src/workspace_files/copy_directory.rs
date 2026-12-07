@@ -135,7 +135,7 @@ fn scan_tree(dir: &Dir, stage: Option<&Dir>, relative: &str, depth: usize, inven
     Ok(())
 }
 
-fn inspect_copy_tree(source: &Dir, stage: Option<&Dir>, destination: &str)
+pub(super) fn inspect_copy_tree(source: &Dir, stage: Option<&Dir>, destination: &str)
     -> Result<DirectoryCopyReview, WorkspaceFileError>
 {
     let identity_hash = hash_identity(&directory_identity(source, destination)?);

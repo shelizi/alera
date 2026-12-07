@@ -264,6 +264,9 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceTextTrash => textMutations;
 
   bool nativeRecoverySupported = false;
+  bool crossVolumeRecoverySupported = false;
+  final crossVolumeTrashConsents = <bool>[];
+  final crossVolumeRestoreConsents = <bool>[];
   bool rejectNativeReview = false;
   bool wrongNativeReceipt = false;
   bool rejectNativeRestore = false;
@@ -274,6 +277,8 @@ class _Host implements MobileRuntimeClient {
 
   @override
   bool get supportsWorkspaceNativeTrash => nativeRecoverySupported;
+  @override
+  bool get supportsWorkspaceCrossVolumeTrash => crossVolumeRecoverySupported;
 
   @override
   Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
@@ -290,13 +295,15 @@ class _Host implements MobileRuntimeClient {
   }
 
   @override
-  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review) async {
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false}) async {
+    crossVolumeTrashConsents.add(allowCrossVolume);
     nativeMoves.add(review);
     final item = MobileWorkspaceTrashEntry(
       id: '01234567-89ab-cdef-0123-456789abcdef',
       relativePath: wrongNativeReceipt ? 'wrong' : review.relativePath,
       sha256: review.sha256, sizeBytes: review.sizeBytes, deletedAtMs: 42,
       isDirectory: review.isDirectory, entryCount: review.entryCount, storage: 'native',
+      copyBased: allowCrossVolume,
     );
     if (!wrongNativeReceipt) nativeItems.add(item);
     return item;
@@ -314,7 +321,9 @@ class _Host implements MobileRuntimeClient {
   Future<String> restoreWorkspaceNativeFromTrash({
     required String workspaceId,
     required MobileWorkspaceTrashEntry item,
+    bool allowCrossVolume = false,
   }) async {
+    crossVolumeRestoreConsents.add(allowCrossVolume);
     nativeRestores.add(item.id);
     if (rejectNativeRestore) throw StateError('Destination occupied');
     nativeItems.removeWhere((entry) => entry.id == item.id);
@@ -1404,7 +1413,7 @@ void main() {
   );
 
   testWidgets('folder recovery reviews tree, confirms move and restores through recovery list', (tester) async {
-    final host = _Host()..nativeRecoverySupported = true;
+    final host = _Host()..nativeRecoverySupported = true..crossVolumeRecoverySupported = true;
     await _mount(tester, host, _browser);
     await _tap(tester, find.byKey(const ValueKey('src')));
     await _tap(tester, find.byTooltip('Actions for nested'));
@@ -1414,18 +1423,22 @@ void main() {
     expect(find.text('1 entries · 5 bytes'), findsOneWidget);
     await _tap(tester, find.text('Cancel'));
     expect(host.nativeMoves, isEmpty);
+    expect(host.crossVolumeTrashConsents, isEmpty);
     expect(find.byKey(const ValueKey('src/nested')), findsOneWidget);
     await _tap(tester, find.byTooltip('Actions for nested'));
     await _tap(tester, find.text('Move folder to recovery'));
     await _tap(tester, find.widgetWithText(FilledButton, 'Move to recovery'));
     expect(host.nativeMoves.single.relativePath, 'src/nested');
     expect(host.nativeMoves.single.isDirectory, isTrue);
+    expect(host.crossVolumeTrashConsents, [true]);
     expect(find.byKey(const ValueKey('src/nested')), findsNothing);
     await _tap(tester, find.byTooltip('Folder actions'));
     await _tap(tester, find.text('Recoverable files'));
     expect(find.text('src/nested'), findsOneWidget);
+    expect(find.textContaining('Cross-volume copy'), findsOneWidget);
     await _tap(tester, find.widgetWithText(TextButton, 'Restore'));
     expect(find.text('Restore this folder?'), findsOneWidget);
+    expect(find.textContaining('Cross-volume restoration verifies'), findsOneWidget);
     await _tap(tester, find.text('Cancel'));
     expect(host.nativeRestores, isEmpty);
     host.rejectNativeRestore = true;
@@ -1437,6 +1450,7 @@ void main() {
     await _tap(tester, find.widgetWithText(TextButton, 'Restore'));
     await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
     expect(host.nativeRestores, hasLength(2));
+    expect(host.crossVolumeRestoreConsents, [true, true]);
     expect(host.nativeItems, isEmpty);
     expect(find.text('No recoverable files'), findsOneWidget);
     await tester.pageBack();
@@ -1457,6 +1471,7 @@ void main() {
     await _tap(tester, find.widgetWithText(FilledButton, 'Move to recovery'));
     expect(host.nativeMoves.single.relativePath, 'src/nested/leaf.dart');
     expect(host.nativeMoves.single.isDirectory, isFalse);
+    expect(host.crossVolumeTrashConsents, [false]);
     expect(find.text('Recovery operation not confirmed. Check the recovery list and refresh before retrying.'), findsOneWidget);
     expect(host.fileReads, isEmpty);
     expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsOneWidget);

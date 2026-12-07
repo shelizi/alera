@@ -29,6 +29,7 @@ pub use relocate_directory::{
     NativeTrashEntry, NativeTrashReview, NativeTrashRoot, MAX_NATIVE_TRASH_RECORDS, MAX_NATIVE_TRASH_BYTES,
     open_workspace_native_trash, review_native_trash_source, move_workspace_native_to_trash,
     list_workspace_native_trash, restore_workspace_native_from_trash,
+    move_workspace_native_to_trash_with_cross_volume, restore_workspace_native_from_trash_with_cross_volume,
 };
 pub use rename_regular::{
     MAX_REMOTE_REGULAR_RENAME_BYTES, RegularRenameReview, review_regular_file_rename,
@@ -1042,9 +1043,11 @@ pub fn is_protected_workspace_path(path: &Path) -> bool {
     path.components().any(|component| {
         matches!(component, Component::Normal(value) if value.to_str().is_some_and(|value| {
             matches!(value.to_ascii_lowercase().as_str(), ".git" | ".hg" | ".svn")
-                || value.to_ascii_lowercase().strip_prefix(".alera-mobile-dir-copy-")
-                    .and_then(|value| value.strip_suffix(".tmp"))
-                    .is_some_and(|id| Uuid::parse_str(id).is_ok())
+                || [".alera-mobile-dir-copy-", ".alera-mobile-recovery-"].iter().any(|prefix| {
+                    let lower = value.to_ascii_lowercase();
+                    lower.strip_prefix(*prefix).and_then(|value| value.strip_suffix(".tmp"))
+                        .is_some_and(|id| Uuid::parse_str(id).is_ok())
+                })
         }))
     })
 }

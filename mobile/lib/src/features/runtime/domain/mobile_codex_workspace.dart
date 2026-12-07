@@ -416,6 +416,9 @@ class const MobileWorkspaceTrashEntry({
   final bool isDirectory = false,
   final int entryCount = 1,
   final String storage = 'text',
+  final bool copyBased = false,
+  final bool sourceCleanupPending = false,
+  final String? quarantineRelativePath,
 }) {
   bool get isNative => storage == 'native';
 
@@ -428,6 +431,10 @@ class const MobileWorkspaceTrashEntry({
     isDirectory: json['isDirectory'] == true,
     entryCount: json['entryCount'] is int ? json['entryCount']! as int : 1,
     storage: json['storage'] == 'native' ? 'native' : 'text',
+    copyBased: json['copyBased'] == true,
+    sourceCleanupPending: json['sourceCleanupPending'] == true,
+    quarantineRelativePath: json['quarantineRelativePath'] is String
+        ? json['quarantineRelativePath']! as String : null,
   );
 }
 

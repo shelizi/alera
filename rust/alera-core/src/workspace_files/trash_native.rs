@@ -1,5 +1,6 @@
-//! Recover files and directories using native same-filesystem, no-clobber moves.
-//! Records are persisted before moving the source; no payload is ever purged.
+//! Recover reviewed files and directories using no-clobber moves or an
+//! explicitly approved cross-volume verified transfer.
+
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -8,6 +9,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const STORAGE_DIR: &str = "mobile-workspace-native-trash";
 const RECORD_FILE: &str = "record.json";
 const PAYLOAD: &str = "payload";
+const CROSS_COPY_FILE: &str = "copy-review.json";
+const CROSS_SOURCE_DONE: &str = "source-retired.json";
+#[cfg(windows)]
+#[path = "trash_cross_volume.rs"]
+mod cross_volume;
+
+#[derive(Serialize, Deserialize)]
+struct CrossCopyMarker {
+    version: u32,
+    review: NativeTrashReview,
+}
+
+fn quarantine_name(id: &str) -> String {
+    format!(".alera-mobile-recovery-{id}.tmp")
+}
 pub const MAX_NATIVE_TRASH_RECORDS: usize = 64;
 pub const MAX_NATIVE_TRASH_BYTES: u64 = 1024 * 1024 * 1024;
 static GATE: Mutex<()> = Mutex::new(());
@@ -34,6 +50,12 @@ pub struct NativeTrashEntry {
     pub is_directory: bool,
     pub entry_count: usize,
     pub storage: String,
+    #[serde(default)]
+    pub copy_based: bool,
+    #[serde(default)]
+    pub source_cleanup_pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_relative_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -190,6 +212,43 @@ fn read_record(trash: &NativeTrashRoot, id: &str) -> Result<(WorkspaceFileRoot, 
     Ok((root, record))
 }
 
+fn read_copy_marker(root: &WorkspaceFileRoot, original: &NativeTrashReview) -> Result<Option<CrossCopyMarker>, WorkspaceFileError> {
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    let file = match root.directory.open_with(CROSS_COPY_FILE, &options) {
+        Ok(file) => file.into_std(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_error(e)),
+    };
+    if !file.metadata().map_err(io_error)?.is_file() { return Err(invalid("Invalid recovery copy marker")); }
+    let mut bytes = Vec::new();
+    file.take(32 * 1024 + 1).read_to_end(&mut bytes).map_err(io_error)?;
+    if bytes.len() > 32 * 1024 { return Err(invalid("Recovery copy marker too large")); }
+    let marker: CrossCopyMarker = serde_json::from_slice(&bytes).map_err(|_| invalid("Damaged recovery copy marker"))?;
+    let review = &marker.review;
+    if marker.version != 1 || review.is_directory != original.is_directory ||
+        review.entry_count != original.entry_count || review.size_bytes != original.size_bytes ||
+        review.sha256 != original.sha256 || review.source_sha256.len() != 64 ||
+        !review.source_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(invalid("Recovery copy marker failed verification"));
+    }
+    Ok(Some(marker))
+}
+
+fn source_cleanup_done(root: &WorkspaceFileRoot) -> Result<bool, WorkspaceFileError> {
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    let file = match root.directory.open_with(CROSS_SOURCE_DONE, &options) {
+        Ok(file) => file.into_std(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io_error(e)),
+    };
+    if !file.metadata().map_err(io_error)?.is_file() { return Err(invalid("Invalid source retirement marker")); }
+    let mut bytes = Vec::new();
+    file.take(16).read_to_end(&mut bytes).map_err(io_error)?;
+    Ok(bytes == b"true")
+}
+
 fn has_payload(root: &WorkspaceFileRoot) -> Result<bool, WorkspaceFileError> {
     match root.directory.symlink_metadata(PAYLOAD) {
         Ok(_) => Ok(true), // even a damaged payload is never silently discarded
@@ -198,8 +257,16 @@ fn has_payload(root: &WorkspaceFileRoot) -> Result<bool, WorkspaceFileError> {
     }
 }
 
-fn entries(trash: &NativeTrashRoot) -> Result<Vec<NativeTrashEntry>, WorkspaceFileError> {
+struct Inventory {
+    items: Vec<NativeTrashEntry>,
+    occupied: usize,
+    reserved_bytes: u64,
+}
+
+fn inventory(trash: &NativeTrashRoot) -> Result<Inventory, WorkspaceFileError> {
     let mut items = Vec::new();
+    let mut occupied = 0usize;
+    let mut reserved_bytes = 0u64;
     let mut scanned = 0usize;
     for item in trash.root.directory.entries().map_err(io_error)? {
         let item = item.map_err(io_error)?;
@@ -210,27 +277,58 @@ fn entries(trash: &NativeTrashRoot) -> Result<Vec<NativeTrashEntry>, WorkspaceFi
             return Err(invalid("Recovery record scan limit exceeded; inspect recovery store"));
         }
         let root = record_root(trash, &name)?;
-        if !has_payload(&root)? { continue; }
+        let complete = has_payload(&root)?;
+        if !complete {
+            match root.directory.symlink_metadata("transfer-stage") {
+                Ok(_) => {},
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(io_error(e)),
+            }
+        }
         let (_, record) = read_record(trash, &name)?;
-        items.push(record.entry);
+        // An interrupted copy is not advertised as recoverable, but still
+        // reserves its full reviewed size. Repeated failures cannot bypass
+        // the existing storage quota.
+        occupied += 1;
+        reserved_bytes = reserved_bytes.saturating_add(record.entry.size_bytes);
+        if occupied > MAX_NATIVE_TRASH_RECORDS || reserved_bytes > MAX_NATIVE_TRASH_BYTES {
+            return Err(invalid("Recovery capacity exceeded; inspect incomplete transfers"));
+        }
+        if !complete { continue; }
+        let mut entry = record.entry;
+        if read_copy_marker(&root, &record.review)?.is_some() {
+            entry.copy_based = true;
+            entry.source_cleanup_pending = !source_cleanup_done(&root)?;
+            if entry.source_cleanup_pending {
+                let (parent, _) = source_parts(&entry.relative_path)?;
+                let quarantine = quarantine_name(&entry.id);
+                entry.quarantine_relative_path = Some(if parent.is_empty() {
+                    quarantine
+                } else { format!("{parent}/{quarantine}") });
+            }
+        }
+        items.push(entry);
         if items.len() > MAX_NATIVE_TRASH_RECORDS {
             return Err(invalid("Recovery capacity exceeded"));
         }
     }
     items.sort_by(|a, b| b.deleted_at_ms.cmp(&a.deleted_at_ms).then_with(|| b.id.cmp(&a.id)));
-    Ok(items)
+    Ok(Inventory { items, occupied, reserved_bytes })
 }
 
 pub fn list_workspace_native_trash(trash: &NativeTrashRoot) -> Result<Vec<NativeTrashEntry>, WorkspaceFileError> {
     let _guard = lock()?;
-    entries(trash)
+    Ok(inventory(trash)?.items)
 }
 
 // Never recursively delete a record. An occupied payload stays recoverable,
 // including an unexpected result of a concurrent local modification.
 fn cleanup_empty_record(trash: &NativeTrashRoot, id: &str) {
     if let Ok(root) = record_root(trash, id) {
-        if matches!(has_payload(&root), Ok(false)) {
+        if matches!(has_payload(&root), Ok(false)) &&
+            matches!(root.directory.symlink_metadata("transfer-stage"), Err(ref e) if e.kind() == std::io::ErrorKind::NotFound) {
+            let _ = root.directory.remove_file(CROSS_COPY_FILE);
+            let _ = root.directory.remove_file(CROSS_SOURCE_DONE);
             let _ = root.directory.remove_file(RECORD_FILE);
             drop(root);
             let _ = trash.root.directory.remove_dir(id);
@@ -241,6 +339,14 @@ fn cleanup_empty_record(trash: &NativeTrashRoot, id: &str) {
 pub fn move_workspace_native_to_trash(workspace: &WorkspaceFileRoot, trash: &NativeTrashRoot, path: &str, expected: &NativeTrashReview)
     -> Result<NativeTrashEntry, WorkspaceFileError>
 {
+    move_workspace_native_to_trash_with_cross_volume(workspace, trash, path, expected, false)
+}
+
+pub fn move_workspace_native_to_trash_with_cross_volume(workspace: &WorkspaceFileRoot, trash: &NativeTrashRoot,
+    path: &str, expected: &NativeTrashReview, allow_cross_volume: bool) -> Result<NativeTrashEntry, WorkspaceFileError>
+{
+    #[cfg(not(windows))]
+    let _ = allow_cross_volume;
     let _guard = lock()?;
     ensure_scope(workspace, trash)?;
     let (parent, name) = source_parts(path)?;
@@ -248,16 +354,17 @@ pub fn move_workspace_native_to_trash(workspace: &WorkspaceFileRoot, trash: &Nat
     if review_native_trash_source(workspace, path, expected.is_directory)? != *expected {
         return Err(conflict("Source changed; review recovery again"));
     }
-    let existing = entries(trash)?;
-    let used = existing.iter().map(|item| item.size_bytes).sum::<u64>();
-    if existing.len() >= MAX_NATIVE_TRASH_RECORDS || used.saturating_add(expected.size_bytes) > MAX_NATIVE_TRASH_BYTES {
-        return Err(invalid("Recovery store is full; source was not removed"));
+    let existing = inventory(trash)?;
+    if existing.occupied >= MAX_NATIVE_TRASH_RECORDS ||
+        existing.reserved_bytes.saturating_add(expected.size_bytes) > MAX_NATIVE_TRASH_BYTES {
+        return Err(invalid("Recovery store is full (including incomplete transfer reservations); source was not removed"));
     }
     let id = Uuid::new_v4().to_string();
     let entry = NativeTrashEntry {
         id: id.clone(), relative_path: path.to_owned(), sha256: expected.sha256.clone(), size_bytes: expected.size_bytes,
         deleted_at_ms: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,
         is_directory: expected.is_directory, entry_count: expected.entry_count, storage: "native".into(),
+        copy_based: false, source_cleanup_pending: false, quarantine_relative_path: None,
     };
     trash.root.directory.create_dir(&id).map_err(io_error)?;
     let result = (|| {
@@ -279,10 +386,16 @@ pub fn move_workspace_native_to_trash(workspace: &WorkspaceFileRoot, trash: &Nat
         if review_native_trash_source(workspace, path, expected.is_directory)? != *expected {
             return Err(conflict("Source changed; review recovery again"));
         }
-        // Native rename does not fall back to copy/delete across filesystems.
-        // The original object becomes the payload; no data is unlinked here.
-        rename_entry_no_replace(src.last().unwrap(), name, &root.directory, root.canonical_path(),
-            PAYLOAD, expected.identity_hash, expected.is_directory)?;
+        let moved = rename_entry_no_replace(src.last().unwrap(), name, &root.directory, root.canonical_path(),
+            PAYLOAD, expected.identity_hash, expected.is_directory);
+        #[cfg(windows)]
+        if allow_cross_volume && moved.as_ref().err().is_some_and(is_cross_filesystem_error) {
+            cross_volume::trash(workspace, src.last().unwrap(), name, parent, &root, &id, expected)?;
+            let mut entry = entry;
+            entry.copy_based = true;
+            return Ok(entry);
+        }
+        moved?;
         sync_directory(&root.directory)?;
         sync_directory(src.last().unwrap())?;
         if review_native_trash_source(&root, PAYLOAD, expected.is_directory)? != *expected {
@@ -299,6 +412,14 @@ pub fn move_workspace_native_to_trash(workspace: &WorkspaceFileRoot, trash: &Nat
 pub fn restore_workspace_native_from_trash(workspace: &WorkspaceFileRoot, trash: &NativeTrashRoot, id: &str, expected_path: &str, expected_sha256: &str)
     -> Result<String, WorkspaceFileError>
 {
+    restore_workspace_native_from_trash_with_cross_volume(workspace, trash, id, expected_path, expected_sha256, false)
+}
+
+pub fn restore_workspace_native_from_trash_with_cross_volume(workspace: &WorkspaceFileRoot, trash: &NativeTrashRoot,
+    id: &str, expected_path: &str, expected_sha256: &str, allow_cross_volume: bool) -> Result<String, WorkspaceFileError>
+{
+    #[cfg(not(windows))]
+    let _ = allow_cross_volume;
     let _guard = lock()?;
     ensure_scope(workspace, trash)?;
     let (root, record) = read_record(trash, id)?;
@@ -309,15 +430,39 @@ pub fn restore_workspace_native_from_trash(workspace: &WorkspaceFileRoot, trash:
     let dst = parent_chain(workspace, parent)?;
     let target = dst.last().unwrap();
     ensure_free(target, name)?;
-    if review_native_trash_source(&root, PAYLOAD, record.review.is_directory)? != record.review {
+    let marker = read_copy_marker(&root, &record.review)?;
+    if marker.is_some() && !allow_cross_volume {
+        return Err(invalid("This recovery copy requires cross-volume restoration support"));
+    }
+    let expected = marker.as_ref().map_or(&record.review, |marker| &marker.review);
+    if review_native_trash_source(&root, PAYLOAD, expected.is_directory)? != *expected {
         return Err(conflict("Recovery payload changed; retained for manual recovery"));
     }
+    #[cfg(windows)]
+    if marker.is_some() {
+        cross_volume::restore(workspace, target, parent, name, &root, &record, expected)?;
+        drop(root);
+        cleanup_empty_record(trash, id);
+        return Ok(expected_path.to_owned());
+    }
+    #[cfg(not(windows))]
+    if marker.is_some() {
+        return Err(invalid("Cross-volume restoration is not supported on this Host"));
+    }
     let target_path = workspace.canonical_path().join(parent);
-    rename_entry_no_replace(&root.directory, PAYLOAD, target, &target_path,
-        name, record.review.identity_hash, record.review.is_directory)?;
+    let moved = rename_entry_no_replace(&root.directory, PAYLOAD, target, &target_path,
+        name, expected.identity_hash, expected.is_directory);
+    #[cfg(windows)]
+    if allow_cross_volume && moved.as_ref().err().is_some_and(is_cross_filesystem_error) {
+        cross_volume::restore(workspace, target, parent, name, &root, &record, expected)?;
+        drop(root);
+        cleanup_empty_record(trash, id);
+        return Ok(expected_path.to_owned());
+    }
+    moved?;
     sync_directory(target)?;
     sync_directory(&root.directory)?;
-    if review_native_trash_source(workspace, expected_path, record.review.is_directory)? != record.review {
+    if review_native_trash_source(workspace, expected_path, expected.is_directory)? != *expected {
         return Err(conflict("Restore result is unconfirmed; refresh before retrying"));
     }
     drop(root);

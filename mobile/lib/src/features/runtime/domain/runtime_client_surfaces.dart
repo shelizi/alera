@@ -433,6 +433,7 @@ const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
 const String mobileWorkspaceNativeTrashCapability = 'mobileWorkspaceNativeTrashV1';
+const String mobileWorkspaceCrossVolumeTrashCapability = 'mobileWorkspaceCrossVolumeTrashV1';
 const String mobileWorkspaceTextMoveCapability = 'mobileWorkspaceTextMoveV1';
 const String mobilePromptFileUploadCapability = 'mobilePromptFileUploadV1';
 const String mobilePromptAttachmentReadCapability =
@@ -624,16 +625,19 @@ abstract interface class MobileCodexWorkspaceClient {
     required String expectedSha256,
   });
   bool get supportsWorkspaceNativeTrash;
+  bool get supportsWorkspaceCrossVolumeTrash;
   Future<MobileWorkspaceNativeTrashReview> reviewWorkspaceNativeTrash({
     required String workspaceId,
     required String relativePath,
     required bool isDirectory,
   });
-  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(MobileWorkspaceNativeTrashReview review);
+  Future<MobileWorkspaceTrashEntry> moveWorkspaceNativeToTrash(
+    MobileWorkspaceNativeTrashReview review, {bool allowCrossVolume = false});
   Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId);
   Future<String> restoreWorkspaceNativeFromTrash({
     required String workspaceId,
     required MobileWorkspaceTrashEntry item,
+    bool allowCrossVolume = false,
   });
   bool get supportsWorkspaceTextTrash;
   Future<MobileWorkspaceTrashEntry> moveWorkspaceTextToTrash({
