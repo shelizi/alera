@@ -116,8 +116,10 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
           _detail('Size', _entry.isDirectory ? 'Folder size not calculated' : _size(_entry.sizeBytes)),
           if (media != null) ...[
             _detail('Media type', media.mimeType),
-            if (_entry.sizeBytes > maxWorkspaceMediaPreviewBytes)
-              const Text('In-app media preview is limited to 16 MiB.'),
+            if (_entry.sizeBytes > maxWorkspaceMediaStreamBytes)
+              const Text('In-app media streaming is limited to 1 GiB.')
+            else if (_entry.sizeBytes > maxWorkspaceMediaPreviewBytes)
+              const Text('This media uses on-demand streaming.'),
           ],
           _detail('Modified', modified == null ? 'Unavailable on this Host' :
               '${localizations.formatFullDate(modified)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(modified))}'),

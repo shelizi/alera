@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 
 const maxWorkspaceMediaPreviewBytes = 16 * 1024 * 1024;
+const maxWorkspaceMediaStreamBytes = 1024 * 1024 * 1024;
 
 enum WorkspaceMediaFormat {
   mp3('mp3', 'audio/mpeg'),
@@ -14,11 +15,7 @@ enum WorkspaceMediaFormat {
   mp4('mp4', 'video/mp4', video: true),
   webm('webm', 'video/webm', video: true);
 
-  WorkspaceMediaFormat(
-    this.extension,
-    this.mimeType, {
-    this.video = false,
-  });
+  WorkspaceMediaFormat(this.extension, this.mimeType, {this.video = false});
   final String extension;
   final String mimeType;
   final bool video;
@@ -82,6 +79,34 @@ typedef WorkspaceMediaRead = Future<MobileWorkspaceFileRange> Function(
   int length,
 );
 
+/// Validate an exact, bounded range for either local or streaming playback.
+/// The legacy range protocol cannot guarantee an immutable same-size file.
+void validateWorkspaceMediaRange({
+  required MobileWorkspaceDirectoryEntry entry,
+  required WorkspaceMediaFormat format,
+  required MobileWorkspaceFileRange page,
+  required int offset,
+  required int length,
+  String? previousMime,
+}) {
+  if (offset < 0 ||
+      length <= 0 ||
+      length > maxMobileWorkspaceFileRangeBytes ||
+      page.relativePath != entry.relativePath ||
+      page.totalBytes != entry.sizeBytes ||
+      page.offset != offset ||
+      page.bytes.length != length ||
+      page.nextOffset != offset + length ||
+      page.nextOffset > entry.sizeBytes ||
+      page.isText ||
+      !format.acceptsMime(page.mimeType) ||
+      (previousMime != null && previousMime != page.mimeType) ||
+      page.bytes.any((byte) => byte < 0 || byte > 255) ||
+      (offset == 0 && !format.matchesHeader(page.bytes))) {
+    throw const FormatException('Invalid or changed workspace media.');
+  }
+}
+
 /// Download only after explicit user activation. Validate each bounded range
 /// and the container signature; never hand a remote URL to a media player.
 /// The range protocol does not prove a same-size source stayed immutable.
@@ -129,19 +154,14 @@ Future<WorkspaceMediaPreview> downloadWorkspaceMediaPreview({
       );
       final page = await read(entry.relativePath, offset, length);
       ensureCurrent();
-      if (page.relativePath != entry.relativePath ||
-          page.totalBytes != entry.sizeBytes ||
-          page.offset != offset ||
-          page.bytes.length != length ||
-          page.nextOffset != offset + page.bytes.length ||
-          page.nextOffset > entry.sizeBytes ||
-          page.isText ||
-          !format.acceptsMime(page.mimeType) ||
-          (mime != null && mime != page.mimeType) ||
-          page.bytes.any((byte) => byte < 0 || byte > 255) ||
-          (offset == 0 && !format.matchesHeader(page.bytes))) {
-        throw const FormatException('Invalid or changed workspace media.');
-      }
+      validateWorkspaceMediaRange(
+        entry: entry,
+        format: format,
+        page: page,
+        offset: offset,
+        length: length,
+        previousMime: mime,
+      );
       mime = page.mimeType;
       await output.writeFrom(page.bytes);
       ensureCurrent();
