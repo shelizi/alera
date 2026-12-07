@@ -174,6 +174,10 @@ void _registerXtermRuntimeSessionTests() {
       ]);
       expect(session.isRunning, isTrue);
       expect(session.errorMessage, isNull);
+      expect(
+        utf8.decode(fakeSession.writes.expand((bytes) => bytes).toList()),
+        'early input',
+      );
     } finally {
       visibility?.dispose();
       debugDefaultTargetPlatformOverride = null;
