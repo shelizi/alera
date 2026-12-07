@@ -26,14 +26,189 @@ class WorkspaceDocumentSearch extends StatefulWidget {
 }
 
 class _Hit {
-  const _Hit(this.location, this.before, this.matched, this.after);
+  const _Hit(
+    this.location,
+    this.before,
+    this.matched,
+    this.after,
+    this.cellContext,
+  );
   factory _Hit.fromJson(Map<String, dynamic> v) => _Hit(
     v['location'] as String,
     v['before'] as String,
     v['matched'] as String,
     v['after'] as String,
+    _CellContext.tryParse(v['cell_context'], v['location'] as String),
   );
   final String location, before, matched, after;
+  final _CellContext? cellContext;
+}
+
+class _CellContext {
+  const _CellContext(
+    this.sheet,
+    this.firstRow,
+    this.firstColumn,
+    this.selectedRow,
+    this.selectedColumn,
+    this.hiddenSheet,
+    this.values,
+  );
+  final String sheet;
+  final int firstRow, firstColumn, selectedRow, selectedColumn;
+  final bool hiddenSheet;
+  final List<String> values;
+
+  static String columnName(int column) {
+    var name = '';
+    while (column > 0) {
+      column--;
+      name = String.fromCharCode(65 + column % 26) + name;
+      column ~/= 26;
+    }
+    return name;
+  }
+
+  static _CellContext? tryParse(Object? raw, String location) {
+    if (raw is! Map) return null;
+    final sheet = raw['sheet'];
+    final row = raw['first_row'], column = raw['first_column'];
+    final selectedRow = raw['selected_row'],
+        selectedColumn = raw['selected_column'];
+    final hidden = raw['hidden_sheet'], values = raw['values'];
+    if (sheet is! String ||
+        sheet.isEmpty ||
+        sheet.runes.length > 31 ||
+        row is! int ||
+        row < 1 ||
+        row > 1048574 ||
+        column is! int ||
+        column < 1 ||
+        column > 16382 ||
+        selectedRow is! int ||
+        selectedRow < 0 ||
+        selectedRow > 2 ||
+        selectedColumn is! int ||
+        selectedColumn < 0 ||
+        selectedColumn > 2 ||
+        hidden is! bool ||
+        values is! List ||
+        values.length != 9 ||
+        values.any((value) => value is! String || value.runes.length > 24)) {
+      return null;
+    }
+    if (location !=
+        '$sheet!${columnName(column + selectedColumn)}${row + selectedRow}') {
+      return null;
+    }
+    return _CellContext(
+      sheet,
+      row,
+      column,
+      selectedRow,
+      selectedColumn,
+      hidden,
+      List<String>.unmodifiable(values.cast<String>()),
+    );
+  }
+}
+
+/// A compact, independent view of stored XLSX values, not the Office HWND.
+/// It follows the selected search hit and never launches another search.
+class _CellContextGrid extends StatelessWidget {
+  const _CellContextGrid({required this.data});
+  final _CellContext data;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    Widget cell(String text, {bool header = false, bool selected = false}) {
+      final value = SizedBox(
+        height: 25,
+        child: Container(
+          key: selected
+              ? const ValueKey('document-cell-context-current')
+              : null,
+          alignment: header ? Alignment.center : Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.primaryContainer
+                : header
+                ? colors.surfaceContainerHighest
+                : colors.surface,
+            border: Border.all(
+              color: selected ? colors.primary : theme.dividerColor,
+            ),
+          ),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: selected || header
+                  ? FontWeight.w600
+                  : FontWeight.normal,
+              color: selected ? colors.onPrimaryContainer : null,
+            ),
+          ),
+        ),
+      );
+      return text.isEmpty ? value : Tooltip(message: text, child: value);
+    }
+
+    return Column(
+      key: const ValueKey('document-cell-context-grid'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '${context.tr('Read-only cell context')} · ${data.sheet}'
+          '${data.hiddenSheet ? ' · ${context.tr('Hidden sheet')}' : ''}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall,
+        ),
+        Row(
+          children: [
+            SizedBox(width: 58, child: cell('', header: true)),
+            for (var c = 0; c < 3; c++)
+              Expanded(
+                child: cell(
+                  _CellContext.columnName(data.firstColumn + c),
+                  header: true,
+                ),
+              ),
+          ],
+        ),
+        for (var r = 0; r < 3; r++)
+          Row(
+            children: [
+              SizedBox(
+                width: 58,
+                child: cell('${data.firstRow + r}', header: true),
+              ),
+              for (var c = 0; c < 3; c++)
+                Expanded(
+                  child: cell(
+                    data.values[r * 3 + c],
+                    selected: r == data.selectedRow && c == data.selectedColumn,
+                  ),
+                ),
+            ],
+          ),
+        Text(
+          context.tr(
+            'Stored values, not Excel formatting. Office preview stays unchanged.',
+          ),
+          style: theme.textTheme.bodySmall,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
 }
 
 String _errorMessage(Object? code) => switch (code) {
@@ -70,6 +245,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
   int _navStatus = 0;
   Timer? _navTimer;
   bool _navPolling = false;
+  bool _cellContextExpanded = false;
 
   bool get _canNavigate => widget.path.toLowerCase().endsWith('.docx');
 
@@ -209,6 +385,7 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
     _hits = const [];
     _index = 0;
     _error = null;
+    _cellContextExpanded = false;
   }
 
   @override
@@ -514,7 +691,32 @@ class WorkspaceDocumentSearchState extends State<WorkspaceDocumentSearch> {
                     ),
                   ],
                 )
-              else
+              else if (hit.cellContext != null) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.tr(
+                          'Locate this match in the read-only cell context.',
+                        ),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(
+                        () => _cellContextExpanded = !_cellContextExpanded,
+                      ),
+                      child: Text(
+                        context.tr(
+                          _cellContextExpanded ? 'Hide cells' : 'View cells',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_cellContextExpanded)
+                  _CellContextGrid(data: hit.cellContext!),
+              ] else
                 Text(
                   context.tr(
                     'Match locations are shown here; the Office preview itself is not repositioned.',

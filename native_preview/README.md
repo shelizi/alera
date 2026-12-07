@@ -160,7 +160,20 @@ the original search result panel usable. The tested provider did not confirm
 native text selection, so Alera does not invoke it. Instead, a successful
 Word location briefly marks the verified visible text with a translucent
 yellow layer, without changing the document. Excel's
-preview explicitly denies programmatic cell access, so XLSX is unchanged.
+preview explicitly denies programmatic cell access, so it is never moved by
+the Word navigation worker.
+
+### XLSX cell context
+
+Both frontends offer View cells on a verified spreadsheet search hit. The
+read-only 3×3 grid uses the same bounded OOXML scan as the search, highlights
+the matched cell, follows previous/next results across worksheets, labels
+hidden sheets, and leaves the existing Office preview intact. Values are
+stored values (including formula caches), not formatted Excel rendering;
+each context value is limited to 24 Unicode characters. Missing cells are
+blank. Duplicate or invalid coordinates keep the ordinary text result
+without a misleading grid. No new worker or workbook read is needed when
+expanding the grid or stepping through existing matches.
 
 Both frontends request a location on first/previous/next result; Locate
 allows an explicit retry. The worker is scoped to the active preview child

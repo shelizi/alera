@@ -1,7 +1,8 @@
 //! Read-only local OOXML content search. No Office automation, ZIP extraction,
 //! network access, macros, formula evaluation, or document writes.
 use std::{
-    collections::HashMap,
+    borrow::Cow,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -70,6 +71,71 @@ pub struct SearchHit {
     pub before: String,
     pub matched: String,
     pub after: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_context: Option<CellContext>,
+}
+
+/// Bounded read-only worksheet neighborhood; cached values, not Excel layout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellContext {
+    pub sheet: String,
+    pub first_row: u32,
+    pub first_column: u32,
+    pub selected_row: usize,
+    pub selected_column: usize,
+    pub hidden_sheet: bool,
+    pub values: [String; 9],
+}
+const LAST_ROW: u32 = 1_048_576;
+const LAST_COLUMN: u32 = 16_384;
+const CONTEXT_VALUE_CHARS: usize = 24;
+
+fn cell_coordinates(address: &str) -> Option<(u32,u32)> {
+    let split = address.find(|c: char| !c.is_ascii_uppercase())?;
+    let (letters, digits) = address.split_at(split);
+    if letters.is_empty() || letters.len() > 3 || digits.is_empty()
+        || digits.starts_with('0') || digits.len() > 7
+        || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let column = letters.bytes().fold(0u32, |n, b| n * 26 + u32::from(b-b'A'+1));
+    let row = digits.parse::<u32>().ok()?;
+    (row > 0 && row <= LAST_ROW && column > 0 && column <= LAST_COLUMN).then_some((row,column))
+}
+impl CellContext {
+    pub fn column_name(mut column: u32) -> String {
+        if column == 0 || column > LAST_COLUMN { return String::new(); }
+        let mut letters = Vec::new();
+        while column != 0 {
+            column -= 1;
+            letters.push(b'A' + (column % 26) as u8);
+            column /= 26;
+        }
+        letters.reverse();
+        String::from_utf8(letters).unwrap_or_default()
+    }
+    fn new(name: &str, row: u32, column: u32, hidden_sheet: bool) -> Self {
+        let first_row = row.saturating_sub(1).clamp(1,LAST_ROW-2);
+        let first_column = column.saturating_sub(1).clamp(1,LAST_COLUMN-2);
+        Self { sheet: name.into(), first_row, first_column,
+            selected_row: (row-first_row) as usize, selected_column: (column-first_column) as usize,
+            hidden_sheet, values: std::array::from_fn(|_| String::new()) }
+    }
+    pub fn valid_for(&self, location: &str) -> bool {
+        self.first_row >= 1 && self.first_row <= LAST_ROW-2
+            && self.first_column >= 1 && self.first_column <= LAST_COLUMN-2
+            && self.selected_row < 3 && self.selected_column < 3
+            && !self.sheet.is_empty() && self.sheet.chars().count() <= 31
+            && self.values.iter().all(|v| v.chars().count() <= CONTEXT_VALUE_CHARS)
+            && location == format!("{}!{}",self.sheet,self.selected_address())
+    }
+    pub fn selected_address(&self) -> String {
+        format!("{}{}", Self::column_name(self.first_column+self.selected_column as u32),
+            self.first_row+self.selected_row as u32)
+    }
+    fn coordinates(&self) -> impl Iterator<Item=(u32,u32)> + '_ {
+        (0..9).map(|i| (self.first_row+i/3,self.first_column+i%3))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,7 +307,7 @@ fn make_hit(location: &str, text: &str, start: usize, end: usize) -> SearchHit {
     if before.len() < start { before.insert(0, '…'); }
     if after.len() < text.len() - end { after.push('…'); }
     SearchHit { location: location.chars().take(512).collect(), before,
-        matched: text[start..end].to_owned(), after }
+        matched: text[start..end].to_owned(), after, cell_context: None }
 }
 
 /// Resolve internal OPC relationship targets, not Windows filesystem paths.
@@ -356,6 +422,64 @@ fn rich_text(node: Node<'_, '_>) -> Result<String, SearchError> {
     }
     Ok(result)
 }
+fn cell_value<'a,'input>(cell: Node<'a,'input>, shared: &'a [String]) -> Result<Cow<'a,str>,SearchError> {
+    let cached = cell.children().find(|n| sheet(*n, "v")).and_then(|n| n.text()).unwrap_or_default();
+    match cell.attribute("t") {
+        Some("s") => {
+            let index = cached.parse::<usize>().map_err(|_| SearchError::InvalidDocument)?;
+            Ok(Cow::Borrowed(shared.get(index).ok_or(SearchError::InvalidDocument)?.as_str()))
+        }
+        Some("inlineStr") => Ok(Cow::Owned(rich_text(cell)?)),
+        _ => Ok(Cow::Borrowed(cached)),
+    }
+}
+fn short_cell_value(value: &str) -> String {
+    let mut chars = value.chars();
+    let mut short: String = chars.by_ref().take(CONTEXT_VALUE_CHARS-1).collect();
+    if let Some(last) = chars.next() {
+        if chars.next().is_some() { short.push('…'); }
+        else { short.push(last); }
+    }
+    short
+}
+
+/// Only retained matches' neighbors (at most 2,700 coordinates).
+/// No dense sheet allocation, no repeat parsing, no formulas evaluated.
+fn attach_cell_contexts(root: Node<'_, '_>, shared: &[String], name: &str,
+    hidden_sheet: bool, hits: &mut [SearchHit], guard: &Guard<'_>) -> Result<(),SearchError>
+{
+    if hits.is_empty() || name.is_empty() || name.chars().count() > 31 { return Ok(()); }
+    let prefix = format!("{name}!");
+    let contexts: Vec<_> = hits.iter().map(|hit| {
+        let (row,col) = cell_coordinates(hit.location.strip_prefix(&prefix)?)?;
+        Some(CellContext::new(name,row,col,hidden_sheet))
+    }).collect();
+    let wanted: HashSet<_> = contexts.iter().flatten().flat_map(CellContext::coordinates).collect();
+    if wanted.is_empty() { return Ok(()); }
+    let mut values = HashMap::with_capacity(wanted.len());
+    let mut duplicate = HashSet::new();
+    for cell in root.descendants().filter(|n| sheet(*n,"c")) {
+        guard.check()?;
+        let Some(coord) = cell.attribute("r").and_then(cell_coordinates) else { continue; };
+        if !wanted.contains(&coord) { continue; }
+        if values.insert(coord, short_cell_value(&cell_value(cell,shared)?)).is_some() {
+            duplicate.insert(coord);
+        }
+    }
+    for (hit,context) in hits.iter_mut().zip(contexts) {
+        let Some(mut context) = context else { continue; };
+        let coords: Vec<_> = context.coordinates().collect();
+        if coords.iter().any(|p| duplicate.contains(p)) ||
+            !values.contains_key(&coords[context.selected_row*3+context.selected_column]) {
+            continue;
+        }
+        for (i,coord) in coords.iter().enumerate() {
+            if let Some(value) = values.get(coord) { context.values[i] = value.clone(); }
+        }
+        if context.valid_for(&hit.location) { hit.cell_context = Some(context); }
+    }
+    Ok(())
+}
 fn scan_excel(pkg: &mut Package<'_>, matcher: &mut Matcher<'_>) -> Result<(), SearchError> {
     let workbook = office_part(pkg)?;
     let xml = pkg.xml(&workbook)?;
@@ -383,22 +507,17 @@ fn scan_excel(pkg: &mut Package<'_>, matcher: &mut Matcher<'_>) -> Result<(), Se
         let xml = pkg.xml(&rel.part)?;
         let doc = parse(&xml)?;
         if !sheet(doc.root_element(), "worksheet") { return Err(SearchError::InvalidDocument); }
+        let first_hit = matcher.result.hits.len();
         for (index, cell) in doc.descendants().filter(|n| sheet(*n, "c")).enumerate() {
             matcher.guard.check()?;
             let address = cell.attribute("r").map(str::to_owned)
                 .unwrap_or_else(|| format!("Cell {}", index + 1));
-            let cached = cell.children().find(|n| sheet(*n, "v")).and_then(|n| n.text()).unwrap_or_default();
-            let owned;
-            let value = match cell.attribute("t") {
-                Some("s") => {
-                    let i = cached.parse::<usize>().map_err(|_| SearchError::InvalidDocument)?;
-                    shared.get(i).ok_or(SearchError::InvalidDocument)?.as_str()
-                }
-                Some("inlineStr") => { owned = rich_text(cell)?; &owned },
-                _ => cached,
-            };
-            matcher.scan(&format!("{name}!{address}"), value)?;
+            let value = cell_value(cell,&shared)?;
+            matcher.scan(&format!("{name}!{address}"), &value)?;
         }
+        let hidden_sheet = tab.attribute("state").is_some_and(|s| s != "visible");
+        attach_cell_contexts(doc.root_element(),&shared,name,hidden_sheet,
+            &mut matcher.result.hits[first_hit..],matcher.guard)?;
     }
     Ok(())
 }
@@ -447,6 +566,48 @@ pub fn run_worker(args: &[std::ffi::OsString]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cell_context_bounds_and_address_roundtrip() {
+        for address in ["A1","B200","AA900","XFD1048576"] {
+            let (row,column) = cell_coordinates(address).unwrap();
+            let c = CellContext::new("Sales!2026",row,column,true);
+            assert!(c.valid_for(&format!("Sales!2026!{address}")));
+            assert_eq!(c.selected_address(),address);
+            assert_eq!(c.coordinates().count(),9);
+        }
+        for address in ["","A0","A01","A1048577","XFE1","a1","A1:B2","$A$1","A1\n"] {
+            assert!(cell_coordinates(address).is_none());
+        }
+        assert_eq!(short_cell_value(&"中".repeat(25)).chars().count(),24);
+        assert_eq!(short_cell_value(&"中".repeat(24)),"中".repeat(24));
+    }
+    #[test]
+    fn cell_context_rejects_duplicate_coordinates_and_keeps_blank_neighbors() {
+        let cancel = AtomicBool::new(false);
+        let guard = Guard { cancel:&cancel, deadline:Instant::now()+Duration::from_secs(1) };
+        let xml = format!(r#"<worksheet xmlns="{SHEET_NS}"><sheetData><row>
+          <c r="B2" t="inlineStr"><is><t>target</t></is></c><c r="C2"><v>42</v></c>
+          <c r="Z9"><v>7</v></c><c r="Z9"><v>8</v></c>
+          </row></sheetData></worksheet>"#);
+        let doc = parse(&xml).unwrap();
+        let mut hits = vec![make_hit("Sheet!B2","target",0,6),make_hit("Sheet!Z9","7",0,1)];
+        attach_cell_contexts(doc.root_element(),&[],"Sheet",false,&mut hits,&guard).unwrap();
+        let c = hits[0].cell_context.as_ref().unwrap();
+        assert_eq!(c.values[4],"target");
+        assert_eq!(c.values[5],"42");
+        assert_eq!(c.values[0],"");
+        assert!(hits[1].cell_context.is_none());
+    }
+    #[test]
+    fn maximum_context_reply_fits_existing_wire_budget() {
+        let name = "中".repeat(31);
+        let mut hit = SearchHit { location: format!("{name}!XFD1048576"), before: "\u{1}".repeat(49),
+            matched: "\u{1}".repeat(256), after: "\u{1}".repeat(49),
+            cell_context: Some(CellContext::new(&name,LAST_ROW,LAST_COLUMN,false)) };
+        hit.cell_context.as_mut().unwrap().values = std::array::from_fn(|_| "\u{1}".repeat(24));
+        let response = SearchResponse::from(Ok(SearchResult { total:MAX_HITS,hits:vec![hit;MAX_HITS] }));
+        assert!(serde_json::to_vec(&response).unwrap().len() < 2*1024*1024);
+    }
     #[test]
     fn literal_unicode_and_original_offsets() {
         let cancel = AtomicBool::new(false);

@@ -616,14 +616,31 @@ impl PreviewSmoke {
                     let Some(result) = &find.result else { return Ok(false); };
                     if result.total != 1 || result.hits[0].location != "Preview!B1"
                         || result.hits[0].matched != "123" { return fail("XLSX find result mismatch"); }
+                    let Some(data) = result.hits[0].cell_context.as_ref() else { return fail("missing XLSX cell context"); };
+                    if !data.valid_for("Preview!B1") || data.selected_row != 0 || data.selected_column != 1
+                        || data.values[0] != "Alera" || data.values[1] != "123" {
+                        return fail("XLSX context coordinates or neighbors mismatch");
+                    }
                 }
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 println!("SEARCH_PASS XLSX cell result and native preview coexist");
-                entity.update(cx, |view, cx| view.close_document_find(window, cx));
+                self.old_anchor = live.as_ref().map(|s| s.2);
+                self.old_worker = live.as_ref().map(|s| s.3);
+                entity.update(cx, |view, cx| {
+                    view.native_document_preview.borrow_mut().find.as_mut().unwrap().cell_context_expanded = true;
+                    cx.notify();
+                });
             }
             16 => {
                 if entity.read(cx).native_document_preview.borrow().find.is_some() {
-                    return fail("find session not closed");
+                    let Some((_,status,anchor,pid,_,visible)) = live else { return Ok(false); };
+                    if !visible || status != WorkerStatus::Ready { return Ok(false); }
+                    if Some(anchor) != self.old_anchor || Some(pid) != self.old_worker {
+                        return fail("cell context expansion restarted Office preview");
+                    }
+                    println!("CELL_CONTEXT_PASS B1 and adjacent cells, expanded grid retains native preview");
+                    entity.update(cx, |view, cx| view.close_document_find(window, cx));
+                    return Ok(false);
                 }
                 if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
                 println!("SEARCH_PASS close find preserves native preview");
@@ -836,6 +853,7 @@ struct DocumentFind {
     error: Option<SearchError>,
     index: usize,
     navigation: NavigationController,
+    cell_context_expanded: bool,
 }
 
 impl DocumentFind {
@@ -846,6 +864,7 @@ impl DocumentFind {
         self.result = None;
         self.error = None;
         self.index = 0;
+        self.cell_context_expanded = false;
     }
     fn poll(&mut self) -> bool {
         let Some(reply) = self.job.as_ref().and_then(SearchJob::poll) else { return false; };
@@ -904,6 +923,7 @@ impl Workbench {
             self.native_document_preview.borrow_mut().find = Some(DocumentFind {
                 target, input: input.clone(), _subscription: subscription, case_sensitive: false,
                 job: None, result: None, error: None, index: 0, navigation: NavigationController::default(),
+                cell_context_expanded: false,
             });
             input
         };
@@ -956,9 +976,9 @@ impl Workbench {
                 let total = find.result.as_ref().map(|result| result.total);
                 let count = find.result.as_ref().map_or(0, |result| result.hits.len());
                 let hit = find.result.as_ref().and_then(|result| result.hits.get(find.index)).cloned();
-                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status())
+                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status(), find.cell_context_expanded)
             });
-        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation)) = snapshot else {
+        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, cell_context_expanded)) = snapshot else {
             return div().flex().justify_end().px_3().py_1().child(
                 native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
                     .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
@@ -1012,6 +1032,7 @@ impl Workbench {
                     .child(native_components::compact_action("native-document-find-next", "Next", true)
                         .on_click(cx.listener(|view, _, _, cx| view.step_document_find(1, cx)))))));
         if let Some(hit) = hit {
+            let cell_context = hit.cell_context.as_ref().filter(|data| data.valid_for(&hit.location)).cloned();
             let start = hit.before.len();
             let end = start + hit.matched.len();
             let text = format!("{}{}{}", hit.before, hit.matched, hit.after);
@@ -1038,7 +1059,19 @@ impl Workbench {
                     .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED))
                         .child(if supports_navigation(&target.path) {
                             if navigation == NavigationStatus::Idle { "Word navigation is available for uniquely verified body text." } else { navigation.message() }
+                        } else if cell_context.is_some() {
+                            "Locate this match in the read-only cell context."
                         } else { "Match locations are shown here; the Office preview itself is not repositioned." }))
+                    .when(cell_context.is_some(), |row| row.child(
+                        native_components::compact_action("native-document-find-cell-context",
+                            if cell_context_expanded { "Hide cells" } else { "View cells" }, true)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() {
+                                    find.cell_context_expanded = !find.cell_context_expanded;
+                                }
+                                cx.notify();
+                            }))
+                    ))
                     .when(supports_navigation(&target.path), |row| row.child(
                         native_components::compact_action("native-document-find-locate", "Locate", true)
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -1046,7 +1079,41 @@ impl Workbench {
                                 cx.notify();
                             }))
                     )));
+            if cell_context_expanded {
+                if let Some(data) = cell_context.as_ref() {
+                    panel = panel.child(render_cell_context_grid(data));
+                }
+            }
         }
         panel.into_any_element()
     }
+}
+
+fn render_cell_context_grid(data: &alera_native_preview::document_search::CellContext) -> gpui::AnyElement {
+    let cell = |value: String, header: bool, selected: bool| {
+        div().h(px(25.)).min_w_0().overflow_hidden().px_1().flex().items_center()
+            .border_1().border_color(rgb(if selected { 0xd1a247 } else { BORDER }))
+            .when(header, |cell| cell.bg(rgb(TOOLBAR)).justify_center())
+            .when(selected, |cell| cell.bg(rgb(0xf5ca65)).text_color(rgb(0x201800)))
+            .text_xs().child(div().min_w_0().truncate().child(value))
+    };
+    let mut header = div().flex().child(cell(String::new(),true,false).w(px(58.)).flex_none());
+    for column in 0..3 {
+        header = header.child(cell(alera_native_preview::document_search::CellContext::column_name(
+            data.first_column + column),true,false).flex_1());
+    }
+    let mut grid = div().id("native-document-cell-context-grid").flex().flex_col()
+        .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(format!("Read-only cell context · {}{}",
+            data.sheet, if data.hidden_sheet { " · Hidden sheet" } else { "" })))
+        .child(header);
+    for row in 0..3 {
+        let mut line = div().flex().child(cell((data.first_row+row as u32).to_string(),true,false).w(px(58.)).flex_none());
+        for column in 0..3 {
+            let selected = row == data.selected_row && column == data.selected_column;
+            line = line.child(cell(data.values[row*3+column].clone(),false,selected).flex_1());
+        }
+        grid = grid.child(line);
+    }
+    grid.child(div().text_xs().text_color(rgb(MUTED))
+        .child("Stored values, not Excel formatting. Office preview stays unchanged.")).into_any_element()
 }
