@@ -11,7 +11,21 @@ use std::{
 };
 
 pub const WORKER_FLAG: &str = "--native-document-preview-worker";
-pub const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+// The initial deadline also bounds validation and association resolution.
+pub const DEFAULT_OPEN_TIMEOUT: Duration = Duration::from_secs(45);
+const MAX_OPEN_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Compressed Office size is only a scheduling hint, never a rejection limit.
+/// A small but structurally complex document still gets a generous baseline.
+pub fn document_open_timeout(bytes: u64) -> Duration {
+    const MIB: u64 = 1024 * 1024;
+    match bytes {
+        0..=1_048_576 => DEFAULT_OPEN_TIMEOUT,
+        n if n <= 8 * MIB => Duration::from_secs(60),
+        n if n <= 32 * MIB => Duration::from_secs(90),
+        _ => MAX_OPEN_TIMEOUT,
+    }
+}
 const POLL: Duration = Duration::from_millis(15);
 const RESIZE_TIMEOUT: Duration = Duration::from_secs(3);
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(750);
@@ -55,9 +69,13 @@ pub struct PreviewWorker {
 impl PreviewWorker {
     /// Process spawn, pipe operations and COM all happen off the UI thread.
     pub fn start(request: PreviewRequest) -> Result<Self, Unavailable> {
-        Self::start_with_timeout(request, DEFAULT_OPEN_TIMEOUT)
+        Self::start_inner(request, DEFAULT_OPEN_TIMEOUT, true)
     }
     pub fn start_with_timeout(request: PreviewRequest, timeout: Duration) -> Result<Self, Unavailable> {
+        // Explicit test/caller deadlines remain fixed, even if a size hint arrives.
+        Self::start_inner(request, timeout, false)
+    }
+    fn start_inner(request: PreviewRequest, timeout: Duration, adaptive: bool) -> Result<Self, Unavailable> {
         if request.anchor == 0 || !request.size.valid() {
             return Err(Unavailable::InvalidViewport);
         }
@@ -72,7 +90,7 @@ impl PreviewWorker {
         }));
         let state = shared.clone();
         thread::Builder::new().name("preview-supervisor".into())
-            .spawn(move || supervise(request, state, timeout))
+            .spawn(move || supervise(request, state, timeout, adaptive))
             .map_err(|_| Unavailable::ActivationFailed)?;
         Ok(Self { shared })
     }
@@ -123,7 +141,7 @@ fn failure(token: &str) -> Unavailable {
     }
 }
 
-fn supervise(request: PreviewRequest, shared: Arc<Mutex<Shared>>, timeout: Duration) {
+fn supervise(request: PreviewRequest, shared: Arc<Mutex<Shared>>, mut timeout: Duration, adaptive: bool) {
     if shared.lock().unwrap().closing {
         finish(&shared, WorkerStatus::Closed);
         return;
@@ -155,6 +173,7 @@ fn supervise(request: PreviewRequest, shared: Arc<Mutex<Shared>>, timeout: Durat
     }
 
     let mut ready = false;
+    let mut size_reported = false;
     let mut applied = request.size;
     let mut pending: Option<(u64, PreviewSize, Instant)> = None;
     let mut seq = 0u64;
@@ -174,6 +193,16 @@ fn supervise(request: PreviewRequest, shared: Arc<Mutex<Shared>>, timeout: Durat
             break WorkerStatus::Unavailable(Unavailable::WorkerTimeout);
         }
         match rx.recv_timeout(POLL) {
+            // Only the isolated worker can report the validated source size.
+            // Accept one hint before READY; measure from original spawn, not
+            // from this reply. A handler cannot renew the deadline repeatedly.
+            Ok(line) if line.starts_with("SOURCE_SIZE ") && !ready && !size_reported => {
+                let Ok(bytes) = line[12..].parse::<u64>() else {
+                    break WorkerStatus::Unavailable(Unavailable::ActivationFailed);
+                };
+                size_reported = true;
+                if adaptive { timeout = document_open_timeout(bytes); }
+            }
             Ok(line) if line == "READY" && !ready => {
                 ready = true;
                 let mut s = shared.lock().unwrap();
@@ -221,6 +250,15 @@ fn supervise(request: PreviewRequest, shared: Arc<Mutex<Shared>>, timeout: Durat
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn document_deadlines_are_bounded_not_size_rejections() {
+        const MIB: u64 = 1024 * 1024;
+        for (bytes, seconds) in [(0, 45), (MIB, 45), (MIB + 1, 60),
+            (8 * MIB, 60), (8 * MIB + 1, 90), (32 * MIB, 90),
+            (32 * MIB + 1, 120), (u64::MAX, 120)] {
+            assert_eq!(document_open_timeout(bytes), Duration::from_secs(seconds));
+        }
+    }
     #[test]
     fn bounded_sizes() {
         assert!(!PreviewSize { width: 0, height: 1 }.valid());

@@ -10,13 +10,63 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import 'workspace_document_search.dart';
+
 const _previewChannel = MethodChannel(
   'dev.leynier.alera/native_document_preview',
 );
 
-/// Used only after an existing editor reported an unsupported file. The
-/// original platform-open widget remains the fallback, including on Linux
-/// and macOS. Word/Excel never become editable CodeForge documents.
+/// Office containers must not pass through a text-size or encoding probe.
+bool workspaceNativeOfficeDocumentPath(String path) {
+  final extension = path.split('.').last.toLowerCase();
+  return const {
+        'doc',
+        'docx',
+        'docm',
+        'xls',
+        'xlsx',
+        'xlsm',
+        'ppt',
+        'pptx',
+        'pptm',
+      }.contains(extension) &&
+      path.contains('.');
+}
+
+/// Page-like documents use a reading-width viewport; spreadsheets need
+/// more horizontal space. A narrower pane always uses its available width.
+double? workspaceNativeDocumentCenteredWidth(String path) {
+  final extension = path.split('.').last.toLowerCase();
+  if (!path.contains('.')) return null;
+  if (const {'xls', 'xlsx', 'xlsm'}.contains(extension)) return 1280;
+  if (const {
+    'doc',
+    'docx',
+    'docm',
+    'ppt',
+    'pptx',
+    'pptm',
+  }.contains(extension)) {
+    return 960;
+  }
+  return null;
+}
+
+String _failureMessage(int? code) => switch (code) {
+  -2 => 'Native document preview is not supported on this platform.',
+  -3 => 'The document is missing, unreadable, or outside the workspace.',
+  -4 => 'Native preview is blocked for an untrusted, protected, or non-local document.',
+  -5 => 'No compatible native preview handler is installed.',
+  -6 => 'The document preview window is unavailable.',
+  -7 => 'The installed preview handler could not open this document.',
+  -8 => 'The document preview timed out. The document may be complex or Office may be busy.',
+  -9 => 'The document preview process stopped unexpectedly.',
+  _ => 'Native document preview is unavailable.',
+};
+
+/// Office containers and unsupported text formats may use a native handler.
+/// The original platform-open action remains the fallback. Word/Excel
+/// never become editable CodeForge documents.
 class WorkspaceNativeDocumentPreview extends StatefulWidget {
   const WorkspaceNativeDocumentPreview({
     super.key,
@@ -48,13 +98,16 @@ class _WorkspaceNativeDocumentPreviewState
     extends State<WorkspaceNativeDocumentPreview>
     with WidgetsBindingObserver {
   final _viewport = GlobalKey();
+  final _documentSearch = GlobalKey<WorkspaceDocumentSearchState>();
   Timer? _timer;
   ui.FlutterView? _view;
   ModalRoute<dynamic>? _route;
   bool _tickerEnabled = true;
   bool _failed = false;
+  String? _failure;
   bool _busy = false;
   bool _ready = false;
+  bool _fullWidth = false;
   int? _id;
   int _generation = 0;
 
@@ -100,7 +153,9 @@ class _WorkspaceNativeDocumentPreviewState
       final oldId = _id;
       _id = null;
       _failed = false;
+      _failure = null;
       _ready = false;
+      _fullWidth = false;
       if (oldId != null) unawaited(_close(oldWidget.channel, oldId));
       _configure();
     }
@@ -220,7 +275,7 @@ class _WorkspaceNativeDocumentPreviewState
           return;
         }
         if (id == null || id <= 0) {
-          _fallback();
+          _fallback(_failureMessage(null));
           return;
         }
         _id = id;
@@ -235,34 +290,73 @@ class _WorkspaceNativeDocumentPreviewState
       });
       if (!mounted || generation != _generation) return;
       if (status == null || status < 0 || status > 2) {
-        _fallback();
+        _fallback(_failureMessage(status));
       } else {
         final ready = status == 1;
         if (ready != _ready) setState(() => _ready = ready);
       }
     } catch (_) {
-      if (mounted && generation == _generation) _fallback();
+      if (mounted && generation == _generation) {
+        _fallback(_failureMessage(null));
+      }
     } finally {
       _busy = false;
     }
   }
 
-  void _fallback() {
+  void _fallback(String reason) {
+    // Invalidate a pending open too, so a late token is closed instead of
+    // reviving a preview the user canceled.
+    _generation++;
     _timer?.cancel();
     final id = _id;
     _id = null;
     if (id != null) unawaited(_close(widget.channel, id));
     setState(() {
       _failed = true;
+      _failure = reason;
       _ready = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_enabled || _failed) return widget.fallback;
+    if (!_enabled) return widget.fallback;
+    if (_failed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              context.tr(_failure ?? _failureMessage(null)),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          Center(
+            child: TextButton(
+              onPressed: () {
+                setState(() {
+                  _failed = false;
+                  _failure = null;
+                });
+                _configure();
+                _afterFrame();
+              },
+              child: Text(context.tr('Retry preview')),
+            ),
+          ),
+          Expanded(child: widget.fallback),
+        ],
+      );
+    }
     _afterFrame();
-    return Column(
+    final searchSupported = supportsNativeDocumentSearch(widget.relativePath);
+    final centeredWidth = workspaceNativeDocumentCenteredWidth(
+      widget.relativePath,
+    );
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -275,6 +369,24 @@ class _WorkspaceNativeDocumentPreviewState
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
+              if (!_ready)
+                TextButton(
+                  onPressed: () => _fallback('Document preview canceled.'),
+                  child: Text(context.tr('Cancel')),
+                ),
+              if (centeredWidth != null)
+                IconButton(
+                  tooltip: context.tr(
+                    _fullWidth ? 'Center preview' : 'Fit preview to width',
+                  ),
+                  icon: Icon(
+                    _fullWidth
+                        ? Icons.align_horizontal_center
+                        : Icons.fit_screen,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() => _fullWidth = !_fullWidth),
+                ),
               TextButton.icon(
                 onPressed: widget.onOpenWithDefaultApplication,
                 icon: const Icon(AleraIcons.external, size: 16),
@@ -283,22 +395,65 @@ class _WorkspaceNativeDocumentPreviewState
             ],
           ),
         ),
+        if (searchSupported)
+          WorkspaceDocumentSearch(
+            key: _documentSearch,
+            root: widget.root,
+            path: widget.relativePath,
+            channel: widget.channel,
+          ),
         const Divider(height: 1, color: AleraTokens.borderSubtle),
         Expanded(
-          child: Listener(
-            key: _viewport,
-            behavior: HitTestBehavior.opaque,
-            child: ColoredBox(
-              color: AleraTokens.bg,
-              child: Center(
-                child: _ready
-                    ? const SizedBox.shrink()
-                    : const CircularProgressIndicator(),
+          child: ColoredBox(
+            color: AleraTokens.bg,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: _fullWidth
+                      ? double.infinity
+                      : centeredWidth ?? double.infinity,
+                ),
+                child: SizedBox.expand(
+                  child: Listener(
+                    key: _viewport,
+                    behavior: HitTestBehavior.opaque,
+                    child: Center(
+                      child: _ready
+                          ? const SizedBox.shrink()
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CircularProgressIndicator(),
+                                const SizedBox(height: 12),
+                                Text(
+                                  context.tr(
+                                    'Loading native document preview…',
+                                  ),
+                                ),
+                                Text(
+                                  context.tr(
+                                    'Large or complex documents may take longer.',
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ],
+    );
+    if (!searchSupported) return content;
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+            _documentSearch.currentState?.open(),
+      },
+      child: Focus(autofocus: true, child: content),
     );
   }
 }

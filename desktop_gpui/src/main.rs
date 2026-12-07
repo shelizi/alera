@@ -14503,6 +14503,12 @@ impl Render for Workbench {
                     cx.notify();
                 }
             }))
+            .when(cfg!(windows), |root| {
+                #[cfg(windows)]
+                { root.on_action(cx.listener(Self::show_document_find_action)) }
+                #[cfg(not(windows))]
+                { root }
+            })
             .on_action(cx.listener(Self::reload_document_shortcut))
             .on_action(cx.listener(Self::close_split_shortcut))
             .on_action(cx.listener(|view, _: &SplitWorkbenchRight, window, cx| view.directional_split_shortcut(PaneDirection::Right, window, cx)))
@@ -18930,6 +18936,8 @@ fn main() {
             }
             trace_native_startup(startup_started, "fonts_and_theme_loaded");
             bind_editor_keys(cx);
+            #[cfg(windows)]
+            native_document_preview_ui::bind_document_find_keys(cx);
             cx.bind_keys(native_workbench_shortcuts::classic_workbench_key_bindings());
             cx.bind_keys([
                 KeyBinding::new("ctrl-p", ToggleFileSearch, None),

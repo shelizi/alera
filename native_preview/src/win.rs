@@ -36,10 +36,36 @@ fn wide(value: &std::ffi::OsStr) -> Vec<u16> {
     value.encode_wide().chain(std::iter::once(0)).collect()
 }
 
-fn trusted_source(root: &Path, path: &Path) -> Result<PathBuf, Unavailable> {
+fn contains_protected_component(path: &Path) -> bool {
+    path.components().any(|component| match component {
+        Component::Normal(name) => name.to_str().is_some_and(|name|
+            [".git", ".hg", ".svn"].iter().any(|protected| name.eq_ignore_ascii_case(protected))),
+        _ => false,
+    })
+}
+
+pub(crate) fn trusted_source(root: &Path, path: &Path) -> Result<PathBuf, Unavailable> {
+    // Office bypasses the text reader, not its workspace path protections.
+    // Check the requested relative path before resolving aliases, and check
+    // the canonical workspace-relative path again after resolution.
+    if !path.is_absolute() {
+        if path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+            return Err(Unavailable::InvalidSource);
+        }
+        if contains_protected_component(path) {
+            return Err(Unavailable::UntrustedSource);
+        }
+    }
     let root = dunce::canonicalize(root).map_err(|_| Unavailable::InvalidSource)?;
+    if path.strip_prefix(&root).is_ok_and(contains_protected_component) {
+        return Err(Unavailable::UntrustedSource);
+    }
     let path = dunce::canonicalize(root.join(path)).map_err(|_| Unavailable::InvalidSource)?;
-    if !path.starts_with(&root) || !path.is_file() {
+    let relative = path.strip_prefix(&root).map_err(|_| Unavailable::InvalidSource)?;
+    if contains_protected_component(relative) {
+        return Err(Unavailable::UntrustedSource);
+    }
+    if !path.is_file() {
         return Err(Unavailable::InvalidSource);
     }
     // Reject network/device paths. This conservative first version supports
@@ -159,10 +185,25 @@ impl PreviewSession {
         parent: HWND,
         rect: RECT,
     ) -> Result<Self, Unavailable> {
+        Self::open_reporting_size(root, path, parent, rect, |_| {})
+    }
+
+    /// Report the trusted local file size before starting Office COM work.
+    /// This callback runs only in the dedicated preview worker.
+    pub(crate) unsafe fn open_reporting_size(
+        root: &Path,
+        path: &Path,
+        parent: HWND,
+        rect: RECT,
+        report_size: impl FnOnce(u64),
+    ) -> Result<Self, Unavailable> {
         if !IsWindow(Some(parent)).as_bool() || !valid_rect(rect) {
             return Err(Unavailable::InvalidViewport);
         }
         let (path, clsid) = resolve(root, path)?;
+        let metadata = fs::metadata(&path).map_err(|_| Unavailable::InvalidSource)?;
+        if !metadata.is_file() { return Err(Unavailable::InvalidSource); }
+        report_size(metadata.len());
         let apartment = Apartment::init()?;
         // Out-of-process only. Never load a handler into the editor process
         // or alter the handler's installed security settings.
@@ -264,6 +305,16 @@ mod tests {
             right: 640,
             bottom: 480
         }));
+    }
+
+    #[test]
+    fn protected_and_parent_paths_never_reach_the_handler() {
+        for path in [".git/report.docx", "folder/.HG/report.docx", ".svn/report.docx"] {
+            assert_eq!(resolve(Path::new("."), Path::new(path)).unwrap_err(),
+                Unavailable::UntrustedSource);
+        }
+        assert_eq!(resolve(Path::new("."), Path::new("folder/../report.docx")).unwrap_err(),
+            Unavailable::InvalidSource);
     }
 
     #[test]

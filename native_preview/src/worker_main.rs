@@ -17,7 +17,11 @@ use windows::{core::w, Win32::{
 /// Dispatch before starting the normal desktop UI. The argument is internal.
 pub fn dispatch_worker(args: impl IntoIterator<Item = OsString>) -> Option<i32> {
     let mut args = args.into_iter();
-    if args.next().as_deref() != Some(std::ffi::OsStr::new(WORKER_FLAG)) {
+    let flag = args.next()?;
+    if flag == crate::document_search::SEARCH_FLAG {
+        return Some(crate::document_search::run_worker(&args.collect::<Vec<_>>()));
+    }
+    if flag != WORKER_FLAG {
         return None;
     }
     let args: Vec<_> = args.collect();
@@ -80,7 +84,10 @@ fn run(args: &[OsString]) -> Result<(), Unavailable> {
     }
     let owned_host = Host(host);
     let rect = |s: PreviewSize| RECT { left: 0, top: 0, right: s.width, bottom: s.height };
-    let session = unsafe { PreviewSession::open(&root, &path, host, rect(size)) }?;
+    let session = unsafe {
+        PreviewSession::open_reporting_size(&root, &path, host, rect(size),
+            |bytes| reply(&format!("SOURCE_SIZE {bytes}")))
+    }?;
     unsafe {
         SetWindowPos(host, None, 0, 0, size.width, size.height,
             SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW)
