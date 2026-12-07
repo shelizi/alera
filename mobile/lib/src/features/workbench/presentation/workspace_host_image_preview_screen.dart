@@ -14,12 +14,14 @@ class WorkspaceHostImagePreviewScreen extends ConsumerStatefulWidget {
     required this.entry,
     required this.preview,
     required this.isCurrent,
+    this.onExport,
   });
 
   final String hostId;
   final MobileWorkspaceDirectoryEntry entry;
   final WorkspaceHostImagePreview preview;
   final bool Function() isCurrent;
+  final Future<void> Function()? onExport;
 
   @override
   ConsumerState<WorkspaceHostImagePreviewScreen> createState() =>
@@ -61,6 +63,12 @@ class _WorkspaceHostImagePreviewScreenState extends ConsumerState<WorkspaceHostI
       appBar: AppBar(
         title: Text(widget.entry.name, overflow: TextOverflow.ellipsis),
         actions: [
+          if (widget.onExport != null)
+            IconButton(
+              tooltip: 'Download / export file',
+              icon: const Icon(Icons.download),
+              onPressed: widget.isCurrent() ? widget.onExport : null,
+            ),
           IconButton(
             tooltip: 'Reset image zoom',
             icon: const Icon(Icons.fit_screen_outlined),

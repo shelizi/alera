@@ -1121,11 +1121,18 @@ Future<GlobalKey<NavigatorState>> _mount(
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
-  if (finder.evaluate().isEmpty &&
-      find.byType(ListView).evaluate().length == 1) {
+  final sheetLists = find.descendant(
+    of: find.byType(BottomSheet),
+    matching: find.byType(ListView),
+  );
+  final visibleLists = find.byType(ListView);
+  final targetList = sheetLists.evaluate().length == 1
+      ? sheetLists
+      : visibleLists.evaluate().length == 1 ? visibleLists : null;
+  if (finder.evaluate().isEmpty && targetList != null) {
     final scrollable = find
         .descendant(
-          of: find.byType(ListView),
+          of: targetList,
           matching: find.byType(Scrollable),
         )
         .first;
@@ -1316,6 +1323,34 @@ Future<void> _waitForDecodedImage(WidgetTester tester, Finder finder) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer downloads are explicit from actions, details and media toolbar', (tester) async {
+    const entry = MobileWorkspaceDirectoryEntry(name: 'clip.mp4',
+      relativePath: 'clip.mp4', isDirectory: false, sizeBytes: 12 * 1024 * 1024);
+    final host = _batchHost()..batchEntries = [entry];
+    final nav = await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Actions for clip.mp4'));
+    await _tap(tester, find.text('Download / export file'));
+    expect(find.byKey(const ValueKey('workspace-export-download')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('Actions for clip.mp4'));
+    await _tap(tester, find.text('File details'));
+    await _tap(tester, find.text('Download / export file'));
+    expect(find.byKey(const ValueKey('workspace-export-download')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(const ValueKey('clip.mp4')));
+    expect(find.byType(WorkspaceMediaPreviewScreen), findsOneWidget);
+    await _tap(tester, find.byTooltip('Download / export file'));
+    expect(find.byKey(const ValueKey('workspace-export-download')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+  });
   testWidgets('Explorer opens media without downloading and retires preview on Host replacement', (tester) async {
     const entry = MobileWorkspaceDirectoryEntry(name: 'clip.mp4',
       relativePath: 'clip.mp4', isDirectory: false, sizeBytes: 12 * 1024 * 1024);

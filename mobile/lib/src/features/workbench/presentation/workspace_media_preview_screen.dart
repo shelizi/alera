@@ -21,12 +21,14 @@ class WorkspaceMediaPreviewScreen extends ConsumerStatefulWidget {
     required this.entry,
     required this.read,
     required this.isCurrent,
+    this.onExport,
   });
 
   final String hostId;
   final MobileWorkspaceDirectoryEntry entry;
   final WorkspaceMediaRead read;
   final bool Function() isCurrent;
+  final Future<void> Function()? onExport;
 
   @override
   ConsumerState<WorkspaceMediaPreviewScreen> createState() =>
@@ -520,6 +522,19 @@ class _WorkspaceMediaPreviewScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.entry.name, overflow: TextOverflow.ellipsis),
+        actions: [
+          if (widget.onExport != null)
+            IconButton(
+              tooltip: 'Download / export file',
+              icon: const Icon(Icons.download),
+              onPressed: _current && !_loading
+                  ? () async {
+                      await _pause();
+                      if (_current) await widget.onExport!();
+                    }
+                  : null,
+            ),
+        ],
       ),
       body: SafeArea(
         child: !_current

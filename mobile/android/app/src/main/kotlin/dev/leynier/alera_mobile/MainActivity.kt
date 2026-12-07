@@ -1,5 +1,7 @@
 package dev.leynier.alera_mobile
 
+import android.content.Intent
+
 import android.os.Build
 import android.speech.SpeechRecognizer
 import io.flutter.embedding.android.FlutterActivity
@@ -7,6 +9,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var workspaceFileHandoff: WorkspaceFileHandoff? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
@@ -26,5 +30,14 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             this,
         )
+        workspaceFileHandoff = WorkspaceFileHandoff(this).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
+    }
+
+    @Deprecated("Android document picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        workspaceFileHandoff?.onActivityResult(requestCode, resultCode, data)
     }
 }

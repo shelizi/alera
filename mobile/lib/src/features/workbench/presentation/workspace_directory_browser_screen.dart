@@ -18,6 +18,8 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_host_image_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_export_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -41,6 +43,7 @@ part 'workspace_directory_rename_batch.dart';
 
 enum _ExplorerAction {
   open,
+  exportFile,
   details,
   copyPath,
   copyFile,
@@ -673,6 +676,8 @@ class _WorkspaceDirectoryBrowserScreenState
                   ),
                   item(_ExplorerAction.details, Icons.info_outline,
                       entry.isDirectory ? 'Folder details' : 'File details'),
+                  if (supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry) && _directImageEntry(entry))
+                    item(_ExplorerAction.exportFile, Icons.file_download_outlined, 'Download / export file'),
                   item(_ExplorerAction.select, Icons.checklist, 'Select items'),
                   if (entry.isDirectory && client.supportsWorkspaceDirectoryRelocate) ...[
                     item(_ExplorerAction.renameFolder, Icons.drive_file_rename_outline, 'Rename folder'),
@@ -822,6 +827,8 @@ class _WorkspaceDirectoryBrowserScreenState
           }
         case _ExplorerAction.details:
           await _showEntryDetails(entry, client, generation);
+        case _ExplorerAction.exportFile:
+          await _openExport(entry, client, generation);
         case _ExplorerAction.copyPath:
           await Clipboard.setData(ClipboardData(text: entry.relativePath));
           if (mounted) {
@@ -2579,6 +2586,28 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  Future<void> _openExport(
+    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+  ) async {
+    bool current() => mounted && generation == _generation && _verified &&
+        _items.contains(entry) && identical(client, _source) &&
+        identical(client, _currentSource()) && _directImageEntry(entry);
+    if (!current() || !supportsWorkspaceFileHandoff || !canExportWorkspaceEntry(entry)) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => WorkspaceFileExportScreen(
+        hostId: widget.hostId, entry: entry, isCurrent: current,
+        read: (path, offset, length) {
+          if (!current() || path != entry.relativePath) {
+            throw StateError('File export scope changed.');
+          }
+          return client.readWorkspaceFile(
+            workspaceId: widget.workspaceId, relativePath: path, offset: offset, length: length,
+          );
+        },
+      )),
+    );
+  }
+
   Future<void> _openExplorerFile(MobileWorkspaceDirectoryEntry entry) async {
     final client = _source;
     final generation = _generation;
@@ -2589,6 +2618,8 @@ class _WorkspaceDirectoryBrowserScreenState
       await Navigator.of(context).push<void>(
         MaterialPageRoute(builder: (_) => WorkspaceMediaPreviewScreen(
           hostId: widget.hostId, entry: entry, isCurrent: current,
+          onExport: supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry)
+              ? () => _openExport(entry, client, generation) : null,
           read: (path, offset, length) {
             if (!current() || path != entry.relativePath) {
               throw StateError('Media preview scope changed.');
@@ -2613,6 +2644,8 @@ class _WorkspaceDirectoryBrowserScreenState
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => WorkspaceHostImagePreviewScreen(
         hostId: widget.hostId, entry: entry, isCurrent: current,
+        onExport: supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry)
+            ? () => _openExport(entry, client, generation) : null,
         preview: (item, edge) {
           if (!current() || !identical(item, entry)) {
             throw StateError('Image preview scope changed.');
@@ -2715,6 +2748,7 @@ class _WorkspaceDirectoryBrowserScreenState
         context: context,
         builder: (_) => WorkspaceFileDetailsSheet(
           entry: entry,
+          canExport: supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry) && _directImageEntry(entry),
           read: (path, offset, length) {
             if (!current() || !_directImageEntry(entry) || path != entry.relativePath) {
               throw StateError('File details scope changed.');
@@ -2752,6 +2786,8 @@ class _WorkspaceDirectoryBrowserScreenState
       case WorkspaceFileDetailsAction.copyPath:
         await Clipboard.setData(ClipboardData(text: entry.relativePath));
         if (mounted) _copyNotice('Relative path copied');
+      case WorkspaceFileDetailsAction.exportFile:
+        await _openExport(entry, client, generation);
     }
   }
 

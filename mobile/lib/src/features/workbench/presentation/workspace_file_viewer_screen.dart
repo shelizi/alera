@@ -12,6 +12,8 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_markdown_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_markdown_document.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_export_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -28,6 +30,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 enum _FilePreviewAction {
+  exportFile,
   rename,
   move,
   duplicate,
@@ -226,8 +229,9 @@ class _WorkspaceFileViewerScreenState
       if (!_isCurrent(generation, client)) {
         throw StateError('File preview cancelled.');
       }
-      if (result.relativePath != widget.relativePath)
+      if (result.relativePath != widget.relativePath) {
         throw const FormatException('Host returned another file.');
+      }
       _cache.recordText(scope, client, result);
       _previewReady = true;
       return result;
@@ -678,6 +682,39 @@ class _WorkspaceFileViewerScreenState
     );
   }
 
+  MobileWorkspaceDirectoryEntry _exportEntry(MobileWorkspaceTextPreview preview) =>
+      MobileWorkspaceDirectoryEntry(
+        name: workspaceFileBaseName(preview.relativePath),
+        relativePath: preview.relativePath,
+        isDirectory: false,
+        sizeBytes: preview.totalBytes,
+      );
+
+  Future<void> _export(MobileWorkspaceTextPreview preview) async {
+    final client = _source;
+    final generation = _generation;
+    final entry = _exportEntry(preview);
+    bool current() => _previewReady && _isCurrent(generation, client) &&
+        preview.relativePath == widget.relativePath;
+    if (client == null || !current() || _actionsDisabled ||
+        !supportsWorkspaceFileHandoff || !canExportWorkspaceEntry(entry)) {
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => WorkspaceFileExportScreen(
+        hostId: widget.hostId, entry: entry, isCurrent: current,
+        read: (path, offset, length) {
+          if (!current() || path != entry.relativePath) {
+            throw StateError('File export scope changed.');
+          }
+          return client.readWorkspaceFile(
+            workspaceId: widget.workspaceId, relativePath: path, offset: offset, length: length,
+          );
+        },
+      )),
+    );
+  }
+
   Future<void> _fileAction(
     _FilePreviewAction action,
     MobileWorkspaceTextPreview? preview,
@@ -687,6 +724,8 @@ class _WorkspaceFileViewerScreenState
         ? preview?.originalSha256
         : null;
     switch (action) {
+      case _FilePreviewAction.exportFile:
+        if (preview != null) await _export(preview);
       case _FilePreviewAction.rename:
         if (sha != null) await _renameText(sha);
       case _FilePreviewAction.move:
@@ -806,6 +845,8 @@ class _WorkspaceFileViewerScreenState
             ? snapshot.data
             : null;
         final writable = preview?.originalSha256 != null;
+        final canExport = preview != null && supportsWorkspaceFileHandoff &&
+            canExportWorkspaceEntry(_exportEntry(preview));
         final markdown =
             preview?.isText == true &&
             isMarkdownWorkspaceFile(widget.relativePath);
@@ -840,6 +881,15 @@ class _WorkspaceFileViewerScreenState
                   enabled: !_actionsDisabled,
                   onSelected: (action) => _fileAction(action, preview),
                   itemBuilder: (_) => [
+                    if (canExport)
+                      const PopupMenuItem(
+                        value: _FilePreviewAction.exportFile,
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(Icons.download),
+                          title: Text('Download / export file'),
+                        ),
+                      ),
                     if (canDiff)
                       const PopupMenuItem(
                         value: _FilePreviewAction.diff,
@@ -1009,7 +1059,7 @@ class _WorkspaceFileViewerScreenState
                         ],
                       );
                     }
-                    if (connection.hasError)
+                    if (connection.hasError) {
                       return Center(
                         child: TextButton.icon(
                           onPressed: _reload,
@@ -1017,6 +1067,7 @@ class _WorkspaceFileViewerScreenState
                           label: const Text('Retry connection'),
                         ),
                       );
+                    }
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (widget.markdownTab && !preview.isText) {
@@ -1132,12 +1183,27 @@ class _WorkspaceFileViewerScreenState
                                   },
                                 )
                               : Center(
-                                  child: Text(
-                                    isSupportedMobileWorkspaceImageMime(
-                                          preview.mimeType,
-                                        )
-                                        ? 'Image preview is limited to 4 MiB.'
-                                        : 'This binary file type cannot be previewed.',
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          isSupportedMobileWorkspaceImageMime(preview.mimeType)
+                                              ? 'Image preview is limited to 4 MiB.'
+                                              : 'This binary file type cannot be previewed.',
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        if (canExport) ...[
+                                          const SizedBox(height: 12),
+                                          FilledButton.icon(
+                                            onPressed: _actionsDisabled ? null : () => _export(preview),
+                                            icon: const Icon(Icons.open_in_new),
+                                            label: const Text('Download / open with system'),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                         )

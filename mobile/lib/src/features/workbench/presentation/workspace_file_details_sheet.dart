@@ -4,7 +4,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
 import 'package:flutter/material.dart';
 
-enum WorkspaceFileDetailsAction { open, copyPath }
+enum WorkspaceFileDetailsAction { open, copyPath, exportFile }
 
 class WorkspaceFileDetailsSheet extends StatefulWidget {
   const WorkspaceFileDetailsSheet({
@@ -15,6 +15,7 @@ class WorkspaceFileDetailsSheet extends StatefulWidget {
     this.thumbnail,
     this.hostPreview,
     this.hostMediaPreview,
+    this.canExport = false,
   });
 
   final MobileWorkspaceDirectoryEntry entry;
@@ -23,6 +24,7 @@ class WorkspaceFileDetailsSheet extends StatefulWidget {
   final WorkspaceHostMediaPreview? hostMediaPreview;
   final bool Function() isCurrent;
   final Future<MobileWorkspaceThumbnail?>? thumbnail;
+  final bool canExport;
 
   @override
   State<WorkspaceFileDetailsSheet> createState() => _WorkspaceFileDetailsSheetState();
@@ -190,6 +192,13 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
                       : 'Load media information'),
             ),
           if (_loading) const LinearProgressIndicator(),
+          if (widget.canExport)
+            OutlinedButton.icon(
+              onPressed: widget.isCurrent() && !_loading
+                  ? () => Navigator.of(context).pop(WorkspaceFileDetailsAction.exportFile) : null,
+              icon: const Icon(Icons.download),
+              label: const Text('Download / export file'),
+            ),
           if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],
       ),
