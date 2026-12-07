@@ -3,13 +3,23 @@ set -euo pipefail
 
 directory="${1:?release asset directory is required}"
 desktop="${2:?desktop version is required}"
-mobile="${3:?mobile version is required}"
+mobile="${3:-}"
 mode="${4:-manual}"
+scope="${5:-all}"
 expected=(
   "alera-$desktop-windows-x64.zip"
   "alera-$desktop-macos-arm64.tar.gz"
-  "alera-$mobile-android.apk"
 )
+case "$scope" in
+  all)
+    [[ -n "$mobile" ]] || { echo "::error::Mobile version is required for a combined release." >&2; exit 1; }
+    expected+=("alera-$mobile-android.apk")
+    ;;
+  desktop)
+    [[ -z "$mobile" ]] || { echo "::error::Desktop-only release must not include a mobile version." >&2; exit 1; }
+    ;;
+  *) echo "::error::Unknown fork release scope." >&2; exit 1 ;;
+esac
 metadata=()
 if [[ "$mode" == classic ]]; then
   expected+=("alera-$desktop-macos-arm64.zip")
@@ -32,7 +42,9 @@ count="$(find "$directory" -maxdepth 1 -type f | wc -l)"
 [[ "$count" -eq "$expected_count" ]] || { echo "::error::Expected $expected_count release files, found $count."; exit 1; }
 unzip -tq "$directory/${expected[0]}"
 (cd "$directory" && tar -tzf "${expected[1]}" > /dev/null)
-unzip -tq "$directory/${expected[2]}"
+if [[ "$scope" == all ]]; then
+  unzip -tq "$directory/alera-$mobile-android.apk"
+fi
 if [[ "$mode" == classic ]]; then
   unzip -tq "$directory/alera-$desktop-macos-arm64.zip"
 fi

@@ -21,6 +21,11 @@ on:
         required: false
         type: string
         default: main
+      desktop_only:
+        description: Publish Windows and macOS only, without building or publishing Android
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -308,7 +313,7 @@ jobs:
           retention-days: 7
 
   build-android:
-    if: github.repository == 'shelizi/alera'
+    if: github.repository == 'shelizi/alera' && !(github.event_name == 'workflow_dispatch' && inputs.desktop_only)
     uses: ./.github/workflows/fork-android-release.yml
     with:
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
@@ -316,6 +321,13 @@ jobs:
 
   publish:
     needs: [check-unix-runtime, build-windows, build-macos, build-android]
+    if: >-
+      !cancelled() && github.repository == 'shelizi/alera' &&
+      needs.check-unix-runtime.result == 'success' &&
+      needs.build-windows.result == 'success' &&
+      needs.build-macos.result == 'success' &&
+      (needs.build-android.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.desktop_only && needs.build-android.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -331,14 +343,17 @@ jobs:
       ANDROID_TARGET_SHA: ${{ needs.build-android.outputs.target_sha }}
       MOBILE_VERSION: ${{ needs.build-android.outputs.mobile_version }}
       MOBILE_TAG: ${{ needs.build-android.outputs.mobile_tag }}
+      DESKTOP_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.desktop_only }}
     steps:
       - name: Verify build metadata
         run: |
           set -euo pipefail
           [[ "$TAG" == "$MACOS_TAG" ]] || { echo "::error::Windows and macOS tags differ."; exit 1; }
           [[ "$TARGET_SHA" == "$MACOS_TARGET_SHA" ]] || { echo "::error::Windows and macOS commits differ."; exit 1; }
-          [[ "$TAG" == "$ANDROID_TAG" ]] || { echo "::error::Desktop and Android release tags differ."; exit 1; }
-          [[ "$TARGET_SHA" == "$ANDROID_TARGET_SHA" ]] || { echo "::error::Desktop and Android commits differ."; exit 1; }
+          if [[ "$DESKTOP_ONLY" != "true" ]]; then
+            [[ "$TAG" == "$ANDROID_TAG" ]] || { echo "::error::Desktop and Android release tags differ."; exit 1; }
+            [[ "$TARGET_SHA" == "$ANDROID_TARGET_SHA" ]] || { echo "::error::Desktop and Android commits differ."; exit 1; }
+          fi
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -367,7 +382,7 @@ jobs:
           set -euo pipefail
           # Notes start at the previous fork release. The first fork release has
           # none, so it starts at the newest upstream tag in this history.
-          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TARGET_SHA^" 2>/dev/null || true)"
+          previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-mobile' "$TARGET_SHA^" 2>/dev/null || true)"
           if [[ -z "$previous" ]]; then
             git fetch --quiet --no-tags https://github.com/leynier/alera.git '+refs/tags/v*:refs/tags/upstream/v*'
             # Not `git describe`: these annotated tags still carry their upstream
@@ -385,15 +400,18 @@ jobs:
           fi
           echo "Release notes from ${previous:-the start of history} to $TAG"
           dart tool/release/generate_release_notes.dart "${args[@]}"
-          mobile_previous="$(git describe --tags --abbrev=0 --match '*-mobile' "$TARGET_SHA^" 2>/dev/null || true)"
-          mobile_args=(--scope mobile --repo "$GITHUB_REPOSITORY" --tag "$MOBILE_TAG" --target "$TARGET_SHA" --output mobile-release-notes.md)
-          if [[ -n "$mobile_previous" ]]; then
-            mobile_args+=(--previous-tag "$mobile_previous")
+          if [[ "$DESKTOP_ONLY" != "true" ]]; then
+            mobile_previous="$(git describe --tags --abbrev=0 --match '*-mobile' "$TARGET_SHA^" 2>/dev/null || true)"
+            mobile_args=(--scope mobile --repo "$GITHUB_REPOSITORY" --tag "$MOBILE_TAG" --target "$TARGET_SHA" --output mobile-release-notes.md)
+            if [[ -n "$mobile_previous" ]]; then
+              mobile_args+=(--previous-tag "$mobile_previous")
+            fi
+            dart tool/release/generate_release_notes.dart "${mobile_args[@]}"
+            printf '\nAndroid companion: [%s](https://github.com/%s/releases/tag/%s).\n' "$MOBILE_TAG" "$GITHUB_REPOSITORY" "$MOBILE_TAG" >> release-notes.md
           fi
-          dart tool/release/generate_release_notes.dart "${mobile_args[@]}"
-          printf '\nAndroid companion: [%s](https://github.com/%s/releases/tag/%s).\n' "$MOBILE_TAG" "$GITHUB_REPOSITORY" "$MOBILE_TAG" >> release-notes.md
 
       - name: Download Android APK
+        if: env.DESKTOP_ONLY != 'true'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: fork-android-release
@@ -414,7 +432,9 @@ jobs:
           set -euo pipefail
           mode=manual
           if [[ -n "$ALERA_FORK_UPDATE_PUBLIC_KEY" ]]; then mode=classic; fi
-          bash tool/release/verify_fork_release_assets.sh dist "${TAG#v}" "$MOBILE_VERSION" "$mode"
+          scope=all
+          if [[ "$DESKTOP_ONLY" == "true" ]]; then scope=desktop; fi
+          bash tool/release/verify_fork_release_assets.sh dist "${TAG#v}" "$MOBILE_VERSION" "$mode" "$scope"
           if [[ "$mode" == classic ]]; then
             dart tool/release/fork_classic_update_metadata.dart verify windows-x64 "$DESKTOP_VERSION" dist
             dart tool/release/fork_classic_update_metadata.dart verify macos-arm64 "$DESKTOP_VERSION" dist
@@ -425,8 +445,13 @@ jobs:
           set -euo pipefail
           # Reuse unchanged mobile tags; Android APK is still attached to desktop.
           # Never move an existing mobile tag or release.
-          publish_mobile_release=true
-          for release_tag in "$TAG" "$MOBILE_TAG"; do
+          release_tags=("$TAG")
+          publish_mobile_release=false
+          if [[ "$DESKTOP_ONLY" != "true" ]]; then
+            release_tags+=("$MOBILE_TAG")
+            publish_mobile_release=true
+          fi
+          for release_tag in "${release_tags[@]}"; do
             existing_sha="$(git ls-remote origin "refs/tags/$release_tag" "refs/tags/$release_tag^{}" | tail -n 1 | cut -f 1)"
             if [[ "$release_tag" == "$MOBILE_TAG" && -n "$existing_sha" && "$existing_sha" != "$TARGET_SHA" ]]; then
               echo "Keeping existing mobile tag $MOBILE_TAG at $existing_sha without republishing it."
