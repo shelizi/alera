@@ -13,6 +13,8 @@ mod mime;
 mod image_preview;
 pub use image_preview::{preview_workspace_image, WorkspaceImagePreview, MAX_PREVIEW_SOURCE_BYTES};
 mod media_preview;
+mod upload;
+pub use upload::{WorkspaceUploadReview, MAX_WORKSPACE_UPLOAD_BYTES, review_workspace_upload, publish_workspace_upload};
 pub use media_preview::{preview_workspace_media, WorkspaceMediaTools, WorkspaceMediaInfo, WorkspaceMediaFrame, MAX_MEDIA_SOURCE_BYTES};
 mod move_file;
 mod relocate_directory;
@@ -1172,7 +1174,7 @@ pub fn is_protected_workspace_path(path: &Path) -> bool {
     path.components().any(|component| {
         matches!(component, Component::Normal(value) if value.to_str().is_some_and(|value| {
             matches!(value.to_ascii_lowercase().as_str(), ".git" | ".hg" | ".svn")
-                || [".alera-mobile-dir-copy-", ".alera-mobile-recovery-"].iter().any(|prefix| {
+                || [".alera-mobile-dir-copy-", ".alera-mobile-recovery-", ".alera-mobile-upload-"].iter().any(|prefix| {
                     let lower = value.to_ascii_lowercase();
                     lower.strip_prefix(*prefix).and_then(|value| value.strip_suffix(".tmp"))
                         .is_some_and(|id| Uuid::parse_str(id).is_ok())

@@ -31,6 +31,8 @@ import 'support/fake_terminal_client.dart';
 
 class _Host implements MobileRuntimeClient {
   @override
+  bool get supportsWorkspaceUpload => false;
+  @override
   bool get supportsWorkspaceDirectoryBrowse => true;
 
   final directories = <(String, bool)>[];

@@ -20,6 +20,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_export_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_upload_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -72,7 +73,7 @@ enum _ExplorerAction {
   select,
 }
 
-enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery, close }
+enum _DirectoryAction { createFolder, createText, upload, hidden, refresh, recovery, close }
 
 // A single route-local clipboard, shared by legacy text and regular-file cut.
 abstract class _ExplorerClipboard {
@@ -2553,6 +2554,40 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  Future<void> _uploadFromDevice() async {
+    final client = _source;
+    final directory = _directory;
+    final generation = _generation;
+    if (client == null || !client.supportsWorkspaceUpload || _loading ||
+        _copyBusy || _pasteDialogOpen || _selecting ||
+        !validWorkspaceDirectoryPlace(directory)) {
+      return;
+    }
+    bool current() => mounted && _verified && generation == _generation &&
+        directory == _directory && identical(client, _source) &&
+        identical(client, _currentSource());
+    if (!current()) return;
+    var attempted = false;
+    setState(() => _pasteDialogOpen = true);
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => WorkspaceFileUploadScreen(
+          hostId: widget.hostId, workspaceId: widget.workspaceId,
+          directory: directory, client: client, isCurrent: current,
+          onCommitAttempted: () {
+            attempted = true;
+            _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+          },
+        )),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _pasteDialogOpen = false);
+        if (attempted && directory == _directory) await _load(reset: true);
+      }
+    }
+  }
+
   Future<void> _directoryAction(_DirectoryAction action) async {
     if (_copyBusy || !_placesReady || _pasteDialogOpen) return;
     switch (action) {
@@ -2560,6 +2595,8 @@ class _WorkspaceDirectoryBrowserScreenState
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       case _DirectoryAction.createText:
         await _createTextFile();
+      case _DirectoryAction.upload:
+        await _uploadFromDevice();
       case _DirectoryAction.createFolder:
         await _createFolder();
       case _DirectoryAction.hidden:
@@ -2965,6 +3002,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final canSearchContent = client?.supportsWorkspaceContentSearch == true;
     final canCreate = verified && client.supportsWorkspaceTextCreate;
     final canCreateFolder = verified && client.supportsWorkspaceDirectoryCreate;
+    final canUpload = verified && client.supportsWorkspaceUpload;
     final canTrash = verified && (client.supportsWorkspaceTextTrash || client.supportsWorkspaceNativeTrash);
     final copied = _copied;
     final columns = _display == MobileExplorerDisplayMode.grid && !_selecting ? 2 : 1;
@@ -3050,6 +3088,16 @@ class _WorkspaceDirectoryBrowserScreenState
                       dense: true,
                       leading: Icon(Icons.create_new_folder_outlined),
                       title: Text('New folder'),
+                    ),
+                  ),
+                if (canUpload)
+                  PopupMenuItem(
+                    value: _DirectoryAction.upload,
+                    enabled: !_loading && !_copyBusy,
+                    child: const ListTile(
+                      dense: true,
+                      leading: Icon(Icons.upload_file_outlined),
+                      title: Text('Upload from device'),
                     ),
                   ),
                 PopupMenuItem(

@@ -179,6 +179,11 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceMediaPreview,
     WorkspaceFileWrite,
     WorkspaceFileCreate,
+    WorkspaceUploadReview,
+    WorkspaceUploadStart,
+    WorkspaceUploadChunk,
+    WorkspaceUploadComplete,
+    WorkspaceUploadCancel,
     WorkspaceFileRename,
     WorkspaceRegularRenameReview,
     WorkspaceRegularRename,
@@ -451,6 +456,21 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
+        ),
+        "mobile.workspaceUpload.review" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadReview),
+        ),
+        "mobile.workspaceUpload.start" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadStart),
+        ),
+        "mobile.workspaceUpload.chunk" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadChunk),
+        ),
+        "mobile.workspaceUpload.complete" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadComplete),
+        ),
+        "mobile.workspaceUpload.cancel" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceUploadCancel),
         ),
         "mobile.workspaceRecovery.review" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceNativeTrashReview),

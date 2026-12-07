@@ -49,6 +49,8 @@ mod mobile_workspace_git_checkout;
 mod mobile_workspace_git_integrate;
 #[path = "mobile_workspace_git_archive.rs"]
 mod mobile_workspace_git_archive;
+#[path = "mobile_workspace_upload.rs"]
+mod mobile_workspace_upload;
 #[path = "mobile_workspace_git_history_cache.rs"]
 mod mobile_workspace_git_history_cache;
 #[path = "mobile_workspace_git_file_history.rs"]
@@ -156,6 +158,7 @@ impl ServerActor {
     pub(super) fn disconnect_mobile_workspace_content(&self, client_id: u64) {
         mobile_workspace_content_cursor::disconnect(client_id);
         mobile_workspace_git_archive::disconnect(client_id);
+        mobile_workspace_upload::disconnect(client_id);
     }
 }
 
@@ -272,6 +275,13 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceFileCreate => {
             create_mobile_workspace_text(&runtime_store, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceUploadReview |
+        MobileWorkspaceFileOperation::WorkspaceUploadStart |
+        MobileWorkspaceFileOperation::WorkspaceUploadChunk |
+        MobileWorkspaceFileOperation::WorkspaceUploadComplete |
+        MobileWorkspaceFileOperation::WorkspaceUploadCancel => {
+            mobile_workspace_upload::handle(client_id, &runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceFileRename => {
             rename_mobile_workspace_text(&runtime_store, payload).await
@@ -391,6 +401,12 @@ fn cleanup_orphaned_workspace_file_result(
     operation: MobileWorkspaceFileOperation,
     result: &HostResult<Value>,
 ) {
+    if operation == MobileWorkspaceFileOperation::WorkspaceUploadStart {
+        if let Some(id) = result.as_ref().ok().and_then(|value| value["uploadId"].as_str()) {
+            mobile_workspace_upload::release(client_id, id);
+        }
+        return;
+    }
     if matches!(operation, MobileWorkspaceFileOperation::WorkspaceContentStart |
         MobileWorkspaceFileOperation::WorkspaceContentNext) {
         if let Some(id) = result.as_ref().ok().and_then(|value| value.get("sessionId")).and_then(Value::as_str) {

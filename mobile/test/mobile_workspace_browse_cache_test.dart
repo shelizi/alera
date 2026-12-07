@@ -34,6 +34,8 @@ MobileWorkspaceDirectoryPage _page(
 );
 
 class _Client implements MobileRuntimeClient {
+  @override
+  bool get supportsWorkspaceUpload => false;
   final folderReads = <(String, int, bool)>[];
   final fileReads = <String>[];
   Completer<MobileWorkspaceDirectoryPage>? pendingRoot;
