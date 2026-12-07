@@ -40,6 +40,7 @@ class _WorkspaceGitStatusScreenState
   bool _mutating = false;
   bool _refreshing = false;
   bool _confirmingBatch = false;
+  bool _confirmingIgnore = false;
   bool? _selectionStage;
   final _selected = <String, MobileWorkspaceGitStatusEntry>{};
   final _filter = TextEditingController();
@@ -156,6 +157,79 @@ class _WorkspaceGitStatusScreenState
     } finally {
       if (mounted && identical(_status, next)) {
         setState(() => _refreshing = false);
+      }
+    }
+  }
+
+  bool _canIgnore(MobileWorkspaceGitStatusEntry item) =>
+      item.untracked && !item.staged &&
+      item.relativePath.split('/').last.toLowerCase() != '.gitignore';
+
+  Future<void> _ignore(MobileWorkspaceGitStatusEntry item) async {
+    if (_busy || _confirmingBatch || !_canIgnore(item)) return;
+    setState(() => _mutating = true);
+    var attempted = false;
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.hostId).future,
+      );
+      final review = await client.reviewWorkspaceGitIgnore(
+        widget.workspaceId, item.relativePath,
+      );
+      if (!mounted ||
+          !identical(ref.read(hostConnectionControllerProvider(widget.hostId)).value, client) ||
+          review.workspaceId != widget.workspaceId ||
+          review.relativePath != item.relativePath) {
+        return;
+      }
+      setState(() => _confirmingIgnore = true);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (_) => AleraConfirmDialog(
+          title: 'Add to .gitignore?',
+          message: 'File: ${item.relativePath}\n\nRule: ${review.pattern}\n\n'
+              'Append this rule to the root .gitignore. The file is kept on disk and the index is unchanged.',
+          confirmLabel: 'Add rule',
+        ),
+      );
+      if (!mounted || approved != true ||
+          !identical(ref.read(hostConnectionControllerProvider(widget.hostId)).value, client)) {
+        return;
+      }
+      setState(() => _confirmingIgnore = false);
+      attempted = true;
+      final result = await client.ignoreWorkspaceGitFile(review);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(
+            result.ignored
+                ? (result.added ? 'Added to .gitignore' : 'Already ignored')
+                : 'Rule saved or already present, but a different ignore rule overrides it.',
+          )),
+        );
+      }
+    } on Object catch (error, trace) {
+      _logger.warning('Git ignore not confirmed (${error.runtimeType})', null, trace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(attempted
+              ? 'Ignore not confirmed. Refresh Git status before retrying.'
+              : 'Cannot review this file for ignore. Refresh Git status.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        try {
+          await _refresh();
+        } on Object {
+          /* FutureBuilder displays the error. */
+        }
+        if (mounted) {
+          setState(() {
+            _mutating = false;
+            _confirmingIgnore = false;
+          });
+        }
       }
     }
   }
@@ -777,6 +851,9 @@ class _WorkspaceGitStatusScreenState
             .value
             ?.supportsWorkspaceGitSync ==
         true;
+    final canIgnore =
+        ref.watch(hostConnectionControllerProvider(widget.hostId)).value
+            ?.supportsWorkspaceGitIgnore == true;
     final canDiscard =
         ref
             .watch(hostConnectionControllerProvider(widget.hostId))
@@ -1000,7 +1077,8 @@ class _WorkspaceGitStatusScreenState
                                 ],
                               ),
                             ),
-                          if (_mutating) const LinearProgressIndicator(),
+                          if (_mutating && !_confirmingIgnore)
+                            const LinearProgressIndicator(),
                           if (canCommit && !status.detachedHead)
                             Padding(
                               padding: AleraTokens.contentPadding,
@@ -1115,21 +1193,30 @@ class _WorkspaceGitStatusScreenState
                                             : () =>
                                                   _setStaged(item, group.stage),
                                       ),
-                                    if (canDiscard &&
-                                        group.stage &&
-                                        item.unstaged &&
-                                        item.status == 'modified')
+                                    if (group.stage &&
+                                        ((canDiscard && item.unstaged && item.status == 'modified') ||
+                                            (canIgnore && _canIgnore(item))))
                                       PopupMenuButton<String>(
                                         tooltip: 'Git staging actions',
-                                        enabled: !_mutating,
-                                        onSelected: (_) => _discard(item),
-                                        itemBuilder: (_) => const [
-                                          PopupMenuItem(
-                                            value: 'discard',
-                                            child: Text(
-                                              'Discard unstaged changes',
+                                        enabled: !_busy,
+                                        onSelected: (action) {
+                                          if (action == 'ignore') {
+                                            _ignore(item);
+                                          } else if (action == 'discard') {
+                                            _discard(item);
+                                          }
+                                        },
+                                        itemBuilder: (_) => [
+                                          if (canDiscard && item.unstaged && item.status == 'modified')
+                                            const PopupMenuItem(
+                                              value: 'discard',
+                                              child: Text('Discard unstaged changes'),
                                             ),
-                                          ),
+                                          if (canIgnore && _canIgnore(item))
+                                            const PopupMenuItem(
+                                              value: 'ignore',
+                                              child: Text('Add to .gitignore'),
+                                            ),
                                         ],
                                       ),
                                   ],

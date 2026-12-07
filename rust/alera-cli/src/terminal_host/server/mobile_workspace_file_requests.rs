@@ -54,6 +54,8 @@ mod mobile_workspace_git_file_compare;
 mod mobile_workspace_git_blame;
 #[path = "mobile_workspace_git_discard.rs"]
 mod mobile_workspace_git_discard;
+#[path = "mobile_workspace_git_ignore.rs"]
+mod mobile_workspace_git_ignore;
 #[path = "mobile_workspace_content_search.rs"]
 mod mobile_workspace_content_search;
 #[path = "mobile_workspace_content_cursor.rs"]
@@ -163,6 +165,7 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceGitStageBatch | MobileWorkspaceFileOperation::WorkspaceGitCommit |
         MobileWorkspaceFileOperation::WorkspaceGitSync | MobileWorkspaceFileOperation::WorkspaceGitStashSave |
         MobileWorkspaceFileOperation::WorkspaceGitStashApply | MobileWorkspaceFileOperation::WorkspaceGitDiscard |
+        MobileWorkspaceFileOperation::WorkspaceGitIgnore |
         MobileWorkspaceFileOperation::WorkspaceGitStashDrop | MobileWorkspaceFileOperation::WorkspaceGitStashPop |
         MobileWorkspaceFileOperation::WorkspaceGitBranchMutate | MobileWorkspaceFileOperation::WorkspaceGitBranchRemoteApply | MobileWorkspaceFileOperation::WorkspaceGitCheckoutApply | MobileWorkspaceFileOperation::WorkspaceGitIntegrate) {
         Some(MOBILE_GIT_WRITE_LOCK.try_lock().map_err(|_| HostError::state("Another mobile Git operation is in progress; refresh before retrying"))?)
@@ -288,6 +291,9 @@ async fn handle_mobile_workspace_file_request(
         }
         MobileWorkspaceFileOperation::WorkspaceGitDiscardReview | MobileWorkspaceFileOperation::WorkspaceGitDiscard => {
             mobile_workspace_git_discard::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceGitIgnoreReview | MobileWorkspaceFileOperation::WorkspaceGitIgnore => {
+            mobile_workspace_git_ignore::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceGitBranchList | MobileWorkspaceFileOperation::WorkspaceGitBranchMutate | MobileWorkspaceFileOperation::WorkspaceGitBranchWorkspace => {
             mobile_workspace_git_branches::handle(&runtime_store, operation, payload).await

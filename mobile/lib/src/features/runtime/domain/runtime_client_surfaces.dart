@@ -255,6 +255,18 @@ const String mobileWorkspaceGitStashPreviewCapability =
 const String mobileWorkspaceGitDiscardCapability =
     'mobileWorkspaceGitDiscardV1';
 
+const String mobileWorkspaceGitIgnoreCapability =
+    'mobileWorkspaceGitIgnoreV1';
+
+abstract interface class MobileWorkspaceGitIgnoreClient {
+  bool get supportsWorkspaceGitIgnore;
+  Future<MobileGitIgnoreReview> reviewWorkspaceGitIgnore(
+    String workspaceId,
+    String relativePath,
+  );
+  Future<MobileGitIgnoreResult> ignoreWorkspaceGitFile(MobileGitIgnoreReview review);
+}
+
 abstract interface class MobileWorkspaceGitDiscardClient {
   bool get supportsWorkspaceGitDiscard;
   Future<MobileGitDiscardReview> reviewWorkspaceGitDiscard(

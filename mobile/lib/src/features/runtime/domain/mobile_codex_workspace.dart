@@ -910,6 +910,35 @@ class const MobileGitStashItem({
   }
 }
 
+class const MobileGitIgnoreReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final String pattern,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final token = json.requiredString('token');
+    final pattern = json.requiredString('pattern');
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(token) ||
+        !pattern.startsWith('/') ||
+        pattern.contains('\n') ||
+        pattern.contains('\r')) {
+      throw const FormatException('Invalid Git ignore review.');
+    }
+    return MobileGitIgnoreReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      pattern: pattern,
+      token: token,
+    );
+  }
+}
+
+class const MobileGitIgnoreResult({
+  required final bool added,
+  required final bool ignored,
+});
+
 class const MobileGitDiscardReview({
   required final String workspaceId,
   required final String relativePath,
