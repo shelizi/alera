@@ -13,6 +13,7 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 MobileWorkspaceDirectoryEntry _entry(String path, {bool folder = false}) =>
     MobileWorkspaceDirectoryEntry(
@@ -176,6 +177,8 @@ class _Connection extends HostConnectionController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test(
     'browse cache is bounded, isolated by source and contains no edit SHA',
     () {

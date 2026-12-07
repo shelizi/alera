@@ -22,6 +22,8 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_s
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 
 import 'support/fake_terminal_client.dart';
 
@@ -265,6 +267,7 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceTextTrash => textMutations;
 
   List<MobileWorkspaceDirectoryEntry>? batchEntries;
+  final unavailableDirectoryPaths = <String>{};
   bool nativeRecoverySupported = false;
   bool crossVolumeRecoverySupported = false;
   final crossVolumeTrashConsents = <bool>[];
@@ -723,8 +726,9 @@ class _Host implements MobileRuntimeClient {
     int limit = 100,
     bool showHidden = false,
   }) async {
-    expect(workspaceId, 'workspace');
+    if (workspaceId != 'workspace') throw StateError('Unexpected workspace');
     directories.add((relativePath, showHidden));
+    if (unavailableDirectoryPaths.contains(relativePath)) throw StateError('Folder unavailable');
     if (batchEntries case final initial?) {
       final mapped = <String, MobileWorkspaceDirectoryEntry>{
         for (final entry in initial) entry.relativePath: entry,
@@ -994,10 +998,10 @@ class _Host implements MobileRuntimeClient {
 }
 
 class _Connection extends HostConnectionController {
-  _Connection(this.client);
-  final MobileRuntimeClient client;
+  _Connection(this.resolveClient);
+  final MobileRuntimeClient Function() resolveClient;
   @override
-  Future<MobileRuntimeClient> build(String hostId) async => client;
+  Future<MobileRuntimeClient> build(String hostId) async => resolveClient();
 }
 
 Future<GlobalKey<NavigatorState>> _mount(
@@ -1018,7 +1022,7 @@ Future<GlobalKey<NavigatorState>> _mount(
     ProviderScope(
       overrides: [
         hostConnectionControllerProvider.overrideWith2(
-          (_) => _Connection(connection?.value ?? host),
+          (_) => _Connection(() => connection?.value ?? host),
         ),
         workspaceClientProvider('host').overrideWith((_) async => catalog),
       ],
@@ -1219,6 +1223,91 @@ Future<void> _selectRecovery(WidgetTester tester, List<MobileWorkspaceTrashEntry
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Folder places persist favorites and last verified folder across closing and reopening', (tester) async {
+    final host = _batchHost()..batchEntries = [
+      const MobileWorkspaceDirectoryEntry(name: 'assets', relativePath: 'assets', isDirectory: true, sizeBytes: 0),
+      const MobileWorkspaceDirectoryEntry(name: 'deep', relativePath: 'assets/deep', isDirectory: true, sizeBytes: 0),
+      const MobileWorkspaceDirectoryEntry(name: 'target', relativePath: 'target', isDirectory: true, sizeBytes: 0),
+      const MobileWorkspaceDirectoryEntry(name: 'notes.md', relativePath: 'assets/deep/notes.md', isDirectory: false, sizeBytes: 5),
+    ];
+    final nav = await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('assets')));
+    await _tap(tester, find.byTooltip('Add current folder to favorites'));
+    expect(find.byTooltip('Remove current folder from favorites'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('assets/deep')));
+    await _tap(tester, find.byTooltip('Add current folder to favorites'));
+    await _tap(tester, find.byTooltip('Folder actions'));
+    await _tap(tester, find.text('Close file browser'));
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.byType(WorkspaceDirectoryBrowserScreen), findsNothing);
+    unawaited(nav.currentState!.push<void>(MaterialPageRoute(builder: (_) => _browser)));
+    await tester.pumpAndSettle();
+    expect(host.directories.last, ('assets/deep', false));
+    expect(find.byKey(const ValueKey('assets/deep/notes.md')), findsOneWidget);
+    expect(find.byTooltip('Remove current folder from favorites'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Folder places'));
+    expect(find.text('Favorites (2/20)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-favorite:assets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-recent:assets/deep')), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('directory-favorite:assets')));
+    expect(host.directories.last, ('assets', false));
+    expect(find.byKey(const ValueKey('assets/deep')), findsOneWidget);
+    await _tap(tester, find.byTooltip('Folder places'));
+    await _tap(tester, find.byTooltip('Remove favorite assets/deep'));
+    expect(find.text('Favorites (1/20)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-favorite:assets/deep')), findsNothing);
+    await _tap(tester, find.text('Clear recent'));
+    expect(find.text('Verified folders appear here after you open them.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-favorite:assets')), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('directory-place-root')));
+    expect(host.directories.last, ('', false));
+    expect(find.byKey(const ValueKey('target')), findsOneWidget);
+    final places = await LocalWorkspaceDirectoryPlacesRepository(hostId: 'host', workspaceId: 'workspace').load();
+    expect(places.favorites, ['assets']);
+    expect(places.recent, isEmpty);
+    expect(places.lastDirectory, '');
+  });
+
+  testWidgets('Folder places verifies missing saved folder and preserves favorite for manual removal', (tester) async {
+    final repository = LocalWorkspaceDirectoryPlacesRepository(hostId: 'host', workspaceId: 'workspace');
+    await repository.update((places) => places.visit('missing').toggleFavorite('missing'));
+    final host = _batchHost()..unavailableDirectoryPaths.add('missing');
+    await _mount(tester, host, _browser);
+    expect(host.directories, [('missing', false), ('', false)]);
+    expect(find.text('Saved folder unavailable. Opened workspace root.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('assets')), findsOneWidget);
+    await _tap(tester, find.byTooltip('Folder places'));
+    expect(find.byKey(const ValueKey('directory-favorite:missing')), findsOneWidget);
+    await _tap(tester, find.byTooltip('Remove favorite missing'));
+    expect(find.text('Favorites (0/20)'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Close folder places'));
+    final places = await repository.load();
+    expect(places.lastDirectory, '');
+    expect(places.favorites, isEmpty);
+  });
+
+  testWidgets('Folder places opened on old connection cannot navigate a replacement Host', (tester) async {
+    final repository = LocalWorkspaceDirectoryPlacesRepository(hostId: 'host', workspaceId: 'workspace');
+    await repository.update((places) => places.toggleFavorite('assets'));
+    final host = _batchHost();
+    final replacement = _batchHost();
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _tap(tester, find.byTooltip('Folder places'));
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceDirectoryBrowserScreen)));
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(const ValueKey('directory-favorite:assets')));
+    expect(host.directories.where((r) => r.$1 == 'assets'), isEmpty);
+    expect(replacement.directories.where((r) => r.$1 == 'assets'), isEmpty);
+    expect(replacement.directories, [('', false)]);
+    expect(find.byKey(const ValueKey('assets')), findsOneWidget);
+  });
+
   testWidgets('Recovery batch mixes native folders, binary files and legacy text, then restores after confirmation', (tester) async {
     final folder = _recoveryItem(1, 'assets', folder: true, copied: true);
     final binary = _recoveryItem(2, 'photo.png');

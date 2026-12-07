@@ -10,6 +10,8 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
+import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_places_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
@@ -58,7 +60,7 @@ enum _ExplorerAction {
   select,
 }
 
-enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery }
+enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery, close }
 
 // A single route-local clipboard, shared by legacy text and regular-file cut.
 abstract class _ExplorerClipboard {
@@ -185,6 +187,11 @@ class _WorkspaceDirectoryBrowserScreenState
   static final Logger _logger = Logger('MobileDirectoryBrowser');
   List<MobileWorkspaceDirectoryEntry> _items = [];
   late final MobileWorkspaceBrowseCache _cache;
+  late final LocalWorkspaceDirectoryPlacesRepository _placesRepository;
+  WorkspaceDirectoryPlaces _places = WorkspaceDirectoryPlaces();
+  bool _placesReady = false;
+  bool _placesAvailable = false;
+  bool _changingFavorite = false;
   final _scroll = ScrollController(keepScrollOffset: false);
   MobileRuntimeClient? _source;
   bool _verified = false;
@@ -218,9 +225,12 @@ class _WorkspaceDirectoryBrowserScreenState
   void initState() {
     super.initState();
     _cache = ref.read(mobileWorkspaceBrowseCacheProvider);
+    _placesRepository = LocalWorkspaceDirectoryPlacesRepository(
+      hostId: widget.hostId, workspaceId: widget.workspaceId,
+    );
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_load(reset: true));
+      if (mounted) unawaited(_initializePlaces());
     });
   }
 
@@ -296,11 +306,121 @@ class _WorkspaceDirectoryBrowserScreenState
     return index < 0 ? '' : _directory.substring(0, index);
   }
 
-  void _navigate(String directory) {
-    if (_copyBusy || _pasteDialogOpen || _selecting || directory == _directory) return;
+  Future<void> _initializePlaces() async {
+    WorkspaceDirectoryPlaces? stored;
+    try {
+      stored = await _placesRepository.load().timeout(const Duration(seconds: 3));
+    } on Object {
+      _logger.warning('Local folder places are unavailable.');
+    }
+    if (!mounted) return;
+    setState(() {
+      _placesReady = true;
+      _placesAvailable = stored != null;
+      if (stored != null) {
+        _places = stored;
+        _directory = stored.lastDirectory;
+      }
+    });
+    await _load(reset: true, fallbackToRoot: _directory.isNotEmpty);
+  }
+
+  Future<WorkspaceDirectoryPlaces?> _updatePlaces(
+    WorkspaceDirectoryPlaces Function(WorkspaceDirectoryPlaces) change,
+  ) async {
+    if (!_placesAvailable) return null;
+    try {
+      final next = await _placesRepository.update(change);
+      if (mounted) setState(() => _places = next);
+      return next;
+    } on Object {
+      _logger.warning('Local folder places could not be saved.');
+      return null;
+    }
+  }
+
+  Future<void> _recordVerifiedDirectory(String directory) async {
+    if (!_placesAvailable || !validWorkspaceDirectoryPlace(directory)) return;
+    final saved = await _updatePlaces((places) => places.visit(directory));
+    if (saved == null && mounted) {
+      setState(() => _placesAvailable = false);
+    }
+  }
+
+  Future<void> _toggleFolderFavorite() async {
+    final client = _source;
+    final directory = _directory;
+    if (!_placesAvailable || _changingFavorite || !_verified || _loading ||
+        _copyBusy || _pasteDialogOpen || _selecting || directory.isEmpty ||
+        !validWorkspaceDirectoryPlace(directory) || client == null ||
+        !identical(client, _currentSource())) {
+      return;
+    }
+    if (!_places.favorites.contains(directory) &&
+        _places.favorites.length >= WorkspaceDirectoryPlaces.favoriteLimit) {
+      _copyNotice('Folder favorites are limited to ${WorkspaceDirectoryPlaces.favoriteLimit}. Remove one first.');
+      return;
+    }
+    setState(() => _changingFavorite = true);
+    try {
+      final remove = _places.favorites.contains(directory);
+      final next = await _updatePlaces((places) =>
+          places.favorites.contains(directory) == remove
+              ? places.toggleFavorite(directory) : places);
+      if (!mounted) return;
+      if (next == null) {
+        _copyNotice('Could not save folder favorite.');
+      } else if (!remove && !next.favorites.contains(directory)) {
+        _copyNotice('Folder favorites are full.');
+      }
+    } finally {
+      if (mounted) setState(() => _changingFavorite = false);
+    }
+  }
+
+  Future<void> _openFolderPlaces() async {
+    if (!_placesReady || _copyBusy || _pasteDialogOpen || _selecting ||
+        _changingFavorite || _loading) {
+      return;
+    }
+    if (!_placesAvailable) {
+      _copyNotice('Saved folder places are unavailable on this device.');
+      return;
+    }
+    final client = _currentSource();
+    final generation = _generation;
+    bool current() => mounted && _generation == generation &&
+        identical(client, _currentSource());
+    _pasteDialogOpen = true;
+    String? selected;
+    try {
+      final latest = await _placesRepository.load();
+      if (!current() || !mounted) return;
+      setState(() => _places = latest);
+      selected = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => WorkspaceDirectoryPlacesSheet(
+          initialPlaces: latest,
+          directory: _directory,
+          onChange: (change) async => current() ? _updatePlaces(change) : null,
+        ),
+      );
+    } on Object {
+      if (current()) _copyNotice('Could not load saved folder places.');
+    } finally {
+      _pasteDialogOpen = false;
+      if (mounted) setState(() {});
+    }
+    if (!current() || selected == null || !validWorkspaceDirectoryPlace(selected)) return;
+    _navigate(selected, fallbackToRoot: true);
+  }
+
+  void _navigate(String directory, {bool fallbackToRoot = false}) {
+    if (!_placesReady || _copyBusy || _pasteDialogOpen || _selecting || directory == _directory) return;
     _saveScroll();
     _directory = directory;
-    unawaited(_load(reset: true));
+    unawaited(_load(reset: true, fallbackToRoot: fallbackToRoot));
   }
 
   Future<void> _openFile(
@@ -2165,8 +2285,8 @@ class _WorkspaceDirectoryBrowserScreenState
     await _openFile(path);
   }
 
-  Future<void> _load({required bool reset}) async {
-    if (!reset && (_loading || !_verified || !_hasMore)) return;
+  Future<void> _load({required bool reset, bool fallbackToRoot = false}) async {
+    if (!_placesReady || (!reset && (_loading || !_verified || !_hasMore))) return;
     final generation = ++_generation;
     final scope = _scope;
     final current = _currentSource();
@@ -2240,9 +2360,23 @@ class _WorkspaceDirectoryBrowserScreenState
         _nextOffset = offset;
         _hasMore = more;
       });
-      if (reset) _restoreScroll(generation, savedOffset);
+      if (reset) {
+        _restoreScroll(generation, savedOffset);
+        unawaited(_recordVerifiedDirectory(scope.$3));
+      }
     } on Object catch (error, trace) {
       _logger.warning('Workspace directory listing failed', error, trace);
+      if (currentRequest() && reset && fallbackToRoot && scope.$3.isNotEmpty &&
+          _source != null && identical(_source, _currentSource())) {
+        // A saved directory may have moved, been deleted or become inaccessible.
+        // Only the freshly verified root becomes the new last location.
+        _directory = '';
+        await _load(reset: true);
+        if (mounted && _directory.isEmpty && _verified) {
+          _copyNotice('Saved folder unavailable. Opened workspace root.');
+        }
+        return;
+      }
       if (currentRequest()) {
         setState(() {
           if (reset) {
@@ -2316,8 +2450,10 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _directoryAction(_DirectoryAction action) async {
-    if (_copyBusy) return;
+    if (_copyBusy || !_placesReady || _pasteDialogOpen) return;
     switch (action) {
+      case _DirectoryAction.close:
+        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       case _DirectoryAction.createText:
         await _createTextFile();
       case _DirectoryAction.createFolder:
@@ -2359,6 +2495,7 @@ class _WorkspaceDirectoryBrowserScreenState
         ? connection.value
         : null;
     ref.listen(connectionProvider, (previous, next) {
+      if (!_placesReady) return;
       final nextClient = next is AsyncData && !next.isLoading
           ? next.value
           : null;
@@ -2431,6 +2568,12 @@ class _WorkspaceDirectoryBrowserScreenState
               )
             else ...[
               IconButton(
+                tooltip: 'Folder places',
+                onPressed: !_placesReady || _loading || _copyBusy || _pasteDialogOpen || _changingFavorite
+                    ? null : _openFolderPlaces,
+                icon: const Icon(Icons.bookmarks_outlined),
+              ),
+              IconButton(
                 tooltip: 'Select items',
                 onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen && items.isNotEmpty
                     ? () => _beginSelection() : null,
@@ -2438,7 +2581,7 @@ class _WorkspaceDirectoryBrowserScreenState
               ),
             PopupMenuButton<_DirectoryAction>(
               tooltip: 'Folder actions',
-              enabled: !_copyBusy,
+              enabled: _placesReady && !_copyBusy && !_pasteDialogOpen,
               onSelected: _directoryAction,
               itemBuilder: (_) => [
                 if (copied != null && canCreate)
@@ -2480,6 +2623,14 @@ class _WorkspaceDirectoryBrowserScreenState
                     title: Text('Refresh Folder'),
                   ),
                 ),
+                const PopupMenuItem(
+                  value: _DirectoryAction.close,
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.close),
+                    title: Text('Close file browser'),
+                  ),
+                ),
                 if (canTrash)
                   const PopupMenuItem(
                     value: _DirectoryAction.recovery,
@@ -2509,7 +2660,7 @@ class _WorkspaceDirectoryBrowserScreenState
                       message: 'Quick Open File',
                       child: OutlinedButton.icon(
                         key: const ValueKey('directory-quick-open'),
-                        onPressed: client == null || _copyBusy
+                        onPressed: !_placesReady || client == null || _copyBusy
                             ? null
                             : _quickOpen,
                         icon: const Icon(
@@ -2522,7 +2673,7 @@ class _WorkspaceDirectoryBrowserScreenState
                     if (canSearchContent)
                       OutlinedButton.icon(
                         key: const ValueKey('directory-content-search'),
-                        onPressed: client == null || _copyBusy
+                        onPressed: !_placesReady || client == null || _copyBusy
                             ? null
                             : _contentSearch,
                         icon: const Icon(Icons.search, size: 18),
@@ -2532,10 +2683,28 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
               ),
               if (!_selecting)
-                MobileDirectoryBreadcrumb(
-                  directory: _directory,
-                  onNavigate: _navigate,
+                Row(
+                  children: [
+                    Expanded(
+                      child: MobileDirectoryBreadcrumb(
+                        directory: _directory,
+                        onNavigate: _navigate,
+                      ),
+                    ),
+                    if (_placesReady && _placesAvailable && _directory.isNotEmpty &&
+                        validWorkspaceDirectoryPlace(_directory))
+                      IconButton(
+                        tooltip: _places.favorites.contains(_directory)
+                            ? 'Remove current folder from favorites'
+                            : 'Add current folder to favorites',
+                        icon: Icon(_places.favorites.contains(_directory) ? Icons.star : Icons.star_border),
+                        onPressed: verified && !_loading && !_copyBusy && !_pasteDialogOpen && !_changingFavorite
+                            ? _toggleFolderFavorite : null,
+                      ),
+                  ],
                 ),
+              if (!_placesReady)
+                const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
               const Divider(height: 1),
               if (_copyBusy)
                 const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
