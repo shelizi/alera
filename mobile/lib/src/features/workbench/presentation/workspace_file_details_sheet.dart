@@ -1,5 +1,6 @@
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
 import 'package:flutter/material.dart';
 
@@ -99,6 +100,7 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
     final modified = timestamp == null || timestamp < 0 || timestamp > 8640000000000000
         ? null : DateTime.fromMillisecondsSinceEpoch(timestamp);
     final dot = _entry.name.lastIndexOf('.');
+    final media = _entry.isDirectory ? null : WorkspaceMediaFormat.forPath(_entry.relativePath);
     final extension = !_entry.isDirectory && dot > 0 && dot < _entry.name.length - 1
         ? _entry.name.substring(dot + 1).toLowerCase() : '';
     return AlertDialog(
@@ -112,6 +114,11 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
           _detail('Relative path', _entry.relativePath),
           _detail('Type', _entry.isDirectory ? 'Folder' : (extension.isEmpty ? 'File' : '${extension.toUpperCase()} file')),
           _detail('Size', _entry.isDirectory ? 'Folder size not calculated' : _size(_entry.sizeBytes)),
+          if (media != null) ...[
+            _detail('Media type', media.mimeType),
+            if (_entry.sizeBytes > maxWorkspaceMediaPreviewBytes)
+              const Text('In-app media preview is limited to 16 MiB.'),
+          ],
           _detail('Modified', modified == null ? 'Unavailable on this Host' :
               '${localizations.formatFullDate(modified)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(modified))}'),
           if (preview != null && widget.isCurrent()) ...[
@@ -159,7 +166,7 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
         ),
         FilledButton(
           onPressed: !widget.isCurrent() ? null : () => Navigator.of(context).pop(WorkspaceFileDetailsAction.open),
-          child: Text(_entry.isDirectory ? 'Open folder' : 'Open file'),
+          child: Text(_entry.isDirectory ? 'Open folder' : media != null ? 'Open media' : 'Open file'),
         ),
       ],
     );

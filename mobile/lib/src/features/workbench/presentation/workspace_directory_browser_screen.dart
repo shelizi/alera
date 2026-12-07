@@ -17,6 +17,8 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_details_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_host_image_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
@@ -2582,6 +2584,24 @@ class _WorkspaceDirectoryBrowserScreenState
     final generation = _generation;
     bool current() => mounted && generation == _generation && _verified &&
         _items.contains(entry) && identical(client, _source) && identical(client, _currentSource());
+    if (current() && client != null && _directImageEntry(entry) &&
+        WorkspaceMediaFormat.forPath(entry.relativePath) != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => WorkspaceMediaPreviewScreen(
+          hostId: widget.hostId, entry: entry, isCurrent: current,
+          read: (path, offset, length) {
+            if (!current() || path != entry.relativePath) {
+              throw StateError('Media preview scope changed.');
+            }
+            return client.readWorkspaceFile(
+              workspaceId: widget.workspaceId, relativePath: path,
+              offset: offset, length: length,
+            );
+          },
+        )),
+      );
+      return;
+    }
     if (!current() || client == null || !_directImageEntry(entry) ||
         !isWorkspaceRasterImage(entry.relativePath) ||
         !client.supportsWorkspaceImagePreview ||

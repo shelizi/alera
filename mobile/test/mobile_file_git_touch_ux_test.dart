@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_create_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_trash_screen.dart';
 import 'package:crypto/crypto.dart' as crypto;
@@ -1300,6 +1301,34 @@ Future<void> _waitForDecodedImage(WidgetTester tester, Finder finder) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer opens media without downloading and retires preview on Host replacement', (tester) async {
+    const entry = MobileWorkspaceDirectoryEntry(name: 'clip.mp4',
+      relativePath: 'clip.mp4', isDirectory: false, sizeBytes: 12 * 1024 * 1024);
+    final host = _batchHost()..batchEntries = [entry];
+    final replacement = _batchHost()..batchEntries = [entry];
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    final nav = await _mount(tester, host, _browser, connection: connection);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceDirectoryBrowserScreen)));
+    await _tap(tester, find.byTooltip('Actions for clip.mp4'));
+    await _tap(tester, find.text('File details'));
+    expect(find.text('video/mp4'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Open media'));
+    expect(find.byType(WorkspaceMediaPreviewScreen), findsOneWidget);
+    expect(find.byType(WorkspaceFileViewerScreen), findsNothing);
+    expect(host.fileReads, isEmpty);
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Connection or folder changed. Reopen the media.'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    expect(replacement.fileReads, isEmpty);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Explorer Host media uses reduced preview for large raster files, never reads original bytes', (tester) async {
     final png = (await tester.runAsync(_testPng))!;
     final entry = const MobileWorkspaceDirectoryEntry(name: 'large.png', relativePath: 'large.png',
