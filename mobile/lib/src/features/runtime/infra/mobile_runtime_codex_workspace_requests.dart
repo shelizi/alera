@@ -609,6 +609,83 @@ mixin MobileRuntimeCodexWorkspaceRequests
     return response.requiredString('relativePath');
   }
 
+  bool get supportsWorkspaceRegularMove =>
+      runtimeCapabilities.contains(mobileWorkspaceRegularMoveCapability);
+
+  Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceRegularMove) {
+      throw UnsupportedError('Update the paired Host for regular file move.');
+    }
+    final source = MobileWorkspaceRegularMoveSource.fromJson(
+      await requestMap('mobile.workspaceFile.moveSelect', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+      }, const Duration(minutes: 2)),
+    );
+    if (source.workspaceId != workspaceId || source.relativePath != relativePath) {
+      throw StateError('Host did not select the requested file.');
+    }
+    return source;
+  }
+
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularMove({
+    required MobileWorkspaceRegularMoveSource source,
+    required String destinationDirectory,
+  }) async {
+    if (!supportsWorkspaceRegularMove) {
+      throw UnsupportedError('Update the paired Host for regular file move.');
+    }
+    final name = source.relativePath.split('/').last;
+    final destination = destinationDirectory.isEmpty
+        ? name : '$destinationDirectory/$name';
+    if (destination.toLowerCase() == source.relativePath.toLowerCase()) {
+      throw ArgumentError('Choose a different folder.');
+    }
+    final review = MobileWorkspaceRegularRenameReview.fromJson(
+      await requestMap('mobile.workspaceFile.moveReview', {
+        'workspaceId': source.workspaceId,
+        'relativePath': source.relativePath,
+        'destinationDirectory': destinationDirectory,
+        'sourceToken': source.token,
+      }, const Duration(minutes: 2)),
+    );
+    if (review.workspaceId != source.workspaceId ||
+        review.relativePath != source.relativePath ||
+        review.destination != destination ||
+        review.sizeBytes != source.sizeBytes) {
+      throw StateError('Host did not review the selected move.');
+    }
+    return review;
+  }
+
+  Future<String> moveWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async {
+    if (!supportsWorkspaceRegularMove) {
+      throw UnsupportedError('Update the paired Host for regular file move.');
+    }
+    final slash = review.destination.lastIndexOf('/');
+    if (review.destination.split('/').last != review.relativePath.split('/').last ||
+        review.destination.toLowerCase() == review.relativePath.toLowerCase()) {
+      throw ArgumentError('Invalid reviewed move.');
+    }
+    final response = await requestMap('mobile.workspaceFile.moveRegular', {
+      'workspaceId': review.workspaceId,
+      'relativePath': review.relativePath,
+      'destinationDirectory': slash < 0 ? '' : review.destination.substring(0, slash),
+      'expectedToken': review.token,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    if (response['workspaceId'] != review.workspaceId ||
+        response['relativePath'] != review.relativePath ||
+        response['destination'] != review.destination ||
+        response['token'] != review.token || response['moved'] != true) {
+      throw StateError('Host did not confirm the selected move.');
+    }
+    return review.destination;
+  }
+
   bool get supportsWorkspaceRegularRename =>
       runtimeCapabilities.contains(mobileWorkspaceRegularRenameCapability);
 

@@ -267,7 +267,11 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceFileRename => {
             rename_mobile_workspace_text(&runtime_store, payload).await
         }
-        MobileWorkspaceFileOperation::WorkspaceRegularRenameReview | MobileWorkspaceFileOperation::WorkspaceRegularRename => {
+        MobileWorkspaceFileOperation::WorkspaceRegularRenameReview |
+        MobileWorkspaceFileOperation::WorkspaceRegularRename |
+        MobileWorkspaceFileOperation::WorkspaceRegularMoveSelect |
+        MobileWorkspaceFileOperation::WorkspaceRegularMoveReview |
+        MobileWorkspaceFileOperation::WorkspaceRegularMove => {
             mobile_workspace_regular_rename::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceFileMove => {

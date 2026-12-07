@@ -283,6 +283,29 @@ class const MobileWorkspaceContentCursorPage({
 
 const int maxMobileWorkspaceRegularRenameBytes = 64 * 1024 * 1024;
 
+class const MobileWorkspaceRegularMoveSource({
+  required final String workspaceId,
+  required final String relativePath,
+  required final int sizeBytes,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final size = json['sizeBytes'];
+    final token = json.requiredString('token');
+    if (size is! int || size < 0 ||
+        size > maxMobileWorkspaceRegularRenameBytes ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid regular file move selection.');
+    }
+    return MobileWorkspaceRegularMoveSource(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      sizeBytes: size,
+      token: token,
+    );
+  }
+}
+
 class const MobileWorkspaceRegularRenameReview({
   required final String workspaceId,
   required final String relativePath,

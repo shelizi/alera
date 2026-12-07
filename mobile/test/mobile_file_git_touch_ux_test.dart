@@ -275,6 +275,52 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceRegularRename => regularRenameSupported;
 
+  bool regularMoveSupported = false;
+  bool staleRegularMove = false;
+  bool badRegularMoveReceipt = false;
+  final moveSelections = <String>[];
+  final moveReviews = <(String, String, String)>[];
+  final regularMoves = <MobileWorkspaceRegularRenameReview>[];
+
+  @override
+  bool get supportsWorkspaceRegularMove => regularMoveSupported;
+
+  @override
+  Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    moveSelections.add(relativePath);
+    return MobileWorkspaceRegularMoveSource(
+      workspaceId: workspaceId, relativePath: relativePath,
+      sizeBytes: 5, token: 'a' * 64,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularMove({
+    required MobileWorkspaceRegularMoveSource source,
+    required String destinationDirectory,
+  }) async {
+    moveReviews.add((source.relativePath, destinationDirectory, source.token));
+    if (staleRegularMove) throw StateError('Cut source changed');
+    final name = source.relativePath.split('/').last;
+    return MobileWorkspaceRegularRenameReview(
+      workspaceId: source.workspaceId, relativePath: source.relativePath,
+      destination: destinationDirectory.isEmpty ? name : '$destinationDirectory/$name',
+      sizeBytes: source.sizeBytes, token: 'b' * 64,
+    );
+  }
+
+  @override
+  Future<String> moveWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async {
+    regularMoves.add(review);
+    if (badRegularMoveReceipt) return 'unexpected.bin';
+    sourceMoved = true;
+    copies[review.destination] = fileContent;
+    return review.destination;
+  }
+
   @override
   Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
     required String workspaceId,
@@ -1128,6 +1174,97 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('regular cut moves a binary file after Host review without reading its contents', (tester) async {
+    final host = _Host()..regularMoveSupported = true..binaryFile = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Cut text file'), findsNothing);
+    await _tap(tester, find.text('Cut file'));
+    expect(find.text('Cut: leaf.dart'), findsOneWidget);
+    expect(host.moveSelections, ['src/nested/leaf.dart']);
+    expect(host.fileReads, isEmpty);
+    expect(host.regularMoves, isEmpty);
+    final paste = find.widgetWithText(FilledButton, 'Paste here');
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, paste);
+    expect(find.text('Move cut file?'), findsOneWidget);
+    expect(find.text('/src/nested/leaf.dart'), findsOneWidget);
+    expect(find.text('/src/leaf.dart'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.regularMoves, isEmpty);
+    expect(find.text('Cut: leaf.dart'), findsOneWidget);
+    await _tap(tester, paste);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(host.moveReviews, [
+      ('src/nested/leaf.dart', 'src', 'a' * 64),
+      ('src/nested/leaf.dart', 'src', 'a' * 64),
+    ]);
+    expect(host.regularMoves.single.destination, 'src/leaf.dart');
+    expect(host.regularMoves.single.token, 'b' * 64);
+    expect(host.fileReads, isEmpty);
+    expect(host.moves, isEmpty);
+    expect(host.copyRequests, 0);
+    expect(find.byKey(const ValueKey('src/leaf.dart')), findsOneWidget);
+    expect(paste, findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('regular cut rejects stale selection and uncertain move without retry', (tester) async {
+    final host = _Host()..regularMoveSupported = true..staleRegularMove = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Cut file'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    expect(find.text('Move cut file?'), findsNothing);
+    expect(host.regularMoves, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+    host.staleRegularMove = false;
+    host.badRegularMoveReceipt = true;
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Cut file'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(host.regularMoves, hasLength(1));
+    expect(host.fileReads, isEmpty);
+    expect(host.sourceMoved, isFalse);
+    expect(find.text('Move not confirmed. Refresh before cutting again.'), findsOneWidget);
+    expect(find.text('Paste here'), findsNothing);
+  });
+
+  testWidgets('regular cut selection is scoped to the current connection', (tester) async {
+    final host = _Host()..regularMoveSupported = true;
+    final replacement = _Host()..regularMoveSupported = true;
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Cut file'));
+    await _tap(tester, find.byTooltip('Clear cut file'));
+    expect(host.regularMoves, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Cut file'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+    );
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(host.regularMoves, isEmpty);
+    expect(replacement.regularMoves, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'cut selects without moving, disables same folder, and moves through existing Host API',

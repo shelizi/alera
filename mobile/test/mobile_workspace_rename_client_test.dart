@@ -5,6 +5,88 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('regular move uses source token, exact destination review and confirmed receipt', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <WebSocket>[];
+    final requests = <Map<String, Object?>>[];
+    var wrong = false;
+    addTearDown(() async {
+      for (final socket in sockets) {
+        await socket.close();
+      }
+      await server.close(force: true);
+    });
+    final subscription = server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      sockets.add(socket);
+      socket.listen((raw) {
+        final command = jsonDecode(raw as String) as Map<String, Object?>;
+        requests.add(command);
+        final payload = Map<String, Object?>.from(command['payload'] as Map);
+        final response = switch (command['type']) {
+          'mobile.hello' => {
+            'runtimeCapabilities': [mobileWorkspaceRegularMoveCapability],
+          },
+          'mobile.workspaceFile.moveSelect' => {
+            'workspaceId': payload['workspaceId'],
+            'relativePath': payload['relativePath'],
+            'sizeBytes': 5,
+            'token': 'a' * 64,
+          },
+          'mobile.workspaceFile.moveReview' => {
+            'workspaceId': payload['workspaceId'],
+            'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong.bin' : 'file.bin',
+            'sizeBytes': 5,
+            'token': 'b' * 64,
+          },
+          'mobile.workspaceFile.moveRegular' => {
+            'workspaceId': payload['workspaceId'],
+            'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong.bin' : 'file.bin',
+            'token': payload['expectedToken'],
+            'moved': true,
+          },
+          _ => <String, Object?>{},
+        };
+        socket.add(jsonEncode({'id': command['id'], 'ok': true, 'payload': response}));
+      });
+    });
+    addTearDown(subscription.cancel);
+    final client = await MobileRuntimeClient.connect(
+      'ws://${server.address.address}:${server.port}',
+    );
+    addTearDown(client.dispose);
+    expect(client.supportsWorkspaceRegularMove, isFalse);
+    await client.authenticate(deviceId: 'phone', deviceToken: 'token');
+    expect(client.supportsWorkspaceRegularMove, isTrue);
+    final source = await client.selectWorkspaceRegularMove(
+      workspaceId: 'workspace-1', relativePath: 'src/file.bin',
+    );
+    expect(source.token, 'a' * 64);
+    final review = await client.reviewWorkspaceRegularMove(
+      source: source, destinationDirectory: '',
+    );
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1',
+      'relativePath': 'src/file.bin',
+      'destinationDirectory': '',
+      'sourceToken': 'a' * 64,
+    });
+    expect(await client.moveWorkspaceRegularFile(review), 'file.bin');
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1',
+      'relativePath': 'src/file.bin',
+      'destinationDirectory': '',
+      'expectedToken': 'b' * 64,
+      'confirmed': true,
+    });
+    wrong = true;
+    await expectLater(client.moveWorkspaceRegularFile(review), throwsStateError);
+    await expectLater(client.reviewWorkspaceRegularMove(source: source, destinationDirectory: ''), throwsStateError);
+    expect(requests.any((request) => request['type'] == 'mobile.workspaceFile.read'), isFalse);
+  });
+
   test('regular rename negotiates capability and validates exact review and receipt', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <WebSocket>[];

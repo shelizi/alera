@@ -31,6 +31,7 @@ enum _ExplorerAction {
   copyPath,
   copyFile,
   cutFile,
+  cutRegularFile,
   createHere,
   edit,
   diff,
@@ -47,13 +48,49 @@ enum _ExplorerAction {
 
 enum _DirectoryAction { createFolder, createText, hidden, refresh, recovery }
 
-// One reviewed snapshot, scoped to this Explorer route and authenticated Host.
-class _CopiedWorkspaceText {
+// A single route-local clipboard, shared by legacy text and regular-file cut.
+abstract class _ExplorerClipboard {
+  MobileRuntimeClient get source;
+  String get relativePath;
+  bool get cut;
+  bool canPasteInto(String directory);
+}
+
+class _RegularCut implements _ExplorerClipboard {
+  const _RegularCut(this.source, this.selection);
+  @override
+  final MobileRuntimeClient source;
+  final MobileWorkspaceRegularMoveSource selection;
+  @override
+  String get relativePath => selection.relativePath;
+  @override
+  bool get cut => true;
+
+  @override
+  bool canPasteInto(String directory) {
+    if (!source.supportsWorkspaceRegularMove) return false;
+    try {
+      final destination = workspaceCopyPath(
+        relativePath, directory, relativePath.split('/').last,
+      );
+      return destination.toLowerCase() != relativePath.toLowerCase();
+    } on ArgumentError {
+      return false;
+    }
+  }
+}
+
+class _CopiedWorkspaceText implements _ExplorerClipboard {
   const _CopiedWorkspaceText(this.source, this.preview, {required this.cut});
+  @override
   final MobileRuntimeClient source;
   final MobileWorkspaceTextPreview preview;
+  @override
   final bool cut;
+  @override
+  String get relativePath => preview.relativePath;
 
+  @override
   bool canPasteInto(String directory) {
     if (!cut) return source.supportsWorkspaceTextCreate;
     if (!source.supportsWorkspaceTextMove) return false;
@@ -100,7 +137,7 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _creatingFolder = false;
   bool _copyBusy = false;
   bool _pasteDialogOpen = false;
-  _CopiedWorkspaceText? _copied;
+  _ExplorerClipboard? _copied;
   bool _restoring = false;
   bool _pageScheduled = false;
   MobileDirectoryScope get _scope =>
@@ -451,7 +488,15 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.copy_outlined,
                       'Copy text file',
                     ),
-                  if (textCandidate && client.supportsWorkspaceTextMove)
+                  if (!entry.isDirectory &&
+                      entry.sizeBytes <= maxMobileWorkspaceRegularRenameBytes &&
+                      client.supportsWorkspaceRegularMove)
+                    item(
+                      _ExplorerAction.cutRegularFile,
+                      Icons.content_cut,
+                      'Cut file',
+                    )
+                  else if (textCandidate && client.supportsWorkspaceTextMove)
                     item(
                       _ExplorerAction.cutFile,
                       Icons.content_cut,
@@ -521,6 +566,8 @@ class _WorkspaceDirectoryBrowserScreenState
           await _copyTextFile(entry, client, cut: false);
         case _ExplorerAction.cutFile:
           await _copyTextFile(entry, client, cut: true);
+        case _ExplorerAction.cutRegularFile:
+          await _cutRegularFile(entry, client);
         case _ExplorerAction.createHere:
           await _createTextFile(directory: entry.relativePath);
         case _ExplorerAction.diff:
@@ -831,9 +878,136 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  bool _regularMoveScopeCurrent(MobileRuntimeClient client, int generation, String directory) =>
+      mounted && _generation == generation && _directory == directory &&
+      _verified && !_loading && identical(client, _source) &&
+      identical(client, _currentSource()) && client.supportsWorkspaceRegularMove &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  Future<void> _cutRegularFile(MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client) async {
+    if (_copyBusy || _pasteDialogOpen || entry.isDirectory ||
+        entry.sizeBytes > maxMobileWorkspaceRegularRenameBytes) {
+      return;
+    }
+    final directory = _directory;
+    final generation = _generation;
+    bool current() =>
+        _regularMoveScopeCurrent(client, generation, directory) &&
+        _items.contains(entry);
+    if (!current()) return;
+    setState(() {
+      _copyBusy = true;
+      _copied = null;
+    });
+    try {
+      final selection = await client.selectWorkspaceRegularMove(
+        workspaceId: widget.workspaceId, relativePath: entry.relativePath,
+      );
+      if (!current()) return;
+      if (selection.workspaceId != widget.workspaceId ||
+          selection.relativePath != entry.relativePath ||
+          selection.sizeBytes != entry.sizeBytes) {
+        throw StateError('Source changed since listing.');
+      }
+      setState(() => _copied = _RegularCut(client, selection));
+      _copyNotice('File selected for move. Open another folder and tap Paste here.');
+    } on Object catch (error, trace) {
+      _logger.warning('Regular file cut unavailable', error, trace);
+      _copyNotice('Cannot cut this file. Refresh and try again.');
+    } finally {
+      if (mounted) setState(() => _copyBusy = false);
+    }
+  }
+
+  Future<void> _pasteRegularFile(_RegularCut copied) async {
+    final client = copied.source;
+    final directory = _directory;
+    final generation = _generation;
+    bool current() => identical(_copied, copied) &&
+        _regularMoveScopeCurrent(client, generation, directory);
+    if (_copyBusy || _pasteDialogOpen || !current() || !copied.canPasteInto(directory)) return;
+    final destination = workspaceCopyPath(
+      copied.relativePath, directory, copied.relativePath.split('/').last,
+    );
+    var attempted = false;
+    _pasteDialogOpen = true;
+    try {
+      setState(() => _copyBusy = true);
+      final review = await client.reviewWorkspaceRegularMove(
+        source: copied.selection, destinationDirectory: directory,
+      );
+      if (!mounted || !current()) return;
+      if (review.workspaceId != widget.workspaceId ||
+          review.relativePath != copied.relativePath ||
+          review.destination != destination ||
+          review.sizeBytes != copied.selection.sizeBytes) {
+        throw StateError('Host reviewed another file or destination.');
+      }
+      setState(() => _copyBusy = false);
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Move cut file?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('From'),
+              SelectableText('/${copied.relativePath}'),
+              const SizedBox(height: 12),
+              const Text('To'),
+              SelectableText('/$destination'),
+              const SizedBox(height: 12),
+              Text('${review.sizeBytes} bytes · same filesystem, no download or overwrite'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Move'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || approved != true || !current()) return;
+      attempted = true;
+      setState(() => _copyBusy = true);
+      _invalidateWorkspace();
+      final receipt = await client.moveWorkspaceRegularFile(review);
+      if (receipt != destination) throw StateError('Move receipt did not match.');
+      if (!current()) return;
+      setState(() => _copied = null);
+      _copyNotice('Moved $destination');
+    } on Object catch (error, trace) {
+      _logger.warning('Regular file move not confirmed', error, trace);
+      if (mounted && identical(_copied, copied)) setState(() => _copied = null);
+      _copyNotice(attempted
+          ? 'Move not confirmed. Refresh before cutting again.'
+          : 'Source changed or destination unavailable. Cut the file again.');
+    } finally {
+      _pasteDialogOpen = false;
+      if (mounted) {
+        if (attempted && _directory == directory &&
+            identical(client, _currentSource())) {
+          await _load(reset: true);
+        }
+        if (mounted) setState(() => _copyBusy = false);
+      }
+    }
+  }
+
   Future<void> _pasteTextFile() async {
     final copied = _copied;
-    if (copied == null || _copyBusy || _pasteDialogOpen) return;
+    if (copied is _RegularCut) {
+      await _pasteRegularFile(copied);
+      return;
+    }
+    if (copied is! _CopiedWorkspaceText || _copyBusy || _pasteDialogOpen) return;
     final client = copied.source;
     final directory = _directory;
     final generation = _generation;
@@ -1477,9 +1651,9 @@ class _WorkspaceDirectoryBrowserScreenState
                     children: [
                       Expanded(
                         child: Tooltip(
-                          message: copied.preview.relativePath,
+                          message: copied.relativePath,
                           child: Text(
-                            '${copied.cut ? 'Cut' : 'Copied'}: ${copied.preview.relativePath.split('/').last}',
+                            '${copied.cut ? 'Cut' : 'Copied'}: ${copied.relativePath.split('/').last}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             key: const ValueKey('workspace-copy-source'),

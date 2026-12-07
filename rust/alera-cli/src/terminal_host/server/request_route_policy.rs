@@ -180,6 +180,9 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceFileRename,
     WorkspaceRegularRenameReview,
     WorkspaceRegularRename,
+    WorkspaceRegularMoveSelect,
+    WorkspaceRegularMoveReview,
+    WorkspaceRegularMove,
     WorkspaceFileMove,
     WorkspaceFileTrash,
     WorkspaceTrashList,
@@ -427,6 +430,15 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
+        ),
+        "mobile.workspaceFile.moveSelect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularMoveSelect),
+        ),
+        "mobile.workspaceFile.moveReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularMoveReview),
+        ),
+        "mobile.workspaceFile.moveRegular" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularMove),
         ),
         "mobile.workspaceFile.renameReview" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceRegularRenameReview),
