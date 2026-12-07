@@ -16,7 +16,6 @@ project="alera-private-smoke-$(date +%s)-$$"
 # are readable by the nonroot container even with UID remapping.
 mkdir -m 755 "$tmp/secrets"
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\r\n' > "$tmp/secrets/signing-seed"
-printf '%s\n' 'disposable-fixture-secret' > "$tmp/secrets/github-client-secret"
 chmod 444 "$tmp/secrets/"*
 : > "$tmp/empty.env"
 cat > "$tmp/fixture.yml" <<EOF
@@ -37,8 +36,7 @@ export ALERA_PRIVATE_DOMAIN=alera-smoke.invalid
 export ALERA_PRIVATE_PROXY_PORT=0
 export ALERA_SIGNING_KEY_ID=smoke-fixture
 export ALERA_GOOGLE_CLIENT_ID= ALERA_GOOGLE_CLIENT_SECRET_FILE=
-export ALERA_GITHUB_CLIENT_ID=fixture-client
-export ALERA_GITHUB_CLIENT_SECRET_FILE=/run/secrets/alera/github-client-secret
+export ALERA_GITHUB_CLIENT_ID= ALERA_GITHUB_CLIENT_SECRET_FILE=
 export ALERA_PRIVATE_LISTEN_IP=127.0.0.1
 export ALERA_PRIVATE_ALLOWED_CIDRS='127.0.0.1/32 ::1/128'
 export ALERA_PRIVATE_TRUSTED_PROXY_IP=192.0.2.1
@@ -88,6 +86,9 @@ if dc run --rm --no-deps cloud private init; then
   echo "Unexpected second DB initialization" >&2
   exit 1
 fi
+# Exercise private-only local credentials with no configured OAuth provider.
+# This password is a disposable test fixture, not a user credential.
+printf '%s\n' 'disposable local fixture password' | dc run --rm --no-deps -T cloud private local-account-add fixture@example.test > "$tmp/account.json"
 dc up -d --wait --wait-timeout 60
 # Use Compose-assigned loopback port; never assume a production port.
 address=$(dc port cloud 8080)
@@ -145,7 +146,61 @@ finally:
     conn.close()
 PY
 
-dc exec -T cloud alera-cloud private account-add fixture@example.test github fixture-subject > "$tmp/account.json"
+# Exercise the actual route-specific request body limit through Caddy:
+# >64 KiB configuration succeeds, a too-large non-configuration upload
+# and a >544 KiB configuration upload are rejected. Tokens stay in memory.
+python3 - "$address" <<'PY'
+import http.client, json, sys, uuid
+def request(method, path, value=None, token=None):
+    conn = http.client.HTTPConnection(sys.argv[1], timeout=10)
+    try:
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        body = None if value is None else json.dumps(value, separators=(",", ":")).encode()
+        conn.request(method, path, body=body, headers=headers)
+        response = conn.getresponse()
+        data = response.read()
+        return response.status, data
+    finally:
+        conn.close()
+
+login = {
+    "login": "fixture@example.test",
+    "password": "disposable local fixture password",
+    "clientId": "docker-smoke-runtime",
+    "clientKind": "runtime",
+    "deviceName": "Docker smoke"
+}
+status, data = request("POST", "/v1/auth/local/login", login)
+assert status == 200, status
+token = json.loads(data)["accessToken"]
+doc = {"schemaVersion": 1, "shared": {}, "desktop": {"settings": {
+    "general": {"fixture": "a" * (70 * 1024)}
+}}, "mobile": {}}
+publish = {"operationId": str(uuid.uuid4()), "expectedRevision": None,
+           "document": doc, "deviceName": "Docker smoke", "summary": "Disposable proxy fixture"}
+status, data = request("POST", "/v1/configuration", publish, token)
+assert status == 200, status
+assert json.loads(data)["document"] == doc
+assert json.loads(data)["revision"] == 1
+status, data = request("GET", "/v1/configuration", token=token)
+assert status == 200 and json.loads(data)["head"]["document"] == doc
+# The backend rejects oversized documents; the proxy must not treat this
+# endpoint as an unlimited-body exception.
+too_large = dict(publish, operationId=str(uuid.uuid4()), expectedRevision=1,
+                 document={"schemaVersion": 1, "shared": {}, "desktop": {
+                     "settings": {"general": {"fixture": "b" * (560 * 1024)}}
+                 }, "mobile": {}})
+status, _ = request("POST", "/v1/configuration", too_large, token)
+assert status == 413, status
+# Keep auth routes on the original 64 KiB budget. Use the same auth endpoint
+# with an intentionally invalid oversized login; do not send a real password.
+status, _ = request("POST", "/v1/auth/local/login", dict(login, login="x" * (70 * 1024)))
+assert status == 413, status
+print("PRIVATE_DOCKER_CONFIG_OK: local login without OAuth, 70 KiB roundtrip, oversize rejected")
+PY
+
 dc up -d --force-recreate --wait --wait-timeout 60
 address=$(dc port cloud 8080)
 case "$address" in 127.0.0.1:*) ;; *) exit 1;; esac
@@ -161,5 +216,5 @@ assert read("health.json") == read("health-after.json")
 assert read("key.json") == read("key-after.json")
 accounts=read("accounts-after.json")
 assert len(accounts)==1 and accounts[0]["id"]==read("account.json")["accountId"]
-print("PRIVATE_DOCKER_SMOKE_OK: nonroot, file secrets, Caddy routes, SQLite persistence, stable JWKS")
+print("PRIVATE_DOCKER_SMOKE_OK: nonroot, file secrets, Caddy routes, local credentials, SQLite persistence, stable JWKS")
 PY

@@ -432,16 +432,32 @@ commit, or an upgraded WebSocket.
 
 ### Private configuration synchronization
 
-The SQLite API retains the latest 100 configuration revisions per account.
-It supports the existing head, history, revision and publish protocol,
-including optimistic revision checks and idempotent operation IDs within
-the retained history. Configuration reads and writes have independent
-per-account limits (120 and 20 per minute). Clients must review portable
-configuration before publishing or applying it, and exclude credentials
-and machine-local settings. Server storage is not end-to-end encrypted;
-do not include secrets in custom commands, prompts or other free text.
-The desktop client gate remains disabled until client-side sync review and
-compatibility testing are complete.
+Both private database drivers retain the latest 100 configuration revisions
+per account and use the same head, history, revision and publish protocol,
+optimistic revision checks, and idempotent operation IDs within retained
+history. Configuration reads and writes have independent per-account limits
+(120 and 20 per minute).
+
+In the desktop account settings, select and explicitly enable your private
+HTTPS server, then sign in. Classic supports a local account created by
+the administrator; GPUI's native local password dialog is Windows-only
+(use Classic on other platforms). Mobile uses the existing device pairing
+and approval flow. Use each client's configuration review to choose changes,
+apply locally, or apply and upload. Synchronization is manual, not automatic.
+The clients only share typed display, editor, interaction, notification and
+supported mobile dictation preferences. Commands, prompts, profile catalogs,
+provider URLs, credentials and device permissions remain local. The cloud
+operator can read stored preferences: storage is not end-to-end encrypted.
+Older broad snapshots must be reviewed separately before private preference
+sync can use them. Pending uploads belong to the reviewed private origin;
+changing account or origin invalidates an existing review. New uploads never
+silently replace unresolved choices or bypass revision checks.
+
+The disposable cross-process integration fixture exercises real SQLite
+storage, the Runtime desktop settings and native review RPCs, and the
+Flutter phone client. It verifies three consecutive desktop/phone/desktop
+revisions without overwriting the other client's preferences. This does not
+by itself validate the native Windows dialog or external TLS/VPN deployment.
 
 Source budgets are half the burst and refill of each corresponding global
 operation. The table contains at most 1024 source keys; IPv4-mapped IPv6
@@ -490,6 +506,29 @@ storage quota. Reverse-proxy TCP handshakes/TLS, the OS backlog and
 shared source/global budgets can still be exhausted. Use trusted VPN
 or source firewall/allowlist controls. Do not expose unrestricted
 public access based on these safeguards alone.
+
+### Local Windows validation with WSLC
+
+WSLC 3.0.5 can build and run these Linux images without a separate WSL
+Linux distribution or Docker Compose. From `cloud/` in PowerShell:
+
+```powershell
+wslc build --target private --tag alera-cloud-private:wslc-qa .
+wslc build -f Dockerfile.private-proxy --tag alera-cloud-private-proxy:wslc-qa .
+./deploy/private/smoke-wslc.ps1 -CloudImage alera-cloud-private:wslc-qa -ProxyImage alera-cloud-private-proxy:wslc-qa
+```
+
+The script uses the actual Cloud and Caddy images, unique disposable volumes,
+a random signing seed, a fixture local account without OAuth, and a loopback
+port. It verifies shared container networking, nonroot operation, secret
+separation, all three Caddy configuration variants, a 70 KiB configuration
+roundtrip, oversized-body rejection, and persistence after recreation.
+It removes only the fixture containers and volumes, retaining the built images.
+WSLC lacks Compose and some Compose hardening flags (including read-only
+rootfs and security-opt); this does not replace full Linux Compose validation,
+forwarded-source boundary tests, or external HTTPS/VPN/ARM64 acceptance.
+
+### Linux Docker Compose validation
 
 `cargo test --locked --lib` covers SQLite and file-secret behavior. On a
 Docker-enabled Linux test host, run `bash deploy/private/smoke.sh` from
