@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_viewer_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_text_create_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_trash_screen.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
@@ -275,6 +276,14 @@ class _Host implements MobileRuntimeClient {
   final nativeMoves = <MobileWorkspaceNativeTrashReview>[];
   final nativeRestores = <String>[];
   final nativeItems = <MobileWorkspaceTrashEntry>[];
+  final textTrashItems = <MobileWorkspaceTrashEntry>[];
+  final restoreOrder = <(String, String)>[];
+  final blockedTextRestoreIds = <String>{};
+  final wrongNativeRestoreIds = <String>{};
+  bool nativeTrashListFailed = false;
+  int nativeTrashLists = 0;
+  int textTrashLists = 0;
+  Completer<void>? nativeRestoreGate;
 
   @override
   bool get supportsWorkspaceNativeTrash => nativeRecoverySupported;
@@ -300,7 +309,7 @@ class _Host implements MobileRuntimeClient {
     crossVolumeTrashConsents.add(allowCrossVolume);
     nativeMoves.add(review);
     final item = MobileWorkspaceTrashEntry(
-      id: '01234567-89ab-cdef-0123-456789abcdef',
+      id: '01234567-89ab-cdef-0123-${nativeMoves.length.toRadixString(16).padLeft(12, '0')}',
       relativePath: wrongNativeReceipt ? 'wrong' : review.relativePath,
       sha256: review.sha256, sizeBytes: review.sizeBytes, deletedAtMs: 42,
       isDirectory: review.isDirectory, entryCount: review.entryCount, storage: 'native',
@@ -311,12 +320,33 @@ class _Host implements MobileRuntimeClient {
   }
 
   @override
-  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async =>
-      MobileWorkspaceTrashList(items: List.of(nativeItems), limit: 64, capacityBytes: 1024 * 1024 * 1024);
+  Future<MobileWorkspaceTrashList> listWorkspaceNativeTrash(String workspaceId) async {
+    expect(workspaceId, 'workspace');
+    nativeTrashLists++;
+    if (nativeTrashListFailed) throw StateError('Native recovery unavailable');
+    return MobileWorkspaceTrashList(items: List.of(nativeItems), limit: 64, capacityBytes: 1024 * 1024 * 1024);
+  }
 
   @override
-  Future<MobileWorkspaceTrashList> listWorkspaceTextTrash(String workspaceId) async =>
-      const MobileWorkspaceTrashList(items: [], limit: 64, capacityBytes: 16 * 1024 * 1024);
+  Future<MobileWorkspaceTrashList> listWorkspaceTextTrash(String workspaceId) async {
+    expect(workspaceId, 'workspace');
+    textTrashLists++;
+    return MobileWorkspaceTrashList(items: List.of(textTrashItems), limit: 64, capacityBytes: 16 * 1024 * 1024);
+  }
+
+  @override
+  Future<String> restoreWorkspaceTextFromTrash({required String workspaceId, required String trashId}) async {
+    expect(workspaceId, 'workspace');
+    restoreOrder.add(('text', trashId));
+    if (blockedTextRestoreIds.contains(trashId)) {
+      throw const MobileRuntimeConflictException(
+        code: 'mobile_workspace_trash_restore_conflict', message: 'Destination already exists',
+      );
+    }
+    final item = textTrashItems.singleWhere((entry) => entry.id == trashId);
+    textTrashItems.removeWhere((entry) => entry.id == trashId);
+    return item.relativePath;
+  }
 
   @override
   Future<String> restoreWorkspaceNativeFromTrash({
@@ -324,9 +354,13 @@ class _Host implements MobileRuntimeClient {
     required MobileWorkspaceTrashEntry item,
     bool allowCrossVolume = false,
   }) async {
+    expect(workspaceId, 'workspace');
     crossVolumeRestoreConsents.add(allowCrossVolume);
     nativeRestores.add(item.id);
+    restoreOrder.add(('native', item.id));
+    if (nativeRestoreGate != null) await nativeRestoreGate!.future;
     if (rejectNativeRestore) throw StateError('Destination occupied');
+    if (wrongNativeRestoreIds.contains(item.id)) return 'unexpected';
     nativeItems.removeWhere((entry) => entry.id == item.id);
     return item.relativePath;
   }
@@ -1058,6 +1092,7 @@ const _browser = WorkspaceDirectoryBrowserScreen(
   workspaceId: 'workspace',
   workspaceName: 'Alera project',
 );
+const _recovery = WorkspaceTrashScreen(hostId: 'host', workspaceId: 'workspace');
 const _status = WorkspaceGitStatusScreen(
   hostId: 'host',
   workspaceId: 'workspace',
@@ -1155,7 +1190,234 @@ Future<void> _selectExplorerBatch(WidgetTester tester, List<String> paths) async
   }
 }
 
+MobileWorkspaceTrashEntry _recoveryItem(int id, String path, {
+  bool native = true, bool folder = false, bool copied = false, int? timestamp, String? sha,
+}) => MobileWorkspaceTrashEntry(
+  id: '01234567-89ab-cdef-0123-${id.toRadixString(16).padLeft(12, '0')}',
+  relativePath: path, sha256: sha ?? 'a' * 64, sizeBytes: 5,
+  deletedAtMs: timestamp ?? (10000 - id),
+  storage: native ? 'native' : 'text', isDirectory: folder, entryCount: folder ? 3 : 1,
+  copyBased: copied,
+);
+
+Finder _recoveryRow(MobileWorkspaceTrashEntry item) =>
+    find.byKey(ValueKey<String>(item.isNative ? 'native:${item.id}' : item.id));
+
+Future<void> _selectRecovery(WidgetTester tester, List<MobileWorkspaceTrashEntry> items) async {
+  await _tap(tester, find.byTooltip('Select recovery items'));
+  for (final item in items) {
+    await _tap(tester, _recoveryRow(item));
+  }
+}
+
 void main() {
+  testWidgets('Recovery batch mixes native folders, binary files and legacy text, then restores after confirmation', (tester) async {
+    final folder = _recoveryItem(1, 'assets', folder: true, copied: true);
+    final binary = _recoveryItem(2, 'photo.png');
+    final text = _recoveryItem(2, 'notes.md', native: false, timestamp: 9997);
+    final host = _Host()
+      ..nativeRecoverySupported = true
+      ..crossVolumeRecoverySupported = true
+      ..nativeItems.addAll([folder, binary])
+      ..textTrashItems.add(text);
+    await _mount(tester, host, _recovery);
+    await _selectRecovery(tester, [folder, binary, text]);
+    expect(find.text('3 selected'), findsOneWidget);
+    final restore = find.byKey(const ValueKey('recovery-batch-restore'));
+    await _tap(tester, restore);
+    expect(find.text('Restore 3 items?'), findsOneWidget);
+    expect(find.text('/assets'), findsOneWidget);
+    expect(find.text('/photo.png'), findsOneWidget);
+    expect(find.text('/notes.md'), findsOneWidget);
+    expect(find.textContaining('Cross-volume restoration verifies'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.restoreOrder, isEmpty);
+    expect(find.text('3 selected'), findsOneWidget);
+    await _tap(tester, restore);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(find.text('3 of 3 restored'), findsOneWidget);
+    expect(host.restoreOrder, [('native', folder.id), ('native', binary.id), ('text', text.id)]);
+    expect(host.crossVolumeRestoreConsents, [true, true]);
+    expect(host.nativeTrashLists, greaterThanOrEqualTo(3));
+    expect(host.textTrashLists, greaterThanOrEqualTo(3));
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Done'));
+    expect(find.text('No recoverable files'), findsOneWidget);
+    expect(restore, findsNothing);
+  });
+
+  testWidgets('Recovery batch blocks overlapping paths and old Host copied records', (tester) async {
+    final folder = _recoveryItem(1, 'assets', folder: true);
+    final child = _recoveryItem(2, 'assets/photo.png');
+    final same = _recoveryItem(3, 'ASSETS', native: false);
+    final copy = _recoveryItem(4, 'copied.bin', copied: true);
+    final other = _recoveryItem(5, 'notes.md', native: false);
+    final host = _Host()
+      ..nativeRecoverySupported = true
+      ..nativeItems.addAll([folder, child, copy])
+      ..textTrashItems.addAll([same, other]);
+    await _mount(tester, host, _recovery);
+    await _selectRecovery(tester, [folder]);
+    await _tap(tester, _recoveryRow(child));
+    await _tap(tester, _recoveryRow(same));
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.text('Select only one backup for each path. Restore overlapping folders and files separately.'), findsOneWidget);
+    final checkbox = find.descendant(of: _recoveryRow(copy), matching: find.byType(Checkbox));
+    await tester.ensureVisible(checkbox);
+    expect(tester.widget<Checkbox>(checkbox).onChanged, isNull);
+    await _tap(tester, find.byTooltip('Select restorable items'));
+    expect(find.text('2 selected'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    expect(find.text('/assets'), findsOneWidget);
+    expect(find.text('/notes.md'), findsOneWidget);
+    expect(find.text('/assets/photo.png'), findsNothing);
+    await _tap(tester, find.text('Cancel'));
+    await _edge(tester);
+    expect(find.text('Recoverable files'), findsOneWidget);
+    expect(host.restoreOrder, isEmpty);
+  });
+
+  testWidgets('Recovery batch revalidates all metadata before sending any mutation', (tester) async {
+    final first = _recoveryItem(1, 'assets', folder: true);
+    final second = _recoveryItem(2, 'notes.md', native: false);
+    final host = _Host()..nativeRecoverySupported = true
+      ..nativeItems.add(first)..textTrashItems.add(second);
+    await _mount(tester, host, _recovery);
+    await _selectRecovery(tester, [first, second]);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    expect(find.text('Restore 2 items?'), findsOneWidget);
+    host.textTrashItems[0] = _recoveryItem(2, 'notes.md', native: false, sha: 'b' * 64);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.restoreOrder, isEmpty);
+    expect(find.text('Recovery list changed. No items restored. Review the refreshed list.'), findsOneWidget);
+    expect(find.text('Restore results'), findsNothing);
+    expect(find.text('Recoverable files'), findsOneWidget);
+  });
+
+  testWidgets('Recovery batch reports a blocked item and leaves the rest unattempted', (tester) async {
+    final first = _recoveryItem(1, 'assets', folder: true);
+    final blocked = _recoveryItem(2, 'occupied.md', native: false);
+    final last = _recoveryItem(3, 'photo.png');
+    final host = _Host()..nativeRecoverySupported = true
+      ..nativeItems.addAll([first, last])..textTrashItems.add(blocked)
+      ..blockedTextRestoreIds.add(blocked.id);
+    await _mount(tester, host, _recovery);
+    await _selectRecovery(tester, [first, blocked, last]);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.restoreOrder, [('native', first.id), ('text', blocked.id)]);
+    expect(find.text('1 of 3 restored'), findsOneWidget);
+    expect(find.text('Blocked'), findsOneWidget);
+    expect(find.text('Not attempted'), findsOneWidget);
+    expect(find.text('1 not attempted'), findsOneWidget);
+    await _tap(tester, find.text('Done'));
+    expect(_recoveryRow(first), findsNothing);
+    expect(_recoveryRow(blocked), findsOneWidget);
+    expect(_recoveryRow(last), findsOneWidget);
+  });
+
+  testWidgets('Recovery batch never retries an uncertain native receipt', (tester) async {
+    final first = _recoveryItem(1, 'photo.png');
+    final last = _recoveryItem(2, 'notes.md', native: false);
+    final host = _Host()..nativeRecoverySupported = true
+      ..nativeItems.add(first)..textTrashItems.add(last)
+      ..wrongNativeRestoreIds.add(first.id);
+    await _mount(tester, host, _recovery);
+    await _selectRecovery(tester, [first, last]);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.restoreOrder, [('native', first.id)]);
+    expect(find.text('0 of 2 restored'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsOneWidget);
+    expect(find.text('Not attempted'), findsOneWidget);
+    await _tap(tester, find.text('Done'));
+    expect(_recoveryRow(first), findsOneWidget);
+    expect(_recoveryRow(last), findsOneWidget);
+  });
+
+  testWidgets('Recovery batch selection respects 50-item limit and text-only Host', (tester) async {
+    final host = _Host()..textTrashItems.addAll([
+      for (var i = 1; i <= 55; i++) _recoveryItem(i, 'note$i.md', native: false),
+    ]);
+    await _mount(tester, host, _recovery);
+    await _tap(tester, find.byTooltip('Select recovery items'));
+    await _tap(tester, find.byTooltip('Select restorable items'));
+    expect(find.text('50 selected'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Select restorable items'));
+    expect(find.text('0 selected'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('recovery-batch-restore'))).onPressed, isNull);
+    await _tap(tester, find.byTooltip('Select restorable items'));
+    await _edge(tester);
+    expect(find.text('Recoverable files'), findsOneWidget);
+    expect(find.byKey(const ValueKey('recovery-selection-count')), findsNothing);
+    expect(host.restoreOrder, isEmpty);
+    expect(host.nativeTrashLists, 0);
+  });
+
+  testWidgets('Recovery batch uses healthy text store after native list failure', (tester) async {
+    final text = _recoveryItem(1, 'notes.md', native: false);
+    final host = _Host()..nativeRecoverySupported = true
+      ..nativeTrashListFailed = true..textTrashItems.add(text);
+    await _mount(tester, host, _recovery);
+    expect(find.text('Unable to list native recovery items.'), findsOneWidget);
+    await _selectRecovery(tester, [text]);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.restoreOrder, [('text', text.id)]);
+    expect(find.text('1 of 1 restored'), findsOneWidget);
+    await _tap(tester, find.text('Done'));
+    expect(find.text('Unable to list native recovery items.'), findsOneWidget);
+  });
+
+  testWidgets('Recovery batch confirmation cannot restore on a replacement Host', (tester) async {
+    final item = _recoveryItem(1, 'assets', folder: true);
+    final host = _Host()..nativeRecoverySupported = true..nativeItems.add(item);
+    final replacement = _Host()..nativeRecoverySupported = true..nativeItems.add(item);
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _recovery, connection: connection);
+    await _selectRecovery(tester, [item]);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceTrashScreen)));
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Restore'));
+    expect(host.restoreOrder, isEmpty);
+    expect(replacement.restoreOrder, isEmpty);
+    expect(find.text('Recoverable files'), findsOneWidget);
+  });
+
+  testWidgets('Recovery batch stops after connection changes during a confirmed item', (tester) async {
+    final first = _recoveryItem(1, 'assets', folder: true);
+    final last = _recoveryItem(2, 'notes.md', native: false);
+    final host = _Host()..nativeRecoverySupported = true
+      ..nativeItems.add(first)..textTrashItems.add(last)
+      ..nativeRestoreGate = Completer<void>();
+    final replacement = _Host()..nativeRecoverySupported = true..textTrashItems.add(last);
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _recovery, connection: connection);
+    await _selectRecovery(tester, [first, last]);
+    await _tap(tester, find.byKey(const ValueKey('recovery-batch-restore')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Restore'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(host.nativeRestores, [first.id]);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceTrashScreen)));
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pump();
+    host.nativeRestoreGate!.complete();
+    await tester.pumpAndSettle();
+    expect(host.restoreOrder, [('native', first.id)]);
+    expect(replacement.restoreOrder, isEmpty);
+    expect(find.text('1 of 2 restored'), findsOneWidget);
+    expect(find.text('Not attempted'), findsOneWidget);
+    await _tap(tester, find.text('Done'));
+    expect(_recoveryRow(last), findsOneWidget);
+  });
+
   testWidgets('Explorer batch copy reviews mixed items, cancels, and copies independently', (tester) async {
     final host = _batchHost();
     await _mount(tester, host, _browser);
