@@ -197,7 +197,7 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               onPressed: widget.isCurrent() && !_loading
                   ? () => Navigator.of(context).pop(WorkspaceFileDetailsAction.exportFile) : null,
               icon: const Icon(Icons.download),
-              label: const Text('Download / export file'),
+              label: Text(_entry.isDirectory ? 'Export folder as ZIP' : 'Download / export file'),
             ),
           if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],

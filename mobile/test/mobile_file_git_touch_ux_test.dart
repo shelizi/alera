@@ -30,6 +30,9 @@ import 'package:alera_mobile/src/features/workbench/infra/local_workspace_direct
 import 'support/fake_terminal_client.dart';
 
 class _Host implements MobileRuntimeClient {
+  @override
+  bool get supportsWorkspaceDirectoryBrowse => true;
+
   final directories = <(String, bool)>[];
   final directoryViews = <(int, MobileWorkspaceDirectoryView?)>[];
   bool directoryViewSupported = false;
@@ -1323,6 +1326,44 @@ Future<void> _waitForDecodedImage(WidgetTester tester, Finder finder) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer ZIP selection and folder entry points review only the exact eligible tree', (tester) async {
+    const folder = MobileWorkspaceDirectoryEntry(name: 'assets', relativePath: 'assets', isDirectory: true, sizeBytes: 0);
+    const file = MobileWorkspaceDirectoryEntry(name: 'report.pdf', relativePath: 'report.pdf', isDirectory: false, sizeBytes: 5);
+    const child = MobileWorkspaceDirectoryEntry(name: 'photo.png', relativePath: 'assets/photo.png', isDirectory: false, sizeBytes: 10);
+    const empty = MobileWorkspaceDirectoryEntry(name: 'empty', relativePath: 'assets/empty', isDirectory: true, sizeBytes: 0);
+    const other = MobileWorkspaceDirectoryEntry(name: 'other.txt', relativePath: 'other.txt', isDirectory: false, sizeBytes: 9);
+    final host = _batchHost()..batchEntries = [folder, file, child, empty, other];
+    final nav = await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'report.pdf']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-zip')));
+    expect(find.text('workspace-selection.zip'), findsOneWidget);
+    expect(find.text('Review ZIP contents'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Review ZIP contents'));
+    expect(find.text('2 files · 2 folders'), findsOneWidget);
+    expect(find.text('Download ZIP'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('View archive contents'));
+    expect(find.text('assets/photo.png'), findsOneWidget);
+    expect(find.text('other.txt'), findsNothing);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    await _edge(tester);
+    await _tap(tester, find.byTooltip('Actions for assets'));
+    await _tap(tester, find.text('Export folder as ZIP'));
+    expect(find.text('assets.zip'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byTooltip('Actions for assets'));
+    await _tap(tester, find.text('Folder details'));
+    await _tap(tester, find.text('Export folder as ZIP'));
+    expect(find.text('assets.zip'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
   testWidgets('Explorer downloads are explicit from actions, details and media toolbar', (tester) async {
     const entry = MobileWorkspaceDirectoryEntry(name: 'clip.mp4',
       relativePath: 'clip.mp4', isDirectory: false, sizeBytes: 12 * 1024 * 1024);

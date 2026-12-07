@@ -72,15 +72,30 @@ class WorkspaceFileExportScreen extends ConsumerStatefulWidget {
   const WorkspaceFileExportScreen({
     super.key,
     required this.hostId,
-    required this.entry,
+    required MobileWorkspaceDirectoryEntry this.entry,
     required this.read,
     required this.isCurrent,
     this.temporaryDirectory,
     this.handoff = handoffWorkspaceFile,
-  });
+  }) : zipSelection = null,
+       list = null;
+
+  const WorkspaceFileExportScreen.zip({
+    super.key,
+    required this.hostId,
+    required WorkspaceZipSelection selection,
+    required WorkspaceExportList this.list,
+    required this.read,
+    required this.isCurrent,
+    this.temporaryDirectory,
+    this.handoff = handoffWorkspaceFile,
+  }) : entry = null,
+       zipSelection = selection;
 
   final String hostId;
-  final MobileWorkspaceDirectoryEntry entry;
+  final MobileWorkspaceDirectoryEntry? entry;
+  final WorkspaceZipSelection? zipSelection;
+  final WorkspaceExportList? list;
   final WorkspaceExportRead read;
   final bool Function() isCurrent;
   final Future<Directory> Function()? temporaryDirectory;
@@ -101,8 +116,17 @@ class _WorkspaceFileExportScreenState
   bool _invalidated = false;
   int _epoch = 0;
   int _received = 0;
+  WorkspaceZipPlan? _zipPlan;
+  bool _reviewing = false;
+  int _reviewEntries = 0;
+  int _completedEntries = 0;
+  String? _archiveEntry;
   String? _notice;
 
+  bool get _isZip => widget.zipSelection != null;
+  bool get _eligible => _isZip || canExportWorkspaceEntry(widget.entry!);
+  int get _total =>
+      _isZip ? _zipPlan?.totalBytes ?? 0 : widget.entry!.sizeBytes;
   bool get _current =>
       mounted && !_closing && !_invalidated && widget.isCurrent();
 
@@ -150,13 +174,71 @@ class _WorkspaceFileExportScreenState
     super.dispose();
   }
 
+  Future<void> _reviewZip() async {
+    final selection = widget.zipSelection;
+    if (selection == null ||
+        !_current ||
+        _loading ||
+        _handingOff ||
+        _ready != null ||
+        !supportsWorkspaceFileHandoff) {
+      return;
+    }
+    final epoch = ++_epoch;
+    bool current() => _current && _epoch == epoch;
+    setState(() {
+      _loading = true;
+      _reviewing = true;
+      _zipPlan = null;
+      _reviewEntries = 0;
+      _notice = null;
+    });
+    try {
+      final plan = await reviewWorkspaceZip(
+        selection: selection,
+        list: widget.list!,
+        isCurrent: current,
+        onProgress: (entries) {
+          if (current()) setState(() => _reviewEntries = entries);
+        },
+      );
+      if (current()) setState(() => _zipPlan = plan);
+    } on WorkspaceZipLimit {
+      if (current()) {
+        setState(
+          () => _notice = 'ZIP review exceeds the size, entry, depth or time limit. Select fewer items.',
+        );
+      }
+    } on WorkspaceZipChanged {
+      if (current()) {
+        setState(
+          () => _notice = 'Selected items changed. Return to Explorer and refresh the folder.',
+        );
+      }
+    } on Object {
+      if (current()) {
+        setState(
+          () => _notice = 'Could not review the complete eligible selection. Nothing was downloaded.',
+        );
+      }
+    } finally {
+      if (mounted && !_closing) {
+        setState(() {
+          _loading = false;
+          _reviewing = false;
+        });
+      }
+    }
+  }
+
   Future<void> _download() async {
     if (!_current ||
         _loading ||
         _handingOff ||
         _ready != null ||
         !supportsWorkspaceFileHandoff ||
-        !canExportWorkspaceEntry(widget.entry)) {
+        !_eligible ||
+        (_isZip && _zipPlan == null)) {
       return;
     }
     final epoch = ++_epoch;
@@ -164,25 +246,49 @@ class _WorkspaceFileExportScreenState
     setState(() {
       _loading = true;
       _received = 0;
+      _completedEntries = 0;
+      _archiveEntry = null;
       _notice = null;
     });
     WorkspaceFileExport? result;
     try {
       final root = await (widget.temporaryDirectory ?? getTemporaryDirectory)();
       if (!current()) return;
-      result = await downloadWorkspaceFileExport(
-        entry: widget.entry,
-        temporaryRoot: root,
-        read: widget.read,
-        isCurrent: current,
-        onProgress: (bytes, _) {
-          if (current()) setState(() => _received = bytes);
-        },
-      );
+      void progress(int bytes, int total) {
+        if (current()) setState(() => _received = bytes);
+      }
+
+      final plan = _zipPlan;
+      result = plan == null
+          ? await downloadWorkspaceFileExport(
+              entry: widget.entry!,
+              temporaryRoot: root,
+              read: widget.read,
+              isCurrent: current,
+              onProgress: progress,
+            )
+          : await downloadWorkspaceZip(
+              plan: plan,
+              temporaryRoot: root,
+              list: widget.list!,
+              read: widget.read,
+              isCurrent: current,
+              onProgress: progress,
+              onEntry: (path, complete, count) {
+                if (current()) {
+                  setState(() {
+                    _archiveEntry = path;
+                    _completedEntries = complete;
+                  });
+                }
+              },
+            );
       if (!current()) return;
       setState(() {
         _ready = result;
-        _notice = 'Download complete. Choose what to do with the local copy.';
+        _notice = _isZip
+            ? 'ZIP complete. Choose what to do with the local archive.'
+            : 'Download complete. Choose what to do with the local copy.';
       });
       result = null;
     } on WorkspaceExportCancelled {
@@ -192,6 +298,21 @@ class _WorkspaceFileExportScreenState
         setState(
           () => _notice = 'Temporary export cache is full. Try again after older exports expire.',
         );
+      }
+    } on WorkspaceZipChanged {
+      if (current()) {
+        setState(() {
+          _zipPlan = null;
+          _notice =
+              'Archive contents changed. Review again before downloading.';
+        });
+      }
+    } on WorkspaceZipLimit {
+      if (current()) {
+        setState(() {
+          _zipPlan = null;
+          _notice = 'Archive review exceeds the limits. Select fewer items.';
+        });
       }
     } on Object {
       if (current()) {
@@ -209,7 +330,7 @@ class _WorkspaceFileExportScreenState
     if (!_loading) return;
     setState(() {
       _epoch++;
-      _notice = 'Download cancelled.';
+      _notice = _reviewing ? 'Review cancelled.' : 'Download cancelled.';
     });
   }
 
@@ -277,6 +398,47 @@ class _WorkspaceFileExportScreenState
       ? '${(bytes / 1024).toStringAsFixed(1)} KiB'
       : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
 
+  Future<void> _showZipContents(WorkspaceZipPlan plan) async {
+    if (!_current || _loading || _handingOff) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SizedBox(
+        height: MediaQuery.sizeOf(sheet).height * .7,
+        child: Column(
+          children: [
+            ListTile(
+              title: Text('ZIP contents · ${plan.items.length} entries'),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                itemCount: plan.items.length,
+                itemBuilder: (_, index) {
+                  final item = plan.items[index];
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      item.entry.isDirectory
+                          ? Icons.folder_outlined
+                          : Icons.description_outlined,
+                    ),
+                    title: Text(item.archivePath),
+                    subtitle: item.entry.isDirectory
+                        ? null
+                        : Text(_size(item.entry.sizeBytes)),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _action(
     WorkspaceFileHandoffAction action,
     String label,
@@ -308,31 +470,43 @@ class _WorkspaceFileExportScreenState
     ref.listen(hostConnectionControllerProvider(widget.hostId), (_, _) {
       if (!_current) _invalidate();
     });
-    final total = widget.entry.sizeBytes;
+    final total = _total;
+    final plan = _zipPlan;
+    final selection = widget.zipSelection;
     final ready = _current ? _ready : null;
     return PopScope(
       // Back/swipe during download retires the route immediately. Any
       // already-issued Host read is fenced before the next chunk or publish.
       canPop: !_handingOff,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Download / export file')),
+        appBar: AppBar(
+          title: Text(_isZip ? 'Export ZIP' : 'Download / export file'),
+        ),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Icon(Icons.file_download_outlined, size: 52),
+              Icon(
+                _isZip
+                    ? Icons.folder_zip_outlined
+                    : Icons.file_download_outlined,
+                size: 52,
+              ),
               const SizedBox(height: 12),
               Text(
-                widget.entry.name,
+                selection?.fileName ?? widget.entry!.name,
                 style: Theme.of(context).textTheme.titleLarge,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               SelectableText(
-                widget.entry.relativePath,
+                selection == null
+                    ? widget.entry!.relativePath
+                    : '${selection.roots.length} selected · /${selection.directory}',
                 textAlign: TextAlign.center,
               ),
-              Text(_size(total), textAlign: TextAlign.center),
+              if (!_isZip || plan != null)
+                Text(_size(total), textAlign: TextAlign.center),
               const SizedBox(height: 20),
               if (!_current)
                 const Text(
@@ -340,19 +514,79 @@ class _WorkspaceFileExportScreenState
                 )
               else if (!supportsWorkspaceFileHandoff)
                 const Text('Local file export is available on Android and iOS.')
-              else if (!canExportWorkspaceEntry(widget.entry))
+              else if (!_eligible)
                 const Text(
                   'File export requires a safe filename and a file up to 256 MiB.',
                 )
               else if (_loading) ...[
                 LinearProgressIndicator(
-                  value: total == 0 ? null : _received / total,
+                  value:
+                      _reviewing ||
+                          total == 0 ||
+                          (_isZip && _archiveEntry == '')
+                      ? null
+                      : _received / total,
                 ),
                 const SizedBox(height: 8),
-                Text('${_size(_received)} / ${_size(total)}'),
+                if (_reviewing)
+                  Text('Reviewing ZIP contents · $_reviewEntries entries')
+                else ...[
+                  Text('${_size(_received)} / ${_size(total)}'),
+                  if (_isZip)
+                    Text(
+                      _archiveEntry == null || _archiveEntry == '' || plan == null
+                          ? 'Checking archive scope…'
+                          : '$_completedEntries / ${plan.items.length} · $_archiveEntry',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
                 TextButton(
                   onPressed: _cancel,
-                  child: const Text('Cancel download'),
+                  child: Text(_reviewing ? 'Cancel review' : 'Cancel download'),
+                ),
+              ] else if (_isZip && plan == null) ...[
+                Text(
+                  selection!.roots.map((entry) => entry.name).join(', '),
+                  maxLines: 5,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  selection.showHidden
+                      ? 'Includes eligible hidden entries.'
+                      : 'Hidden entries are excluded.',
+                ),
+                const Text(
+                  'Only eligible regular files and folders are included. Protected paths and symlinks are excluded by the Host.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  key: const ValueKey('workspace-zip-review'),
+                  onPressed: _reviewZip,
+                  icon: const Icon(Icons.checklist),
+                  label: const Text('Review ZIP contents'),
+                ),
+              ] else if (_isZip && ready == null) ...[
+                Text('${plan!.fileCount} files · ${plan.folderCount} folders'),
+                Text('ZIP size: ${_size(plan.archiveBytes)} (no compression)'),
+                OutlinedButton.icon(
+                  onPressed: () => _showZipContents(plan),
+                  icon: const Icon(Icons.list),
+                  label: const Text('View archive contents'),
+                ),
+                const Text(
+                  'The selected tree will be checked again before and after transfer. No files are modified on the Host.',
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('workspace-export-download'),
+                  onPressed: _download,
+                  icon: const Icon(Icons.download),
+                  label: const Text('Download ZIP'),
+                ),
+                TextButton(
+                  onPressed: _reviewZip,
+                  child: const Text('Review again'),
                 ),
               ] else if (ready == null) ...[
                 const Text(
@@ -367,6 +601,7 @@ class _WorkspaceFileExportScreenState
                 ),
               ] else ...[
                 Text(ready.mimeType),
+                if (_isZip) Text('ZIP size: ${_size(ready.sizeBytes)}'),
                 const SizedBox(height: 8),
                 _action(
                   WorkspaceFileHandoffAction.save,

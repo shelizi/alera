@@ -45,8 +45,10 @@ Future<void> _mount(
   Directory root,
   WorkspaceExportRead read,
   bool Function() current,
-  WorkspaceFileHandoff handoff,
-) async {
+  WorkspaceFileHandoff handoff, {
+  WorkspaceZipSelection? selection,
+  WorkspaceExportList? list,
+}) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -62,14 +64,24 @@ Future<void> _mount(
               .copyWith(textScaler: TextScaler.linear(1.25)),
           child: child!,
         ),
-        home: WorkspaceFileExportScreen(
-          hostId: 'host',
-          entry: _entry,
-          read: read,
-          isCurrent: current,
-          temporaryDirectory: () async => root,
-          handoff: handoff,
-        ),
+        home: selection == null
+            ? WorkspaceFileExportScreen(
+                hostId: 'host',
+                entry: _entry,
+                read: read,
+                isCurrent: current,
+                temporaryDirectory: () async => root,
+                handoff: handoff,
+              )
+            : WorkspaceFileExportScreen.zip(
+                hostId: 'host',
+                selection: selection,
+                list: list!,
+                read: read,
+                isCurrent: current,
+                temporaryDirectory: () async => root,
+                handoff: handoff,
+              ),
       ),
     ),
   );
@@ -100,6 +112,86 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'ZIP review is explicit, lists exact contents, and download needs separate consent at 320dp',
+    (tester) async {
+      final root = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('alera-zip-ui-'),
+      ))!;
+      addTearDown(() => root.delete(recursive: true));
+      final selection = WorkspaceZipSelection(
+        directory: 'assets',
+        roots: [_entry],
+        showHidden: false,
+      );
+      var lists = 0;
+      var reads = 0;
+      var actions = 0;
+      await _mount(
+        tester,
+        root,
+        (path, offset, count) async {
+          reads++;
+          expect(path, _entry.relativePath);
+          return _receipt(path);
+        },
+        () => true,
+        (file, action, origin) async {
+          actions++;
+          expect(file.mimeType, 'application/zip');
+          expect(await file.file.length(), greaterThan(_bytes.length));
+          return WorkspaceFileHandoffResult.saved;
+        },
+        selection: selection,
+        list: (path, offset, limit, hidden) async {
+          lists++;
+          expect(path, 'assets');
+          expect(hidden, isFalse);
+          return const MobileWorkspaceDirectoryPage(
+            items: [_entry],
+            nextOffset: 1,
+            hasMore: false,
+          );
+        },
+      );
+      expect(lists, 0);
+      expect(reads, 0);
+      expect(find.text('Download ZIP'), findsNothing);
+      await _tap(tester, find.text('Review ZIP contents'));
+      await tester.pumpAndSettle();
+      expect(lists, 1);
+      expect(reads, 0);
+      expect(find.text('1 files · 0 folders'), findsOneWidget);
+      await _tap(tester, find.text('View archive contents'));
+      await tester.pumpAndSettle();
+      expect(find.text('report.pdf'), findsOneWidget);
+      Navigator.of(tester.element(find.text('report.pdf'))).pop();
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await _tap(tester, find.text('Download ZIP'));
+        await _wait(
+          tester,
+          () => find.text('Save to device').evaluate().isNotEmpty,
+        );
+        expect(lists, 3);
+        expect(reads, 1);
+        expect(actions, 0);
+        await _tap(tester, find.text('Save to device'));
+        await _wait(
+          tester,
+          () => find
+              .text('Saved to the selected location.')
+              .evaluate()
+              .isNotEmpty,
+        );
+        expect(actions, 1);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      });
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     '320dp export requires explicit download then each explicit system action',

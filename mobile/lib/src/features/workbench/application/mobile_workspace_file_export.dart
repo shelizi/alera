@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:path/path.dart' as p;
+
+part 'mobile_workspace_zip_export.dart';
 
 const workspaceExportCacheName = 'alera-workspace-exports';
 const maxWorkspaceExportCacheBytes = 1024 * 1024 * 1024;
@@ -207,69 +210,62 @@ Future<WorkspaceFileExport> downloadWorkspaceFileExport({
   if (!canExportWorkspaceEntry(entry)) {
     throw ArgumentError('File is not eligible for local export.');
   }
+  return _writeWorkspaceExport(
+    fileName: entry.name,
+    expectedSize: entry.sizeBytes,
+    temporaryRoot: temporaryRoot,
+    isCurrent: isCurrent,
+    write: (writer) async {
+      final mime = await _streamWorkspaceExportEntry(
+        entry: entry,
+        read: read,
+        isCurrent: isCurrent,
+        write: (bytes) => writer.writeFrom(bytes),
+        onProgress: onProgress,
+      );
+      return workspaceExportMime(entry.name, mime);
+    },
+  );
+}
+
+/// Share the cache reservation and atomic publication between export formats.
+Future<WorkspaceFileExport> _writeWorkspaceExport({
+  required String fileName,
+  required int expectedSize,
+  required Directory temporaryRoot,
+  required bool Function() isCurrent,
+  required Future<String> Function(RandomAccessFile writer) write,
+}) async {
+  if (!isSafeMobileWorkspaceFileName(fileName) ||
+      utf8.encode(fileName).length > 255 ||
+      !mobileWorkspaceFileCanShare(expectedSize)) {
+    throw ArgumentError('Invalid local export.');
+  }
   void ensureCurrent() {
     if (!isCurrent()) throw const WorkspaceExportCancelled();
   }
 
   ensureCurrent();
-  final directory = await _reserve(temporaryRoot, entry.sizeBytes);
+  final directory = await _reserve(temporaryRoot, expectedSize);
   RandomAccessFile? writer;
   var published = false;
   try {
     ensureCurrent();
     final partial = File(p.join(directory.path, _partialName));
     writer = await partial.open(mode: FileMode.write);
-    var offset = 0;
-    String? mime;
-    bool? text;
-    // A do/while verifies a real empty file rather than trusting the listing.
-    do {
-      ensureCurrent();
-      final expected = math.min(
-        maxMobileWorkspaceFileRangeBytes,
-        entry.sizeBytes - offset,
-      );
-      final page = await read(
-        entry.relativePath,
-        offset,
-        math.max(1, expected),
-      ).timeout(const Duration(seconds: 30));
-      ensureCurrent();
-      if (page.relativePath != entry.relativePath ||
-          page.offset != offset ||
-          page.totalBytes != entry.sizeBytes ||
-          page.bytes.length != expected ||
-          page.nextOffset != offset + expected ||
-          page.mimeType.isEmpty ||
-          page.mimeType.length > 256 ||
-          (mime != null && page.mimeType != mime) ||
-          (text != null && page.isText != text) ||
-          page.bytes.any((byte) => byte < 0 || byte > 255)) {
-        throw const FormatException('Invalid or changed workspace file range.');
-      }
-      mime = page.mimeType;
-      text = page.isText;
-      await writer.writeFrom(page.bytes);
-      ensureCurrent();
-      offset = page.nextOffset;
-      onProgress?.call(offset, entry.sizeBytes);
-    } while (offset < entry.sizeBytes);
+    final mime = await write(writer);
     await writer.flush();
     await writer.close();
     writer = null;
     ensureCurrent();
-    if (await partial.length() != entry.sizeBytes) {
+    if (await partial.length() != expectedSize) {
       throw const FormatException('Downloaded file size mismatch.');
     }
     ensureCurrent();
-    final file = await partial.rename(p.join(directory.path, entry.name));
+    final file = await partial.rename(p.join(directory.path, fileName));
     ensureCurrent();
     published = true;
-    return WorkspaceFileExport._(
-      file,
-      workspaceExportMime(entry.name, mime),
-      entry.sizeBytes,
-    );
+    return WorkspaceFileExport._(file, mime, expectedSize);
   } finally {
     try {
       await writer?.close();

@@ -44,6 +44,7 @@ part 'workspace_directory_rename_batch.dart';
 enum _ExplorerAction {
   open,
   exportFile,
+  exportZip,
   details,
   copyPath,
   copyFile,
@@ -678,6 +679,9 @@ class _WorkspaceDirectoryBrowserScreenState
                       entry.isDirectory ? 'Folder details' : 'File details'),
                   if (supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry) && _directImageEntry(entry))
                     item(_ExplorerAction.exportFile, Icons.file_download_outlined, 'Download / export file'),
+                  if (entry.isDirectory && supportsWorkspaceFileHandoff &&
+                      canZipWorkspaceSelection(_directory, [entry], _showHidden))
+                    item(_ExplorerAction.exportZip, Icons.folder_zip_outlined, 'Export folder as ZIP'),
                   item(_ExplorerAction.select, Icons.checklist, 'Select items'),
                   if (entry.isDirectory && client.supportsWorkspaceDirectoryRelocate) ...[
                     item(_ExplorerAction.renameFolder, Icons.drive_file_rename_outline, 'Rename folder'),
@@ -829,6 +833,8 @@ class _WorkspaceDirectoryBrowserScreenState
           await _showEntryDetails(entry, client, generation);
         case _ExplorerAction.exportFile:
           await _openExport(entry, client, generation);
+        case _ExplorerAction.exportZip:
+          await _openZip([entry], client, generation);
         case _ExplorerAction.copyPath:
           await Clipboard.setData(ClipboardData(text: entry.relativePath));
           if (mounted) {
@@ -1310,6 +1316,8 @@ class _WorkspaceDirectoryBrowserScreenState
     final enabled = client != null && verified && !_loading && !_copyBusy && !_pasteDialogOpen &&
         entries.isNotEmpty && entries.length == _selectedPaths.length && _isDirectBatchSelection(entries);
     bool supports(_BatchAction action) => enabled && entries.every((entry) => _batchSupports(client, entry, action));
+    final canZip = enabled && supportsWorkspaceFileHandoff &&
+        canZipWorkspaceSelection(_directory, entries, _showHidden);
     return SafeArea(
       top: false,
       child: Padding(
@@ -1348,10 +1356,17 @@ class _WorkspaceDirectoryBrowserScreenState
                   icon: const Icon(Icons.delete_outline, size: 18),
                   label: const Text('Recovery'),
                 ),
+                if (supportsWorkspaceFileHandoff)
+                  TextButton.icon(
+                    key: const ValueKey('directory-batch-zip'),
+                    onPressed: canZip ? () => _openZip(entries, client, _generation, fromSelection: true) : null,
+                    icon: const Icon(Icons.folder_zip_outlined, size: 18),
+                    label: const Text('ZIP'),
+                  ),
               ],
             ),
             if (entries.isNotEmpty && !supports(_BatchAction.copy) && !supports(_BatchAction.move) &&
-                !supports(_BatchAction.rename) && !supports(_BatchAction.recovery) && !_copyBusy && !_loading)
+                !supports(_BatchAction.rename) && !supports(_BatchAction.recovery) && !canZip && !_copyBusy && !_loading)
               const Text('No common batch action for the selected items.'),
           ],
         ),
@@ -2586,6 +2601,49 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+  Future<void> _openZip(
+    List<MobileWorkspaceDirectoryEntry> entries, MobileRuntimeClient client,
+    int generation, {bool fromSelection = false}
+  ) async {
+    final directory = _directory;
+    final showHidden = _showHidden;
+    final roots = List<MobileWorkspaceDirectoryEntry>.unmodifiable(entries);
+    bool current() => mounted && generation == _generation && _verified &&
+        directory == _directory && showHidden == _showHidden &&
+        identical(client, _source) && identical(client, _currentSource()) &&
+        roots.every(_items.contains) &&
+        (!fromSelection || (_selecting && _selectedPaths.length == roots.length &&
+          roots.every((entry) => _selectedPaths.contains(entry.relativePath))));
+    if (!current() || !supportsWorkspaceFileHandoff ||
+        !client.supportsWorkspaceDirectoryBrowse ||
+        !canZipWorkspaceSelection(directory, roots, showHidden)) {
+      return;
+    }
+    final selection = WorkspaceZipSelection(directory: directory, roots: roots, showHidden: showHidden);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => WorkspaceFileExportScreen.zip(
+        hostId: widget.hostId, selection: selection, isCurrent: current,
+        list: (path, offset, limit, hidden) {
+          if (!current() || hidden != showHidden ||
+              (path != directory && !roots.any((root) => root.isDirectory &&
+                (path == root.relativePath || path.startsWith('${root.relativePath}/'))))) {
+            throw StateError('ZIP listing scope changed.');
+          }
+          return client.listWorkspaceDirectory(workspaceId: widget.workspaceId,
+            relativePath: path, offset: offset, limit: limit, showHidden: hidden);
+        },
+        read: (path, offset, length) {
+          if (!current() || !roots.any((root) => root.isDirectory
+              ? path.startsWith('${root.relativePath}/') : path == root.relativePath)) {
+            throw StateError('ZIP file scope changed.');
+          }
+          return client.readWorkspaceFile(workspaceId: widget.workspaceId,
+            relativePath: path, offset: offset, length: length);
+        },
+      )),
+    );
+  }
+
   Future<void> _openExport(
     MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
   ) async {
@@ -2748,7 +2806,9 @@ class _WorkspaceDirectoryBrowserScreenState
         context: context,
         builder: (_) => WorkspaceFileDetailsSheet(
           entry: entry,
-          canExport: supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry) && _directImageEntry(entry),
+          canExport: supportsWorkspaceFileHandoff && (entry.isDirectory
+              ? canZipWorkspaceSelection(_directory, [entry], _showHidden)
+              : canExportWorkspaceEntry(entry) && _directImageEntry(entry)),
           read: (path, offset, length) {
             if (!current() || !_directImageEntry(entry) || path != entry.relativePath) {
               throw StateError('File details scope changed.');
@@ -2787,7 +2847,11 @@ class _WorkspaceDirectoryBrowserScreenState
         await Clipboard.setData(ClipboardData(text: entry.relativePath));
         if (mounted) _copyNotice('Relative path copied');
       case WorkspaceFileDetailsAction.exportFile:
-        await _openExport(entry, client, generation);
+        if (entry.isDirectory) {
+          await _openZip([entry], client, generation);
+        } else {
+          await _openExport(entry, client, generation);
+        }
     }
   }
 
