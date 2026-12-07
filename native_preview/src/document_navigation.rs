@@ -214,23 +214,28 @@ fn clip_rectangle(rect: [f64; 4], bounds: RECT) -> Option<RECT> {
     })
 }
 
-fn visible_rectangles(range: &IUIAutomationTextRange, hwnd: HWND, target: OwnedTarget) -> Option<Vec<RECT>> {
+fn visible_rectangles(range: &IUIAutomationTextRange, hwnd: HWND, target: OwnedTarget, trace: bool) -> Option<Vec<RECT>> {
     unsafe {
-        let array = range.GetBoundingRectangles().ok()?;
-        if array.is_null() { return None; }
+        let array = match range.GetBoundingRectangles() {
+            Ok(array) => array,
+            Err(error) => { if trace { eprintln!("word-navigation rectangle HRESULT={:?}",error.code()); } return None; }
+        };
+        if array.is_null() { if trace { eprintln!("word-navigation rectangle array is null"); } return None; }
         struct Array(*mut windows::Win32::System::Com::SAFEARRAY);
         impl Drop for Array { fn drop(&mut self) { unsafe { let _ = SafeArrayDestroy(self.0); } } }
         let array = Array(array);
-        if SafeArrayGetDim(array.0) != 1 { return None; }
+        if SafeArrayGetDim(array.0) != 1 { if trace { eprintln!("word-navigation rectangle array is not one-dimensional"); } return None; }
         let low = SafeArrayGetLBound(array.0, 1).ok()?;
         let high = SafeArrayGetUBound(array.0, 1).ok()?;
         let count = high.checked_sub(low)?.checked_add(1)?;
-        if count <= 0 || count > 4096 || count % 4 != 0 { return None; }
+        if count <= 0 || count > 4096 || count % 4 != 0 { if trace { eprintln!("word-navigation rectangle array elements={count}"); } return None; }
         let mut bounds = RECT::default();
         GetWindowRect(hwnd, &mut bounds).ok()?;
+        if trace { eprintln!("word-navigation document bounds={bounds:?}"); }
         for ancestor in [target.host,target.anchor] {
             let mut clip = RECT::default();
             GetWindowRect(HWND(ancestor as *mut _),&mut clip).ok()?;
+            if trace { eprintln!("word-navigation ancestor bounds={clip:?}"); }
             bounds.left = bounds.left.max(clip.left);
             bounds.top = bounds.top.max(clip.top);
             bounds.right = bounds.right.min(clip.right);
@@ -242,6 +247,7 @@ fn visible_rectangles(range: &IUIAutomationTextRange, hwnd: HWND, target: OwnedT
             if (0..4).any(|i| SafeArrayGetElement(array.0, &(index + i as i32), (&mut rect[i] as *mut f64).cast()).is_err()) {
                 return None;
             }
+            if trace { eprintln!("word-navigation rendered rect={rect:?} clipped_to={bounds:?}"); }
             if let Some(rect) = clip_rectangle(rect,bounds) { result.push(rect); }
         }
         (!result.is_empty()).then_some(result)
@@ -255,7 +261,7 @@ fn mark_verified_range(target: OwnedTarget, hwnd: HWND, pid: u32,
     let until = Instant::now() + highlight::DURATION;
     while Instant::now() < until {
         if !target.contains(hwnd,pid) ||
-            visible_rectangles(range,hwnd,target).as_ref() != Some(&rects) ||
+            visible_rectangles(range,hwnd,target,false).as_ref() != Some(&rects) ||
             !unsafe { range.GetText(1024) }.ok().is_some_and(|value| value.to_string() == hit.matched) ||
             !pulse.refresh() { break; }
         thread::sleep(Duration::from_millis(50));
@@ -293,31 +299,38 @@ fn navigate(target: OwnedTarget, hit: &NavigationHit) -> NavigationStatus {
         let (start,end) = match verified_offset(&text,hit) { Ok(value) => value, Err(status) => return status };
         let Some(range) = reconstruct(&doc,&text,start,end) else { return NavigationStatus::Ambiguous; };
         if !target.contains(hwnd,pid) { return NavigationStatus::NotAvailable; }
-        // A successful HRESULT alone is not proof that the provider scrolled.
-        if let Err(error) = range.ScrollIntoView(true) {
-            if cfg!(debug_assertions) && std::env::var_os("ALERA_NATIVE_PREVIEW_NAV_DIAGNOSTICS").is_some() {
-                eprintln!("word-navigation scroll HRESULT={:?}", error.code());
-            }
-            return NavigationStatus::Failed;
-        }
-        // Word can repaint asynchronously after a modal or resized viewport
-        // is restored. Confirm the exact range and allow its layout to catch
-        // up, still subject to the original request's process deadline.
-        let visible_deadline = Instant::now() + VISIBLE_CONFIRMATION;
-        loop {
+        // ScrollIntoView can acknowledge top alignment even though Word's
+        // provider still reports no visible rectangles. Try the other
+        // alignment of the SAME verified range, never an estimated offset.
+        // Both attempts share the original process deadline.
+        for align_top in [true,false] {
             if !target.contains(hwnd,pid) { return NavigationStatus::NotAvailable; }
-            if let Some(rects) = visible_rectangles(&range,hwnd,target) {
-                if range.GetText(1024).ok().is_some_and(|value| value.to_string() == hit.matched) {
-                    mark_verified_range(target,hwnd,pid,&range,hit,rects);
-                    return NavigationStatus::Located;
-                }
+            if !range.GetText(1024).ok().is_some_and(|value| value.to_string() == hit.matched) {
                 return NavigationStatus::Ambiguous;
             }
-            if Instant::now() >= visible_deadline { break; }
-            thread::sleep(Duration::from_millis(50));
+            if let Err(error) = range.ScrollIntoView(align_top) {
+                if cfg!(debug_assertions) && std::env::var_os("ALERA_NATIVE_PREVIEW_NAV_DIAGNOSTICS").is_some() {
+                    eprintln!("word-navigation scroll HRESULT={:?}", error.code());
+                }
+                continue;
+            }
+            let visible_deadline = Instant::now() + VISIBLE_CONFIRMATION;
+            loop {
+                if !target.contains(hwnd,pid) { return NavigationStatus::NotAvailable; }
+                if let Some(rects) = visible_rectangles(&range,hwnd,target,false) {
+                    if range.GetText(1024).ok().is_some_and(|value| value.to_string() == hit.matched) {
+                        mark_verified_range(target,hwnd,pid,&range,hit,rects);
+                        return NavigationStatus::Located;
+                    }
+                    return NavigationStatus::Ambiguous;
+                }
+                if Instant::now() >= visible_deadline { break; }
+                thread::sleep(Duration::from_millis(50));
+            }
         }
         if cfg!(debug_assertions) && std::env::var_os("ALERA_NATIVE_PREVIEW_NAV_DIAGNOSTICS").is_some() {
             eprintln!("word-navigation scrolled without verified visible rectangle");
+            let _ = visible_rectangles(&range,hwnd,target,true);
         }
         NavigationStatus::Failed
     }
@@ -401,7 +414,7 @@ pub struct NavigationController {
     active: Option<Job>,
     status: NavigationStatus,
     requested_at: Option<Instant>,
-    visible_since: Option<(usize, Instant)>,
+    visible_since: Option<(usize, RECT, Instant)>,
 }
 impl Default for NavigationController {
     fn default() -> Self { Self { pending: None, active: None, status: NavigationStatus::Idle, requested_at: None, visible_since: None } }
@@ -421,15 +434,23 @@ impl NavigationController {
         if let Some(job) = &self.active { job.cancel(); }
         self.status = NavigationStatus::Idle;
     }
+    fn observe_anchor(&mut self, visible: Option<(usize, RECT)>) {
+        self.visible_since = match (visible, self.visible_since) {
+            (Some((current, bounds)), Some((previous, old_bounds, since)))
+                if current == previous && bounds == old_bounds => Some((current, bounds, since)),
+            (Some((current,bounds)), _) => Some((current,bounds,Instant::now())),
+            (None, _) => None,
+        };
+    }
     /// Always poll the job/deadline, even while a resize temporarily hides
     /// the anchor. Only a ready and visible preview may start a new job.
     pub fn tick(&mut self, executable: &Path, anchor: Option<usize>) -> bool {
         let old = self.status;
-        self.visible_since = match (anchor, self.visible_since) {
-            (Some(current), Some((previous, since))) if current == previous => Some((current, since)),
-            (Some(current), _) => Some((current, Instant::now())),
-            (None, _) => None,
-        };
+        self.observe_anchor(anchor.and_then(|current| {
+            let mut bounds = RECT::default();
+            unsafe { GetWindowRect(HWND(current as *mut _), &mut bounds).ok()?; }
+            (bounds.right > bounds.left && bounds.bottom > bounds.top).then_some((current,bounds))
+        }));
         if let Some(status) = self.active.as_ref().and_then(Job::poll) {
             self.active = None;
             if self.pending.is_none() && self.status == NavigationStatus::Pending {
@@ -449,7 +470,7 @@ impl NavigationController {
             // its new bounds and re-show the HWND before starting UIA. Never
             // consume the hit just because the anchor is temporarily hidden.
             let elapsed = self.requested_at.map_or(Duration::ZERO, |at| at.elapsed());
-            let visible_settled = self.visible_since.is_some_and(|(_, since)| since.elapsed() >= LAYOUT_SETTLE);
+            let visible_settled = self.visible_since.is_some_and(|(_, _, since)| since.elapsed() >= LAYOUT_SETTLE);
             if elapsed >= LAYOUT_SETTLE && visible_settled {
                 if let Some(target) = anchor.and_then(OwnedTarget::capture) {
                     let hit = self.pending.take().unwrap();
@@ -536,15 +557,20 @@ mod tests {
         navigation.requested_at = Some(Instant::now() - LAYOUT_SETTLE);
         // A freshly restored HWND must settle for a full interval even when
         // the request was queued before it became visible.
-        navigation.tick(Path::new("unused.exe"), Some(1));
+        let rect = RECT { left: 10, top: 20, right: 810, bottom: 620 };
+        navigation.observe_anchor(Some((1,rect)));
         assert!(navigation.active.is_none());
         assert!(navigation.pending.is_some());
         assert!(navigation.visible_since.is_some());
-        navigation.tick(Path::new("unused.exe"), None);
+        navigation.observe_anchor(None);
         assert!(navigation.visible_since.is_none());
-        navigation.tick(Path::new("unused.exe"), Some(1));
+        navigation.observe_anchor(Some((1,rect)));
         assert!(navigation.pending.is_some());
         assert!(navigation.active.is_none());
+        // A same-HWND resize must also restart the settling interval.
+        navigation.visible_since = Some((1,rect,Instant::now()-LAYOUT_SETTLE));
+        navigation.observe_anchor(Some((1,RECT { top: 60, ..rect })));
+        assert!(navigation.visible_since.unwrap().2.elapsed() < LAYOUT_SETTLE);
     }
     #[test]
     fn reject_non_body_result() {

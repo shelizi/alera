@@ -166,7 +166,10 @@ Both frontends request a location on first/previous/next result; Locate
 allows an explicit retry. The worker is scoped to the active preview child
 HWND and validated process IDs, has a single eight-second request deadline
 including layout settling and previous-job cancellation. It waits for a
-stable visible anchor and rechecks the exact rendered match after scrolling.
+stable visible anchor and screen rectangle, and rechecks the exact rendered
+match after scrolling. If top alignment yields no visible text rectangle,
+it tries bottom alignment of the same verified range within the original
+deadline.
 The mark is owned by the isolated navigation helper, clipped to the preview
 host, click-through, and nonactivating. It expires after about 1.1 seconds.
 It is withdrawn when the range or host geometry changes, on cancellation,
