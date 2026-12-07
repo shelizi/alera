@@ -263,6 +263,7 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextTrash => textMutations;
 
+  List<MobileWorkspaceDirectoryEntry>? batchEntries;
   bool nativeRecoverySupported = false;
   bool crossVolumeRecoverySupported = false;
   final crossVolumeTrashConsents = <bool>[];
@@ -690,6 +691,40 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     directories.add((relativePath, showHidden));
+    if (batchEntries case final initial?) {
+      final mapped = <String, MobileWorkspaceDirectoryEntry>{
+        for (final entry in initial) entry.relativePath: entry,
+      };
+      void add(String path, bool directory, int bytes) {
+        mapped[path] = MobileWorkspaceDirectoryEntry(
+          name: path.split('/').last, relativePath: path, isDirectory: directory, sizeBytes: bytes,
+        );
+      }
+      for (final entry in copiedFolderPaths.values) {
+        add(entry, true, 5);
+      }
+      if (relocatedFolderSource != null && relocatedFolderDestination != null) {
+        mapped.remove(relocatedFolderSource);
+        add(relocatedFolderDestination!, true, 5);
+      }
+      for (final move in regularMoves) {
+        if (copies.containsKey(move.destination)) mapped.remove(move.relativePath);
+      }
+      for (final entry in copies.entries) {
+        add(entry.key, false, utf8.encode(entry.value).length);
+      }
+      for (final item in nativeItems) {
+        mapped.remove(item.relativePath);
+      }
+      final items = mapped.values.where((entry) {
+        final slash = entry.relativePath.lastIndexOf('/');
+        return (slash < 0 ? '' : entry.relativePath.substring(0, slash)) == relativePath;
+      }).toList();
+      final page = items.skip(offset).take(limit).toList();
+      return MobileWorkspaceDirectoryPage(
+        items: page, nextOffset: offset + page.length, hasMore: offset + page.length < items.length,
+      );
+    }
     if (relocatedFolderSource != null || copiedFolderPaths.isNotEmpty || nativeItems.isNotEmpty) {
       final old = relocatedFolderSource;
       final target = relocatedFolderDestination;
@@ -1100,7 +1135,217 @@ Future<void> _openFileActions(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+_Host _batchHost({int fileCount = 2}) => _Host()
+  ..batchEntries = [
+    const MobileWorkspaceDirectoryEntry(name: 'assets', relativePath: 'assets', isDirectory: true, sizeBytes: 5),
+    const MobileWorkspaceDirectoryEntry(name: 'target', relativePath: 'target', isDirectory: true, sizeBytes: 5),
+    for (var i = 0; i < fileCount; i++)
+      MobileWorkspaceDirectoryEntry(name: 'file$i.bin', relativePath: 'file$i.bin', isDirectory: false, sizeBytes: 5),
+  ]
+  ..regularCopySupported = true
+  ..regularMoveSupported = true
+  ..folderCopySupported = true
+  ..folderRelocateSupported = true
+  ..nativeRecoverySupported = true;
+
+Future<void> _selectExplorerBatch(WidgetTester tester, List<String> paths) async {
+  await _tap(tester, find.byTooltip('Select items'));
+  for (final path in paths) {
+    await _tap(tester, find.byKey(ValueKey<String>(path)));
+  }
+}
+
 void main() {
+  testWidgets('Explorer batch copy reviews mixed items, cancels, and copies independently', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin', 'file1.bin']);
+    expect(find.text('3 selected'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-copy')));
+    expect(host.folderCopySelections, ['assets']);
+    expect(host.regularCopySelections, ['file0.bin', 'file1.bin']);
+    expect(find.text('Copied: 3 items'), findsOneWidget);
+    expect(host.folderCopies, isEmpty);
+    expect(host.regularCopies, isEmpty);
+    await _tap(tester, find.byKey(const ValueKey('assets')));
+    final paste = find.widgetWithText(FilledButton, 'Paste here');
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.byKey(const ValueKey('target')));
+    await _tap(tester, paste);
+    expect(find.text('Copy 3 items?'), findsOneWidget);
+    expect(find.text('To: /target/assets'), findsOneWidget);
+    expect(find.text('To: /target/file0.bin'), findsOneWidget);
+    expect(find.text('To: /target/file1.bin'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.folderCopies, isEmpty);
+    expect(host.regularCopies, isEmpty);
+    expect(find.text('Copied: 3 items'), findsOneWidget);
+    await _tap(tester, paste);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(find.text('3 of 3 confirmed'), findsOneWidget);
+    expect(host.folderCopies.single.destination, 'target/assets');
+    expect(host.regularCopies.map((r) => r.destination), ['target/file0.bin', 'target/file1.bin']);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Done'));
+    expect(find.byKey(const ValueKey('target/assets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('target/file0.bin')), findsOneWidget);
+    expect(paste, findsNothing);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    expect(find.byKey(const ValueKey('assets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('file0.bin')), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch review fails before writes and partial receipt stops remaining copies', (tester) async {
+    final host = _batchHost()..rejectRegularCopyReview = true;
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin', 'file1.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-copy')));
+    final paste = find.widgetWithText(FilledButton, 'Paste here');
+    await _tap(tester, find.byKey(const ValueKey('target')));
+    await _tap(tester, paste);
+    expect(host.folderCopyReviews, hasLength(1));
+    expect(host.folderCopies, isEmpty);
+    expect(host.regularCopies, isEmpty);
+    expect(find.text('Batch review failed. No items were changed. Check the source and destination.'), findsOneWidget);
+    host.rejectRegularCopyReview = false;
+    host.badRegularCopyReceipt = true;
+    await _tap(tester, paste);
+    expect(find.text('Copy 3 items?'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.folderCopies, hasLength(1));
+    expect(host.regularCopies.map((r) => r.relativePath), ['file0.bin']);
+    expect(find.text('1 of 3 confirmed'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsOneWidget);
+    expect(find.text('Not attempted'), findsOneWidget);
+    expect(find.text('1 not attempted'), findsOneWidget);
+    await _tap(tester, find.text('Done'));
+    expect(paste, findsNothing);
+    expect(find.byKey(const ValueKey('target/assets')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('Explorer batch same-folder copies suggest distinct portable sibling names', (tester) async {
+    final host = _batchHost()
+      ..copies['file0 copy.bin'] = 'existing'
+      ..copies['file1 copy.bin'] = 'existing';
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin', 'file1.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-copy')));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Paste here'));
+    expect(find.text('Copy 3 items?'), findsOneWidget);
+    expect(find.text('To: /assets copy'), findsOneWidget);
+    expect(find.text('To: /file0 copy 2.bin'), findsOneWidget);
+    expect(find.text('To: /file1 copy 2.bin'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(find.text('3 of 3 confirmed'), findsOneWidget);
+    expect(host.folderCopies.single.destination, 'assets copy');
+    expect(host.regularCopies.map((r) => r.destination), ['file0 copy 2.bin', 'file1 copy 2.bin']);
+    expect(host.copies['file0 copy.bin'], 'existing');
+    expect(host.copies['file1 copy.bin'], 'existing');
+    await _tap(tester, find.text('Done'));
+    expect(find.byKey(const ValueKey('assets')), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch move forbids original folder and moves exact names', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-move')));
+    expect(find.text('Cut: 2 items'), findsOneWidget);
+    final paste = find.widgetWithText(FilledButton, 'Paste here');
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byKey(const ValueKey('assets')));
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.byKey(const ValueKey('target')));
+    await _tap(tester, paste);
+    expect(find.text('Move 2 items?'), findsOneWidget);
+    expect(find.text('To: /target/assets'), findsOneWidget);
+    expect(find.text('To: /target/file0.bin'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(find.text('2 of 2 confirmed'), findsOneWidget);
+    expect(host.folderRelocations.single.destination, 'target/assets');
+    expect(host.regularMoves.single.destination, 'target/file0.bin');
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Done'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    expect(find.byKey(const ValueKey('assets')), findsNothing);
+    expect(find.byKey(const ValueKey('file0.bin')), findsNothing);
+    expect(find.byKey(const ValueKey('file1.bin')), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch recovery requires full confirmation and sends cross-volume consent', (tester) async {
+    final host = _batchHost()..crossVolumeRecoverySupported = true;
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin']);
+    final recover = find.byKey(const ValueKey('directory-batch-recovery'));
+    await _tap(tester, recover);
+    expect(find.text('Move to recovery 2 items?'), findsOneWidget);
+    expect(find.text('/assets'), findsOneWidget);
+    expect(find.text('/file0.bin'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.nativeMoves, isEmpty);
+    expect(find.text('2 selected'), findsOneWidget);
+    await _tap(tester, recover);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move to recovery'));
+    expect(find.text('2 of 2 confirmed'), findsOneWidget);
+    expect(host.nativeMoves.map((r) => r.relativePath), ['assets', 'file0.bin']);
+    expect(host.crossVolumeTrashConsents, [true, true]);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Done'));
+    expect(find.byKey(const ValueKey('assets')), findsNothing);
+    expect(find.byKey(const ValueKey('file0.bin')), findsNothing);
+    expect(find.byKey(const ValueKey('file1.bin')), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch selection limit, back and legacy action availability', (tester) async {
+    final host = _batchHost(fileCount: 55)
+      ..nativeRecoverySupported = false
+      ..regularMoveSupported = false
+      ..folderRelocateSupported = false;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Select items'));
+    await _tap(tester, find.byTooltip('Select loaded items'));
+    expect(find.text('50 selected'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.byKey(const ValueKey('directory-batch-move'))).onPressed, isNull);
+    expect(tester.widget<TextButton>(find.byKey(const ValueKey('directory-batch-recovery'))).onPressed, isNull);
+    expect(tester.widget<TextButton>(find.byKey(const ValueKey('directory-batch-copy'))).onPressed, isNotNull);
+    await _tap(tester, find.byTooltip('Select loaded items'));
+    expect(find.text('0 selected'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Select loaded items'));
+    expect(find.text('50 selected'), findsOneWidget);
+    await _edge(tester);
+    expect(find.byTooltip('Select items'), findsOneWidget);
+    expect(find.byKey(const ValueKey('directory-selection-count')), findsNothing);
+    expect(host.regularCopies, isEmpty);
+  });
+
+  testWidgets('Explorer batch confirmation cannot write to replacement Host', (tester) async {
+    final host = _batchHost();
+    final replacement = _batchHost();
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-copy')));
+    await _tap(tester, find.byKey(const ValueKey('target')));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Paste here'));
+    expect(find.text('Copy 2 items?'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+    );
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.folderCopies, isEmpty);
+    expect(host.regularCopies, isEmpty);
+    expect(replacement.folderCopies, isEmpty);
+    expect(replacement.regularCopies, isEmpty);
+    expect(find.text('Copied: 2 items'), findsNothing);
+  });
+
   testWidgets(
     'latest Git revision opens directly, shows file revision distinct from HEAD and pins context',
     (tester) async {
