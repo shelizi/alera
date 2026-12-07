@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 pub mod desktop_listing;
 mod mime;
+mod image_preview;
+pub use image_preview::{preview_workspace_image, WorkspaceImagePreview, MAX_PREVIEW_SOURCE_BYTES};
 mod move_file;
 mod relocate_directory;
 mod rename_regular;

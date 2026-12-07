@@ -34,6 +34,17 @@ class _Host implements MobileRuntimeClient {
   bool directoryViewSupported = false;
   @override
   bool get supportsWorkspaceDirectoryView => directoryViewSupported;
+  bool imagePreviewSupported = false;
+  final hostImagePreviews = <(String, int)>[];
+  MobileWorkspaceImageReceipt? hostImageReceipt;
+  @override
+  Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({required String workspaceId, required MobileWorkspaceDirectoryEntry entry, required int maxEdge}) async {
+    if (!imagePreviewSupported || workspaceId != 'workspace') throw StateError('Preview unavailable');
+    hostImagePreviews.add((entry.relativePath, maxEdge));
+    return hostImageReceipt!;
+  }
+  @override
+  bool get supportsWorkspaceImagePreview => imagePreviewSupported;
   final areas = <(String, MobileGitDiffArea, bool)>[];
   final stages = <(String, bool)>[];
   bool scoped = true;
@@ -1289,6 +1300,55 @@ Future<void> _waitForDecodedImage(WidgetTester tester, Finder finder) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer Host media uses reduced preview for large raster files, never reads original bytes', (tester) async {
+    final png = (await tester.runAsync(_testPng))!;
+    final entry = const MobileWorkspaceDirectoryEntry(name: 'large.png', relativePath: 'large.png',
+        isDirectory: false, sizeBytes: 12 * 1024 * 1024, modifiedAtMs: 1234);
+    final host = _batchHost()..imagePreviewSupported = true
+      ..batchEntries = [
+        entry,
+        const MobileWorkspaceDirectoryEntry(name: 'huge.png', relativePath: 'huge.png',
+            isDirectory: false, sizeBytes: 33 * 1024 * 1024),
+      ];
+    // The fixture is a real PNG reduced to a valid 192x96 frame.
+    final reduced = (await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(png, targetWidth: 192, targetHeight: 96);
+      final image = (await codec.getNextFrame()).image;
+      final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      image.dispose();
+      codec.dispose();
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    }))!;
+    host.hostImageReceipt = MobileWorkspaceImageReceipt(
+      bytes: reduced, width: 6000, height: 3000, previewWidth: 192, previewHeight: 96, mimeType: 'image/png',
+    );
+    final nav = await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-display-mode')));
+    await _tap(tester, find.text('Grid').last);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    await _waitForDecodedImage(tester, find.byKey(const ValueKey('directory-thumbnail:large.png')));
+    expect(host.hostImagePreviews, [('large.png', 192)]);
+    expect(host.fileReads, isEmpty);
+    expect(find.byKey(const ValueKey('directory-thumbnail:huge.png')), findsNothing);
+    await _tap(tester, find.byTooltip('Actions for large.png'));
+    await _tap(tester, find.text('File details'));
+    expect(find.text('6000 × 3000 px'), findsOneWidget);
+    expect(host.hostImagePreviews, [('large.png', 192)]);
+    await _tap(tester, find.text('Close'));
+    await tester.tap(find.byKey(const ValueKey('large.png')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await _waitForDecodedImage(tester, find.byKey(const ValueKey('large-host-image-preview')));
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(host.hostImagePreviews, [('large.png', 192), ('large.png', 768)]);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.byTooltip('Reset image zoom'));
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('directory-thumbnail:large.png')), findsOneWidget);
+  });
+
   testWidgets('Explorer media grid shows a real bounded thumbnail and leaves large and non-image files unread', (tester) async {
     final png = (await tester.runAsync(_testPng))!;
     final host = _batchHost()..batchEntries = [

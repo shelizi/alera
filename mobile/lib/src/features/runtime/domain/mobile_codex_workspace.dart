@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:alera_mobile/src/core/json_payload_fields.dart';
 
@@ -594,6 +595,73 @@ class const MobileCodexSavedPrompt({
     scope: json.requiredString('scope'),
     argumentHint: json.optionalString('argumentHint'),
   );
+}
+
+const int maxHostImagePreviewSourceBytes = 32 * 1024 * 1024;
+const int maxHostImageThumbnailBytes = 160 * 1024;
+const int maxHostImagePreviewBytes = 384 * 1024;
+
+class const MobileWorkspaceImageReceipt({
+  required final Uint8List bytes,
+  required final int width,
+  required final int height,
+  required final int previewWidth,
+  required final int previewHeight,
+  required final String mimeType,
+}) {
+  static MobileWorkspaceImageReceipt checked(
+    Map<String, Object?> json, String workspaceId,
+    MobileWorkspaceDirectoryEntry entry, int maxEdge,
+  ) {
+    int positive(String key, int max) {
+      final value = json[key];
+      if (value is! int || value <= 0 || value > max) {
+        throw const FormatException('Invalid image preview dimensions.');
+      }
+      return value;
+    }
+    final width = positive('width', 16384);
+    final height = positive('height', 16384);
+    final previewWidth = positive('previewWidth', maxEdge);
+    final previewHeight = positive('previewHeight', maxEdge);
+    final mime = switch (entry.relativePath.split('.').last.toLowerCase()) {
+      'png' => 'image/png',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'gif' => 'image/gif',
+      'webp' => 'image/webp',
+      _ => '',
+    };
+    final stamp = json['modifiedAtMs'];
+    if (json['workspaceId'] != workspaceId ||
+        json['relativePath'] != entry.relativePath ||
+        json['sizeBytes'] != entry.sizeBytes ||
+        (stamp != null && (stamp is! int || stamp < 0 || stamp > 8640000000000000)) ||
+        (entry.modifiedAtMs != null && stamp != entry.modifiedAtMs) ||
+        mime.isEmpty || json['mimeType'] != mime ||
+        json['previewMimeType'] != 'image/png' ||
+        width * height > 40000000 ||
+        previewWidth > width || previewHeight > height) {
+      throw const FormatException('Image preview response identity mismatch.');
+    }
+    final maxBytes = maxEdge == 192 ? maxHostImageThumbnailBytes : maxHostImagePreviewBytes;
+    final encoded = json['bytesBase64'];
+    if (encoded is! String || encoded.isEmpty || encoded.length > ((maxBytes + 2) ~/ 3) * 4) {
+      throw const FormatException('Image preview exceeds transfer limit.');
+    }
+    final bytes = base64Decode(encoded);
+    const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+    if (bytes.length < 33 || bytes.length > maxBytes ||
+        List.generate(header.length, (i) => bytes[i] == header[i]).contains(false)) {
+      throw const FormatException('Invalid image preview PNG.');
+    }
+    final data = ByteData.sublistView(bytes);
+    if (data.getUint32(16) != previewWidth || data.getUint32(20) != previewHeight ||
+        bytes[24] != 8 || bytes[25] != 6) {
+      throw const FormatException('Image preview PNG dimensions or color type mismatch.');
+    }
+    return MobileWorkspaceImageReceipt(bytes: bytes, width: width, height: height,
+      previewWidth: previewWidth, previewHeight: previewHeight, mimeType: mime);
+  }
 }
 
 class const MobileWorkspaceFileRange({

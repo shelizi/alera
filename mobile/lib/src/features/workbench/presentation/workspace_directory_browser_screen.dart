@@ -15,6 +15,8 @@ import 'package:alera_mobile/src/features/workbench/presentation/workspace_direc
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_details_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_host_image_preview_screen.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
@@ -814,7 +816,7 @@ class _WorkspaceDirectoryBrowserScreenState
           if (entry.isDirectory) {
             _navigate(entry.relativePath);
           } else {
-            await _openFile(entry.relativePath);
+            await _openExplorerFile(entry);
           }
         case _ExplorerAction.details:
           await _showEntryDetails(entry, client, generation);
@@ -2571,8 +2573,34 @@ class _WorkspaceDirectoryBrowserScreenState
     } else if (entry.isDirectory) {
       _navigate(entry.relativePath);
     } else {
-      unawaited(_openFile(entry.relativePath));
+      unawaited(_openExplorerFile(entry));
     }
+  }
+
+  Future<void> _openExplorerFile(MobileWorkspaceDirectoryEntry entry) async {
+    final client = _source;
+    final generation = _generation;
+    bool current() => mounted && generation == _generation && _verified &&
+        _items.contains(entry) && identical(client, _source) && identical(client, _currentSource());
+    if (!current() || client == null || !_directImageEntry(entry) ||
+        !isWorkspaceRasterImage(entry.relativePath) ||
+        !client.supportsWorkspaceImagePreview ||
+        entry.sizeBytes <= maxMobileWorkspaceImagePreviewBytes ||
+        entry.sizeBytes > maxHostImagePreviewSourceBytes) {
+      if (current()) await _openFile(entry.relativePath);
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => WorkspaceHostImagePreviewScreen(
+        hostId: widget.hostId, entry: entry, isCurrent: current,
+        preview: (item, edge) {
+          if (!current() || !identical(item, entry)) {
+            throw StateError('Image preview scope changed.');
+          }
+          return client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: entry, maxEdge: edge);
+        },
+      )),
+    );
   }
 
   String? _entryDetails(MobileWorkspaceDirectoryEntry entry) {
@@ -2641,6 +2669,9 @@ class _WorkspaceDirectoryBrowserScreenState
     final directory = _directory;
     final loader = _thumbnails ??= MobileWorkspaceThumbnailLoader(
       read: (path, offset, length) => _readImageRange(client, path, offset, length),
+      hostPreview: client.supportsWorkspaceImagePreview
+          ? (item, edge) => client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: item, maxEdge: edge)
+          : null,
       isCurrent: () => mounted && _verified && directory == _directory &&
           identical(client, _source) && identical(client, _currentSource()),
     );
@@ -2667,6 +2698,12 @@ class _WorkspaceDirectoryBrowserScreenState
             return _readImageRange(client, path, offset, length);
           },
           isCurrent: current,
+          hostPreview: client.supportsWorkspaceImagePreview ? (item, edge) {
+            if (!current() || !_directImageEntry(entry) || !identical(item, entry)) {
+              throw StateError('File details scope changed.');
+            }
+            return client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: entry, maxEdge: edge);
+          } : null,
           thumbnail: _thumbnails?.cached(entry),
         ),
       );
@@ -2680,7 +2717,7 @@ class _WorkspaceDirectoryBrowserScreenState
         if (entry.isDirectory) {
           _navigate(entry.relativePath);
         } else {
-          await _openFile(entry.relativePath);
+          await _openExplorerFile(entry);
         }
       case WorkspaceFileDetailsAction.copyPath:
         await Clipboard.setData(ClipboardData(text: entry.relativePath));

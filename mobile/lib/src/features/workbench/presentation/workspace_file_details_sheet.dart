@@ -12,10 +12,12 @@ class WorkspaceFileDetailsSheet extends StatefulWidget {
     required this.read,
     required this.isCurrent,
     this.thumbnail,
+    this.hostPreview,
   });
 
   final MobileWorkspaceDirectoryEntry entry;
   final WorkspaceThumbnailRead read;
+  final WorkspaceHostImagePreview? hostPreview;
   final bool Function() isCurrent;
   final Future<MobileWorkspaceThumbnail?>? thumbnail;
 
@@ -31,7 +33,8 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
   MobileWorkspaceDirectoryEntry get _entry => widget.entry;
   bool get _isImage => !_entry.isDirectory && isWorkspaceRasterImage(_entry.relativePath);
   bool get _canPreview => _isImage && _entry.sizeBytes > 0 &&
-      _entry.sizeBytes <= maxMobileWorkspaceImagePreviewBytes;
+      _entry.sizeBytes <= (widget.hostPreview == null
+          ? maxMobileWorkspaceImagePreviewBytes : maxHostImagePreviewSourceBytes);
 
   @override
   void initState() {
@@ -53,12 +56,13 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
       _error = null;
     });
     try {
-      final preview = await loadWorkspaceThumbnail(
-        _entry, widget.read,
-        isCurrent: () => mounted && widget.isCurrent(),
-        maxBytes: maxMobileWorkspaceImagePreviewBytes,
-        maxEdge: 768,
-      );
+      final remote = widget.hostPreview;
+      final preview = remote != null
+          ? await loadHostWorkspaceThumbnail(_entry, remote,
+              isCurrent: () => mounted && widget.isCurrent(), maxEdge: 768)
+          : await loadWorkspaceThumbnail(_entry, widget.read,
+              isCurrent: () => mounted && widget.isCurrent(),
+              maxBytes: maxMobileWorkspaceImagePreviewBytes, maxEdge: 768);
       if (mounted && widget.isCurrent()) setState(() => _preview = preview);
     } on Object {
       if (mounted) {
@@ -127,9 +131,11 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
             _detail('Media type', preview.mimeType),
           ],
           if (_isImage && !_canPreview)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Quick image preview supports files up to 4 MiB.'),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(widget.hostPreview == null
+                  ? 'Quick image preview supports files up to 4 MiB. Update the Host for large images.'
+                  : 'Host image preview supports files up to 32 MiB.'),
             ),
           if (_canPreview)
             OutlinedButton.icon(

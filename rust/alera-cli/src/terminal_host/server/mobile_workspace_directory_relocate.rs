@@ -32,7 +32,7 @@ fn contains(parent: &str, child: &str) -> bool {
     parent == child || child.strip_prefix(parent).is_some_and(|suffix| suffix.starts_with('/'))
 }
 
-fn check_registered_boundaries(root: &WorkspaceFileRoot, roots: &[String], path: &str, destination: &str) -> HostResult<()> {
+pub(super) fn check_registered_boundaries(root: &WorkspaceFileRoot, roots: &[String], path: &str, destination: &str) -> HostResult<()> {
     let root_key = path_key(root.canonical_path());
     let source = path_key(&root.canonical_path().join(path));
     let target = path_key(&root.canonical_path().join(destination));

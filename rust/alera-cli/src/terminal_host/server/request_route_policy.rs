@@ -175,6 +175,7 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceDirectoryList,
     WorkspaceDirectoryCreate,
     WorkspaceFileRead,
+    WorkspaceImagePreview,
     WorkspaceFileWrite,
     WorkspaceFileCreate,
     WorkspaceFileRename,
@@ -426,6 +427,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceContent.next" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceContentNext),
+        ),
+        "mobile.workspaceFile.imagePreview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceImagePreview),
         ),
         "mobile.workspaceFile.read" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileRead),
@@ -1207,6 +1211,10 @@ mod tests {
             (
                 "mobile.workspaceFile.read",
                 MobileWorkspaceFileOperation::WorkspaceFileRead,
+            ),
+            (
+                "mobile.workspaceFile.imagePreview",
+                MobileWorkspaceFileOperation::WorkspaceImagePreview,
             ),
             (
                 "mobile.promptAttachment.read",

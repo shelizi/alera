@@ -54,6 +54,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceDirectoryView => false;
   @override
+  bool get supportsWorkspaceImagePreview => false;
+  @override
   bool get supportsWorkspaceTextCreate => false;
   bool createEnabled = false;
   final createdFolders = <String>[];

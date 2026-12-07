@@ -70,6 +70,8 @@ Future<MobileWorkspaceThumbnail> decodeWorkspaceThumbnail(
   }
 }
 
+typedef WorkspaceHostImagePreview = Future<MobileWorkspaceImageReceipt> Function(MobileWorkspaceDirectoryEntry entry, int maxEdge);
+
 typedef WorkspaceThumbnailRead = Future<MobileWorkspaceFileRange> Function(
   String path, int offset, int length,
 );
@@ -100,6 +102,35 @@ Future<MobileWorkspaceThumbnail> loadWorkspaceThumbnail(
   return result;
 }
 
+/// Host returns an already bounded, validated RGBA PNG. Verify the actual
+/// decoder dimensions before presenting it and preserve the original size.
+Future<MobileWorkspaceThumbnail> loadHostWorkspaceThumbnail(
+  MobileWorkspaceDirectoryEntry entry,
+  WorkspaceHostImagePreview preview, {
+  required bool Function() isCurrent,
+  int maxEdge = 192,
+}) async {
+  if (!isCurrent() || entry.isDirectory || !isWorkspaceRasterImage(entry.relativePath) ||
+      entry.sizeBytes <= 0 || entry.sizeBytes > maxHostImagePreviewSourceBytes) {
+    throw StateError('Host image preview unavailable.');
+  }
+  final result = await preview(entry, maxEdge);
+  if (!isCurrent()) throw StateError('Host image preview cancelled.');
+  // Re-encode a single frame locally too, so even a malformed or animated
+  // response cannot trigger an unbounded image animation in the UI.
+  final decoded = await decodeWorkspaceThumbnail(
+    MobileWorkspaceImagePreview(relativePath: entry.relativePath,
+        mimeType: 'image/png', bytes: result.bytes), maxEdge: maxEdge,
+  );
+  if (!isCurrent() || decoded.width != result.previewWidth ||
+      decoded.height != result.previewHeight ||
+      decoded.width > maxEdge || decoded.height > maxEdge) {
+    throw const FormatException('Invalid or cancelled Host image preview.');
+  }
+  return MobileWorkspaceThumbnail(bytes: decoded.bytes,
+      width: result.width, height: result.height, mimeType: result.mimeType);
+}
+
 class _ThumbnailJob {
   _ThumbnailJob(this.entry, this.result);
   final MobileWorkspaceDirectoryEntry entry;
@@ -107,17 +138,19 @@ class _ThumbnailJob {
 }
 
 /// One verified directory visit owns this loader. No disk cache, no automatic
-/// reads for larger files, no retries, and at most two concurrent decoders.
+/// original downloads for larger files, no retries, and at most two concurrent decoders.
 /// Budget includes failed/queued requests to avoid repeated reads on scroll.
 class MobileWorkspaceThumbnailLoader {
   MobileWorkspaceThumbnailLoader({
     required this.read,
     required this.isCurrent,
+    this.hostPreview,
     this.maxRequests = maxAutomaticThumbnailRequests,
     this.maxTransferBytes = maxAutomaticThumbnailTransferBytes,
   });
 
   final WorkspaceThumbnailRead read;
+  final WorkspaceHostImagePreview? hostPreview;
   final bool Function() isCurrent;
   final int maxRequests;
   final int maxTransferBytes;
@@ -134,16 +167,18 @@ class MobileWorkspaceThumbnailLoader {
 
   Future<MobileWorkspaceThumbnail?>? request(MobileWorkspaceDirectoryEntry entry) {
     if (!_current || entry.isDirectory || !isWorkspaceRasterImage(entry.relativePath) ||
-        entry.sizeBytes <= 0 || entry.sizeBytes > maxAutomaticThumbnailBytes) {
+        entry.sizeBytes <= 0 || entry.sizeBytes > (hostPreview == null
+            ? maxAutomaticThumbnailBytes : maxHostImagePreviewSourceBytes)) {
       return null;
     }
     final key = (entry.relativePath, entry.sizeBytes, entry.modifiedAtMs);
     final previous = _requests[key];
     if (previous != null) return previous;
-    if (_requests.length >= maxRequests || _reserved + entry.sizeBytes > maxTransferBytes) {
+    final reservation = hostPreview != null ? maxHostImageThumbnailBytes : entry.sizeBytes;
+    if (_requests.length >= maxRequests || _reserved + reservation > maxTransferBytes) {
       return null;
     }
-    _reserved += entry.sizeBytes;
+    _reserved += reservation;
     final result = Completer<MobileWorkspaceThumbnail?>();
     _requests[key] = result.future;
     _pending.add(_ThumbnailJob(entry, result));
@@ -168,9 +203,10 @@ class MobileWorkspaceThumbnailLoader {
   Future<void> _run(_ThumbnailJob job) async {
     MobileWorkspaceThumbnail? thumbnail;
     try {
-      thumbnail = await loadWorkspaceThumbnail(
-        job.entry, read, isCurrent: () => _current,
-      );
+      final remote = hostPreview;
+      thumbnail = remote == null
+          ? await loadWorkspaceThumbnail(job.entry, read, isCurrent: () => _current)
+          : await loadHostWorkspaceThumbnail(job.entry, remote, isCurrent: () => _current);
     } on Object {
       // Invalid, changed or unsupported files retain their type icon.
     } finally {
