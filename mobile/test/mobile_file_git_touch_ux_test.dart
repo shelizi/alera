@@ -46,6 +46,21 @@ class _Host implements MobileRuntimeClient {
   }
   @override
   bool get supportsWorkspaceImagePreview => imagePreviewSupported;
+  bool mediaPreviewSupported = false;
+  final mediaPreviews = <(String, int)>[];
+  MobileWorkspaceMediaReceipt? mediaReceipt;
+  @override
+  bool get supportsWorkspaceMediaPreview => mediaPreviewSupported;
+  @override
+  Future<MobileWorkspaceMediaReceipt> previewWorkspaceMedia({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  }) async {
+    if (!mediaPreviewSupported || workspaceId != 'workspace') throw StateError('Media preview unavailable');
+    mediaPreviews.add((entry.relativePath, maxEdge));
+    return mediaReceipt!;
+  }
   final areas = <(String, MobileGitDiffArea, bool)>[];
   final stages = <(String, bool)>[];
   bool scoped = true;
@@ -1327,6 +1342,85 @@ void main() {
     expect(replacement.fileReads, isEmpty);
     nav.currentState!.pop();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('Explorer grid reuses Host video thumbnail and metadata without reading original media', (tester) async {
+    final png = (await tester.runAsync(_testPng))!;
+    final reduced = (await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(png, targetWidth: 192, targetHeight: 96);
+      final image = (await codec.getNextFrame()).image;
+      final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      image.dispose();
+      codec.dispose();
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    }))!;
+    const video = MobileWorkspaceDirectoryEntry(name: 'clip.mp4',
+        relativePath: 'clip.mp4', isDirectory: false, sizeBytes: 64 * 1024 * 1024);
+    const audio = MobileWorkspaceDirectoryEntry(name: 'sound.wav',
+        relativePath: 'sound.wav', isDirectory: false, sizeBytes: 2048);
+    final host = _batchHost()
+      ..mediaPreviewSupported = true
+      ..batchEntries = [video, audio]
+      ..mediaReceipt = MobileWorkspaceMediaReceipt(
+        mimeType: 'video/mp4', width: 1920, height: 960,
+        durationMs: 63000, videoCodec: 'h264', audioCodec: 'aac',
+        sampleRate: 48000, channels: 2,
+        thumbnail: MobileWorkspaceMediaFrame(bytes: reduced, width: 192, height: 96),
+      );
+    await _mount(tester, host, _browser);
+    expect(host.mediaPreviews, isEmpty);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-display-mode')));
+    await _tap(tester, find.text('Grid').last);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    await _waitForDecodedImage(tester, find.byKey(const ValueKey('directory-thumbnail:clip.mp4')));
+    expect(find.byKey(const ValueKey('directory-duration:clip.mp4')), findsOneWidget);
+    expect(find.text('1:03'), findsOneWidget);
+    expect(host.mediaPreviews, [('clip.mp4', 192)]);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.byTooltip('Actions for clip.mp4'));
+    await _tap(tester, find.text('File details'));
+    expect(find.byKey(const ValueKey('file-details-video')), findsOneWidget);
+    expect(find.text('1920 × 960 px'), findsOneWidget);
+    expect(find.text('h264'), findsOneWidget);
+    expect(find.text('aac'), findsOneWidget);
+    expect(find.text('48000 Hz'), findsOneWidget);
+    expect(host.mediaPreviews, [('clip.mp4', 192)]);
+    await _tap(tester, find.text('Close'));
+    host.mediaReceipt = const MobileWorkspaceMediaReceipt(
+        mimeType: 'audio/wav', durationMs: 2000, audioCodec: 'pcm_s16le',
+        sampleRate: 48000, channels: 1);
+    await _tap(tester, find.byTooltip('Actions for sound.wav'));
+    await _tap(tester, find.text('File details'));
+    expect(host.mediaPreviews, [('clip.mp4', 192)]);
+    final load = find.byKey(const ValueKey('file-details-preview'));
+    await tester.ensureVisible(load);
+    await _tap(tester, load);
+    expect(find.text('0:02'), findsOneWidget);
+    expect(find.text('pcm_s16le'), findsOneWidget);
+    expect(host.mediaPreviews, [('clip.mp4', 192), ('sound.wav', 0)]);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Close'));
+  });
+
+  testWidgets('Explorer keeps legacy media icons and playback without requesting Host media inspection', (tester) async {
+    final host = _batchHost()..batchEntries = [
+      const MobileWorkspaceDirectoryEntry(name: 'clip.mp4', relativePath: 'clip.mp4',
+          isDirectory: false, sizeBytes: 64 * 1024 * 1024),
+    ];
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-display-mode')));
+    await _tap(tester, find.text('Grid').last);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    expect(find.byKey(const ValueKey('directory-thumbnail:clip.mp4')), findsNothing);
+    expect(host.mediaPreviews, isEmpty);
+    await _tap(tester, find.byTooltip('Actions for clip.mp4'));
+    await _tap(tester, find.text('File details'));
+    expect(find.text('Host media inspection unavailable. Playback may still be supported.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('file-details-preview')), findsNothing);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Close'));
   });
 
   testWidgets('Explorer Host media uses reduced preview for large raster files, never reads original bytes', (tester) async {

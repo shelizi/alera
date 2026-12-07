@@ -581,6 +581,9 @@ mixin MobileRuntimeCodexWorkspaceRequests
   bool get supportsWorkspaceImagePreview =>
       supportsWorkspaceDirectoryBrowse && runtimeCapabilities.contains(mobileWorkspaceImagePreviewCapability);
 
+  bool get supportsWorkspaceMediaPreview =>
+      supportsWorkspaceDirectoryBrowse && runtimeCapabilities.contains(mobileWorkspaceMediaPreviewCapability);
+
   bool get supportsWorkspaceTextEdit =>
       runtimeCapabilities.contains(mobileWorkspaceTextEditCapability);
 
@@ -2485,6 +2488,27 @@ mixin MobileRuntimeCodexWorkspaceRequests
     await request('mobile.workspaceQuickOpen.stop', <String, Object?>{
       'sessionId': session.id,
     });
+  }
+
+  Future<MobileWorkspaceMediaReceipt> previewWorkspaceMedia({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  }) async {
+    if (!supportsWorkspaceMediaPreview) {
+      throw UnsupportedError('Host media inspection is unavailable.');
+    }
+    if (!canRequestWorkspaceMediaPreview(entry, maxEdge)) {
+      throw ArgumentError('Invalid media preview request.');
+    }
+    final response = await requestMap('mobile.workspaceFile.mediaPreview', {
+      'workspaceId': workspaceId,
+      'relativePath': entry.relativePath,
+      'sizeBytes': entry.sizeBytes,
+      'modifiedAtMs': entry.modifiedAtMs,
+      'maxEdge': maxEdge,
+    });
+    return MobileWorkspaceMediaReceipt.checked(response, workspaceId, entry, maxEdge);
   }
 
   Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({

@@ -421,6 +421,7 @@ const String mobileWorkspaceDirectoryBrowseCapability =
     'mobileWorkspaceDirectoryBrowseV1';
 const String mobileWorkspaceDirectoryViewCapability = 'mobileWorkspaceDirectoryViewV1';
 const String mobileWorkspaceImagePreviewCapability = 'mobileWorkspaceImagePreviewV1';
+const String mobileWorkspaceMediaPreviewCapability = 'mobileWorkspaceMediaPreviewV1';
 const String mobileWorkspaceTextEditCapability = 'mobileWorkspaceTextEditV1';
 const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
@@ -694,6 +695,12 @@ abstract interface class MobileCodexWorkspaceClient {
   });
   Future<void> stopWorkspaceQuickOpen(MobileWorkspaceQuickOpenSession session);
   bool get supportsWorkspaceImagePreview;
+  bool get supportsWorkspaceMediaPreview;
+  Future<MobileWorkspaceMediaReceipt> previewWorkspaceMedia({
+    required String workspaceId,
+    required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  });
   Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({
     required String workspaceId,
     required MobileWorkspaceDirectoryEntry entry,

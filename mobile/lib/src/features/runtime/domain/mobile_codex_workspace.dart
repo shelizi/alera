@@ -664,6 +664,138 @@ class const MobileWorkspaceImageReceipt({
   }
 }
 
+const int maxHostMediaPreviewSourceBytes = 1024 * 1024 * 1024;
+const int maxHostMediaDurationMs = 365 * 24 * 60 * 60 * 1000;
+
+String formatWorkspaceMediaDuration(int milliseconds) {
+  final seconds = milliseconds ~/ 1000;
+  final minutes = seconds ~/ 60;
+  final tail = (seconds % 60).toString().padLeft(2, '0');
+  return minutes >= 60
+      ? '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}:$tail'
+      : '$minutes:$tail';
+}
+
+String? workspaceMediaPreviewMime(String path) => switch (path.split('.').last.toLowerCase()) {
+  'mp4' => 'video/mp4',
+  'webm' => 'video/webm',
+  'mp3' => 'audio/mpeg',
+  'm4a' => 'audio/mp4',
+  'wav' => 'audio/wav',
+  'ogg' => 'audio/ogg',
+  'flac' => 'audio/flac',
+  _ => null,
+};
+
+bool canRequestWorkspaceMediaPreview(
+  MobileWorkspaceDirectoryEntry entry, int edge,
+) {
+  final path = entry.relativePath;
+  final mime = workspaceMediaPreviewMime(path);
+  return !entry.isDirectory && entry.sizeBytes > 0 &&
+      entry.sizeBytes <= maxHostMediaPreviewSourceBytes &&
+      path.length <= 4096 && !path.contains(r'\') && !path.contains(':') &&
+      !path.codeUnits.any((unit) => unit < 32 || unit == 127) &&
+      !path.split('/').any((part) => part.isEmpty || part == '.' || part == '..' ||
+        const {'.git', '.hg', '.svn'}.contains(part.toLowerCase())) &&
+      path.split('/').last.contains('.') && mime != null &&
+      (edge == 0 || (mime.startsWith('video/') && (edge == 192 || edge == 384)));
+}
+
+class const MobileWorkspaceMediaFrame({
+  required final Uint8List bytes,
+  required final int width,
+  required final int height,
+});
+
+class const MobileWorkspaceMediaReceipt({
+  required final String mimeType,
+  final int? durationMs,
+  final int? width,
+  final int? height,
+  final String? videoCodec,
+  final String? audioCodec,
+  final int? sampleRate,
+  final int? channels,
+  final MobileWorkspaceMediaFrame? thumbnail,
+}) {
+  bool get isVideo => mimeType.startsWith('video/');
+
+  static MobileWorkspaceMediaReceipt checked(
+    Map<String, Object?> json, String workspaceId,
+    MobileWorkspaceDirectoryEntry entry, int maxEdge,
+  ) {
+    Never invalid() => throw const FormatException('Invalid media preview receipt.');
+    if (!canRequestWorkspaceMediaPreview(entry, maxEdge)) invalid();
+    int? bounded(String key, int min, int max) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! int || value < min || value > max) invalid();
+      return value;
+    }
+    String? codec(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! String || !RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(value)) invalid();
+      return value;
+    }
+    final mime = workspaceMediaPreviewMime(entry.relativePath)!;
+    final video = mime.startsWith('video/');
+    final stamp = json['modifiedAtMs'];
+    if (json['workspaceId'] != workspaceId ||
+        json['relativePath'] != entry.relativePath ||
+        json['sizeBytes'] != entry.sizeBytes ||
+        json['mimeType'] != mime ||
+        (stamp != null && (stamp is! int || stamp < 0 || stamp > 8640000000000000)) ||
+        (entry.modifiedAtMs != null && stamp != entry.modifiedAtMs)) {
+      invalid();
+    }
+    final width = bounded('width', 1, 16384);
+    final height = bounded('height', 1, 16384);
+    final videoCodec = codec('videoCodec');
+    if (video) {
+      if (width == null || height == null || width * height > 40000000) invalid();
+    } else if (width != null || height != null || videoCodec != null) {
+      invalid();
+    }
+    MobileWorkspaceMediaFrame? thumbnail;
+    final frame = json['thumbnail'];
+    if (frame != null) {
+      if (!video || maxEdge == 0 || frame is! Map) invalid();
+      final w = frame['previewWidth'];
+      final h = frame['previewHeight'];
+      final encoded = frame['bytesBase64'];
+      final budget = maxEdge == 192 ? maxHostImageThumbnailBytes : maxHostImagePreviewBytes;
+      if (w is! int || h is! int || w <= 0 || h <= 0 ||
+          w > maxEdge || h > maxEdge || w > width! || h > height! ||
+          frame['previewMimeType'] != 'image/png' ||
+          encoded is! String || encoded.isEmpty ||
+          encoded.length > ((budget + 2) ~/ 3) * 4) {
+        invalid();
+      }
+      final bytes = base64Decode(encoded);
+      const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
+      if (bytes.length < 33 || bytes.length > budget ||
+          List.generate(header.length, (i) => bytes[i] == header[i]).contains(false)) {
+        invalid();
+      }
+      final data = ByteData.sublistView(bytes);
+      if (data.getUint32(16) != w || data.getUint32(20) != h ||
+          bytes[24] != 8 || bytes[25] != 6) {
+        invalid();
+      }
+      thumbnail = MobileWorkspaceMediaFrame(bytes: bytes, width: w, height: h);
+    }
+    return MobileWorkspaceMediaReceipt(
+      mimeType: mime, width: width, height: height, videoCodec: videoCodec,
+      audioCodec: codec('audioCodec'),
+      durationMs: bounded('durationMs', 0, maxHostMediaDurationMs),
+      sampleRate: bounded('sampleRate', 1, 768000),
+      channels: bounded('channels', 1, 64), thumbnail: thumbnail,
+    );
+  }
+}
+
 class const MobileWorkspaceFileRange({
   required final String relativePath,
   required final int offset,

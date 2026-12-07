@@ -258,6 +258,9 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceImagePreview => {
             read_mobile_workspace_image_preview(&runtime_store, payload).await
         }
+        MobileWorkspaceFileOperation::WorkspaceMediaPreview => {
+            read_mobile_workspace_media_preview(&runtime_store, payload).await
+        }
         MobileWorkspaceFileOperation::WorkspaceFileRead => {
             read_mobile_workspace_file(&runtime_store, payload).await
         }
@@ -797,6 +800,63 @@ async fn read_mobile_workspace_image_preview(
             "mimeType": result.mime_type,
             "previewMimeType": "image/png",
             "bytesBase64": STANDARD.encode(result.bytes),
+        }))
+    }).await
+}
+
+async fn read_mobile_workspace_media_preview(
+    store: &RuntimeStore,
+    payload: &Value,
+) -> HostResult<Value> {
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    let path = require_string_key(payload, "relativePath")?;
+    if path.len() > 4096 || path.chars().any(|c| c.is_control() || c == '\\' || c == ':') ||
+        path.split('/').any(|p| p.is_empty() || p == "." || p == "..") ||
+        Path::new(&path).is_absolute() || payload.get("cwd").is_some() {
+        return Err(HostError::format("Invalid media preview path"));
+    }
+    let size = payload.get("sizeBytes").and_then(Value::as_u64)
+        .filter(|size| *size > 0 && *size <= alera_core::workspace_files::MAX_MEDIA_SOURCE_BYTES)
+        .ok_or_else(|| HostError::format("Media preview size exceeds limit"))?;
+    let modified = match payload.get("modifiedAtMs") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_u64().ok_or_else(|| HostError::format("Invalid media modification time"))?),
+    };
+    let edge = payload.get("maxEdge").and_then(Value::as_u64)
+        .filter(|edge| matches!(edge, 0 | 192 | 384))
+        .ok_or_else(|| HostError::format("Invalid media preview dimensions"))? as u32;
+    let roots = known_workspace_paths(store).await?;
+    let permit = IMAGE_PREVIEW_SLOTS.try_acquire()
+        .map_err(|_| HostError::state("Media preview busy"))?;
+    spawn_blocking_workspace("Workspace media preview", move || {
+        let _permit = permit;
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        mobile_workspace_directory_relocate::check_registered_boundaries(&root, &roots, &path, "")?;
+        let tools = alera_core::workspace_files::WorkspaceMediaTools::discover()
+            .ok_or_else(|| HostError::state("Host FFmpeg/FFprobe media tools are unavailable"))?;
+        let result = alera_core::workspace_files::preview_workspace_media(
+            &tools, &root, &path, size, modified, edge,
+        ).map_err(workspace_file_error)?;
+        let thumbnail = result.frame.map(|frame| json!({
+            "previewWidth": frame.width,
+            "previewHeight": frame.height,
+            "previewMimeType": "image/png",
+            "bytesBase64": STANDARD.encode(frame.bytes),
+        }));
+        Ok(json!({
+            "workspaceId": workspace.id,
+            "relativePath": path,
+            "sizeBytes": size,
+            "modifiedAtMs": result.modified_at_ms,
+            "mimeType": result.mime_type,
+            "durationMs": result.duration_ms,
+            "width": result.width,
+            "height": result.height,
+            "videoCodec": result.video_codec,
+            "audioCodec": result.audio_codec,
+            "sampleRate": result.sample_rate,
+            "channels": result.channels,
+            "thumbnail": thumbnail,
         }))
     }).await
 }

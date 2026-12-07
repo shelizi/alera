@@ -2683,7 +2683,8 @@ class _WorkspaceDirectoryBrowserScreenState
   Future<MobileWorkspaceThumbnail?>? _gridThumbnail(MobileWorkspaceDirectoryEntry entry, bool verified) {
     final client = _source;
     if (!verified || client == null || !_directImageEntry(entry) ||
-        !isWorkspaceRasterImage(entry.relativePath)) {
+        (!isWorkspaceRasterImage(entry.relativePath) &&
+         !(client.supportsWorkspaceMediaPreview && canRequestWorkspaceMediaPreview(entry, 192)))) {
       return null;
     }
     final directory = _directory;
@@ -2691,6 +2692,9 @@ class _WorkspaceDirectoryBrowserScreenState
       read: (path, offset, length) => _readImageRange(client, path, offset, length),
       hostPreview: client.supportsWorkspaceImagePreview
           ? (item, edge) => client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: item, maxEdge: edge)
+          : null,
+      hostMediaPreview: client.supportsWorkspaceMediaPreview
+          ? (item, edge) => client.previewWorkspaceMedia(workspaceId: widget.workspaceId, entry: item, maxEdge: edge)
           : null,
       isCurrent: () => mounted && _verified && directory == _directory &&
           identical(client, _source) && identical(client, _currentSource()),
@@ -2723,6 +2727,12 @@ class _WorkspaceDirectoryBrowserScreenState
               throw StateError('File details scope changed.');
             }
             return client.previewWorkspaceImage(workspaceId: widget.workspaceId, entry: entry, maxEdge: edge);
+          } : null,
+          hostMediaPreview: client.supportsWorkspaceMediaPreview ? (item, edge) {
+            if (!current() || !_directImageEntry(entry) || !identical(item, entry)) {
+              throw StateError('Media details scope changed.');
+            }
+            return client.previewWorkspaceMedia(workspaceId: widget.workspaceId, entry: entry, maxEdge: edge);
           } : null,
           thumbnail: _thumbnails?.cached(entry),
         ),
@@ -2773,14 +2783,34 @@ class _WorkspaceDirectoryBrowserScreenState
                   height: 90,
                   child: FutureBuilder<MobileWorkspaceThumbnail?>(
                     future: thumbnail,
-                    builder: (context, snapshot) => snapshot.data == null
-                        ? Icon(icon, size: 40)
-                        : Image.memory(
-                            snapshot.data!.bytes,
-                            key: ValueKey('directory-thumbnail:${entry.relativePath}'),
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Icon(icon, size: 40),
-                          ),
+                    builder: (context, snapshot) {
+                      final result = snapshot.data;
+                      final duration = result?.media?.durationMs;
+                      final image = result == null || !result.hasImage
+                          ? Icon(icon, size: 40)
+                          : Image.memory(
+                              result.bytes,
+                              key: ValueKey('directory-thumbnail:${entry.relativePath}'),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => Icon(icon, size: 40),
+                            );
+                      if (result?.media == null) return image;
+                      return Stack(fit: StackFit.expand, children: [
+                        image,
+                        if (result!.hasImage)
+                          const Center(child: Icon(Icons.play_circle_fill,
+                              size: 28, color: Colors.white70)),
+                        if (duration != null)
+                          Align(alignment: Alignment.bottomRight, child: Container(
+                            margin: const EdgeInsets.all(3),
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(4)),
+                            child: Text(formatWorkspaceMediaDuration(duration),
+                                key: ValueKey('directory-duration:${entry.relativePath}'),
+                                style: const TextStyle(color: Colors.white, fontSize: 11)),
+                          )),
+                      ]);
+                    },
                   ),
                 ),
               SizedBox(

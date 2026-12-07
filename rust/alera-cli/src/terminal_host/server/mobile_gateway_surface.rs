@@ -168,11 +168,15 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_REMOTE_AI_DICTATION_CAPABILITY,
 ];
 pub(super) fn mobile_hello_capabilities(renewal_enabled: bool) -> Vec<&'static str> {
-    MOBILE_HELLO_CAPABILITIES
+    let mut capabilities = MOBILE_HELLO_CAPABILITIES
         .iter()
         .copied()
         .filter(|capability| renewal_enabled || *capability != "relayAuthorizationRenewalV1")
-        .collect()
+        .collect::<Vec<_>>();
+    if alera_core::workspace_files::WorkspaceMediaTools::discover().is_some() {
+        capabilities.push(crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_MEDIA_PREVIEW_CAPABILITY);
+    }
+    capabilities
 }
 
 pub(super) fn mobile_request_allowed(request_type: &str) -> bool {

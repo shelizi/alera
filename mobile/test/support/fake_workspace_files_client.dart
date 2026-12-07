@@ -60,6 +60,13 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   @override
   bool get supportsWorkspaceImagePreview => false;
   @override
+  bool get supportsWorkspaceMediaPreview => false;
+  @override
+  Future<MobileWorkspaceMediaReceipt> previewWorkspaceMedia({
+    required String workspaceId, required MobileWorkspaceDirectoryEntry entry,
+    required int maxEdge,
+  }) async => throw UnsupportedError('Fake host has no media preview.');
+  @override
   Future<MobileWorkspaceImageReceipt> previewWorkspaceImage({required String workspaceId, required MobileWorkspaceDirectoryEntry entry, required int maxEdge}) async => throw UnsupportedError('Fake host has no image preview.');
 
   @override

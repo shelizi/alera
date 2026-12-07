@@ -14,11 +14,13 @@ class WorkspaceFileDetailsSheet extends StatefulWidget {
     required this.isCurrent,
     this.thumbnail,
     this.hostPreview,
+    this.hostMediaPreview,
   });
 
   final MobileWorkspaceDirectoryEntry entry;
   final WorkspaceThumbnailRead read;
   final WorkspaceHostImagePreview? hostPreview;
+  final WorkspaceHostMediaPreview? hostMediaPreview;
   final bool Function() isCurrent;
   final Future<MobileWorkspaceThumbnail?>? thumbnail;
 
@@ -33,9 +35,15 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
 
   MobileWorkspaceDirectoryEntry get _entry => widget.entry;
   bool get _isImage => !_entry.isDirectory && isWorkspaceRasterImage(_entry.relativePath);
-  bool get _canPreview => _isImage && _entry.sizeBytes > 0 &&
+  bool get _canImagePreview => _isImage && _entry.sizeBytes > 0 &&
       _entry.sizeBytes <= (widget.hostPreview == null
           ? maxMobileWorkspaceImagePreviewBytes : maxHostImagePreviewSourceBytes);
+  WorkspaceMediaFormat? get _mediaFormat => _entry.isDirectory
+      ? null : WorkspaceMediaFormat.forPath(_entry.relativePath);
+  int get _mediaEdge => _mediaFormat?.video == true ? 384 : 0;
+  bool get _canMediaPreview => widget.hostMediaPreview != null &&
+      _mediaFormat != null && canRequestWorkspaceMediaPreview(_entry, _mediaEdge);
+  bool get _canPreview => _canImagePreview || _canMediaPreview;
 
   @override
   void initState() {
@@ -58,7 +66,11 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
     });
     try {
       final remote = widget.hostPreview;
-      final preview = remote != null
+      final media = widget.hostMediaPreview;
+      final preview = _canMediaPreview && media != null
+          ? await loadHostWorkspaceMediaThumbnail(_entry, media,
+              isCurrent: () => mounted && widget.isCurrent(), maxEdge: _mediaEdge)
+          : remote != null
           ? await loadHostWorkspaceThumbnail(_entry, remote,
               isCurrent: () => mounted && widget.isCurrent(), maxEdge: 768)
           : await loadWorkspaceThumbnail(_entry, widget.read,
@@ -67,7 +79,7 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
       if (mounted && widget.isCurrent()) setState(() => _preview = preview);
     } on Object {
       if (mounted) {
-        setState(() => _error = 'Preview unavailable. The file may have changed or exceeded the image limits.');
+        setState(() => _error = 'Preview unavailable. The file may have changed or exceeded preview limits.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -94,13 +106,14 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final preview = _preview;
+    final preview = widget.isCurrent() ? _preview : null;
+    final mediaInfo = preview?.media;
     final localizations = MaterialLocalizations.of(context);
     final timestamp = _entry.modifiedAtMs;
     final modified = timestamp == null || timestamp < 0 || timestamp > 8640000000000000
         ? null : DateTime.fromMillisecondsSinceEpoch(timestamp);
     final dot = _entry.name.lastIndexOf('.');
-    final media = _entry.isDirectory ? null : WorkspaceMediaFormat.forPath(_entry.relativePath);
+    final media = _mediaFormat;
     final extension = !_entry.isDirectory && dot > 0 && dot < _entry.name.length - 1
         ? _entry.name.substring(dot + 1).toLowerCase() : '';
     return AlertDialog(
@@ -120,10 +133,27 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
               const Text('In-app media streaming is limited to 1 GiB.')
             else if (_entry.sizeBytes > maxWorkspaceMediaPreviewBytes)
               const Text('This media uses on-demand streaming.'),
+            if (mediaInfo != null) ...[
+              if (mediaInfo.durationMs case final duration?)
+                _detail('Duration', formatWorkspaceMediaDuration(duration)),
+              if (mediaInfo.width != null && mediaInfo.height != null)
+                _detail('Video dimensions', '${mediaInfo.width} × ${mediaInfo.height} px'),
+              if (mediaInfo.videoCodec case final codec?)
+                _detail('Video codec', codec),
+              if (mediaInfo.audioCodec case final codec?)
+                _detail('Audio codec', codec),
+              if (mediaInfo.sampleRate case final rate?)
+                _detail('Sample rate', '$rate Hz'),
+              if (mediaInfo.channels case final channels?)
+                _detail('Audio channels', '$channels'),
+              if (mediaInfo.isVideo && !preview!.hasImage)
+                const Text('Video frame unavailable; media information is still available.'),
+            ] else if (!_canMediaPreview)
+              const Text('Host media inspection unavailable. Playback may still be supported.'),
           ],
           _detail('Modified', modified == null ? 'Unavailable on this Host' :
               '${localizations.formatFullDate(modified)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(modified))}'),
-          if (preview != null && widget.isCurrent()) ...[
+          if (preview != null && preview.hasImage) ...[
             const Divider(),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
@@ -131,15 +161,17 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
                 constraints: const BoxConstraints(maxHeight: 280),
                 child: Image.memory(
                   preview.bytes, fit: BoxFit.contain,
-                  key: const ValueKey('file-details-image'),
+                  key: ValueKey(preview.media == null ? 'file-details-image' : 'file-details-video'),
                   errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
                 ),
               ),
             ),
-            _detail('Image dimensions', '${preview.width} × ${preview.height} px'),
-            _detail('Media type', preview.mimeType),
+            if (preview.media == null) ...[
+              _detail('Image dimensions', '${preview.width} × ${preview.height} px'),
+              _detail('Media type', preview.mimeType),
+            ],
           ],
-          if (_isImage && !_canPreview)
+          if (_isImage && !_canImagePreview)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(widget.hostPreview == null
@@ -150,8 +182,12 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
             OutlinedButton.icon(
               key: const ValueKey('file-details-preview'),
               onPressed: _loading || !widget.isCurrent() ? null : _loadPreview,
-              icon: const Icon(Icons.image_outlined),
-              label: Text(preview == null ? 'Quick image preview' : 'Load larger preview'),
+              icon: Icon(media == null ? Icons.image_outlined : media.video ? Icons.movie_outlined : Icons.info_outline),
+              label: Text(media == null
+                  ? (preview == null ? 'Quick image preview' : 'Load larger preview')
+                  : media.video
+                      ? (preview == null ? 'Load video preview' : 'Load larger video preview')
+                      : 'Load media information'),
             ),
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),

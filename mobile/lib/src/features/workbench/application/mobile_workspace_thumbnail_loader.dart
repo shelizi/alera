@@ -22,11 +22,14 @@ class MobileWorkspaceThumbnail {
     required this.width,
     required this.height,
     required this.mimeType,
+    this.media,
   });
   final Uint8List bytes;
   final int width;
   final int height;
   final String mimeType;
+  final MobileWorkspaceMediaReceipt? media;
+  bool get hasImage => bytes.isNotEmpty;
 }
 
 /// Decode only one bounded frame. Inspect dimensions before allocating the
@@ -71,6 +74,8 @@ Future<MobileWorkspaceThumbnail> decodeWorkspaceThumbnail(
 }
 
 typedef WorkspaceHostImagePreview = Future<MobileWorkspaceImageReceipt> Function(MobileWorkspaceDirectoryEntry entry, int maxEdge);
+
+typedef WorkspaceHostMediaPreview = Future<MobileWorkspaceMediaReceipt> Function(MobileWorkspaceDirectoryEntry entry, int maxEdge);
 
 typedef WorkspaceThumbnailRead = Future<MobileWorkspaceFileRange> Function(
   String path, int offset, int length,
@@ -131,6 +136,41 @@ Future<MobileWorkspaceThumbnail> loadHostWorkspaceThumbnail(
       width: result.width, height: result.height, mimeType: result.mimeType);
 }
 
+/// Use a single bounded, locally decoded frame, or preserve metadata when
+/// the Host cannot extract a frame. Never fetch the original media.
+Future<MobileWorkspaceThumbnail> loadHostWorkspaceMediaThumbnail(
+  MobileWorkspaceDirectoryEntry entry,
+  WorkspaceHostMediaPreview preview, {
+  required bool Function() isCurrent,
+  int maxEdge = 192,
+}) async {
+  if (!isCurrent() || !canRequestWorkspaceMediaPreview(entry, maxEdge)) {
+    throw StateError('Host media preview unavailable.');
+  }
+  final result = await preview(entry, maxEdge);
+  if (!isCurrent() || result.mimeType != workspaceMediaPreviewMime(entry.relativePath)) {
+    throw StateError('Host media preview changed.');
+  }
+  final frame = result.thumbnail;
+  var bytes = Uint8List(0);
+  if (frame != null) {
+    if (maxEdge == 0 || frame.width > maxEdge || frame.height > maxEdge) {
+      throw const FormatException('Unexpected media preview frame.');
+    }
+    final decoded = await decodeWorkspaceThumbnail(
+      MobileWorkspaceImagePreview(relativePath: entry.relativePath,
+          mimeType: 'image/png', bytes: frame.bytes), maxEdge: maxEdge,
+    );
+    if (decoded.width != frame.width || decoded.height != frame.height) {
+      throw const FormatException('Media preview frame dimensions changed.');
+    }
+    bytes = decoded.bytes;
+  }
+  if (!isCurrent()) throw StateError('Host media preview cancelled.');
+  return MobileWorkspaceThumbnail(bytes: bytes, width: result.width ?? 0,
+      height: result.height ?? 0, mimeType: result.mimeType, media: result);
+}
+
 class _ThumbnailJob {
   _ThumbnailJob(this.entry, this.result);
   final MobileWorkspaceDirectoryEntry entry;
@@ -145,12 +185,14 @@ class MobileWorkspaceThumbnailLoader {
     required this.read,
     required this.isCurrent,
     this.hostPreview,
+    this.hostMediaPreview,
     this.maxRequests = maxAutomaticThumbnailRequests,
     this.maxTransferBytes = maxAutomaticThumbnailTransferBytes,
   });
 
   final WorkspaceThumbnailRead read;
   final WorkspaceHostImagePreview? hostPreview;
+  final WorkspaceHostMediaPreview? hostMediaPreview;
   final bool Function() isCurrent;
   final int maxRequests;
   final int maxTransferBytes;
@@ -166,15 +208,18 @@ class MobileWorkspaceThumbnailLoader {
       _current ? _requests[(entry.relativePath, entry.sizeBytes, entry.modifiedAtMs)] : null;
 
   Future<MobileWorkspaceThumbnail?>? request(MobileWorkspaceDirectoryEntry entry) {
-    if (!_current || entry.isDirectory || !isWorkspaceRasterImage(entry.relativePath) ||
-        entry.sizeBytes <= 0 || entry.sizeBytes > (hostPreview == null
-            ? maxAutomaticThumbnailBytes : maxHostImagePreviewSourceBytes)) {
+    final media = hostMediaPreview != null && canRequestWorkspaceMediaPreview(entry, 192);
+    final image = isWorkspaceRasterImage(entry.relativePath) &&
+        entry.sizeBytes > 0 && entry.sizeBytes <= (hostPreview == null
+            ? maxAutomaticThumbnailBytes : maxHostImagePreviewSourceBytes);
+    if (!_current || entry.isDirectory || (!media && !image)) {
       return null;
     }
     final key = (entry.relativePath, entry.sizeBytes, entry.modifiedAtMs);
     final previous = _requests[key];
     if (previous != null) return previous;
-    final reservation = hostPreview != null ? maxHostImageThumbnailBytes : entry.sizeBytes;
+    final reservation = media || hostPreview != null
+        ? maxHostImageThumbnailBytes : entry.sizeBytes;
     if (_requests.length >= maxRequests || _reserved + reservation > maxTransferBytes) {
       return null;
     }
@@ -204,7 +249,10 @@ class MobileWorkspaceThumbnailLoader {
     MobileWorkspaceThumbnail? thumbnail;
     try {
       final remote = hostPreview;
-      thumbnail = remote == null
+      final media = hostMediaPreview;
+      thumbnail = media != null && canRequestWorkspaceMediaPreview(job.entry, 192)
+          ? await loadHostWorkspaceMediaThumbnail(job.entry, media, isCurrent: () => _current)
+          : remote == null
           ? await loadWorkspaceThumbnail(job.entry, read, isCurrent: () => _current)
           : await loadHostWorkspaceThumbnail(job.entry, remote, isCurrent: () => _current);
     } on Object {
