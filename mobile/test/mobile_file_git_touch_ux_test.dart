@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
@@ -41,6 +42,8 @@ class _Host implements MobileRuntimeClient {
   bool wrongReadPath = false;
   final renames = <(String, String, String)>[];
   final fileReads = <String>[];
+  final imageBytes = <String, Uint8List>{};
+  final imageReadRanges = <(String, int, int)>[];
   static const content = 'needle\nneedle again\n';
   String fileContent = content;
   bool createEnabled = true;
@@ -872,6 +875,15 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     fileReads.add(relativePath);
+    if (imageBytes[relativePath] case final image?) {
+      imageReadRanges.add((relativePath, offset, length));
+      final end = (offset + length).clamp(0, image.length);
+      return MobileWorkspaceFileRange(
+        relativePath: wrongReadPath ? 'other.png' : relativePath,
+        offset: offset, nextOffset: end, totalBytes: image.length,
+        mimeType: 'image/png', isText: false, bytes: image.sublist(offset, end),
+      );
+    }
     final bytes = utf8.encode(copies[relativePath] ?? fileContent);
     return MobileWorkspaceFileRange(
       relativePath: wrongReadPath ? 'another.dart' : relativePath,
@@ -1250,9 +1262,118 @@ Future<void> _selectRecovery(WidgetTester tester, List<MobileWorkspaceTrashEntry
   }
 }
 
+Future<Uint8List> _testPng() async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(const ui.Color(0xff336699), ui.BlendMode.src);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(320, 160);
+  try {
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+  } finally {
+    image.dispose();
+    picture.dispose();
+  }
+}
+
+Future<void> _waitForDecodedImage(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 80 && finder.evaluate().isEmpty; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+    });
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(finder, findsOneWidget);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets('Explorer media grid shows a real bounded thumbnail and leaves large and non-image files unread', (tester) async {
+    final png = (await tester.runAsync(_testPng))!;
+    final host = _batchHost()..batchEntries = [
+      MobileWorkspaceDirectoryEntry(name: 'a.png', relativePath: 'a.png',
+          isDirectory: false, sizeBytes: png.length, modifiedAtMs: 1234),
+      const MobileWorkspaceDirectoryEntry(name: 'big.png', relativePath: 'big.png', isDirectory: false, sizeBytes: 300000),
+      const MobileWorkspaceDirectoryEntry(name: 'movie.mp4', relativePath: 'movie.mp4', isDirectory: false, sizeBytes: 500),
+    ]..imageBytes['a.png'] = png;
+    await _mount(tester, host, _browser);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.byTooltip('Sort and filter'));
+    await _tap(tester, find.byKey(const ValueKey('directory-display-mode')));
+    await _tap(tester, find.text('Grid').last);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Apply'));
+    final image = find.byKey(const ValueKey('directory-thumbnail:a.png'));
+    await _waitForDecodedImage(tester, image);
+    expect(host.fileReads, ['a.png']);
+    expect(host.imageReadRanges, [('a.png', 0, png.length)]);
+    expect(find.byKey(const ValueKey('directory-thumbnail:big.png')), findsNothing);
+    await _tap(tester, find.byTooltip('Actions for a.png'));
+    await _tap(tester, find.text('File details'));
+    expect(find.byKey(const ValueKey('file-details-image')), findsOneWidget);
+    expect(find.text('320 × 160 px'), findsOneWidget);
+    expect(find.text('image/png'), findsOneWidget);
+    expect(host.fileReads, ['a.png']);
+    await _tap(tester, find.text('Close'));
+    expect(image, findsOneWidget);
+    expect(host.fileReads, ['a.png']);
+  });
+
+  testWidgets('Explorer media details supports explicit image preview and reports folder metadata without reading it', (tester) async {
+    final png = (await tester.runAsync(_testPng))!;
+    final host = _batchHost()..batchEntries = [
+      const MobileWorkspaceDirectoryEntry(name: 'assets', relativePath: 'assets', isDirectory: true, sizeBytes: 0),
+      MobileWorkspaceDirectoryEntry(name: 'a.png', relativePath: 'a.png', isDirectory: false,
+          sizeBytes: png.length, modifiedAtMs: 1700000000000),
+    ]..imageBytes['a.png'] = png;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Actions for assets'));
+    await _tap(tester, find.text('Folder details'));
+    expect(find.text('Folder size not calculated'), findsOneWidget);
+    expect(find.text('Unavailable on this Host'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Close'));
+    await _tap(tester, find.byTooltip('Actions for a.png'));
+    await _tap(tester, find.text('File details'));
+    expect(find.text('Image dimensions'), findsNothing);
+    expect(host.fileReads, isEmpty);
+    final preview = find.byKey(const ValueKey('file-details-preview'));
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pump();
+    await _waitForDecodedImage(tester, find.byKey(const ValueKey('file-details-image')));
+    expect(find.text('320 × 160 px'), findsOneWidget);
+    expect(host.imageReadRanges, [('a.png', 0, png.length)]);
+    await _tap(tester, find.text('Close'));
+    expect(find.byType(WorkspaceFileViewerScreen), findsNothing);
+  });
+
+  testWidgets('Explorer media details cannot read or open a file after the paired Host changes', (tester) async {
+    final png = (await tester.runAsync(_testPng))!;
+    final entry = MobileWorkspaceDirectoryEntry(name: 'a.png', relativePath: 'a.png',
+        isDirectory: false, sizeBytes: png.length);
+    final host = _batchHost()..batchEntries = [entry]..imageBytes['a.png'] = png;
+    final replacement = _batchHost()..batchEntries = [entry]..imageBytes['a.png'] = png;
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _tap(tester, find.byTooltip('Actions for a.png'));
+    await _tap(tester, find.text('File details'));
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceDirectoryBrowserScreen)));
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    final preview = find.byKey(const ValueKey('file-details-preview'));
+    await tester.ensureVisible(preview);
+    await tester.tap(preview, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(host.fileReads, isEmpty);
+    expect(replacement.fileReads, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Open file'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkspaceFileViewerScreen), findsNothing);
+  });
+
   testWidgets('Folder view sorts across complete paginated directory on the Host', (tester) async {
     final host = _batchHost()..directoryViewSupported = true..batchEntries = [
       for (var i = 0; i < 105; i++)

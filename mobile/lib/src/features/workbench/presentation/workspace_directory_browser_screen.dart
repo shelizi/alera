@@ -13,6 +13,8 @@ import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_places_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_view_sheet.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_details_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_file_history_screen.dart';
@@ -35,6 +37,7 @@ part 'workspace_directory_rename_batch.dart';
 
 enum _ExplorerAction {
   open,
+  details,
   copyPath,
   copyFile,
   copyRegularFile,
@@ -192,6 +195,7 @@ class _WorkspaceDirectoryBrowserScreenState
   WorkspaceDirectoryPlaces _places = WorkspaceDirectoryPlaces();
   MobileWorkspaceDirectoryView _view = const MobileWorkspaceDirectoryView();
   MobileExplorerDisplayMode _display = MobileExplorerDisplayMode.details;
+  MobileWorkspaceThumbnailLoader? _thumbnails;
   bool get _usesDefaultCache => _view.isDefault && _display == MobileExplorerDisplayMode.details;
   bool _placesReady = false;
   bool _placesAvailable = false;
@@ -241,6 +245,7 @@ class _WorkspaceDirectoryBrowserScreenState
   @override
   void dispose() {
     _generation++;
+    _thumbnails?.dispose();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
     super.dispose();
@@ -301,8 +306,11 @@ class _WorkspaceDirectoryBrowserScreenState
     });
   }
 
-  void _invalidateWorkspace() =>
-      _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+  void _invalidateWorkspace() {
+    _thumbnails?.dispose();
+    _thumbnails = null;
+    _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+  }
 
   String get _parent {
     if (_directory.isEmpty) return '';
@@ -659,6 +667,8 @@ class _WorkspaceDirectoryBrowserScreenState
                     Icons.copy,
                     'Copy relative path',
                   ),
+                  item(_ExplorerAction.details, Icons.info_outline,
+                      entry.isDirectory ? 'Folder details' : 'File details'),
                   item(_ExplorerAction.select, Icons.checklist, 'Select items'),
                   if (entry.isDirectory && client.supportsWorkspaceDirectoryRelocate) ...[
                     item(_ExplorerAction.renameFolder, Icons.drive_file_rename_outline, 'Rename folder'),
@@ -806,6 +816,8 @@ class _WorkspaceDirectoryBrowserScreenState
           } else {
             await _openFile(entry.relativePath);
           }
+        case _ExplorerAction.details:
+          await _showEntryDetails(entry, client, generation);
         case _ExplorerAction.copyPath:
           await Clipboard.setData(ClipboardData(text: entry.relativePath));
           if (mounted) {
@@ -2339,6 +2351,10 @@ class _WorkspaceDirectoryBrowserScreenState
   Future<void> _load({required bool reset, bool fallbackToRoot = false}) async {
     if (!_placesReady || (!reset && (_loading || !_verified || !_hasMore))) return;
     final generation = ++_generation;
+    if (reset) {
+      _thumbnails?.dispose();
+      _thumbnails = null;
+    }
     final scope = _scope;
     final current = _currentSource();
     final requestedView = _view;
@@ -2605,9 +2621,77 @@ class _WorkspaceDirectoryBrowserScreenState
     );
   }
 
+  bool _directImageEntry(MobileWorkspaceDirectoryEntry entry) =>
+      !entry.isDirectory && isSafeMobileWorkspaceFileName(entry.name) &&
+      entry.relativePath == (_directory.isEmpty ? entry.name : '$_directory/${entry.name}') &&
+      validWorkspaceDirectoryPlace(entry.relativePath);
+
+  Future<MobileWorkspaceFileRange> _readImageRange(
+    MobileRuntimeClient client, String path, int offset, int length,
+  ) => client.readWorkspaceFile(
+    workspaceId: widget.workspaceId, relativePath: path, offset: offset, length: length,
+  );
+
+  Future<MobileWorkspaceThumbnail?>? _gridThumbnail(MobileWorkspaceDirectoryEntry entry, bool verified) {
+    final client = _source;
+    if (!verified || client == null || !_directImageEntry(entry) ||
+        !isWorkspaceRasterImage(entry.relativePath)) {
+      return null;
+    }
+    final directory = _directory;
+    final loader = _thumbnails ??= MobileWorkspaceThumbnailLoader(
+      read: (path, offset, length) => _readImageRange(client, path, offset, length),
+      isCurrent: () => mounted && _verified && directory == _directory &&
+          identical(client, _source) && identical(client, _currentSource()),
+    );
+    return loader.request(entry);
+  }
+
+  Future<void> _showEntryDetails(
+    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, int generation,
+  ) async {
+    bool current() => mounted && generation == _generation && _verified &&
+        _items.contains(entry) && identical(client, _source) && identical(client, _currentSource());
+    if (!current()) return;
+    _pasteDialogOpen = true;
+    WorkspaceFileDetailsAction? action;
+    try {
+      action = await showDialog<WorkspaceFileDetailsAction>(
+        context: context,
+        builder: (_) => WorkspaceFileDetailsSheet(
+          entry: entry,
+          read: (path, offset, length) {
+            if (!current() || !_directImageEntry(entry) || path != entry.relativePath) {
+              throw StateError('File details scope changed.');
+            }
+            return _readImageRange(client, path, offset, length);
+          },
+          isCurrent: current,
+          thumbnail: _thumbnails?.cached(entry),
+        ),
+      );
+    } finally {
+      _pasteDialogOpen = false;
+      if (mounted) setState(() {});
+    }
+    if (!current() || action == null) return;
+    switch (action) {
+      case WorkspaceFileDetailsAction.open:
+        if (entry.isDirectory) {
+          _navigate(entry.relativePath);
+        } else {
+          await _openFile(entry.relativePath);
+        }
+      case WorkspaceFileDetailsAction.copyPath:
+        await Clipboard.setData(ClipboardData(text: entry.relativePath));
+        if (mounted) _copyNotice('Relative path copied');
+    }
+  }
+
   Widget _gridEntry(MobileWorkspaceDirectoryEntry entry, bool verified) {
     final icon = entry.isDirectory ? Icons.folder_outlined : workspaceFileIcon(entry.relativePath);
     final details = _entryDetails(entry);
+    final thumbnail = _gridThumbnail(entry, verified);
     return Card(
       key: ValueKey<String>(entry.relativePath),
       clipBehavior: Clip.antiAlias,
@@ -2627,6 +2711,21 @@ class _WorkspaceDirectoryBrowserScreenState
                   _entryMenu(entry, verified),
                 ],
               ),
+              if (thumbnail != null)
+                SizedBox(
+                  height: 90,
+                  child: FutureBuilder<MobileWorkspaceThumbnail?>(
+                    future: thumbnail,
+                    builder: (context, snapshot) => snapshot.data == null
+                        ? Icon(icon, size: 40)
+                        : Image.memory(
+                            snapshot.data!.bytes,
+                            key: ValueKey('directory-thumbnail:${entry.relativePath}'),
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => Icon(icon, size: 40),
+                          ),
+                  ),
+                ),
               SizedBox(
                 height: 44 * MediaQuery.textScalerOf(context).scale(1),
                 child: Text(entry.name, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -2660,6 +2759,8 @@ class _WorkspaceDirectoryBrowserScreenState
         _selectedPaths.clear();
       }
       if (nextClient == null) {
+        _thumbnails?.dispose();
+        _thumbnails = null;
         _verified = false;
         return;
       }
