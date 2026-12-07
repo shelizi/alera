@@ -24,6 +24,8 @@ pub use move_file::move_workspace_text_from_root;
 pub use relocate_directory::{
     DirectoryRelocationReview, MAX_REMOTE_DIRECTORY_RELOCATE_ENTRIES,
     review_directory_relocation_source, review_directory_relocation, relocate_directory_from_root,
+    DirectoryCopyReview, MAX_REMOTE_DIRECTORY_COPY_BYTES,
+    review_directory_copy_source, review_directory_copy, copy_directory_from_root,
 };
 pub use rename_regular::{
     MAX_REMOTE_REGULAR_RENAME_BYTES, RegularRenameReview, review_regular_file_rename,
@@ -1037,6 +1039,9 @@ pub fn is_protected_workspace_path(path: &Path) -> bool {
     path.components().any(|component| {
         matches!(component, Component::Normal(value) if value.to_str().is_some_and(|value| {
             matches!(value.to_ascii_lowercase().as_str(), ".git" | ".hg" | ".svn")
+                || value.to_ascii_lowercase().strip_prefix(".alera-mobile-dir-copy-")
+                    .and_then(|value| value.strip_suffix(".tmp"))
+                    .is_some_and(|id| Uuid::parse_str(id).is_ok())
         }))
     })
 }

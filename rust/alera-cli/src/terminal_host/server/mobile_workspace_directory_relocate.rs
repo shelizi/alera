@@ -7,6 +7,7 @@ use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
 use alera_core::workspace_files::{
     DirectoryRelocationReview, WorkspaceFileRoot, review_directory_relocation_source,
     review_directory_relocation, relocate_directory_from_root,
+    DirectoryCopyReview, review_directory_copy_source, review_directory_copy, copy_directory_from_root,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -104,6 +105,76 @@ pub(super) async fn handle(store: &RuntimeStore, operation: MobileWorkspaceFileO
         } else {
             Ok(json!({"workspaceId":workspace.id,"relativePath":path,"destination":reviewed.destination,
                 "entryCount":reviewed.entries,"token":current}))
+        }
+    }).await
+}
+
+fn copy_token(root: &WorkspaceFileRoot, instance: &str, path: &str, reviewed: &DirectoryCopyReview) -> String {
+    let snapshot = json!([root.canonical_path().to_string_lossy(), instance, path, "directory-copy",
+        reviewed.destination, reviewed.entries, reviewed.total_bytes, reviewed.content_sha256,
+        reviewed.source_sha256, reviewed.identity_hash]);
+    hex::encode(Sha256::digest(snapshot.to_string().as_bytes()))
+}
+
+pub(super) async fn handle_copy(store: &RuntimeStore, operation: MobileWorkspaceFileOperation, payload: &Value) -> HostResult<Value> {
+    use MobileWorkspaceFileOperation::*;
+    if !cfg!(any(windows, target_os = "linux")) {
+        return Err(HostError::state("Directory copy is not supported on this Host"));
+    }
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let path = require_string_key(payload, "relativePath")?;
+    let selecting = operation == WorkspaceDirectoryCopySelect;
+    let applying = operation == WorkspaceDirectoryCopy;
+    let directory = if selecting { String::new() } else {
+        payload.get("destinationDirectory").and_then(Value::as_str)
+            .ok_or_else(|| HostError::format("Missing destinationDirectory"))?.to_owned()
+    };
+    let name = if selecting { String::new() } else { require_string_key(payload, "newName")? };
+    let source_token = if operation == WorkspaceDirectoryCopyReview {
+        Some(require_string_key(payload, "sourceToken")?)
+    } else { None };
+    let expected = if applying {
+        if payload.get("confirmed") != Some(&Value::Bool(true)) {
+            return Err(HostError::format("Directory copy requires explicit confirmation"));
+        }
+        Some(require_string_key(payload, "expectedToken")?)
+    } else { None };
+    let roots = known_workspace_paths(store).await?;
+    spawn_blocking_workspace("Reviewed directory copy", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        // Check boundaries before reading any recursive file contents. The
+        // core validates all path components and no-follow traversal as well.
+        check_registered_boundaries(&root, &roots, &path, "")?;
+        let reviewed = if selecting {
+            review_directory_copy_source(&root, &path)
+        } else {
+            review_directory_copy(&root, &path, &directory, &name)
+        }.map_err(workspace_file_error)?;
+        check_registered_boundaries(&root, &roots, &path, &reviewed.destination)?;
+        if let Some(source_token) = source_token {
+            let mut source = reviewed.clone();
+            source.destination.clear();
+            if copy_token(&root, &workspace.instance_id, &path, &source) != source_token {
+                return Err(HostError::state("Selected directory changed; select it again"));
+            }
+        }
+        let current = copy_token(&root, &workspace.instance_id, &path, &reviewed);
+        if let Some(expected) = expected {
+            if current != expected {
+                return Err(HostError::state("Workspace or directory changed; review again"));
+            }
+            let result = copy_directory_from_root(&root, &path, &directory, &name, &reviewed);
+            // Even a lost or uncertain receipt may leave a published tree.
+            mobile_workspace_content_index::note_change(root.canonical_path(), None);
+            let destination = result.map_err(workspace_file_error)?;
+            Ok(json!({"workspaceId":workspace.id,"relativePath":path,"destination":destination,
+                "token":current,"copied":true}))
+        } else {
+            Ok(json!({"workspaceId":workspace.id,"relativePath":path,"destination":reviewed.destination,
+                "entryCount":reviewed.entries,"totalBytes":reviewed.total_bytes,"token":current}))
         }
     }).await
 }

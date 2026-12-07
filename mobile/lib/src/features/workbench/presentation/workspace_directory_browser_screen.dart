@@ -36,6 +36,8 @@ enum _ExplorerAction {
   cutRegularFile,
   cutFolder,
   renameFolder,
+  copyFolder,
+  duplicateFolder,
   createHere,
   edit,
   diff,
@@ -60,29 +62,34 @@ abstract class _ExplorerClipboard {
   bool canPasteInto(String directory);
 }
 
-class _FolderCut implements _ExplorerClipboard {
-  const _FolderCut(this.source, this.selection);
+class _FolderSelection implements _ExplorerClipboard {
+  const _FolderSelection(this.source, this.selection, {required this.cut});
   @override
   final MobileRuntimeClient source;
   final MobileWorkspaceDirectoryRelocationReview selection;
   @override
   String get relativePath => selection.relativePath;
   @override
-  bool get cut => true;
+  final bool cut;
 
   @override
   bool canPasteInto(String directory) {
-    if (!source.supportsWorkspaceDirectoryRelocate) return false;
+    if (cut ? !source.supportsWorkspaceDirectoryRelocate : !source.supportsWorkspaceDirectoryCopy) {
+      return false;
+    }
+    final original = relativePath.toLowerCase();
+    final parent = directory.toLowerCase();
+    if (parent == original || parent.startsWith('$original/')) return false;
+    if (!cut) return true;
     try {
-      final destination = workspaceCopyPath(
-        relativePath, directory, relativePath.split('/').last,
-      ).toLowerCase();
-      return !destination.startsWith('${relativePath.toLowerCase()}/');
+      workspaceCopyPath(relativePath, directory, relativePath.split('/').last);
+      return true;
     } on ArgumentError {
       return false;
     }
   }
 }
+
 
 class _RegularCut implements _ExplorerClipboard {
   const _RegularCut(this.source, this.selection);
@@ -477,6 +484,10 @@ class _WorkspaceDirectoryBrowserScreenState
                     item(_ExplorerAction.renameFolder, Icons.drive_file_rename_outline, 'Rename folder'),
                     item(_ExplorerAction.cutFolder, Icons.content_cut, 'Cut folder'),
                   ],
+                  if (entry.isDirectory && client.supportsWorkspaceDirectoryCopy) ...[
+                    item(_ExplorerAction.copyFolder, Icons.copy_outlined, 'Copy folder'),
+                    item(_ExplorerAction.duplicateFolder, Icons.copy_all_outlined, 'Duplicate folder'),
+                  ],
                   if (entry.isDirectory && client.supportsWorkspaceTextCreate)
                     item(
                       _ExplorerAction.createHere,
@@ -629,6 +640,10 @@ class _WorkspaceDirectoryBrowserScreenState
           await _selectFolderRelocation(entry, client);
         case _ExplorerAction.renameFolder:
           await _selectFolderRelocation(entry, client, rename: true);
+        case _ExplorerAction.copyFolder:
+          await _selectFolderRelocation(entry, client, copy: true);
+        case _ExplorerAction.duplicateFolder:
+          await _selectFolderRelocation(entry, client, copy: true, duplicate: true);
         case _ExplorerAction.createHere:
           await _createTextFile(directory: entry.relativePath);
         case _ExplorerAction.diff:
@@ -1229,38 +1244,44 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  bool _folderScopeCurrent(MobileRuntimeClient client, int generation, String directory) =>
+  bool _folderScopeCurrent(MobileRuntimeClient client, int generation, String directory, {required bool copy}) =>
       mounted && _generation == generation && _directory == directory &&
       _verified && !_loading && identical(client, _source) &&
-      identical(client, _currentSource()) && client.supportsWorkspaceDirectoryRelocate &&
+      identical(client, _currentSource()) &&
+      (copy ? client.supportsWorkspaceDirectoryCopy : client.supportsWorkspaceDirectoryRelocate) &&
       ModalRoute.of(context)?.isCurrent == true;
 
   Future<void> _selectFolderRelocation(
-    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client, {bool rename = false}
+    MobileWorkspaceDirectoryEntry entry, MobileRuntimeClient client,
+    {bool rename = false, bool copy = false, bool duplicate = false}
   ) async {
     if (_copyBusy || _pasteDialogOpen || !entry.isDirectory) return;
     final directory = _directory;
     final generation = _generation;
-    bool current() => _folderScopeCurrent(client, generation, directory) && _items.contains(entry);
+    final standalone = rename || duplicate;
+    bool current() => _folderScopeCurrent(client, generation, directory, copy: copy) && _items.contains(entry);
     if (!current()) return;
     setState(() {
       _copyBusy = true;
-      if (!rename) _copied = null;
+      if (!standalone) _copied = null;
     });
-    _FolderCut? selected;
+    _FolderSelection? selected;
     try {
-      final review = await client.selectWorkspaceDirectoryRelocation(
-        workspaceId: widget.workspaceId, relativePath: entry.relativePath,
-      );
+      final review = copy
+          ? await client.selectWorkspaceDirectoryCopy(workspaceId: widget.workspaceId, relativePath: entry.relativePath)
+          : await client.selectWorkspaceDirectoryRelocation(workspaceId: widget.workspaceId, relativePath: entry.relativePath);
       if (!current()) return;
       if (review.workspaceId != widget.workspaceId ||
-          review.relativePath != entry.relativePath || review.destination.isNotEmpty) {
+          review.relativePath != entry.relativePath || review.destination.isNotEmpty ||
+          (copy && review.totalBytes == null)) {
         throw StateError('Folder selection did not match.');
       }
-      selected = _FolderCut(client, review);
-      if (!rename) {
+      selected = _FolderSelection(client, review, cut: !copy);
+      if (!standalone) {
         setState(() => _copied = selected);
-        _copyNotice('Folder selected. Open another folder and tap Paste here.');
+        _copyNotice(copy
+            ? 'Folder copied. Open a destination folder and tap Paste here.'
+            : 'Folder selected. Open another folder and tap Paste here.');
       }
     } on Object catch (error, trace) {
       _logger.warning('Folder selection unavailable', error, trace);
@@ -1268,19 +1289,21 @@ class _WorkspaceDirectoryBrowserScreenState
     } finally {
       if (mounted) setState(() => _copyBusy = false);
     }
-    if (rename && selected != null && current()) {
-      await _relocateFolder(selected, rename: true);
+    if (standalone && selected != null && current()) {
+      await _relocateFolder(selected, rename: rename, duplicate: duplicate);
     }
   }
 
-  Future<void> _relocateFolder(_FolderCut selected, {bool rename = false}) async {
+  Future<void> _relocateFolder(_FolderSelection selected, {bool rename = false, bool duplicate = false}) async {
     final client = selected.source;
     final directory = _directory;
     final generation = _generation;
-    bool current() => (rename || identical(_copied, selected)) &&
-        _folderScopeCurrent(client, generation, directory);
+    final copy = !selected.cut;
+    final standalone = rename || duplicate;
+    bool current() => (standalone || identical(_copied, selected)) &&
+        _folderScopeCurrent(client, generation, directory, copy: copy);
     if (_copyBusy || _pasteDialogOpen || !current() ||
-        (!rename && !selected.canPasteInto(directory))) {
+        (!standalone && !selected.canPasteInto(directory))) {
       return;
     }
     String? target(String name) {
@@ -1294,20 +1317,34 @@ class _WorkspaceDirectoryBrowserScreenState
       }
     }
     var name = selected.relativePath.split('/').last;
+    if (copy && (duplicate || target(name) == null)) {
+      name = '$name copy';
+    }
     var attempted = false;
     _pasteDialogOpen = true;
     try {
-      if (rename) {
+      if (rename || copy) {
         final chosen = await showDialog<String>(
           context: context,
           builder: (dialog) => StatefulBuilder(
             builder: (context, update) => AlertDialog(
-              title: const Text('Rename folder'),
+              title: Text(rename ? 'Rename folder' : duplicate ? 'Duplicate folder' : 'Paste folder'),
               scrollable: true,
-              content: TextFormField(
-                initialValue: name,
-                decoration: const InputDecoration(labelText: 'New folder name'),
-                onChanged: (value) => update(() => name = value),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (copy) ...[
+                    Text('From: /${selected.relativePath}'),
+                    Text('To folder: /$directory'),
+                    const SizedBox(height: 12),
+                  ],
+                  TextFormField(
+                    initialValue: name,
+                    decoration: InputDecoration(labelText: rename ? 'New folder name' : 'Copy folder name'),
+                    onChanged: (value) => update(() => name = value),
+                  ),
+                ],
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.of(dialog).pop(), child: const Text('Cancel')),
@@ -1325,20 +1362,23 @@ class _WorkspaceDirectoryBrowserScreenState
       final destination = target(name);
       if (destination == null) return;
       setState(() => _copyBusy = true);
-      final review = await client.reviewWorkspaceDirectoryRelocation(
-        source: selected.selection, destinationDirectory: directory, newName: name,
-      );
+      final review = copy
+          ? await client.reviewWorkspaceDirectoryCopy(
+              source: selected.selection, destinationDirectory: directory, newName: name)
+          : await client.reviewWorkspaceDirectoryRelocation(
+              source: selected.selection, destinationDirectory: directory, newName: name);
       if (!mounted || !current()) return;
       if (review.workspaceId != widget.workspaceId ||
           review.relativePath != selected.relativePath || review.destination != destination ||
-          review.entryCount != selected.selection.entryCount) {
+          review.entryCount != selected.selection.entryCount ||
+          (copy && review.totalBytes != selected.selection.totalBytes)) {
         throw StateError('Host reviewed another folder or destination.');
       }
       setState(() => _copyBusy = false);
       final approved = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: Text(rename ? 'Confirm folder rename' : 'Move cut folder?'),
+          title: Text(rename ? 'Confirm folder rename' : copy ? 'Confirm folder copy' : 'Move cut folder?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1350,12 +1390,14 @@ class _WorkspaceDirectoryBrowserScreenState
               const Text('To'),
               SelectableText('/$destination'),
               const SizedBox(height: 12),
-              Text('${review.entryCount} entries · same filesystem, no overwrite'),
+              Text(copy
+                  ? '${review.entryCount} entries · ${review.totalBytes} bytes · independent copy, no overwrite'
+                  : '${review.entryCount} entries · same filesystem, no overwrite'),
             ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(dialog).pop(false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(rename ? 'Rename' : 'Move')),
+            FilledButton(onPressed: () => Navigator.of(dialog).pop(true), child: Text(rename ? 'Rename' : copy ? 'Copy' : 'Move')),
           ],
         ),
       );
@@ -1363,13 +1405,15 @@ class _WorkspaceDirectoryBrowserScreenState
       attempted = true;
       setState(() => _copyBusy = true);
       _invalidateWorkspace();
-      final receipt = await client.relocateWorkspaceDirectory(review);
-      if (receipt != destination) throw StateError('Folder relocation receipt did not match.');
+      final receipt = copy
+          ? await client.copyWorkspaceDirectory(review)
+          : await client.relocateWorkspaceDirectory(review);
+      if (receipt != destination) throw StateError('Folder operation receipt did not match.');
       if (!current()) return;
       _clearRelocatedClipboard(selected, rename: rename);
-      _copyNotice('Folder moved to $destination');
+      _copyNotice(copy ? 'Folder copied to $destination' : 'Folder moved to $destination');
     } on Object catch (error, trace) {
-      _logger.warning('Folder relocation not confirmed', error, trace);
+      _logger.warning('Folder operation not confirmed', error, trace);
       if (mounted && (attempted || identical(_copied, selected))) {
         _clearRelocatedClipboard(selected, rename: rename);
       }
@@ -1387,7 +1431,7 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  void _clearRelocatedClipboard(_FolderCut selected, {required bool rename}) {
+  void _clearRelocatedClipboard(_FolderSelection selected, {required bool rename}) {
     if (!mounted) return;
     final clipboardPath = _copied?.relativePath.toLowerCase();
     final oldPath = selected.relativePath.toLowerCase();
@@ -1397,9 +1441,10 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
+
   Future<void> _pasteTextFile() async {
     final copied = _copied;
-    if (copied is _FolderCut) {
+    if (copied is _FolderSelection) {
       await _relocateFolder(copied);
       return;
     }
@@ -2066,8 +2111,8 @@ class _WorkspaceDirectoryBrowserScreenState
                       ),
                       IconButton(
                         tooltip: copied.cut
-                            ? (copied is _FolderCut ? 'Clear cut folder' : 'Clear cut file')
-                            : 'Clear copied file',
+                            ? (copied is _FolderSelection ? 'Clear cut folder' : 'Clear cut file')
+                            : (copied is _FolderSelection ? 'Clear copied folder' : 'Clear copied file'),
                         onPressed: _copyBusy
                             ? null
                             : () => setState(() => _copied = null),

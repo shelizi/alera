@@ -284,6 +284,7 @@ class const MobileWorkspaceContentCursorPage({
 const int maxMobileWorkspaceRegularRenameBytes = 64 * 1024 * 1024;
 
 const int maxMobileWorkspaceDirectoryRelocateEntries = 4096;
+const int maxMobileWorkspaceDirectoryCopyBytes = 256 * 1024 * 1024;
 
 class const MobileWorkspaceDirectoryRelocationReview({
   required final String workspaceId,
@@ -291,14 +292,17 @@ class const MobileWorkspaceDirectoryRelocationReview({
   required final String destination,
   required final int entryCount,
   required final String token,
+  final int? totalBytes,
 }) {
   factory fromJson(Map<String, Object?> json) {
     final count = json['entryCount'];
     final token = json.requiredString('token');
     final destination = json['destination'];
+    final bytes = json['totalBytes'];
     if (count is! int || count < 0 || count > maxMobileWorkspaceDirectoryRelocateEntries ||
-        destination is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
-      throw const FormatException('Invalid directory relocation review.');
+        destination is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token) ||
+        (bytes != null && (bytes is! int || bytes < 0 || bytes > maxMobileWorkspaceDirectoryCopyBytes))) {
+      throw const FormatException('Invalid directory operation review.');
     }
     return MobileWorkspaceDirectoryRelocationReview(
       workspaceId: json.requiredString('workspaceId'),
@@ -306,6 +310,7 @@ class const MobileWorkspaceDirectoryRelocationReview({
       destination: destination,
       entryCount: count,
       token: token,
+      totalBytes: bytes as int?,
     );
   }
 }

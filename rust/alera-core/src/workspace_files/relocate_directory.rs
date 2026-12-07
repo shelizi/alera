@@ -2,6 +2,12 @@
 use super::*;
 use std::hash::{Hash, Hasher};
 
+#[path = "copy_directory.rs"]
+mod copy_directory;
+pub use copy_directory::{
+    DirectoryCopyReview, MAX_REMOTE_DIRECTORY_COPY_BYTES,
+    review_directory_copy_source, review_directory_copy, copy_directory_from_root,
+};
 pub const MAX_REMOTE_DIRECTORY_RELOCATE_ENTRIES: usize = 4096;
 const MAX_DEPTH: usize = 32;
 

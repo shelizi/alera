@@ -307,6 +307,52 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceDirectoryRelocate => folderRelocateSupported;
 
+  bool folderCopySupported = false;
+  bool rejectFolderCopyReview = false;
+  bool badFolderCopyReceipt = false;
+  final folderCopySelections = <String>[];
+  final folderCopyReviews = <(String, String, String, String)>[];
+  final folderCopies = <MobileWorkspaceDirectoryRelocationReview>[];
+  final copiedFolderPaths = <String, String>{};
+
+  @override
+  bool get supportsWorkspaceDirectoryCopy => folderCopySupported;
+
+  @override
+  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryCopy({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    folderCopySelections.add(relativePath);
+    return MobileWorkspaceDirectoryRelocationReview(
+      workspaceId: workspaceId, relativePath: relativePath, destination: '',
+      entryCount: 1, token: 'c' * 64, totalBytes: 5,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryCopy({
+    required MobileWorkspaceDirectoryRelocationReview source,
+    required String destinationDirectory,
+    required String newName,
+  }) async {
+    folderCopyReviews.add((source.relativePath, destinationDirectory, newName, source.token));
+    if (rejectFolderCopyReview) throw StateError('Folder changed');
+    return MobileWorkspaceDirectoryRelocationReview(
+      workspaceId: source.workspaceId, relativePath: source.relativePath,
+      destination: destinationDirectory.isEmpty ? newName : '$destinationDirectory/$newName',
+      entryCount: source.entryCount, token: 'd' * 64, totalBytes: source.totalBytes,
+    );
+  }
+
+  @override
+  Future<String> copyWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review) async {
+    folderCopies.add(review);
+    if (badFolderCopyReceipt) return 'unexpected-folder';
+    copiedFolderPaths[review.relativePath] = review.destination;
+    return review.destination;
+  }
+
   @override
   Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryRelocation({
     required String workspaceId,
@@ -577,21 +623,29 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     directories.add((relativePath, showHidden));
-    if (relocatedFolderSource != null) {
-      final old = relocatedFolderSource!;
-      final target = relocatedFolderDestination!;
-      String rewrite(String path) => path == old || path.startsWith('$old/')
+    if (relocatedFolderSource != null || copiedFolderPaths.isNotEmpty) {
+      final old = relocatedFolderSource;
+      final target = relocatedFolderDestination;
+      String rewrite(String path) => old != null && (path == old || path.startsWith('$old/'))
           ? '$target${path.substring(old.length)}' : path;
       final paths = ['src', 'src/nested', 'src/nested/leaf.dart'];
       final items = <MobileWorkspaceDirectoryEntry>[];
       for (final path in paths) {
         final rewritten = rewrite(path);
-        final slash = rewritten.lastIndexOf('/');
-        if ((slash < 0 ? '' : rewritten.substring(0, slash)) == relativePath) {
-          items.add(MobileWorkspaceDirectoryEntry(
-            name: rewritten.split('/').last, relativePath: rewritten,
-            isDirectory: !path.endsWith('leaf.dart'), sizeBytes: 5,
-          ));
+        final destinations = <String>[rewritten];
+        for (final copy in copiedFolderPaths.entries) {
+          if (rewritten == copy.key || rewritten.startsWith('${copy.key}/')) {
+            destinations.add('${copy.value}${rewritten.substring(copy.key.length)}');
+          }
+        }
+        for (final destination in destinations) {
+          final slash = destination.lastIndexOf('/');
+          if ((slash < 0 ? '' : destination.substring(0, slash)) == relativePath) {
+            items.add(MobileWorkspaceDirectoryEntry(
+              name: destination.split('/').last, relativePath: destination,
+              isDirectory: !path.endsWith('leaf.dart'), sizeBytes: 5,
+            ));
+          }
         }
       }
       return MobileWorkspaceDirectoryPage(items: items, nextOffset: items.length, hasMore: false);
@@ -1287,6 +1341,127 @@ void main() {
     },
   );
 
+  testWidgets('folder copy blocks descendants, reviews bytes and keeps original tree', (tester) async {
+    final host = _Host()..folderCopySupported = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Copy folder'));
+    expect(host.folderCopySelections, ['src/nested']);
+    expect(find.text('Copied: nested'), findsOneWidget);
+    final paste = find.widgetWithText(FilledButton, 'Paste here');
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, paste);
+    final filename = find.widgetWithText(TextFormField, 'Copy folder name');
+    expect(tester.widget<TextFormField>(filename).initialValue, 'nested');
+    await tester.enterText(filename, 'backup');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(find.text('Confirm folder copy'), findsOneWidget);
+    expect(find.text('/backup'), findsOneWidget);
+    expect(find.textContaining('1 entries · 5 bytes'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.folderCopies, isEmpty);
+    expect(find.text('Copied: nested'), findsOneWidget);
+    await _tap(tester, paste);
+    await tester.enterText(filename, 'backup');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.folderCopies.single.destination, 'backup');
+    expect(host.folderCopyReviews, [
+      ('src/nested', '', 'backup', 'c' * 64),
+      ('src/nested', '', 'backup', 'c' * 64),
+    ]);
+    expect(find.byKey(const ValueKey('backup')), findsOneWidget);
+    expect(paste, findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('backup')));
+    expect(find.byKey(const ValueKey('backup/leaf.dart')), findsOneWidget);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    expect(find.byKey(const ValueKey('src/nested')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    expect(host.folderRelocations, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('duplicate folder suggests independent sibling and preserves clipboard', (tester) async {
+    final host = _Host()..folderCopySupported = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Copy folder'));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Duplicate folder'));
+    final filename = find.widgetWithText(TextFormField, 'Copy folder name');
+    expect(tester.widget<TextFormField>(filename).initialValue, 'nested copy');
+    await tester.enterText(filename, 'nested');
+    await tester.pumpAndSettle();
+    final review = find.widgetWithText(FilledButton, 'Review');
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.folderCopies, isEmpty);
+    expect(find.text('Copied: nested'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Duplicate folder'));
+    await _tap(tester, review);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.folderCopies.single.destination, 'src/nested copy');
+    expect(find.byKey(const ValueKey('src/nested copy')), findsOneWidget);
+    expect(find.byKey(const ValueKey('src/nested')), findsOneWidget);
+    expect(find.text('Copied: nested'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('folder copy rejects stale review and uncertain receipt', (tester) async {
+    final host = _Host()..folderCopySupported = true..rejectFolderCopyReview = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Copy folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(host.folderCopies, isEmpty);
+    expect(find.text('Confirm folder copy'), findsNothing);
+    expect(find.text('Paste here'), findsNothing);
+    host.rejectFolderCopyReview = false;
+    host.badFolderCopyReceipt = true;
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Copy folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.folderCopies, hasLength(1));
+    expect(find.text('Folder operation not confirmed. Refresh before retrying.'), findsOneWidget);
+    expect(find.text('Paste here'), findsNothing);
+    expect(find.byKey(const ValueKey('src/nested')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('folder copy cannot confirm on a replacement connection', (tester) async {
+    final host = _Host()..folderCopySupported = true;
+    final replacement = _Host()..folderCopySupported = true;
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Copy folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+    );
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.folderCopies, isEmpty);
+    expect(replacement.folderCopies, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+  });
+
   testWidgets('folder rename reviews exact destination and keeps nested contents', (tester) async {
     final host = _Host()..folderRelocateSupported = true;
     await _mount(tester, host, _browser);
@@ -1405,6 +1580,8 @@ void main() {
     await _tap(tester, find.byTooltip('Actions for src'));
     expect(find.text('Cut folder'), findsNothing);
     expect(find.text('Rename folder'), findsNothing);
+    expect(find.text('Copy folder'), findsNothing);
+    expect(find.text('Duplicate folder'), findsNothing);
   });
 
   testWidgets('regular copy pastes binary files without downloading and keeps the source', (tester) async {

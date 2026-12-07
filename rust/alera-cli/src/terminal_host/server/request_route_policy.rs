@@ -189,6 +189,9 @@ pub(crate) enum MobileWorkspaceFileOperation {
     WorkspaceDirectoryRelocateSelect,
     WorkspaceDirectoryRelocateReview,
     WorkspaceDirectoryRelocate,
+    WorkspaceDirectoryCopySelect,
+    WorkspaceDirectoryCopyReview,
+    WorkspaceDirectoryCopy,
     WorkspaceFileMove,
     WorkspaceFileTrash,
     WorkspaceTrashList,
@@ -436,6 +439,15 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         ),
         "mobile.workspaceFile.create" => mobile_conflicting_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceFileCreate),
+        ),
+        "mobile.workspaceDirectory.copySelect" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopySelect),
+        ),
+        "mobile.workspaceDirectory.copyReview" => mobile_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopyReview),
+        ),
+        "mobile.workspaceDirectory.copy" => mobile_conflicting_deferred_operation(
+            MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryCopy),
         ),
         "mobile.workspaceDirectory.relocateSelect" => mobile_deferred_operation(
             MobileDeferredRoute::WorkspaceFile(MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateSelect),

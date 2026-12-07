@@ -5,6 +5,85 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('folder copy validates source bytes, destination and confirmed receipt', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <WebSocket>[];
+    final requests = <Map<String, Object?>>[];
+    var wrong = false;
+    var wrongBytes = false;
+    addTearDown(() async {
+      for (final socket in sockets) {
+        await socket.close();
+      }
+      await server.close(force: true);
+    });
+    final subscription = server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      sockets.add(socket);
+      socket.listen((raw) {
+        final command = jsonDecode(raw as String) as Map<String, Object?>;
+        requests.add(command);
+        final payload = Map<String, Object?>.from(command['payload'] as Map);
+        final response = switch (command['type']) {
+          'mobile.hello' => {'runtimeCapabilities': [mobileWorkspaceDirectoryCopyCapability]},
+          'mobile.workspaceDirectory.copySelect' => {
+            'workspaceId': payload['workspaceId'], 'relativePath': payload['relativePath'],
+            'destination': '', 'entryCount': 2, 'totalBytes': 256, 'token': 'c' * 64,
+          },
+          'mobile.workspaceDirectory.copyReview' => {
+            'workspaceId': payload['workspaceId'], 'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong' : 'dest/folder',
+            'entryCount': 2, 'totalBytes': wrongBytes ? 255 : 256, 'token': 'd' * 64,
+          },
+          'mobile.workspaceDirectory.copy' => {
+            'workspaceId': payload['workspaceId'], 'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong' : 'dest/folder',
+            'token': payload['expectedToken'], 'copied': true,
+          },
+          _ => <String, Object?>{},
+        };
+        socket.add(jsonEncode({'id': command['id'], 'ok': true, 'payload': response}));
+      });
+    });
+    addTearDown(subscription.cancel);
+    final client = await MobileRuntimeClient.connect(
+      'ws://${server.address.address}:${server.port}',
+    );
+    addTearDown(client.dispose);
+    expect(client.supportsWorkspaceDirectoryCopy, isFalse);
+    await client.authenticate(deviceId: 'phone', deviceToken: 'token');
+    expect(client.supportsWorkspaceDirectoryCopy, isTrue);
+    final source = await client.selectWorkspaceDirectoryCopy(
+      workspaceId: 'workspace-1', relativePath: 'src/folder',
+    );
+    expect(source.entryCount, 2);
+    expect(source.totalBytes, 256);
+    expect(source.destination, isEmpty);
+    await expectLater(client.reviewWorkspaceDirectoryCopy(
+      source: source, destinationDirectory: 'src/folder/child', newName: 'folder',
+    ), throwsArgumentError);
+    final review = await client.reviewWorkspaceDirectoryCopy(
+      source: source, destinationDirectory: 'dest', newName: 'folder',
+    );
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1', 'relativePath': 'src/folder',
+      'destinationDirectory': 'dest', 'newName': 'folder', 'sourceToken': 'c' * 64,
+    });
+    expect(await client.copyWorkspaceDirectory(review), 'dest/folder');
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1', 'relativePath': 'src/folder',
+      'destinationDirectory': 'dest', 'newName': 'folder',
+      'expectedToken': 'd' * 64, 'confirmed': true,
+    });
+    wrongBytes = true;
+    await expectLater(client.reviewWorkspaceDirectoryCopy(
+      source: source, destinationDirectory: 'dest', newName: 'folder',
+    ), throwsStateError);
+    wrong = true;
+    await expectLater(client.copyWorkspaceDirectory(review), throwsStateError);
+    expect(requests.any((request) => request['type'] == 'mobile.workspaceFile.read'), isFalse);
+  });
+
   test('folder relocation validates selected folder, exact target and confirmation receipt', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <WebSocket>[];

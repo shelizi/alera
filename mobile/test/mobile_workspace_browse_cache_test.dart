@@ -84,6 +84,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceDirectoryRelocate => false;
   @override
+  bool get supportsWorkspaceDirectoryCopy => false;
+  @override
   bool get supportsWorkspaceTextMove => true;
   @override
   bool get supportsWorkspaceTextTrash => false;

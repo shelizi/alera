@@ -609,6 +609,92 @@ mixin MobileRuntimeCodexWorkspaceRequests
     return response.requiredString('relativePath');
   }
 
+  bool get supportsWorkspaceDirectoryCopy =>
+      runtimeCapabilities.contains(mobileWorkspaceDirectoryCopyCapability);
+
+  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryCopy({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    if (!supportsWorkspaceDirectoryCopy) {
+      throw UnsupportedError('Update the paired Host for folder copy.');
+    }
+    final source = MobileWorkspaceDirectoryRelocationReview.fromJson(
+      await requestMap('mobile.workspaceDirectory.copySelect', {
+        'workspaceId': workspaceId, 'relativePath': relativePath,
+      }, const Duration(minutes: 2)),
+    );
+    if (source.workspaceId != workspaceId || source.relativePath != relativePath ||
+        source.destination.isNotEmpty || source.totalBytes == null) {
+      throw StateError('Host did not select the requested folder.');
+    }
+    return source;
+  }
+
+  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryCopy({
+    required MobileWorkspaceDirectoryRelocationReview source,
+    required String destinationDirectory,
+    required String newName,
+  }) async {
+    if (!supportsWorkspaceDirectoryCopy) {
+      throw UnsupportedError('Update the paired Host for folder copy.');
+    }
+    if (source.destination.isNotEmpty || source.totalBytes == null ||
+        newName.isEmpty || newName.contains('/') || newName.contains('\\') ||
+        utf8.encode(newName).length > 255) {
+      throw ArgumentError('Choose a single folder name.');
+    }
+    final destination = destinationDirectory.isEmpty ? newName : '$destinationDirectory/$newName';
+    final folded = destination.toLowerCase();
+    final original = source.relativePath.toLowerCase();
+    if (folded == original || folded.startsWith('$original/')) {
+      throw ArgumentError('Choose a different folder outside the source.');
+    }
+    final review = MobileWorkspaceDirectoryRelocationReview.fromJson(
+      await requestMap('mobile.workspaceDirectory.copyReview', {
+        'workspaceId': source.workspaceId,
+        'relativePath': source.relativePath,
+        'destinationDirectory': destinationDirectory,
+        'newName': newName,
+        'sourceToken': source.token,
+      }, const Duration(minutes: 2)),
+    );
+    if (review.workspaceId != source.workspaceId ||
+        review.relativePath != source.relativePath ||
+        review.destination != destination ||
+        review.entryCount != source.entryCount || review.totalBytes != source.totalBytes) {
+      throw StateError('Host did not review the selected folder copy.');
+    }
+    return review;
+  }
+
+  Future<String> copyWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review) async {
+    if (!supportsWorkspaceDirectoryCopy) {
+      throw UnsupportedError('Update the paired Host for folder copy.');
+    }
+    final target = review.destination.toLowerCase();
+    final original = review.relativePath.toLowerCase();
+    if (review.totalBytes == null || target.isEmpty || target == original || target.startsWith('$original/')) {
+      throw ArgumentError('Invalid reviewed folder copy.');
+    }
+    final slash = review.destination.lastIndexOf('/');
+    final response = await requestMap('mobile.workspaceDirectory.copy', {
+      'workspaceId': review.workspaceId,
+      'relativePath': review.relativePath,
+      'destinationDirectory': slash < 0 ? '' : review.destination.substring(0, slash),
+      'newName': review.destination.split('/').last,
+      'expectedToken': review.token,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    if (response['workspaceId'] != review.workspaceId ||
+        response['relativePath'] != review.relativePath ||
+        response['destination'] != review.destination ||
+        response['token'] != review.token || response['copied'] != true) {
+      throw StateError('Host did not confirm the selected folder copy.');
+    }
+    return review.destination;
+  }
+
   bool get supportsWorkspaceDirectoryRelocate =>
       runtimeCapabilities.contains(mobileWorkspaceDirectoryRelocateCapability);
 

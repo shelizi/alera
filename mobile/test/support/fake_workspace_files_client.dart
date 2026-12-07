@@ -87,6 +87,26 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   bool get supportsWorkspaceDirectoryRelocate => false;
 
   @override
+  bool get supportsWorkspaceDirectoryCopy => false;
+
+  @override
+  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryCopy({
+    required String workspaceId,
+    required String relativePath,
+  }) async => throw UnsupportedError('Fake Host does not support folder copy.');
+
+  @override
+  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryCopy({
+    required MobileWorkspaceDirectoryRelocationReview source,
+    required String destinationDirectory,
+    required String newName,
+  }) async => throw UnsupportedError('Fake Host does not support folder copy.');
+
+  @override
+  Future<String> copyWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review) async =>
+      throw UnsupportedError('Fake Host does not support folder copy.');
+
+  @override
   Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryRelocation({
     required String workspaceId,
     required String relativePath,
