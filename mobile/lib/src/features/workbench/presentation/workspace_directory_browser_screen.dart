@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -27,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
 part 'workspace_directory_batch.dart';
+part 'workspace_directory_rename_batch.dart';
 
 enum _ExplorerAction {
   open,
@@ -906,6 +908,53 @@ class _WorkspaceDirectoryBrowserScreenState
     );
   }
 
+  Future<void> _renameSelectedBatch() async {
+    final client = _source;
+    final generation = _generation;
+    final directory = _directory;
+    final selected = _selectedEntries;
+    if (client == null || _copyBusy || _pasteDialogOpen || !_selecting ||
+        selected.isEmpty || selected.length != _selectedPaths.length ||
+        selected.any((entry) => !_batchSupports(client, entry, _BatchAction.rename)) ||
+        !_isDirectBatchSelection(selected)) {
+      return;
+    }
+    bool current() => _batchScopeCurrent(client, generation, directory) &&
+        _selecting && _selectedPaths.length == selected.length &&
+        selected.every((entry) => _selectedPaths.contains(entry.relativePath) &&
+            _items.contains(entry) && _batchSupports(client, entry, _BatchAction.rename));
+    if (!current()) return;
+    _pasteDialogOpen = true;
+    List<_RenamePlanItem>? plan;
+    try {
+      plan = await showDialog<List<_RenamePlanItem>>(
+        context: context,
+        builder: (_) => _BatchRenameDialog(
+          entries: List.unmodifiable(selected),
+          directory: directory,
+          existing: {for (final entry in _items) entry.relativePath},
+        ),
+      );
+    } finally {
+      _pasteDialogOpen = false;
+    }
+    if (!mounted || !current() || plan == null || plan.isEmpty) return;
+    final reviewedPlan = plan;
+    await _reviewAndRunBatch(
+      client: client, directory: directory,
+      action: _BatchAction.rename, current: current,
+      prepare: () async {
+        final prepared = <_BatchPrepared>[];
+        for (final item in reviewedPlan) {
+          if (!current()) throw StateError('Batch scope changed.');
+          prepared.add(await _prepareBatchRename(client, widget.workspaceId, directory, item, current));
+          if (!current()) throw StateError('Batch scope changed.');
+        }
+        return prepared;
+      },
+    );
+  }
+
   Future<void> _recoverSelectedBatch() async {
     final client = _source;
     final generation = _generation;
@@ -972,6 +1021,8 @@ class _WorkspaceDirectoryBrowserScreenState
                   : 'Destination folder: /$directory. No existing path will be overwritten.'),
               if (action == _BatchAction.move)
                 const Text('Move requires the same filesystem.'),
+              if (action == _BatchAction.rename)
+                const Text('Only the listed changed names will be renamed. Unchanged items are skipped.'),
               if (action == _BatchAction.recovery && crossVolume)
                 const Text('Cross-volume recovery verifies a complete copy first. ACLs, timestamps and filesystem metadata may differ.'),
               if (action == _BatchAction.copy)
@@ -1092,6 +1143,12 @@ class _WorkspaceDirectoryBrowserScreenState
                   label: const Text('Cut'),
                 ),
                 TextButton.icon(
+                  key: const ValueKey('directory-batch-rename'),
+                  onPressed: supports(_BatchAction.rename) ? _renameSelectedBatch : null,
+                  icon: const Icon(Icons.drive_file_rename_outline, size: 18),
+                  label: const Text('Rename'),
+                ),
+                TextButton.icon(
                   key: const ValueKey('directory-batch-recovery'),
                   onPressed: supports(_BatchAction.recovery) ? _recoverSelectedBatch : null,
                   icon: const Icon(Icons.delete_outline, size: 18),
@@ -1100,7 +1157,7 @@ class _WorkspaceDirectoryBrowserScreenState
               ],
             ),
             if (entries.isNotEmpty && !supports(_BatchAction.copy) && !supports(_BatchAction.move) &&
-                !supports(_BatchAction.recovery) && !_copyBusy && !_loading)
+                !supports(_BatchAction.rename) && !supports(_BatchAction.recovery) && !_copyBusy && !_loading)
               const Text('No common batch action for the selected items.'),
           ],
         ),

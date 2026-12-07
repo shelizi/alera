@@ -574,7 +574,7 @@ class _Host implements MobileRuntimeClient {
       relativePath: relativePath,
       destination: badRegularRenameReview
           ? 'foreign/file.bin'
-          : 'src/nested/$newName',
+          : relativePath.contains('/') ? '${relativePath.substring(0, relativePath.lastIndexOf('/'))}/$newName' : newName,
       sizeBytes: 5,
       token: 'a' * 64,
     );
@@ -743,6 +743,13 @@ class _Host implements MobileRuntimeClient {
       }
       for (final move in regularMoves) {
         if (copies.containsKey(move.destination)) mapped.remove(move.relativePath);
+      }
+      for (final rename in regularRenames) {
+        if (renames.any((r) => r.$1 == rename.relativePath &&
+            r.$2 == rename.destination.split('/').last && r.$3 == 'host-only')) {
+          mapped.remove(rename.relativePath);
+          add(rename.destination, false, rename.sizeBytes);
+        }
       }
       for (final entry in copies.entries) {
         add(entry.key, false, utf8.encode(entry.value).length);
@@ -1179,6 +1186,7 @@ _Host _batchHost({int fileCount = 2}) => _Host()
   ]
   ..regularCopySupported = true
   ..regularMoveSupported = true
+  ..regularRenameSupported = true
   ..folderCopySupported = true
   ..folderRelocateSupported = true
   ..nativeRecoverySupported = true;
@@ -1416,6 +1424,207 @@ void main() {
     expect(find.text('Not attempted'), findsOneWidget);
     await _tap(tester, find.text('Done'));
     expect(_recoveryRow(last), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch rename previews mixed prefix and suffix, preserves extensions, confirms once', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin', 'file1.bin']);
+    final rename = find.byKey(const ValueKey('directory-batch-rename'));
+    await _tap(tester, rename);
+    final review = find.widgetWithText(FilledButton, 'Review');
+    expect(find.text('Batch rename'), findsOneWidget);
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-prefix')), 'new-');
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-suffix')), '-v2');
+    await tester.pumpAndSettle();
+    expect(find.text('→ new-assets-v2'), findsOneWidget);
+    expect(find.text('→ new-file0-v2.bin'), findsOneWidget);
+    expect(find.text('→ new-file1-v2.bin'), findsOneWidget);
+    expect(host.regularRenameReviews, isEmpty);
+    await _tap(tester, review);
+    expect(find.text('Rename 3 items?'), findsOneWidget);
+    expect(find.text('To: /new-file0-v2.bin'), findsOneWidget);
+    expect(host.folderRelocations, isEmpty);
+    expect(host.regularRenames, isEmpty);
+    await _tap(tester, find.text('Cancel'));
+    expect(find.text('3 selected'), findsOneWidget);
+    expect(host.regularRenames, isEmpty);
+    await _tap(tester, rename);
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-prefix')), 'new-');
+    await _tap(tester, review);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(find.text('3 of 3 confirmed'), findsOneWidget);
+    expect(host.folderRelocations.single.destination, 'new-assets');
+    expect(host.regularRenames.map((r) => r.destination), ['new-file0.bin', 'new-file1.bin']);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Done'));
+    expect(find.byKey(const ValueKey('new-assets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('new-file0.bin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('file0.bin')), findsNothing);
+  });
+
+  testWidgets('Explorer batch rename numbering follows preview order and checks numeric limits', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['file1.bin', 'assets', 'file0.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-rename')));
+    await _tap(tester, find.byKey(const ValueKey('batch-rename-mode')));
+    await _tap(tester, find.text('Numbering').last);
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-start')), '999999');
+    await tester.pumpAndSettle();
+    final review = find.widgetWithText(FilledButton, 'Review');
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-start')), '7');
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-digits')), '3');
+    await tester.pumpAndSettle();
+    expect(find.text('→ 007_assets'), findsOneWidget);
+    expect(find.text('→ 008_file0.bin'), findsOneWidget);
+    expect(find.text('→ 009_file1.bin'), findsOneWidget);
+    await _tap(tester, review);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(find.text('3 of 3 confirmed'), findsOneWidget);
+    expect(host.folderRelocations.single.destination, '007_assets');
+    expect(host.regularRenames.map((r) => r.destination), ['008_file0.bin', '009_file1.bin']);
+    await _tap(tester, find.text('Done'));
+  });
+
+  testWidgets('Explorer batch rename literal replacement skips unchanged items and can include extensions', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin', 'file1.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-rename')));
+    await _tap(tester, find.byKey(const ValueKey('batch-rename-mode')));
+    await _tap(tester, find.text('Replace text').last);
+    final review = find.widgetWithText(FilledButton, 'Review');
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-find')), '.bin');
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-replace')), r'.bak$1');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await _tap(tester, find.byKey(const ValueKey('batch-rename-extension')));
+    expect(find.text(r'→ file0.bak$1'), findsOneWidget);
+    expect(find.text(r'→ file1.bak$1'), findsOneWidget);
+    expect(find.text('2 to rename · 1 unchanged · 0 conflicts'), findsOneWidget);
+    await _tap(tester, review);
+    expect(find.text('Rename 2 items?'), findsOneWidget);
+    expect(host.folderSelections, isEmpty);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(find.text('2 of 2 confirmed'), findsOneWidget);
+    expect(host.regularRenames.map((r) => r.destination), [r'file0.bak$1', r'file1.bak$1']);
+    await _tap(tester, find.text('Done'));
+    expect(find.byKey(const ValueKey('assets')), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch rename blocks collisions, duplicate targets, case-only and invalid names', (tester) async {
+    final host = _batchHost();
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['file0.bin', 'file1.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-rename')));
+    final review = find.widgetWithText(FilledButton, 'Review');
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-prefix')), '../');
+    await tester.pumpAndSettle();
+    expect(find.text('Invalid or too long filename.'), findsNWidgets(2));
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await _tap(tester, find.byKey(const ValueKey('batch-rename-mode')));
+    await _tap(tester, find.text('Replace text').last);
+    final search = find.byKey(const ValueKey('batch-rename-find'));
+    final replace = find.byKey(const ValueKey('batch-rename-replace'));
+    await tester.enterText(search, 'file0');
+    await tester.enterText(replace, 'file1');
+    await tester.pumpAndSettle();
+    expect(find.text('Name already exists.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.enterText(replace, 'FILE0');
+    await tester.pumpAndSettle();
+    expect(find.text('Case-only rename is not supported.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.regularRenameReviews, isEmpty);
+    expect(host.regularRenames, isEmpty);
+  });
+
+  testWidgets('Explorer batch rename rejects convergent targets and supports case-insensitive literal replacement', (tester) async {
+    final host = _batchHost()..batchEntries = [
+      const MobileWorkspaceDirectoryEntry(name: 'Photo0.bin', relativePath: 'Photo0.bin', isDirectory: false, sizeBytes: 5),
+      const MobileWorkspaceDirectoryEntry(name: 'Photo00.bin', relativePath: 'Photo00.bin', isDirectory: false, sizeBytes: 5),
+    ];
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['Photo0.bin', 'Photo00.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-rename')));
+    await _tap(tester, find.byKey(const ValueKey('batch-rename-mode')));
+    await _tap(tester, find.text('Replace text').last);
+    final search = find.byKey(const ValueKey('batch-rename-find'));
+    final replacement = find.byKey(const ValueKey('batch-rename-replace'));
+    final review = find.widgetWithText(FilledButton, 'Review');
+    await tester.enterText(search, '0');
+    await tester.pumpAndSettle();
+    expect(find.text('Duplicate destination.'), findsNWidgets(2));
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.enterText(search, 'photo');
+    await tester.enterText(replacement, 'image');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await _tap(tester, find.widgetWithText(CheckboxListTile, 'Ignore case'));
+    expect(find.text('→ image0.bin'), findsOneWidget);
+    expect(find.text('→ image00.bin'), findsOneWidget);
+    await _tap(tester, review);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(find.text('2 of 2 confirmed'), findsOneWidget);
+    expect(host.regularRenames.map((r) => r.destination), ['image0.bin', 'image00.bin']);
+    await _tap(tester, find.text('Done'));
+  });
+
+  testWidgets('Explorer batch rename reviews every target before writes and stops on uncertain receipt', (tester) async {
+    final host = _batchHost()..badRegularRenameReview = true;
+    await _mount(tester, host, _browser);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin', 'file1.bin']);
+    final rename = find.byKey(const ValueKey('directory-batch-rename'));
+    Future<void> enterRule() async {
+      await _tap(tester, rename);
+      await tester.enterText(find.byKey(const ValueKey('batch-rename-prefix')), 'x-');
+      await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    }
+    await enterRule();
+    expect(find.text('Batch review failed. No items were changed. Check the source and destination.'), findsOneWidget);
+    expect(host.folderReviews, hasLength(1));
+    expect(host.folderRelocations, isEmpty);
+    expect(host.regularRenames, isEmpty);
+    host.badRegularRenameReview = false;
+    host.badRegularRenameReceipt = true;
+    await enterRule();
+    expect(find.text('Rename 3 items?'), findsOneWidget);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(host.folderRelocations, hasLength(1));
+    expect(host.regularRenames.single.relativePath, 'file0.bin');
+    expect(find.text('1 of 3 confirmed'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsOneWidget);
+    expect(find.text('Not attempted'), findsOneWidget);
+    await _tap(tester, find.text('Done'));
+    expect(find.byKey(const ValueKey('x-assets')), findsOneWidget);
+    expect(find.byKey(const ValueKey('file1.bin')), findsOneWidget);
+  });
+
+  testWidgets('Explorer batch rename confirmation cannot affect replacement Host', (tester) async {
+    final host = _batchHost();
+    final replacement = _batchHost();
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _selectExplorerBatch(tester, ['assets', 'file0.bin']);
+    await _tap(tester, find.byKey(const ValueKey('directory-batch-rename')));
+    await tester.enterText(find.byKey(const ValueKey('batch-rename-prefix')), 'new-');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(find.text('Rename 2 items?'), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(WorkspaceDirectoryBrowserScreen)));
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(host.folderRelocations, isEmpty);
+    expect(host.regularRenames, isEmpty);
+    expect(replacement.folderRelocations, isEmpty);
+    expect(replacement.regularRenames, isEmpty);
+    expect(find.text('Rename results'), findsNothing);
   });
 
   testWidgets('Explorer batch copy reviews mixed items, cancels, and copies independently', (tester) async {

@@ -2,11 +2,12 @@ part of 'workspace_directory_browser_screen.dart';
 
 const _maxExplorerBatch = 50;
 
-enum _BatchAction { copy, move, recovery }
+enum _BatchAction { copy, move, rename, recovery }
 
 String _batchLabel(_BatchAction action) => switch (action) {
   _BatchAction.copy => 'Copy',
   _BatchAction.move => 'Move',
+  _BatchAction.rename => 'Rename',
   _BatchAction.recovery => 'Move to recovery',
 };
 
@@ -18,6 +19,7 @@ bool _batchSupports(MobileRuntimeClient client, MobileWorkspaceDirectoryEntry en
   return switch (action) {
     _BatchAction.copy => entry.isDirectory ? client.supportsWorkspaceDirectoryCopy : client.supportsWorkspaceRegularCopy,
     _BatchAction.move => entry.isDirectory ? client.supportsWorkspaceDirectoryRelocate : client.supportsWorkspaceRegularMove,
+    _BatchAction.rename => entry.isDirectory ? client.supportsWorkspaceDirectoryRelocate : client.supportsWorkspaceRegularRename,
     _BatchAction.recovery => client.supportsWorkspaceNativeTrash,
   };
 }
