@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
 import 'package:http/http.dart' as http;
+import 'package:alera_configuration/alera_configuration.dart';
 
 /// Only an explicit HTTPS origin or literal loopback HTTP is accepted.
 Uri normalizeCloudOrigin(String value) {
@@ -57,6 +58,14 @@ class const AleraCloudConfiguration({
       defaultValue: defaultBaseUrl,
     );
     return AleraCloudConfiguration(baseUri: normalizeCloudOrigin(configured));
+  }
+
+  bool get isPrivateOrigin {
+    var host = normalizeCloudOrigin(baseUri.toString()).host.toLowerCase();
+    while (host.endsWith('.')) {
+      host = host.substring(0, host.length - 1);
+    }
+    return host != 'alera.build' && !host.endsWith('.alera.build');
   }
 
   bool get supportsHostedServices =>
@@ -170,7 +179,17 @@ class HttpAleraCloudApi({
     String action,
     Map<String, Object?> payload,
   ) {
+    if (!configuration.isPrivateOrigin) {
+      throw const AleraCloudException(
+        'Configuration sync requires your own private server.',
+      );
+    }
     _requireSession(session);
+    if (action == 'publish') {
+      requirePrivatePreferences(
+        ConfigurationDocument(jsonMap(payload['document'])),
+      );
+    }
     final path = switch (action) {
       'head' || 'publish' => 'v1/configuration',
       'history' => 'v1/configuration/history',

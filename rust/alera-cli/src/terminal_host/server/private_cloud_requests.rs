@@ -201,6 +201,8 @@ mod tests {
             .try_start_account_request(1, 42, "account.signIn.start", &json!({"provider":"github"}))
             .await
             .is_err());
+        let local_login = json!({"expectedOrigin":origin,"login":"fixture@example.test","password":"fixture passphrase"});
+        assert!(actor.try_start_account_request(1, 45, "account.signIn.local", &local_login).await.is_err());
         let enable = json!({"expectedOrigin":origin,"enabled":true});
         assert!(actor
             .handle_private_cloud_request(2, "privateCloud.setEnabled", &enable)
@@ -219,6 +221,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(status["cloudEnabled"], true);
+        assert!(actor.try_start_account_request(2, 46, "account.signIn.local", &local_login).await.is_err());
+        assert!(actor.try_start_account_request(1, 47, "account.signIn.local", &json!({
+            "expectedOrigin":"https://different.example.test","login":"fixture@example.test","password":"fixture passphrase"
+        })).await.is_err());
+        assert_eq!(actor.account_push.cloud_jobs, 0);
         assert_eq!(status["relayStatus"]["state"], "sign_in_required");
         assert!(actor.account_push.relay_task.is_none());
         assert_eq!(

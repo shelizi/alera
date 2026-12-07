@@ -618,6 +618,18 @@ pub enum DesktopSettingsAction {
         #[arg(long, value_parser = ["google", "github"])]
         provider: String,
     },
+    /// Local private account sign-in. Read credentials as bounded JSON on stdin.
+    PrivateCloudSignInLocal {
+        #[arg(long)]
+        stdin: bool,
+    },
+    /// Review or apply private preference differences via the existing Host.
+    PrivateCloudPreferences {
+        #[arg(long,value_parser=["review","history","apply","retry"])]
+        action: String,
+        #[arg(long)]
+        stdin: bool,
+    },
     PrivateCloudSignOut,
     PrivateCloudCancelSignIn,
     /// Read only the two sidebar sort modes and their stable ID order.

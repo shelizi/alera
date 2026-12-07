@@ -172,6 +172,33 @@ impl CloudAccountClient {
         &self.base_url
     }
 
+    /// Local password auth is only available on an explicitly selected private origin.
+    pub(crate) async fn local_login(
+        &self,
+        login: &str,
+        password: &str,
+        runtime_id: &str,
+        device_name: &str,
+    ) -> Result<AuthEnvelope> {
+        anyhow::ensure!(
+            super::cloud_base_url::is_private_cloud_origin(self.base_url()),
+            "Local sign-in requires a private cloud server"
+        );
+        self.json(
+            Method::POST,
+            "/v1/auth/local/login",
+            None,
+            Some(serde_json::json!({
+                "login": login,
+                "password": password,
+                "clientId": runtime_id,
+                "clientKind": "runtime",
+                "deviceName": device_name,
+            })),
+        )
+        .await
+    }
+
     pub(crate) async fn create_transaction(
         &self,
         provider: AuthProvider,

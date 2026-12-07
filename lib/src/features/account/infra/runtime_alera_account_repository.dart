@@ -56,6 +56,18 @@ final class RuntimeAleraAccountRepository(
     return _startBrowserFlow('account.signIn.start', provider);
   }
 
+  Future<void> signInLocal({
+    required String expectedOrigin,
+    required String login,
+    required String password,
+  }) async {
+    await _client.runtimeRequest('account.signIn.local', <String, Object?>{
+      'expectedOrigin': expectedOrigin,
+      'login': login,
+      'password': password,
+    });
+  }
+
   Future<Uri> startLink(AleraIdentityProvider provider) async {
     return _startBrowserFlow('account.link.start', provider);
   }

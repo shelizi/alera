@@ -38,6 +38,22 @@ class AleraAccountActions extends _$AleraAccountActions {
     });
   }
 
+  Future<void> signInLocal({
+    required String expectedOrigin,
+    required String login,
+    required String password,
+  }) {
+    return _run(
+      () => ref
+          .read(aleraAccountRepositoryProvider)
+          .signInLocal(
+            expectedOrigin: expectedOrigin,
+            login: login,
+            password: password,
+          ),
+    );
+  }
+
   Future<void> link(AleraIdentityProvider provider) {
     return _run(() async {
       final uri = await ref

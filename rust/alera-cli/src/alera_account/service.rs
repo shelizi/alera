@@ -78,6 +78,16 @@ impl AleraAccountService {
         &self.runtime_id
     }
 
+    pub(crate) async fn sign_in_local(
+        &self,
+        login: &str,
+        password: &str,
+        device_name: &str,
+    ) -> Result<LocalAleraAccount> {
+        let envelope = self.cloud.local_login(login, password, &self.runtime_id, device_name).await?;
+        self.complete_auth(envelope).await
+    }
+
     pub(crate) async fn create_auth_transaction(
         &self,
         provider: AuthProvider,

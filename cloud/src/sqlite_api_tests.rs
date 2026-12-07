@@ -239,6 +239,22 @@ async fn private_cloud_server_interop_fixture() {
         .unwrap();
     write_marker(&dir, "mobile-approved.json", &json!({}));
     wait_marker(&dir, "host-done.json", 200).await;
+    let revisions:Vec<(i64,String)>=sqlx::query_as(
+        "SELECT revision,document FROM configuration_revisions WHERE account_id=? ORDER BY revision"
+    ).bind(f.account.to_string()).fetch_all(f.store.pool()).await.unwrap();
+    assert_eq!(
+        revisions.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    let head: Value = serde_json::from_str(&revisions[2].1).unwrap();
+    assert_eq!(head["desktop"]["settings"]["terminal"]["fontSize"], 20);
+    assert_eq!(head["mobile"]["dictation"]["language"], "ja");
+    assert!(head["shared"].as_object().unwrap().is_empty());
+    assert!(head["mobile"]["dictation"].get("localModelId").is_none());
+    assert!(head["mobile"]["dictation"]
+        .get("remoteAudioConsentVersion")
+        .is_none());
+    println!("PRIVATE_PREFERENCES_CLOUD_OK: three persisted revisions, no excluded fields");
     let forbidden: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM relay_devices WHERE mcp_access != 'off'")
             .fetch_one(f.store.pool())

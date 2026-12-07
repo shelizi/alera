@@ -2,17 +2,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:alera_configuration/alera_configuration.dart';
+import 'package:alera_mobile/src/features/configuration_sync/infra/mobile_configuration_target.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 Future<void> _until(bool Function() ready, Duration deadline) async {
   final watch = Stopwatch()..start();
   while (!ready()) {
-    if (watch.elapsed >= deadline)
+    if (watch.elapsed >= deadline) {
       throw TimeoutException('Fixture state deadline');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
@@ -104,6 +110,86 @@ void main() {
         normalizeCloudOrigin(origin.toString()).toString(),
       );
 
+      // Exercise the real mobile sync engine and preference repository, with
+      // only the platform preference store replaced by an isolated memory fixture.
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      SharedPreferences.setMockInitialValues({});
+      final prefs = SharedPreferencesAsync();
+      await prefs.setString(
+        'aiDictation.settings',
+        jsonEncode({
+          'language': 'ja',
+          'localModelId': 'whisper-large',
+          'remoteAudioConsentVersion': 2,
+        }),
+      );
+      final phone = MobileConfigurationTarget(
+        accountId: session.account.id,
+        onApplied: () {},
+        ensureAccount: () async {
+          expect(session.account.id, config['accountId']);
+        },
+      );
+      final cloud = RpcConfigurationCloud(
+        (action, payload) => api.configurationRequest(session, action, payload),
+      );
+      final sync = ConfigurationSyncService(
+        cloud: cloud,
+        target: phone,
+        preferencesOnly: true,
+        privateOrigin: origin.origin,
+      );
+      // The real private server limits the configuration lane per source IP.
+      await Future<void>.delayed(const Duration(seconds: 5));
+      final review = await sync.review();
+      expect(review.head!.revision, 1);
+      review.merge.chooseAll(ConfigurationChoice.local);
+      await sync.apply(review, upload: true);
+      final updated = (await cloud.head())!;
+      expect(updated.revision, 2);
+      expect(
+        updated.document.json['desktop'],
+        review.head!.document.json['desktop'],
+      );
+      expect(
+        jsonMap(
+          jsonMap(
+            jsonMap(updated.document.json['desktop'])['settings'],
+          )['terminal'],
+        )['fontSize'],
+        18,
+      );
+      expect(
+        jsonMap(
+          jsonMap(updated.document.json['mobile'])['dictation'],
+        )['language'],
+        'ja',
+      );
+      requirePrivatePreferences(updated.document);
+      final saved = jsonMap(
+        jsonDecode((await prefs.getString('aiDictation.settings'))!),
+      );
+      expect(saved['localModelId'], 'whisper-large');
+      expect(saved['remoteAudioConsentVersion'], 2);
+      expect((await phone.read()).pending, isNull);
+      await _mark(dir, 'mobile-preferences-published.json', {'revision': 2});
+      await _read(dir, 'host-preferences-done.json');
+      final latest = (await cloud.head())!;
+      expect(latest.revision, 3);
+      expect(
+        jsonMap(
+          jsonMap(
+            jsonMap(latest.document.json['desktop'])['settings'],
+          )['terminal'],
+        )['fontSize'],
+        20,
+      );
+      expect(latest.document.json['mobile'], updated.document.json['mobile']);
+      expect((await cloud.history()).map((row) => row['revision']), [3, 2, 1]);
+      // ignore: avoid_print
+      print('PRIVATE_PREFERENCES_MOBILE_OK: real revisions 1 → 2 → 3');
+
       var renewalRequests = 0;
       Future<CloudRelayGrant> renewal() {
         renewalRequests++;
@@ -152,6 +238,21 @@ void main() {
         first.requestMap('privateCloud.status'),
         throwsA(anything),
       );
+      for (final action in [
+        'nativeReview',
+        'nativeHistory',
+        'nativeApply',
+        'nativeRetry',
+      ]) {
+        await expectLater(
+          first.requestMap('configuration.cloud.$action', {
+            'accountId': session.account.id,
+            'expectedOrigin': origin.origin,
+            'operation': {},
+          }),
+          throwsA(anything),
+        );
+      }
       await expectLater(
         first.requestMap('mobile.cloudEnrollment.create'),
         throwsA(anything),

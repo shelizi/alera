@@ -93,6 +93,13 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
       description: 'Your Alera identity protects cloud delivery and stays optional for local features.',
       children: <Widget>[
         if (account == null) ...<Widget>[
+          if (cloud != null)
+            SettingsButtonRow(
+              title: 'Local Account',
+              description: 'Sign in with an account created by your private server administrator. No Google or GitHub required.',
+              buttonLabel: 'Sign In',
+              onPressed: unavailable ? null : () => _signInLocal(cloud),
+            ),
           SettingsButtonRow(
             title: 'Continue With Google',
             description: 'Sign in through your default browser.',
@@ -302,6 +309,19 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
     );
   }
 
+  Future<void> _signInLocal(PrivateCloudStatus cloud) async {
+    final credentials = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => _LocalAccountLoginDialog(origin: cloud.activeOrigin),
+    );
+    if (credentials == null || !mounted) return;
+    await _actions.signInLocal(
+      expectedOrigin: cloud.activeOrigin,
+      login: credentials.$1,
+      password: credentials.$2,
+    );
+  }
+
   Future<void> _editPrivateOrigin(PrivateCloudStatus cloud) async {
     final controller = TextEditingController(text: cloud.nextStartOrigin);
     final value = await showDialog<String>(
@@ -416,6 +436,89 @@ class _AccountSettingsPaneState extends ConsumerState<AccountSettingsPane> {
     }
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(context.tr(message))));
+  }
+}
+
+// Keep password editing state inside a short-lived dialog only.
+class _LocalAccountLoginDialog extends StatefulWidget {
+  const _LocalAccountLoginDialog({required this.origin});
+
+  final String origin;
+
+  @override
+  State<_LocalAccountLoginDialog> createState() =>
+      _LocalAccountLoginDialogState();
+}
+
+class _LocalAccountLoginDialogState extends State<_LocalAccountLoginDialog> {
+  final _login = TextEditingController();
+  final _password = TextEditingController();
+
+  bool get _valid =>
+      _login.text.trim().contains('@') && _password.text.runes.length >= 12;
+
+  @override
+  void dispose() {
+    _password.clear();
+    _password.dispose();
+    _login.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_valid) return;
+    final value = (_login.text.trim(), _password.text);
+    _password.clear();
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Private Cloud Sign In'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(widget.origin),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _login,
+              autofocus: true,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Email'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(labelText: 'Password'),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _valid ? _submit : null,
+          child: const Text('Sign In'),
+        ),
+      ],
+    );
   }
 }
 

@@ -50,6 +50,103 @@ async fn rpc(
     }).await.expect("local fixture RPC deadline")
 }
 
+/// Exercise the same local-only RPCs used by the GPUI bridge; the
+/// original Classic settings RPC writes the authoritative local setting.
+async fn publish_desktop_preference(
+    actor: &mut ServerActor,
+    inbox: &mut mpsc::UnboundedReceiver<ServerCommand>,
+    output: &mut mpsc::UnboundedReceiver<ClientFrame>,
+    origin: &str,
+    account: &str,
+    font_size: u64,
+    expected_head: Option<u64>,
+    first_id: i64,
+) {
+    rpc(
+        actor,
+        inbox,
+        output,
+        1,
+        first_id,
+        "configuration.settings.update",
+        json!({"settings":{"terminal":{"fontSize":font_size}}}),
+    )
+    .await;
+    let review = rpc(
+        actor,
+        inbox,
+        output,
+        1,
+        first_id + 1,
+        "configuration.cloud.nativeReview",
+        json!({"accountId":account,"expectedOrigin":origin,"operation":{}}),
+    )
+    .await;
+    assert_eq!(review["headRevision"].as_u64(), expected_head);
+    assert_eq!(review["pending"], false);
+    let choices: serde_json::Map<String, Value> = review["differences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["path"].as_str().unwrap().to_owned(), json!("local")))
+        .collect();
+    assert_eq!(
+        choices.get("/desktop/settings/terminal/fontSize"),
+        Some(&json!("local"))
+    );
+    let applied = rpc(
+        actor,
+        inbox,
+        output,
+        1,
+        first_id + 2,
+        "configuration.cloud.nativeApply",
+        json!({"accountId":account,"expectedOrigin":origin,"operation":{
+            "fingerprint":review["fingerprint"],"reviewStamp":review["reviewStamp"],
+            "headRevision":review["headRevision"],"sourceRevision":review["sourceRevision"],
+            "choices":choices,"upload":true,
+        }}),
+    )
+    .await;
+    assert_eq!(applied["localApplied"], true);
+    assert_eq!(applied["pending"], false);
+    let shared = rpc(
+        actor,
+        inbox,
+        output,
+        1,
+        first_id + 3,
+        "desktopSettings.get",
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        shared["values"]["terminal.fontSize"].as_f64(),
+        Some(font_size as f64)
+    );
+    let head = rpc(
+        actor,
+        inbox,
+        output,
+        1,
+        first_id + 4,
+        "configuration.cloud.head",
+        json!({"accountId":account,"expectedOrigin":origin}),
+    )
+    .await;
+    assert_eq!(head["head"]["revision"], expected_head.unwrap_or(0) + 1);
+    assert_eq!(
+        head["head"]["document"]["desktop"]["settings"]["terminal"]["fontSize"],
+        font_size
+    );
+    if expected_head == Some(2) {
+        assert_eq!(
+            head["head"]["document"]["mobile"]["dictation"]["language"],
+            "ja"
+        );
+    }
+}
+
 async fn until(
     actor: &mut ServerActor,
     inbox: &mut mpsc::UnboundedReceiver<ServerCommand>,
@@ -197,6 +294,19 @@ async fn private_cloud_host_interop_fixture() {
         a.account_push.relay_status["state"] == "connected"
     })
     .await;
+    // Use only the disposable Runtime's preferences; no real workspace data.
+    publish_desktop_preference(
+        &mut actor,
+        &mut inbox,
+        &mut desktop_out,
+        origin,
+        &local.account_id,
+        18,
+        None,
+        100,
+    )
+    .await;
+    println!("PRIVATE_PREFERENCES_DESKTOP_V1: native review/publish and shared local readback");
     let enrollment = rpc(
         &mut actor,
         &mut inbox,
@@ -217,7 +327,31 @@ async fn private_cloud_host_interop_fixture() {
     // Count successful authenticated peers, including replacement connections.
     let mut seen = std::collections::HashSet::new();
     let end = Instant::now() + Duration::from_secs(185);
+    let mut preferences_verified = false;
     while !shared.join("mobile-done.json").is_file() {
+        if !preferences_verified && shared.join("mobile-preferences-published.json").is_file() {
+            // Refill the same-source configuration admission bucket. Keep
+            // production rate limits enabled in this end-to-end test.
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            publish_desktop_preference(
+                &mut actor,
+                &mut inbox,
+                &mut desktop_out,
+                origin,
+                &local.account_id,
+                20,
+                Some(2),
+                110,
+            )
+            .await;
+            mark(
+                &shared,
+                "host-preferences-done.json",
+                &json!({"revision":3}),
+            );
+            preferences_verified = true;
+            println!("PRIVATE_PREFERENCES_DESKTOP_V3: phone preference preserved");
+        }
         assert!(Instant::now() < end, "mobile fixture deadline");
         if let Ok(Some(command)) = timeout(Duration::from_millis(100), inbox.recv()).await {
             actor.handle(command).await;
@@ -230,6 +364,10 @@ async fn private_cloud_host_interop_fixture() {
         while desktop_out.try_recv().is_ok() {}
         while paired_out.try_recv().is_ok() {}
     }
+    assert!(
+        preferences_verified,
+        "desktop and mobile configuration interop did not complete"
+    );
     assert!(
         seen.len() >= 2,
         "reconnect did not authenticate a new actor peer"
@@ -295,7 +433,7 @@ async fn private_cloud_host_interop_fixture() {
     mark(
         &shared,
         "host-done.json",
-        &json!({"authenticatedConnections":seen.len()}),
+        &json!({"authenticatedConnections":seen.len(),"configurationRevisions":3}),
     );
     println!(
         "PRIVATE_HOST_OK: reconnect, revoked peer removed, local pairing preserved, signed out"

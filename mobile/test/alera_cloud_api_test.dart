@@ -8,6 +8,65 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('Private configuration requests never contact hosted origins or send excluded fields', () async {
+    var requests = 0;
+    final transport = MockClient((request) async {
+      requests++;
+      return http.Response('{}', 200);
+    });
+    for (final origin in [
+      'https://api.alera.build/',
+      'https://alera.build/',
+      'https://sub.alera.build/',
+      'https://api.alera.build./',
+    ]) {
+      final api = HttpAleraCloudApi(
+        configuration: AleraCloudConfiguration(baseUri: Uri.parse(origin)),
+        client: transport,
+      );
+      expect(
+        () => api.configurationRequest(
+          _session().copyWith(cloudOrigin: origin),
+          'head',
+          {},
+        ),
+        throwsA(isA<AleraCloudException>()),
+      );
+    }
+    expect(requests, 0);
+    final private = HttpAleraCloudApi(
+      configuration: AleraCloudConfiguration(
+        baseUri: Uri.parse('https://api.example/'),
+      ),
+      client: transport,
+    );
+    expect(
+      () => private.configurationRequest(_session(), 'publish', {
+        'document': {
+          'schemaVersion': 1,
+          'shared': {'agentProfiles': {}},
+          'desktop': {},
+          'mobile': {},
+        },
+      }),
+      throwsStateError,
+    );
+    expect(requests, 0);
+    await private.configurationRequest(_session(), 'publish', {
+      'document': {
+        'schemaVersion': 1,
+        'shared': {},
+        'desktop': {
+          'settings': {
+            'terminal': {'fontSize': 16},
+          },
+        },
+        'mobile': {},
+      },
+    });
+    expect(requests, 1);
+  });
+
   test('Redeems Enrollment Through The Versioned Mobile Endpoint', () async {
     late http.Request captured;
     final api = HttpAleraCloudApi(

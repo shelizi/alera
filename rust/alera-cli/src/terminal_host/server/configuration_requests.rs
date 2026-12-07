@@ -11,8 +11,6 @@ use crate::terminal_host::{
 use alera_core::runtime::RuntimeStore;
 use serde_json::{json, Value};
 
-const CLOUD_CONFIGURATION_SYNC_ENABLED: bool = false;
-
 pub(super) struct ConfigurationStoreRequestHandler<'a> {
     runtime_store: &'a RuntimeStore,
 }
@@ -112,14 +110,27 @@ impl ServerActor {
         if early_deferred_route(request) != Some(EarlyDeferredRoute::ConfigurationCloud) {
             return Ok(false);
         }
-        // The privacy portable build keeps the upstream sync path compiled so it
-        // can be re-enabled, but never reaches the cloud.
-        if !CLOUD_CONFIGURATION_SYNC_ENABLED {
+        self.require_authenticated_local_request(client_id, request)?;
+        if !self.account_push.private_cloud_enabled
+            || !crate::terminal_host::alera_account::cloud_base_url::is_private_cloud_origin(
+                self.account_push.service.base_url(),
+            )
+        {
             return Err(HostError::state(
-                "Alera Cloud configuration sync is disabled in this privacy portable build.",
+                "Enable the explicitly selected private cloud before synchronizing preferences.",
             ));
         }
-        self.require_authenticated_local_request(client_id, request)?;
+        if self.account_push.cloud_jobs != 0 {
+            return Err(HostError::state(
+                "Finish the current account operation first.",
+            ));
+        }
+        let origin = require_string_key(payload, "expectedOrigin")?;
+        if origin != self.account_push.service.base_url() {
+            return Err(HostError::state(
+                "The active private server changed. Review again.",
+            ));
+        }
         let account = require_string_key(payload, "accountId")?;
         let action = request
             .trim_start_matches("configuration.cloud.")
@@ -129,17 +140,25 @@ impl ServerActor {
             .cloned()
             .unwrap_or_else(|| payload.clone());
         let service = self.account_push.service.clone();
-        self.start_account_operation(
-            client_id,
-            request_id,
-            AccountOperation::Configuration,
-            async move {
-                service
-                    .configuration_request(&account, &action, body)
-                    .await
-                    .map_err(|e| HostError::state(e.to_string()))
-            },
+        let native = matches!(
+            action.as_str(),
+            "nativeReview" | "nativeHistory" | "nativeApply" | "nativeRetry"
         );
+        let operation = if action == "nativeApply" {
+            AccountOperation::ConfigurationMutation
+        } else {
+            AccountOperation::Configuration
+        };
+        self.start_account_operation(client_id, request_id, operation, async move {
+            let result = if native {
+                service
+                    .native_configuration_request(&account, &action, body)
+                    .await
+            } else {
+                service.configuration_request(&account, &action, body).await
+            };
+            result.map_err(|e| HostError::state(e.to_string()))
+        });
         Ok(true)
     }
 

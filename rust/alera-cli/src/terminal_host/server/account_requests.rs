@@ -18,6 +18,8 @@ use super::{ServerActor, ServerCommand};
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum AccountOperation {
     Configuration,
+    ConfigurationMutation,
+    LocalSignIn,
     SignOut,
     Delete,
     Transfer,
@@ -27,7 +29,8 @@ pub(crate) enum AccountOperation {
 impl AccountOperation {
     fn request_type(self) -> &'static str {
         match self {
-            Self::Configuration => "configuration.cloud",
+            Self::Configuration | Self::ConfigurationMutation => "configuration.cloud",
+            Self::LocalSignIn => "account.signIn.local",
             Self::SignOut => "account.signOut",
             Self::Delete => "account.delete",
             Self::Transfer => "account.transfer.confirm",
@@ -60,6 +63,15 @@ pub(crate) enum AccountCommand {
 #[serde(rename_all = "camelCase")]
 struct SignInRequest {
     provider: AuthProvider,
+}
+
+// Do not derive Debug: the payload contains a transient password.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LocalSignInRequest {
+    expected_origin: String,
+    login: String,
+    password: String,
 }
 
 impl ServerActor {
@@ -106,6 +118,7 @@ impl ServerActor {
             if !matches!(
                 request_type,
                 "account.signIn.start"
+                    | "account.signIn.local"
                     | "account.signIn.cancel"
                     | "account.signOut"
                     | "mobile.cloudEnrollment.create"
@@ -122,6 +135,32 @@ impl ServerActor {
         }
         match request_type {
             "account.signIn.cancel" => Ok(false),
+            "account.signIn.local" => {
+                // Password sign-in may never be initiated by a mobile/relay peer.
+                self.require_auth(client_id)?;
+                self.require_request_allowed(client_id, request_type)?;
+                if !self.clients.get(&client_id).is_some_and(|c| c.kind == super::ClientKind::Local) {
+                    return Err(HostError::unauthorized("Local password sign-in requires a local desktop client."));
+                }
+                let request: LocalSignInRequest = parse_payload(payload)?;
+                if request.expected_origin != self.account_push.service.base_url()
+                    || !crate::terminal_host::alera_account::cloud_base_url::is_private_cloud_origin(&request.expected_origin)
+                {
+                    return Err(HostError::state("The active private server changed. Refresh the settings."));
+                }
+                if request.login.is_empty() || request.login.len() > 320
+                    || request.password.len() > 1024 || request.password.chars().count() < 12
+                {
+                    return Err(HostError::format("Enter a valid local account email and password."));
+                }
+                let service = self.account_push.service.clone();
+                self.start_account_operation(client_id, request_id, AccountOperation::LocalSignIn, async move {
+                    service.sign_in_local(&request.login, &request.password, &crate::mobile_access::host_name())
+                        .await.map(|account| json!({"connected":true,"account":account}))
+                        .map_err(account_error)
+                });
+                Ok(true)
+            }
             "account.signIn.start" | "account.link.start" => {
                 self.require_auth(client_id)?;
                 self.require_request_allowed(client_id, request_type)?;
@@ -443,6 +482,13 @@ impl ServerActor {
         self.account_push.cloud_jobs = self.account_push.cloud_jobs.saturating_sub(1);
         match result {
             Ok(payload) => {
+                if matches!(operation, AccountOperation::ConfigurationMutation) {
+                    self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
+                }
+                if matches!(operation, AccountOperation::LocalSignIn) {
+                    self.restart_remote_relay().await;
+                    self.broadcast_authenticated(event("aleraAccountChanged", payload.clone()));
+                }
                 self.client_write(client_id, ok_response(request_id, payload));
                 if matches!(
                     operation,
