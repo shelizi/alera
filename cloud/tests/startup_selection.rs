@@ -253,3 +253,141 @@ async fn private_postgres_binary_init_admin_serve_and_revocation() -> anyhow::Re
     pool.close().await;
     Ok(())
 }
+
+#[test]
+fn migration_cli_rejects_unconfirmed_or_wrong_direction() {
+    for (driver, args) in [
+        (
+            "postgres",
+            &["private", "migrate-from-sqlite", "unused.sqlite"][..],
+        ),
+        (
+            "sqlite",
+            &[
+                "private",
+                "migrate-from-sqlite",
+                "unused.sqlite",
+                "confirm-offline",
+            ][..],
+        ),
+        (
+            "postgres",
+            &["private", "migrate-from-postgres", "confirm-offline"][..],
+        ),
+    ] {
+        let out = run(Some("private"), Some(driver), args);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("migration requires dry-run")
+                || error.contains("migration direction must match"),
+            "{error}"
+        );
+    }
+}
+#[test]
+#[ignore = "requires disposable PostgreSQL cluster and empty alera_private_migrate_cli database"]
+fn migration_cli_roundtrip_with_secret_file() -> anyhow::Result<()> {
+    use serde_json::Value;
+    use url::Url;
+    let dir = tempfile::tempdir()?;
+    let from = dir.path().join("source.sqlite");
+    let to = dir.path().join("destination.sqlite");
+    let secret = dir.path().join("postgres-url");
+    let mut url = Url::parse(&std::env::var("PRIVATE_TEST_DATABASE_URL")?)?;
+    url.set_path("alera_private_migrate_cli");
+    std::fs::write(&secret, url.as_str())?;
+    let base = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alera-cloud"));
+        cmd.env("ALERA_DEPLOYMENT_MODE", "private")
+            .env_remove("DATABASE_URL")
+            .env_remove("DATABASE_URL_FILE")
+            .env_remove("ALERA_SQLITE_PATH")
+            .env_remove("ALERA_MIGRATION_SOURCE_POSTGRES_URL")
+            .env_remove("ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE");
+        cmd
+    };
+    let sqlite = |path: &std::path::Path| {
+        let mut cmd = base();
+        cmd.env("DATABASE_DRIVER", "sqlite")
+            .env("ALERA_SQLITE_PATH", path);
+        cmd
+    };
+    let pg = || {
+        let mut cmd = base();
+        cmd.env("DATABASE_DRIVER", "postgres")
+            .env("DATABASE_URL_FILE", &secret);
+        cmd
+    };
+    let checked = |out: std::process::Output| -> anyhow::Result<Vec<u8>> {
+        anyhow::ensure!(
+            out.status.success(),
+            "migration CLI failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(out.stdout)
+    };
+    checked(sqlite(&from).args(["private", "init"]).output()?)?;
+    checked(
+        sqlite(&from)
+            .args([
+                "private",
+                "account-add",
+                "cli-migration@example.test",
+                "google",
+                "fixture-subject",
+            ])
+            .output()?,
+    )?;
+    let original: Value = serde_json::from_slice(&checked(
+        sqlite(&from).args(["private", "accounts"]).output()?,
+    )?)?;
+    checked(pg().args(["private", "init"]).output()?)?;
+    let preview: Value = serde_json::from_slice(&checked(
+        pg().args(["private", "migrate-from-sqlite"])
+            .arg(&from)
+            .arg("dry-run")
+            .output()?,
+    )?)?;
+    assert_eq!(preview["dryRun"], true);
+    assert_eq!(preview["rows"]["accounts"], 1);
+    assert_eq!(preview["requiresSignIn"], true);
+    let empty: Value =
+        serde_json::from_slice(&checked(pg().args(["private", "accounts"]).output()?)?)?;
+    assert_eq!(empty, serde_json::json!([]));
+    checked(
+        pg().args(["private", "migrate-from-sqlite"])
+            .arg(&from)
+            .arg("confirm-offline")
+            .output()?,
+    )?;
+    let imported: Value =
+        serde_json::from_slice(&checked(pg().args(["private", "accounts"]).output()?)?)?;
+    assert_eq!(original, imported);
+    checked(sqlite(&to).args(["private", "init"]).output()?)?;
+    let reverse = || {
+        let mut cmd = sqlite(&to);
+        cmd.env("ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE", &secret);
+        cmd
+    };
+    checked(
+        reverse()
+            .args(["private", "migrate-from-postgres", "dry-run"])
+            .output()?,
+    )?;
+    checked(
+        reverse()
+            .args(["private", "migrate-from-postgres", "confirm-offline"])
+            .output()?,
+    )?;
+    let restored: Value = serde_json::from_slice(&checked(
+        sqlite(&to).args(["private", "accounts"]).output()?,
+    )?)?;
+    assert_eq!(restored, original);
+    assert!(!reverse()
+        .args(["private", "migrate-from-postgres", "confirm-offline"])
+        .output()?
+        .status
+        .success());
+    Ok(())
+}

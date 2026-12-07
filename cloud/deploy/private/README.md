@@ -95,6 +95,51 @@ account before serving. The existing SQLite volume is mounted read-only in
 this mode and is not migrated. Private PostgreSQL is single-instance, not
 horizontal scaling or an automatic SQLite-to-PostgreSQL conversion.
 
+## Offline database migration
+
+The private CLI supports both migration directions. This is an explicit
+maintenance operation, not a live replication or automatic driver switch.
+Stop both servers and all other writers first, back up both databases
+(including SQLite WAL when applicable), and initialize a new, empty
+destination using the same cloud binary. Keep the original backup offline
+after cutover; do not run both databases as the same authority.
+
+SQLite to PostgreSQL, with the destination configured as private PostgreSQL:
+
+```sh
+alera-cloud private migrate-from-sqlite /path/to/source.sqlite dry-run
+alera-cloud private migrate-from-sqlite /path/to/source.sqlite confirm-offline
+```
+
+PostgreSQL to SQLite, with the destination configured as private SQLite
+and the source URL provided through `ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE`
+(or `ALERA_MIGRATION_SOURCE_POSTGRES_URL`):
+
+```sh
+alera-cloud private migrate-from-postgres dry-run
+alera-cloud private migrate-from-postgres confirm-offline
+```
+
+Dry-run performs the same copies and read-back checks in a destination
+transaction, then rolls back. Both directions require the exact current
+private migration history and reject nonempty destinations. The source
+is read through a consistent read-only snapshot. Each batch is copied
+using typed, bound SQL parameters and compared to the destination rows
+before commit; any failure rolls back the entire copy. The JSON report
+contains counts only, not emails, settings, credential hashes or keys.
+
+Persistent data copied: account IDs and revocations, pre-linked OAuth
+identities, salted password hashes, device keys and approval/revocation
+state, configuration revisions and rate-limit windows. No auth transactions,
+refresh families/tokens, enrollment codes or issued/used relay grant
+records are copied. **Every client must sign in again after cutover.**
+An old bearer token cannot authenticate on the new database because its
+session family is absent. Preserve the configured server origin and signing
+seed separately. A return to the old database requires a fresh, controlled
+migration into an empty database if newer writes must be preserved; do not
+treat the old database as a synchronized fallback.
+
+
 ## Layout
 
 - `cloud`: Rust private API, UID/GID 65532, read-only root filesystem, SQLite

@@ -27,6 +27,8 @@ use std::{
 use url::{Host, Url};
 use uuid::Uuid;
 
+#[path = "private_migration.rs"]
+mod migration;
 #[path = "private_store.rs"]
 mod storage;
 use storage::PrivateStore;
@@ -41,6 +43,8 @@ alera-cloud private devices <account-uuid>
 alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <off|relay|read|full>
 alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
 alera-cloud private account-revoke <account-uuid>
+alera-cloud private migrate-from-sqlite <source-path> <dry-run|confirm-offline>
+alera-cloud private migrate-from-postgres <dry-run|confirm-offline> (source URL via ALERA_MIGRATION_SOURCE_POSTGRES_URL_FILE)
 
 Select DATABASE_DRIVER=sqlite (default) or postgres in private mode.\nSQLite requires ALERA_SQLITE_PATH or a SQLite DATABASE_URL; PostgreSQL requires a dedicated PostgreSQL DATABASE_URL.
 serve also requires ALERA_PUBLIC_BASE_URL, ALERA_SIGNING_KEY_ID,
@@ -400,6 +404,14 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     }
     let selection = StartupSelection::from_env(true)?;
     selection.require_supported()?;
+    // Migration is deliberately an explicit operator command; never a side
+    // effect of changing DATABASE_DRIVER. Both servers must be stopped.
+    if matches!(
+        args.first().map(String::as_str),
+        Some("migrate-from-sqlite" | "migrate-from-postgres")
+    ) {
+        return migrate_storage(selection.driver, &args).await;
+    }
     let initialize = matches!(args.as_slice(),[command] if command=="init");
     match selection.driver {
         DatabaseDriver::Sqlite => {
@@ -425,6 +437,42 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
             run_with_store(PrivatePostgresStore::open(&url).await?, &args).await
         }
     }
+}
+
+async fn migrate_storage(driver: DatabaseDriver, args: &[String]) -> anyhow::Result<()> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let dry_run=match args.last().copied(){
+        Some("dry-run")=>true,
+        Some("confirm-offline")=>false,
+        _=>bail!("migration requires dry-run or confirm-offline; stop both services and back up databases"),
+    };
+    let report = match (driver, args.as_slice()) {
+        (DatabaseDriver::Postgres, ["migrate-from-sqlite", source, _]) => {
+            ensure!(
+                optional_value("ALERA_SQLITE_PATH")?.is_none(),
+                "unset ALERA_SQLITE_PATH when using PostgreSQL"
+            );
+            let url = configured_secret("DATABASE_URL")?
+                .context("DATABASE_URL or DATABASE_URL_FILE is required")?;
+            let destination = PrivatePostgresStore::open_existing(&url).await?;
+            let result =
+                migration::sqlite_to_postgres(Path::new(source), &destination, dry_run).await;
+            destination.close().await;
+            result?
+        }
+        (DatabaseDriver::Sqlite, ["migrate-from-postgres", _]) => {
+            let url = configured_secret("ALERA_MIGRATION_SOURCE_POSTGRES_URL")?
+                .context("ALERA_MIGRATION_SOURCE_POSTGRES_URL or its _FILE is required")?;
+            let source = PrivatePostgresStore::open_existing(&url).await?;
+            let destination = database_path()?;
+            let result = migration::postgres_to_sqlite(&source, &destination, dry_run).await;
+            source.close().await;
+            result?
+        }
+        _ => bail!("migration direction must match destination DATABASE_DRIVER; see private help"),
+    };
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
 }
 
 async fn run_with_store<S: PrivateStore>(store: S, args: &[String]) -> anyhow::Result<()> {

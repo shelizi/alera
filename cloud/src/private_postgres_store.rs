@@ -90,7 +90,7 @@ impl PrivatePostgresStore {
             .await?;
         Ok(Self { pool })
     }
-    pub(crate) async fn open(url: &str) -> anyhow::Result<Self> {
+    pub(crate) async fn open_existing(url: &str) -> anyhow::Result<Self> {
         let pool = Self::connect(url).await?;
         let private:bool=sqlx::query_scalar("SELECT to_regclass('alera_private.private_store_guard') IS NOT NULL AND to_regclass('alera_private._sqlx_migrations') IS NOT NULL AND to_regclass('public.accounts') IS NULL").fetch_one(&pool).await?;
         ensure!(private,"not an initialized private PostgreSQL database; run private init on a dedicated database");
@@ -98,10 +98,14 @@ impl PrivatePostgresStore {
             .fetch_one(&pool)
             .await?;
         ensure!(marker == 1, "invalid private store marker");
-        sqlx::migrate!("./private_postgres_migrations")
-            .run(&pool)
-            .await?;
         Ok(Self { pool })
+    }
+    pub(crate) async fn open(url: &str) -> anyhow::Result<Self> {
+        let store = Self::open_existing(url).await?;
+        sqlx::migrate!("./private_postgres_migrations")
+            .run(store.pool())
+            .await?;
+        Ok(store)
     }
     // All private writers take this same lock, even across independent pools.
     pub(crate) async fn write(&self) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
