@@ -75,6 +75,20 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   bool get supportsWorkspaceTextRename => false;
 
   @override
+  bool get supportsWorkspaceRegularRename => false;
+
+  @override
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
+    required String workspaceId,
+    required String relativePath,
+    required String newName,
+  }) async => throw UnsupportedError('Fake host does not support regular rename.');
+
+  @override
+  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async =>
+      throw UnsupportedError('Fake host does not support regular rename.');
+
+  @override
   bool get supportsWorkspaceTextMove => false;
 
   @override

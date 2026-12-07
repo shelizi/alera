@@ -76,6 +76,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceTextRename => true;
   @override
+  bool get supportsWorkspaceRegularRename => false;
+  @override
   bool get supportsWorkspaceTextMove => true;
   @override
   bool get supportsWorkspaceTextTrash => false;

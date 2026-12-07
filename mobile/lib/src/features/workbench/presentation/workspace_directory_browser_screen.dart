@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_browse_cache.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
@@ -38,6 +39,7 @@ enum _ExplorerAction {
   compareLatest,
   blame,
   rename,
+  regularRename,
   move,
   duplicate,
   recovery,
@@ -461,7 +463,15 @@ class _WorkspaceDirectoryBrowserScreenState
                       Icons.copy_all_outlined,
                       'Duplicate text file',
                     ),
-                  if (textCandidate && client.supportsWorkspaceTextRename)
+                  if (!entry.isDirectory &&
+                      entry.sizeBytes <= maxMobileWorkspaceRegularRenameBytes &&
+                      client.supportsWorkspaceRegularRename)
+                    item(
+                      _ExplorerAction.regularRename,
+                      Icons.drive_file_rename_outline,
+                      'Rename file',
+                    )
+                  else if (textCandidate && client.supportsWorkspaceTextRename)
                     item(
                       _ExplorerAction.rename,
                       Icons.drive_file_rename_outline,
@@ -578,6 +588,8 @@ class _WorkspaceDirectoryBrowserScreenState
             entry.relativePath,
             shortcut: WorkspaceFileShortcut.rename,
           );
+        case _ExplorerAction.regularRename:
+          await _renameRegular(entry, client, generation);
         case _ExplorerAction.move:
           await _openFile(
             entry.relativePath,
@@ -600,6 +612,123 @@ class _WorkspaceDirectoryBrowserScreenState
       }
     } finally {
       _showingActions = false;
+    }
+  }
+
+  Future<void> _renameRegular(
+    MobileWorkspaceDirectoryEntry entry,
+    MobileRuntimeClient client,
+    int generation,
+  ) async {
+    bool current() =>
+        mounted &&
+        generation == _generation &&
+        _verified &&
+        !_loading &&
+        _items.contains(entry) &&
+        identical(client, _source) &&
+        identical(client, _currentSource()) &&
+        client.supportsWorkspaceRegularRename &&
+        ModalRoute.of(context)?.isCurrent == true;
+    if (!current() || entry.isDirectory) return;
+    var entered = entry.name;
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Rename file'),
+          scrollable: true,
+          content: TextFormField(
+            initialValue: entry.name,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'New filename'),
+            onChanged: (text) => update(() => entered = text),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: isSafeMobileWorkspaceFileName(entered) &&
+                      entered.toLowerCase() != entry.name.toLowerCase()
+                  ? () => Navigator.of(dialog).pop(entered)
+                  : null,
+              child: const Text('Review'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (newName == null || !current()) return;
+    var attempted = false;
+    try {
+      setState(() => _copyBusy = true);
+      final review = await client.reviewWorkspaceRegularRename(
+        workspaceId: widget.workspaceId,
+        relativePath: entry.relativePath,
+        newName: newName,
+      );
+      if (!mounted || !current()) return;
+      final expected = _directory.isEmpty ? newName : '$_directory/$newName';
+      if (review.workspaceId != widget.workspaceId ||
+          review.relativePath != entry.relativePath ||
+          review.destination != expected ||
+          review.sizeBytes != entry.sizeBytes) {
+        throw StateError('File changed since listing; refresh and review again.');
+      }
+      setState(() => _copyBusy = false);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Confirm rename'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('From'),
+              SelectableText(review.relativePath),
+              const SizedBox(height: 12),
+              const Text('To'),
+              SelectableText(review.destination),
+              const SizedBox(height: 12),
+              Text('${review.sizeBytes} bytes · no download or overwrite'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Rename'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !current()) return;
+      attempted = true;
+      setState(() => _copyBusy = true);
+      _invalidateWorkspace();
+      final result = await client.renameWorkspaceRegularFile(review);
+      if (result != expected) {
+        throw StateError('Unconfirmed rename result');
+      }
+      _copyNotice('Renamed to $newName');
+    } on Object catch (error, trace) {
+      _logger.warning('Regular file rename not confirmed', error, trace);
+      _copyNotice(attempted
+          ? 'Rename not confirmed. Refresh the folder before retrying.'
+          : 'Cannot review rename. Refresh the folder or choose another name.');
+    } finally {
+      if (mounted) {
+        if (attempted && generation == _generation) {
+          await _load(reset: true);
+        }
+        if (mounted) setState(() => _copyBusy = false);
+      }
     }
   }
 

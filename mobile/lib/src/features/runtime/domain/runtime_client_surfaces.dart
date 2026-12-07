@@ -424,6 +424,7 @@ const String mobileWorkspaceTextCreateCapability =
     'mobileWorkspaceTextCreateV1';
 const String mobileWorkspaceDirectoryCreateCapability =
     'mobileWorkspaceDirectoryCreateV1';
+const String mobileWorkspaceRegularRenameCapability = 'mobileWorkspaceRegularRenameV1';
 const String mobileWorkspaceTextRenameCapability =
     'mobileWorkspaceTextRenameV1';
 const String mobileWorkspaceTextTrashCapability = 'mobileWorkspaceTextTrashV1';
@@ -560,6 +561,13 @@ abstract interface class MobileCodexWorkspaceClient {
     required String name,
   });
   bool get supportsWorkspaceTextRename;
+  bool get supportsWorkspaceRegularRename;
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
+    required String workspaceId,
+    required String relativePath,
+    required String newName,
+  });
+  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review);
   bool get supportsWorkspaceTextMove;
   Future<String> moveWorkspaceText({
     required String workspaceId,

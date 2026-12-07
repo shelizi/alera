@@ -5,6 +5,77 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('regular rename negotiates capability and validates exact review and receipt', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <WebSocket>[];
+    final requests = <Map<String, Object?>>[];
+    var wrong = false;
+    addTearDown(() async {
+      for (final socket in sockets) {
+        await socket.close();
+      }
+      await server.close(force: true);
+    });
+    final subscription = server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      sockets.add(socket);
+      socket.listen((raw) {
+        final command = jsonDecode(raw as String) as Map<String, Object?>;
+        requests.add(command);
+        final payload = Map<String, Object?>.from(command['payload'] as Map);
+        final response = switch (command['type']) {
+          'mobile.hello' => {
+            'runtimeCapabilities': [mobileWorkspaceRegularRenameCapability],
+          },
+          'mobile.workspaceFile.renameReview' => {
+            'workspaceId': payload['workspaceId'],
+            'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong.bin' : 'src/new.bin',
+            'sizeBytes': 5,
+            'token': 'a' * 64,
+          },
+          'mobile.workspaceFile.renameRegular' => {
+            'workspaceId': payload['workspaceId'],
+            'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong.bin' : 'src/new.bin',
+            'token': payload['expectedToken'],
+            'renamed': true,
+          },
+          _ => <String, Object?>{},
+        };
+        socket.add(jsonEncode({'id': command['id'], 'ok': true, 'payload': response}));
+      });
+    });
+    addTearDown(subscription.cancel);
+    final client = await MobileRuntimeClient.connect(
+      'ws://${server.address.address}:${server.port}',
+    );
+    addTearDown(client.dispose);
+    expect(client.supportsWorkspaceRegularRename, isFalse);
+    await client.authenticate(deviceId: 'phone', deviceToken: 'token');
+    expect(client.supportsWorkspaceRegularRename, isTrue);
+    final reviewed = await client.reviewWorkspaceRegularRename(
+      workspaceId: 'workspace-1', relativePath: 'src/old.bin', newName: 'new.bin',
+    );
+    expect(reviewed.sizeBytes, 5);
+    expect(await client.renameWorkspaceRegularFile(reviewed), 'src/new.bin');
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1',
+      'relativePath': 'src/old.bin',
+      'newName': 'new.bin',
+      'expectedToken': 'a' * 64,
+      'confirmed': true,
+    });
+    wrong = true;
+    await expectLater(client.renameWorkspaceRegularFile(reviewed), throwsStateError);
+    await expectLater(
+      client.reviewWorkspaceRegularRename(workspaceId: 'workspace-1',
+        relativePath: 'src/old.bin', newName: 'new.bin'),
+      throwsStateError,
+    );
+    expect(requests.any((request) => request['type'] == 'mobile.workspaceFile.read'), isFalse);
+  });
+
   test('mobile rename uses selected workspace and expected SHA without overwrite flag', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <WebSocket>[];

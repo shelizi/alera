@@ -266,6 +266,41 @@ class _Host implements MobileRuntimeClient {
   bool get supportsWorkspaceTextEdit => textMutations;
   @override
   bool get supportsWorkspaceTextRename => textMutations;
+  bool regularRenameSupported = false;
+  bool badRegularRenameReview = false;
+  bool badRegularRenameReceipt = false;
+  final regularRenameReviews = <(String, String)>[];
+  final regularRenames = <MobileWorkspaceRegularRenameReview>[];
+
+  @override
+  bool get supportsWorkspaceRegularRename => regularRenameSupported;
+
+  @override
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
+    required String workspaceId,
+    required String relativePath,
+    required String newName,
+  }) async {
+    regularRenameReviews.add((relativePath, newName));
+    return MobileWorkspaceRegularRenameReview(
+      workspaceId: workspaceId,
+      relativePath: relativePath,
+      destination: badRegularRenameReview
+          ? 'foreign/file.bin'
+          : 'src/nested/$newName',
+      sizeBytes: 5,
+      token: 'a' * 64,
+    );
+  }
+
+  @override
+  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async {
+    regularRenames.add(review);
+    if (badRegularRenameReceipt) return 'foreign/file.bin';
+    renames.add((review.relativePath, review.destination.split('/').last, 'host-only'));
+    return review.destination;
+  }
+
   @override
   bool get supportsWorkspaceTextMove => textMutations;
   @override
@@ -1485,6 +1520,62 @@ void main() {
     await _tap(tester, find.text('Open file'));
     await _tap(tester, find.byTooltip('File actions'));
     expect(find.text('Duplicate text file'), findsNothing);
+  });
+
+  testWidgets('regular rename uses Host review without downloading the binary file', (tester) async {
+    final host = _Host()..regularRenameSupported = true..binaryFile = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Rename text file'), findsNothing);
+    await _tap(tester, find.text('Rename file'));
+    final reviewButton = find.widgetWithText(FilledButton, 'Review');
+    expect(tester.widget<FilledButton>(reviewButton).onPressed, isNull);
+    await tester.enterText(find.widgetWithText(TextFormField, 'New filename'), '../bad');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(reviewButton).onPressed, isNull);
+    await tester.enterText(find.widgetWithText(TextFormField, 'New filename'), 'image.bin');
+    await _tap(tester, reviewButton);
+    expect(find.text('Confirm rename'), findsOneWidget);
+    expect(find.text('src/nested/image.bin'), findsOneWidget);
+    expect(host.regularRenames, isEmpty);
+    expect(host.fileReads, isEmpty);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.regularRenames, isEmpty);
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Rename file'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'New filename'), 'image.bin');
+    await _tap(tester, reviewButton);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(host.regularRenameReviews, [
+      ('src/nested/leaf.dart', 'image.bin'),
+      ('src/nested/leaf.dart', 'image.bin'),
+    ]);
+    expect(host.regularRenames, hasLength(1));
+    expect(host.fileReads, isEmpty);
+    expect(find.byKey(const ValueKey('src/nested/image.bin')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('regular rename rejects wrong review or receipt without retrying', (tester) async {
+    final host = _Host()..regularRenameSupported = true..badRegularRenameReview = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Rename file'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'New filename'), 'image.bin');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(find.text('Confirm rename'), findsNothing);
+    expect(host.regularRenames, isEmpty);
+    host.badRegularRenameReview = false;
+    host.badRegularRenameReceipt = true;
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Rename file'));
+    await tester.enterText(find.widgetWithText(TextFormField, 'New filename'), 'image.bin');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(host.regularRenames, hasLength(1));
+    expect(find.text('Rename not confirmed. Refresh the folder before retrying.'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsOneWidget);
   });
 
   testWidgets(

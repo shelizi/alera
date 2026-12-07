@@ -609,6 +609,57 @@ mixin MobileRuntimeCodexWorkspaceRequests
     return response.requiredString('relativePath');
   }
 
+  bool get supportsWorkspaceRegularRename =>
+      runtimeCapabilities.contains(mobileWorkspaceRegularRenameCapability);
+
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularRename({
+    required String workspaceId,
+    required String relativePath,
+    required String newName,
+  }) async {
+    if (!supportsWorkspaceRegularRename) {
+      throw UnsupportedError('Update the paired Host for regular file rename.');
+    }
+    if (newName.isEmpty || newName.contains('/') || newName.contains('\\') ||
+        utf8.encode(newName).length > 255) {
+      throw ArgumentError('Choose a single filename.');
+    }
+    final review = MobileWorkspaceRegularRenameReview.fromJson(
+      await requestMap('mobile.workspaceFile.renameReview', {
+        'workspaceId': workspaceId,
+        'relativePath': relativePath,
+        'newName': newName,
+      }, const Duration(minutes: 2)),
+    );
+    final slash = relativePath.lastIndexOf('/');
+    final expected = slash < 0 ? newName : '${relativePath.substring(0, slash + 1)}$newName';
+    if (review.workspaceId != workspaceId ||
+        review.relativePath != relativePath || review.destination != expected) {
+      throw StateError('Host did not review the selected file and destination.');
+    }
+    return review;
+  }
+
+  Future<String> renameWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async {
+    if (!supportsWorkspaceRegularRename) {
+      throw UnsupportedError('Update the paired Host for regular file rename.');
+    }
+    final response = await requestMap('mobile.workspaceFile.renameRegular', {
+      'workspaceId': review.workspaceId,
+      'relativePath': review.relativePath,
+      'newName': review.destination.split('/').last,
+      'expectedToken': review.token,
+      'confirmed': true,
+    }, const Duration(minutes: 2));
+    if (response['workspaceId'] != review.workspaceId ||
+        response['relativePath'] != review.relativePath ||
+        response['destination'] != review.destination ||
+        response['token'] != review.token || response['renamed'] != true) {
+      throw StateError('Host did not confirm the selected rename.');
+    }
+    return review.destination;
+  }
+
   bool get supportsWorkspaceTextRename =>
       runtimeCapabilities.contains(mobileWorkspaceTextRenameCapability);
 
