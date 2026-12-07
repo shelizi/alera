@@ -285,6 +285,51 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceRegularMove => regularMoveSupported;
 
+  bool regularCopySupported = false;
+  bool rejectRegularCopyReview = false;
+  bool badRegularCopyReceipt = false;
+  final regularCopySelections = <String>[];
+  final regularCopyReviews = <(String, String, String, String)>[];
+  final regularCopies = <MobileWorkspaceRegularRenameReview>[];
+
+  @override
+  bool get supportsWorkspaceRegularCopy => regularCopySupported;
+
+  @override
+  Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularCopy({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    regularCopySelections.add(relativePath);
+    return MobileWorkspaceRegularMoveSource(
+      workspaceId: workspaceId, relativePath: relativePath,
+      sizeBytes: 5, token: 'c' * 64,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularCopy({
+    required MobileWorkspaceRegularMoveSource source,
+    required String destinationDirectory,
+    required String newName,
+  }) async {
+    regularCopyReviews.add((source.relativePath, destinationDirectory, newName, source.token));
+    if (rejectRegularCopyReview) throw StateError('Copy source or target changed');
+    return MobileWorkspaceRegularRenameReview(
+      workspaceId: source.workspaceId, relativePath: source.relativePath,
+      destination: destinationDirectory.isEmpty ? newName : '$destinationDirectory/$newName',
+      sizeBytes: source.sizeBytes, token: 'd' * 64,
+    );
+  }
+
+  @override
+  Future<String> copyWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async {
+    regularCopies.add(review);
+    if (badRegularCopyReceipt) return 'unexpected.bin';
+    copies[review.destination] = fileContent;
+    return review.destination;
+  }
+
   @override
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
     required String workspaceId,
@@ -1174,6 +1219,119 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('regular copy pastes binary files without downloading and keeps the source', (tester) async {
+    final host = _Host()..regularCopySupported = true..binaryFile = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    expect(find.text('Copy text file'), findsNothing);
+    expect(find.text('Duplicate file'), findsOneWidget);
+    await _tap(tester, find.text('Copy file'));
+    expect(host.regularCopySelections, ['src/nested/leaf.dart']);
+    expect(host.fileReads, isEmpty);
+    expect(host.regularCopies, isEmpty);
+    expect(find.text('Copied: leaf.dart'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    expect(find.text('Paste file'), findsOneWidget);
+    final filename = find.widgetWithText(TextFormField, 'Copy filename');
+    expect(tester.widget<TextFormField>(filename).initialValue, 'leaf.dart');
+    await tester.enterText(filename, 'photo.bin');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(find.text('/src/photo.bin'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.regularCopies, isEmpty);
+    expect(find.text('Copied: leaf.dart'), findsOneWidget);
+    await _tap(tester, find.text('Paste here'));
+    await tester.enterText(filename, 'photo.bin');
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.regularCopyReviews, [
+      ('src/nested/leaf.dart', 'src', 'photo.bin', 'c' * 64),
+      ('src/nested/leaf.dart', 'src', 'photo.bin', 'c' * 64),
+    ]);
+    expect(host.regularCopies.single.destination, 'src/photo.bin');
+    expect(host.fileReads, isEmpty);
+    expect(host.copyRequests, 0);
+    expect(host.sourceMoved, isFalse);
+    expect(find.byKey(const ValueKey('src/photo.bin')), findsOneWidget);
+    expect(find.text('Paste here'), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('regular duplicate suggests sibling name and preserves clipboard on cancel', (tester) async {
+    final host = _Host()..regularCopySupported = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Copy file'));
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Duplicate file'));
+    final filename = find.widgetWithText(TextFormField, 'Copy filename');
+    expect(tester.widget<TextFormField>(filename).initialValue, 'leaf copy.dart');
+    await tester.enterText(filename, 'leaf.dart');
+    final review = find.widgetWithText(FilledButton, 'Review');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.regularCopies, isEmpty);
+    expect(find.text('Copied: leaf.dart'), findsOneWidget);
+    await _tap(tester, find.byTooltip('Actions for leaf.dart'));
+    await _tap(tester, find.text('Duplicate file'));
+    await _tap(tester, review);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.regularCopies.single.destination, 'src/nested/leaf copy.dart');
+    expect(find.byKey(const ValueKey('src/nested/leaf copy.dart')), findsOneWidget);
+    expect(find.byKey(const ValueKey('src/nested/leaf.dart')), findsOneWidget);
+    expect(find.text('Copied: leaf.dart'), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('regular copy rejects stale review and clears uncertain write', (tester) async {
+    final host = _Host()..regularCopySupported = true..rejectRegularCopyReview = true;
+    await _mount(tester, host, _browser);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Copy file'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    expect(find.text('Confirm file copy'), findsNothing);
+    expect(host.regularCopies, isEmpty);
+    expect(find.text('Copied: leaf.dart'), findsOneWidget);
+    host.rejectRegularCopyReview = false;
+    host.badRegularCopyReceipt = true;
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.regularCopies, hasLength(1));
+    expect(find.text('Copy not confirmed. Refresh before copying again.'), findsOneWidget);
+    expect(find.text('Paste here'), findsNothing);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('regular copy cannot confirm after connection replacement', (tester) async {
+    final host = _Host()..regularCopySupported = true;
+    final replacement = _Host()..regularCopySupported = true;
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _openFileActions(tester);
+    await _tap(tester, find.text('Copy file'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Review'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+    );
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Copy'));
+    expect(host.regularCopies, isEmpty);
+    expect(replacement.regularCopies, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+  });
 
   testWidgets('regular cut moves a binary file after Host review without reading its contents', (tester) async {
     final host = _Host()..regularMoveSupported = true..binaryFile = true;

@@ -148,6 +148,7 @@ pub(super) const MOBILE_HELLO_CAPABILITIES: &[&str] = &[
     RUNTIME_HOST_MOBILE_TEXT_RENAME_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_REGULAR_RENAME_CAPABILITY,
     crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_REGULAR_MOVE_CAPABILITY,
+    crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_REGULAR_COPY_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY,
     RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY,
     RUNTIME_HOST_AUTOMATIONS_CAPABILITY,
@@ -256,6 +257,10 @@ mod mobile_codex_file_surface_tests {
         assert!(mobile_request_allowed("mobile.workspaceFile.moveSelect"));
         assert!(mobile_request_allowed("mobile.workspaceFile.moveReview"));
         assert!(mobile_request_allowed("mobile.workspaceFile.moveRegular"));
+        assert!(MOBILE_HELLO_CAPABILITIES.contains(&crate::terminal_host::protocol::RUNTIME_HOST_MOBILE_REGULAR_COPY_CAPABILITY));
+        assert!(mobile_request_allowed("mobile.workspaceFile.copySelect"));
+        assert!(mobile_request_allowed("mobile.workspaceFile.copyReview"));
+        assert!(mobile_request_allowed("mobile.workspaceFile.copyRegular"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_MOVE_CAPABILITY));
         assert!(mobile_request_allowed("mobile.workspaceFile.move"));
         assert!(MOBILE_HELLO_CAPABILITIES.contains(&RUNTIME_HOST_MOBILE_TEXT_TRASH_CAPABILITY));

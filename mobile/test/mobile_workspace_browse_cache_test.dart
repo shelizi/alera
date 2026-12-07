@@ -80,6 +80,8 @@ class _Client implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceRegularMove => false;
   @override
+  bool get supportsWorkspaceRegularCopy => false;
+  @override
   bool get supportsWorkspaceTextMove => true;
   @override
   bool get supportsWorkspaceTextTrash => false;

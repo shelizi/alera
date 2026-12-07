@@ -81,6 +81,26 @@ mixin FakeWorkspaceFilesClient implements MobileCodexWorkspaceClient {
   bool get supportsWorkspaceRegularMove => false;
 
   @override
+  bool get supportsWorkspaceRegularCopy => false;
+
+  @override
+  Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularCopy({
+    required String workspaceId,
+    required String relativePath,
+  }) async => throw UnsupportedError('Fake host does not support regular copy.');
+
+  @override
+  Future<MobileWorkspaceRegularRenameReview> reviewWorkspaceRegularCopy({
+    required MobileWorkspaceRegularMoveSource source,
+    required String destinationDirectory,
+    required String newName,
+  }) async => throw UnsupportedError('Fake host does not support regular copy.');
+
+  @override
+  Future<String> copyWorkspaceRegularFile(MobileWorkspaceRegularRenameReview review) async =>
+      throw UnsupportedError('Fake host does not support regular copy.');
+
+  @override
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularMove({
     required String workspaceId,
     required String relativePath,

@@ -23,7 +23,8 @@ pub use move_file::move_workspace_text_from_root;
 pub use rename_regular::{
     MAX_REMOTE_REGULAR_RENAME_BYTES, RegularRenameReview, review_regular_file_rename,
     rename_regular_file_from_root, review_regular_file_source, review_regular_file_move,
-    move_regular_file_from_root,
+    move_regular_file_from_root, review_regular_copy_source, review_regular_file_copy,
+    copy_regular_file_from_root,
 };
 
 pub use prompts::{list_codex_saved_prompts, CodexSavedPrompt, CodexSavedPromptScope};

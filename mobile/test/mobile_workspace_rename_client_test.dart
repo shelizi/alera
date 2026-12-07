@@ -5,6 +5,77 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('regular copy uses independent source and destination tokens and verifies receipt', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <WebSocket>[];
+    final requests = <Map<String, Object?>>[];
+    var wrong = false;
+    addTearDown(() async {
+      for (final socket in sockets) {
+        await socket.close();
+      }
+      await server.close(force: true);
+    });
+    final subscription = server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      sockets.add(socket);
+      socket.listen((raw) {
+        final command = jsonDecode(raw as String) as Map<String, Object?>;
+        requests.add(command);
+        final payload = Map<String, Object?>.from(command['payload'] as Map);
+        final response = switch (command['type']) {
+          'mobile.hello' => {'runtimeCapabilities': [mobileWorkspaceRegularCopyCapability]},
+          'mobile.workspaceFile.copySelect' => {
+            'workspaceId': payload['workspaceId'], 'relativePath': payload['relativePath'],
+            'sizeBytes': 5, 'token': 'c' * 64,
+          },
+          'mobile.workspaceFile.copyReview' => {
+            'workspaceId': payload['workspaceId'], 'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong.bin' : 'photo copy.bin',
+            'sizeBytes': 5, 'token': 'd' * 64,
+          },
+          'mobile.workspaceFile.copyRegular' => {
+            'workspaceId': payload['workspaceId'], 'relativePath': payload['relativePath'],
+            'destination': wrong ? 'wrong.bin' : 'photo copy.bin',
+            'token': payload['expectedToken'], 'copied': true,
+          },
+          _ => <String, Object?>{},
+        };
+        socket.add(jsonEncode({'id': command['id'], 'ok': true, 'payload': response}));
+      });
+    });
+    addTearDown(subscription.cancel);
+    final client = await MobileRuntimeClient.connect(
+      'ws://${server.address.address}:${server.port}',
+    );
+    addTearDown(client.dispose);
+    expect(client.supportsWorkspaceRegularCopy, isFalse);
+    await client.authenticate(deviceId: 'phone', deviceToken: 'token');
+    expect(client.supportsWorkspaceRegularCopy, isTrue);
+    final source = await client.selectWorkspaceRegularCopy(
+      workspaceId: 'workspace-1', relativePath: 'photo.bin',
+    );
+    final review = await client.reviewWorkspaceRegularCopy(
+      source: source, destinationDirectory: '', newName: 'photo copy.bin',
+    );
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1', 'relativePath': 'photo.bin',
+      'destinationDirectory': '', 'newName': 'photo copy.bin', 'sourceToken': 'c' * 64,
+    });
+    expect(await client.copyWorkspaceRegularFile(review), 'photo copy.bin');
+    expect(requests.last['payload'], {
+      'workspaceId': 'workspace-1', 'relativePath': 'photo.bin',
+      'destinationDirectory': '', 'newName': 'photo copy.bin',
+      'expectedToken': 'd' * 64, 'confirmed': true,
+    });
+    wrong = true;
+    await expectLater(client.copyWorkspaceRegularFile(review), throwsStateError);
+    await expectLater(client.reviewWorkspaceRegularCopy(
+      source: source, destinationDirectory: '', newName: 'photo copy.bin',
+    ), throwsStateError);
+    expect(requests.any((request) => request['type'] == 'mobile.workspaceFile.read'), isFalse);
+  });
+
   test('regular move uses source token, exact destination review and confirmed receipt', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final sockets = <WebSocket>[];

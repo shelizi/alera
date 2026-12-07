@@ -3,6 +3,10 @@ use super::*;
 use std::hash::{Hash, Hasher};
 use std::time::SystemTime;
 
+#[path = "copy_regular.rs"]
+mod copy_regular;
+pub use copy_regular::{review_regular_copy_source, review_regular_file_copy, copy_regular_file_from_root};
+
 pub const MAX_REMOTE_REGULAR_RENAME_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,10 +105,16 @@ fn check_free(parent: &Dir, new_name: &str) -> Result<(), WorkspaceFileError> {
 fn fingerprint(file: &mut fs::File, path: &str, destination: &str)
     -> Result<RegularRenameReview, WorkspaceFileError>
 {
+    fingerprint_with_access(file, path, destination, true)
+}
+
+fn fingerprint_with_access(file: &mut fs::File, path: &str, destination: &str, require_writable: bool)
+    -> Result<RegularRenameReview, WorkspaceFileError>
+{
     let before = file.metadata().map_err(|error| WorkspaceFileError::from_io(error, path))?;
-    if !before.is_file() || before.permissions().readonly() || before.len() > MAX_REMOTE_REGULAR_RENAME_BYTES {
+    if !before.is_file() || (require_writable && before.permissions().readonly()) || before.len() > MAX_REMOTE_REGULAR_RENAME_BYTES {
         return Err(WorkspaceFileError::new(WorkspaceFileErrorKind::Unsupported,
-            "Only writable ordinary files up to 64 MiB can be renamed"));
+            "Ordinary files up to 64 MiB are supported; relocation requires a writable source"));
     }
     file.seek(SeekFrom::Start(0)).map_err(|error| WorkspaceFileError::from_io(error, path))?;
     let mut digest = Sha256::new();

@@ -271,7 +271,10 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceRegularRename |
         MobileWorkspaceFileOperation::WorkspaceRegularMoveSelect |
         MobileWorkspaceFileOperation::WorkspaceRegularMoveReview |
-        MobileWorkspaceFileOperation::WorkspaceRegularMove => {
+        MobileWorkspaceFileOperation::WorkspaceRegularMove |
+        MobileWorkspaceFileOperation::WorkspaceRegularCopySelect |
+        MobileWorkspaceFileOperation::WorkspaceRegularCopyReview |
+        MobileWorkspaceFileOperation::WorkspaceRegularCopy => {
             mobile_workspace_regular_rename::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceFileMove => {
