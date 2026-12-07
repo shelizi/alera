@@ -21,6 +21,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_export_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_upload_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_zip_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_media_preview_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_file_diff_screen.dart';
@@ -2708,6 +2709,32 @@ class _WorkspaceDirectoryBrowserScreenState
     final generation = _generation;
     bool current() => mounted && generation == _generation && _verified &&
         _items.contains(entry) && identical(client, _source) && identical(client, _currentSource());
+    if (current() && client != null && _directImageEntry(entry) &&
+        canInspectWorkspaceZip(entry) && client.supportsWorkspaceZip) {
+      var attempted = false;
+      final directory = _directory;
+      setState(() => _pasteDialogOpen = true);
+      try {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => WorkspaceZipPreviewScreen(
+            hostId: widget.hostId, workspaceId: widget.workspaceId,
+            entry: entry, client: client, isCurrent: current,
+            onExport: supportsWorkspaceFileHandoff && canExportWorkspaceEntry(entry)
+                ? () => _openExport(entry, client, generation) : null,
+            onMutationAttempted: () {
+              attempted = true;
+              _cache.invalidateWorkspace(widget.hostId, widget.workspaceId);
+            },
+          )),
+        );
+      } finally {
+        if (mounted) {
+          setState(() => _pasteDialogOpen = false);
+          if (attempted && directory == _directory) await _load(reset: true);
+        }
+      }
+      return;
+    }
     if (current() && client != null && _directImageEntry(entry) &&
         WorkspaceMediaFormat.forPath(entry.relativePath) != null) {
       await Navigator.of(context).push<void>(

@@ -36,6 +36,7 @@ thiserror = { version = "2.0.20", optional = true }
 tokio = { version = "1.53.1", features = ["process"], optional = true }
 url = { version = "2.5.8", optional = true }
 uuid = { version = "1.26.0", features = ["v4", "serde"] }
+zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"

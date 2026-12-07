@@ -136,6 +136,7 @@ pub const RUNTIME_HOST_MOBILE_CODEX_SESSIONS_CAPABILITY: &str = "mobileCodexSess
 /// prompt attachment store using the same offset-checked chunking as images.
 pub const RUNTIME_HOST_MOBILE_PROMPT_FILE_UPLOAD_CAPABILITY: &str = "mobilePromptFileUploadV1";
 pub const RUNTIME_HOST_MOBILE_WORKSPACE_UPLOAD_CAPABILITY: &str = "mobileWorkspaceUploadV1";
+pub const RUNTIME_HOST_MOBILE_WORKSPACE_ZIP_CAPABILITY: &str = "mobileWorkspaceZipV1";
 pub const RUNTIME_HOST_MOBILE_PROMPT_ATTACHMENT_READ_CAPABILITY: &str =
     "mobilePromptAttachmentReadV1";
 pub const RUNTIME_HOST_AI_DICTATION_CAPABILITY: &str = "aiDictationV1";
