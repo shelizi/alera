@@ -80,6 +80,19 @@ close=bind(dll,"alera_preview_close",None,c.c_uint64)
 sweep=bind(dll,"alera_preview_sweep",None)
 close_all=bind(dll,"alera_preview_close_all",None)
 native_mode='--native' in sys.argv
+highlight_mode='--highlight' in sys.argv
+verify_pixels='--verify-pixels' in sys.argv
+get_rect=bind(u,"GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
+get_parent=bind(u,"GetParent",w.HWND,w.HWND)
+is_visible=bind(u,"IsWindowVisible",w.BOOL,w.HWND)
+is_child=bind(u,"IsChild",w.BOOL,w.HWND,w.HWND)
+get_style=bind(u,"GetWindowLongW",w.LONG,w.HWND,c.c_int)
+window_at=bind(u,"WindowFromPoint",w.HWND,w.POINT)
+get_alpha=bind(u,"GetLayeredWindowAttributes",w.BOOL,w.HWND,c.POINTER(w.DWORD),c.POINTER(c.c_ubyte),c.POINTER(w.DWORD))
+get_dc=bind(u,"GetDC",w.HDC,w.HWND)
+release_dc=bind(u,"ReleaseDC",c.c_int,w.HWND,w.HDC)
+gdi=c.WinDLL("gdi32",use_last_error=True)
+get_pixel=bind(gdi,"GetPixel",w.DWORD,w.HDC,c.c_int,c.c_int)
 if native_mode:
     navigate=bind(dll,'alera_preview_navigate',c.c_int32,c.c_uint64,c.c_char_p,c.c_size_t)
     nav_status=bind(dll,'alera_preview_navigation_status',c.c_int32,c.c_uint64)
@@ -147,12 +160,81 @@ try:
                     while time.monotonic()<end:
                         pump();assert update(token,*bounds,1)>=0
                         time.sleep(.02)
+                def rect_of(hwnd):
+                    rect=w.RECT()
+                    assert get_rect(hwnd,c.byref(rect))
+                    return rect.left,rect.top,rect.right,rect.bottom
+                def owned_point(x,y):
+                    hwnd=window_at(w.POINT(x,y))
+                    return hwnd and (hwnd==host or is_child(host,hwnd))
+                def pixel_at(x,y):
+                    # Never sample another application's window or desktop.
+                    if not owned_point(x,y):return None
+                    dc=get_dc(None)
+                    if not dc:return None
+                    try:
+                        color=get_pixel(dc,x,y)
+                        if color==0xffffffff:return None
+                        return tuple((color>>shift)&255 for shift in (0,8,16))
+                    finally:release_dc(None,dc)
+                def marks():
+                    return [(hwnd,owner) for hwnd,cls,owner in descendants(host)
+                            if cls=='AleraWordSearchHighlight' and is_visible(hwnd)]
+                def wait_for_mark():
+                    deadline=time.monotonic()+6
+                    while not marks() and time.monotonic()<deadline and nav_status(token)==1:
+                        maintain(.025)
+                    assert marks(), 'no active highlight'
+                def inspect_marks():
+                    found=[]
+                    for hwnd,owner in marks():
+                        assert get_parent(hwnd)==host
+                        assert owner not in (os.getpid(), *(p for _,cl,p in descendants(host) if cl=='_WwG'))
+                        assert get_style(hwnd,-20)&0x08080020==0x08080020
+                        key=w.DWORD();alpha=c.c_ubyte();flags=w.DWORD()
+                        assert get_alpha(hwnd,c.byref(key),c.byref(alpha),c.byref(flags))
+                        assert alpha.value==85 and flags.value&2
+                        left,top,right,bottom=rect_of(hwnd)
+                        hl,ht,hr,hb=rect_of(host)
+                        assert hl<=left<right<=hr and ht<=top<bottom<=hb
+                        assert bottom-top<=160
+                        for x,y in ((left+(right-left)//2,top+(bottom-top)//2),
+                                    (left+min(3,(right-left)//2),top+min(3,(bottom-top)//2))):
+                            assert window_at(w.POINT(x,y))!=hwnd, 'marker intercepts input'
+                            if verify_pixels:
+                                color=pixel_at(x,y)
+                                if color is not None:found.append((x,y,color))
+                    return found
                 def await_location(state,expected):
                     began=time.monotonic()
+                    saw_mark=False
+                    samples={}
                     while state==1 and time.monotonic()-began<12:
                         pump();assert update(token,*bounds,1)>=0
+                        if highlight_mode and marks():
+                            assert expected==2, 'unverified result displayed a mark'
+                            saw_mark=True
+                            for x,y,color in inspect_marks():samples.setdefault((x,y),set()).add(color)
                         state=nav_status(token);time.sleep(.02)
                     assert state==expected,(state,expected)
+                    if highlight_mode and expected==2:
+                        assert saw_mark, 'verified Word match did not display a mark'
+                        maintain(.10)
+                        assert not marks(), 'temporary mark was not removed'
+                        if verify_pixels:
+                            verified=False
+                            observed=[]
+                            for (x,y),colors in samples.items():
+                                plain=pixel_at(x,y)
+                                if plain is None:continue
+                                expected_rgb=tuple(round(p*2/3+m/3) for p,m in zip(plain,(255,205,73)))
+                                observed.append((plain,sorted(colors)))
+                                for tinted in colors:
+                                    if sum(abs(a-b) for a,b in zip(tinted,plain))>=20 and all(abs(a-b)<=22 for a,b in zip(tinted,expected_rgb)):
+                                        verified=True
+                            if not verified:print("HIGHLIGHT_PIXEL_DIAGNOSTIC",len(samples),observed,flush=True)
+                            assert verified, 'no visible alpha-blended pixel verified inside the owned preview'
+                        print("NATIVE_HIGHLIGHT_PASS", "pixels" if verify_pixels else "geometry",flush=True)
                     return state,round((time.monotonic()-began)*1000)
                 def locate(hit,expected):
                     state,elapsed=await_location(submit(hit),expected)
@@ -174,10 +256,29 @@ try:
                     # Cancel a pending or running job and keep the same
                     # preview alive; no late result may change Idle.
                     assert submit(hits[0])==1
-                    maintain(.36)
+                    if highlight_mode:
+                        wait_for_mark()
+                    else:maintain(.36)
                     nav_cancel(token)
                     maintain(.7)
                     assert nav_status(token)==0
+                    if highlight_mode:
+                        assert not marks()
+                        print("NATIVE_HIGHLIGHT_CANCEL_PASS",flush=True)
+                        assert submit(hits[0])==1
+                        wait_for_mark()
+                        old_marks={hwnd for hwnd,_ in marks()}
+                        await_location(submit(hits[1]),2)
+                        assert not marks()
+                        assert old_marks
+                        print("NATIVE_HIGHLIGHT_REPLACEMENT_PASS",flush=True)
+                        assert submit(hits[0])==1
+                        wait_for_mark()
+                        pump();assert update(token,*bounds,0)>=0
+                        assert not marks() and nav_status(token)==0
+                        wait_ready(token)
+                        assert child(anchor,5)==host
+                        print("NATIVE_HIGHLIGHT_HIDE_PASS",flush=True)
                     assert submit(hits[0])==1
                     pump();assert update(token,*bounds,0)>=0
                     assert nav_status(token)==0

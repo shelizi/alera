@@ -418,12 +418,13 @@ pub(super) struct PreviewSmoke {
     old_anchor: Option<usize>,
     old_worker: Option<u32>,
     centered_rect: Option<RECT>,
+    saw_highlight: bool,
 }
 
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 impl PreviewSmoke {
     pub(super) fn new() -> Self {
-        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None }
+        Self { step: 0, since: Instant::now(), old_anchor: None, old_worker: None, centered_rect: None, saw_highlight: false }
     }
 
     pub(super) fn tick(
@@ -706,6 +707,11 @@ impl PreviewSmoke {
                 entity.update(cx, |view,cx| view.run_document_find(window,cx));
             }
             22 | 23 | 24 => {
+                let test_highlight = std::env::var("ALERA_GPUI_NATIVE_HIGHLIGHT_SMOKE").as_deref() == Ok("1");
+                let mark_visible = if test_highlight {
+                    if let Some(live) = live.as_ref() { preview_smoke_highlight(live.2)? } else { false }
+                } else { false };
+                self.saw_highlight |= mark_visible;
                 let next = {
                     let view = entity.read(cx);
                     let surface = view.native_document_preview.borrow();
@@ -716,6 +722,11 @@ impl PreviewSmoke {
                     let status = find.navigation.status();
                     if matches!(status, NavigationStatus::Pending | NavigationStatus::Idle) { return Ok(false); }
                     if status != NavigationStatus::Located { return Err(format!("Word navigation failed: {status:?}")); }
+                    if test_highlight {
+                        if !self.saw_highlight || mark_visible { return fail("Word highlight did not appear and retire"); }
+                        self.saw_highlight = false;
+                        println!("UIA_HIGHLIGHT_PASS transient child bounds, alpha and cleanup");
+                    }
                     let expected = if self.step == 23 { "Document · Paragraph 160" } else { "Document · Paragraph 110" };
                     if result.hits[find.index].location != expected { return fail("navigation result index mismatch"); }
                     println!("UIA_NAVIGATION_PASS {expected} verified visible");
@@ -739,6 +750,58 @@ impl PreviewSmoke {
         self.step += 1;
         self.since = Instant::now();
         Ok(false)
+    }
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+fn preview_smoke_highlight(anchor: usize) -> Result<bool, String> {
+    use windows::{core::BOOL, Win32::{
+        Foundation::{COLORREF, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumChildWindows, GetClassNameW, GetLayeredWindowAttributes, GetParent,
+            GetWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+            IsWindowVisible, GWL_EXSTYLE, GW_CHILD, LWA_ALPHA,
+            LAYERED_WINDOW_ATTRIBUTES_FLAGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+        },
+    }};
+    unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> BOOL {
+        let list = &mut *(param.0 as *mut Vec<HWND>);
+        let mut name = [0u16; 128];
+        let n = GetClassNameW(hwnd, &mut name).max(0) as usize;
+        if String::from_utf16_lossy(&name[..n]) == "AleraWordSearchHighlight" &&
+            IsWindowVisible(hwnd).as_bool() { list.push(hwnd); }
+        BOOL::from(list.len() <= 32)
+    }
+    unsafe {
+        let anchor = HWND(anchor as *mut _);
+        let Ok(host) = GetWindow(anchor, GW_CHILD) else { return Ok(false); };
+        let mut marks = Vec::<HWND>::new();
+        let _ = EnumChildWindows(Some(host), Some(collect), LPARAM((&mut marks as *mut Vec<HWND>) as isize));
+        let mut host_bounds = RECT::default();
+        GetWindowRect(host, &mut host_bounds).map_err(|e|e.to_string())?;
+        let mut host_pid = 0;
+        GetWindowThreadProcessId(host, Some(&mut host_pid));
+        for mark in &marks {
+            let mut bounds = RECT::default();
+            let mut pid = 0;
+            GetWindowThreadProcessId(*mark, Some(&mut pid));
+            GetWindowRect(*mark,&mut bounds).map_err(|e|e.to_string())?;
+            let ex = GetWindowLongW(*mark,GWL_EXSTYLE) as u32;
+            let expected = (WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT).0;
+            let mut key = COLORREF(0);
+            let mut alpha = 0u8;
+            let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            GetLayeredWindowAttributes(*mark,Some(&mut key),Some(&mut alpha),Some(&mut flags))
+                .map_err(|e|e.to_string())?;
+            if GetParent(*mark).ok() != Some(host) || pid == 0 || pid == host_pid || pid == std::process::id()
+                || ex & expected != expected || alpha != 85 || flags.0 & LWA_ALPHA.0 == 0 ||
+                bounds.left < host_bounds.left || bounds.top < host_bounds.top ||
+                bounds.right > host_bounds.right || bounds.bottom > host_bounds.bottom ||
+                bounds.right <= bounds.left || bounds.bottom <= bounds.top {
+                return Err("invalid native highlight geometry or ownership".into());
+            }
+        }
+        Ok(!marks.is_empty())
     }
 }
 

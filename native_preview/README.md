@@ -156,8 +156,10 @@ source snippet in the rendered DocumentRange, reconstructs the character
 endpoints, verifies the full prefix and matched range, and checks a visible
 bounding rectangle after ScrollIntoView. Ambiguous matches, header/footer
 hits, unavailable or oversized rendered text, and provider failures leave
-the original search result panel usable. Native highlight/selection is not
-advertised: the tested provider did not confirm the selection. Excel's
+the original search result panel usable. The tested provider did not confirm
+native text selection, so Alera does not invoke it. Instead, a successful
+Word location briefly marks the verified visible text with a translucent
+yellow layer, without changing the document. Excel's
 preview explicitly denies programmatic cell access, so XLSX is unchanged.
 
 Both frontends request a location on first/previous/next result; Locate
@@ -165,6 +167,13 @@ allows an explicit retry. The worker is scoped to the active preview child
 HWND and validated process IDs, has a single eight-second request deadline
 including layout settling and previous-job cancellation. It waits for a
 stable visible anchor and rechecks the exact rendered match after scrolling.
+The mark is owned by the isolated navigation helper, clipped to the preview
+host, click-through, and nonactivating. It expires after about 1.1 seconds.
+It is withdrawn when the range or host geometry changes, on cancellation,
+or if UIA stops refreshing its 200 ms lease. A failure to create the layer
+does not turn a verified location into an error. The standalone MSVC
+worker declares Windows compatibility for layered child windows; GPUI
+already embeds the upstream Windows 10 manifest and keeps that resource.
 It does not send
 global keys/mouse events, and does not invoke Office automation. Closing or
 switching the preview/search cancels its job. This remains experimental and
@@ -182,6 +191,11 @@ latest-request-wins replacement, cancellation, hide/resume,
 ambiguous/unavailable fallback and unchanged source SHA-256. Set
 `ALERA_GPUI_NATIVE_NAVIGATION_SMOKE=1` together with the existing Workbench
 native preview smoke environment to exercise GPUI first/next/previous.
+Append `--highlight --verify-pixels` to the native Python smoke to verify
+the actual composited colors, window ownership, input hit testing, and
+highlight cancellation. Pixel sampling is confined to the synthetic
+preview's visible window. Run with `ALERA_GPUI_NATIVE_HIGHLIGHT_SMOKE=1`
+as well to verify marker creation and retirement in the GPUI Workbench.
 The navigation smoke shows only its isolated test window without requesting
 focus: UI Automation requires a visible ancestor hierarchy. Ordinary preview
 and graph smoke tests remain hidden.

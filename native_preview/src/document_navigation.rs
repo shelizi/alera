@@ -37,6 +37,8 @@ const MAX_REQUEST: usize = 4096;
 const DEADLINE: Duration = Duration::from_secs(8);
 const LAYOUT_SETTLE: Duration = Duration::from_millis(300);
 const VISIBLE_CONFIRMATION: Duration = Duration::from_millis(1500);
+#[path = "word_highlight.rs"]
+mod highlight;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
@@ -198,31 +200,68 @@ fn reconstruct(doc: &IUIAutomationTextRange, text: &str, start: usize, end: usiz
     None
 }
 
-fn visible_range(range: &IUIAutomationTextRange, hwnd: HWND) -> bool {
+fn clip_rectangle(rect: [f64; 4], bounds: RECT) -> Option<RECT> {
+    let [x,y,w,h] = rect;
+    if !rect.iter().all(|v| v.is_finite()) || w <= 0.0 || h <= 0.0 ||
+        !(x+w).is_finite() || !(y+h).is_finite() { return None; }
+    let left = x.max(f64::from(bounds.left));
+    let top = y.max(f64::from(bounds.top));
+    let right = (x+w).min(f64::from(bounds.right));
+    let bottom = (y+h).min(f64::from(bounds.bottom));
+    (right > left && bottom > top).then(|| RECT {
+        left: left.floor() as i32, top: top.floor() as i32,
+        right: right.ceil() as i32, bottom: bottom.ceil() as i32,
+    })
+}
+
+fn visible_rectangles(range: &IUIAutomationTextRange, hwnd: HWND, target: OwnedTarget) -> Option<Vec<RECT>> {
     unsafe {
-        let Ok(array) = range.GetBoundingRectangles() else { return false; };
-        if array.is_null() { return false; }
+        let array = range.GetBoundingRectangles().ok()?;
+        if array.is_null() { return None; }
         struct Array(*mut windows::Win32::System::Com::SAFEARRAY);
         impl Drop for Array { fn drop(&mut self) { unsafe { let _ = SafeArrayDestroy(self.0); } } }
         let array = Array(array);
-        if SafeArrayGetDim(array.0) != 1 { return false; }
-        let (Ok(low), Ok(high)) = (SafeArrayGetLBound(array.0, 1), SafeArrayGetUBound(array.0, 1)) else { return false; };
-        let Some(count) = high.checked_sub(low).and_then(|n| n.checked_add(1)) else { return false; };
-        if count <= 0 || count > 4096 || count % 4 != 0 { return false; }
+        if SafeArrayGetDim(array.0) != 1 { return None; }
+        let low = SafeArrayGetLBound(array.0, 1).ok()?;
+        let high = SafeArrayGetUBound(array.0, 1).ok()?;
+        let count = high.checked_sub(low)?.checked_add(1)?;
+        if count <= 0 || count > 4096 || count % 4 != 0 { return None; }
         let mut bounds = RECT::default();
-        if GetWindowRect(hwnd, &mut bounds).is_err() { return false; }
+        GetWindowRect(hwnd, &mut bounds).ok()?;
+        for ancestor in [target.host,target.anchor] {
+            let mut clip = RECT::default();
+            GetWindowRect(HWND(ancestor as *mut _),&mut clip).ok()?;
+            bounds.left = bounds.left.max(clip.left);
+            bounds.top = bounds.top.max(clip.top);
+            bounds.right = bounds.right.min(clip.right);
+            bounds.bottom = bounds.bottom.min(clip.bottom);
+        }
+        let mut result = Vec::new();
         for index in (low..=high).step_by(4) {
             let mut rect = [0f64; 4];
             if (0..4).any(|i| SafeArrayGetElement(array.0, &(index + i as i32), (&mut rect[i] as *mut f64).cast()).is_err()) {
-                return false;
+                return None;
             }
-            let [x,y,w,h] = rect;
-            if rect.iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0
-                && x < f64::from(bounds.right) && y < f64::from(bounds.bottom)
-                && x+w > f64::from(bounds.left) && y+h > f64::from(bounds.top) { return true; }
+            if let Some(rect) = clip_rectangle(rect,bounds) { result.push(rect); }
         }
-        false
+        (!result.is_empty()).then_some(result)
     }
+}
+
+fn mark_verified_range(target: OwnedTarget, hwnd: HWND, pid: u32,
+    range: &IUIAutomationTextRange, hit: &NavigationHit, rects: Vec<RECT>) {
+    if !target.contains(hwnd,pid) { return; }
+    let Some(pulse) = highlight::Pulse::start(target,rects.clone()) else { return; };
+    let until = Instant::now() + highlight::DURATION;
+    while Instant::now() < until {
+        if !target.contains(hwnd,pid) ||
+            visible_rectangles(range,hwnd,target).as_ref() != Some(&rects) ||
+            !unsafe { range.GetText(1024) }.ok().is_some_and(|value| value.to_string() == hit.matched) ||
+            !pulse.refresh() { break; }
+        thread::sleep(Duration::from_millis(50));
+    }
+    // Closing the channel removes the marks. Cancellation also terminates
+    // this isolated helper, never the real preview process.
 }
 
 fn navigate(target: OwnedTarget, hit: &NavigationHit) -> NavigationStatus {
@@ -267,8 +306,9 @@ fn navigate(target: OwnedTarget, hit: &NavigationHit) -> NavigationStatus {
         let visible_deadline = Instant::now() + VISIBLE_CONFIRMATION;
         loop {
             if !target.contains(hwnd,pid) { return NavigationStatus::NotAvailable; }
-            if visible_range(&range,hwnd) {
+            if let Some(rects) = visible_rectangles(&range,hwnd,target) {
                 if range.GetText(1024).ok().is_some_and(|value| value.to_string() == hit.matched) {
+                    mark_verified_range(target,hwnd,pid,&range,hit,rects);
                     return NavigationStatus::Located;
                 }
                 return NavigationStatus::Ambiguous;
@@ -431,6 +471,15 @@ mod tests {
     use super::*;
     fn hit(before:&str,matched:&str,after:&str) -> NavigationHit {
         NavigationHit { location:"Document · Paragraph 1".into(),before:before.into(),matched:matched.into(),after:after.into() }
+    }
+    #[test]
+    fn clips_uia_rectangles_to_preview_bounds() {
+        let bounds = RECT { left: -800, top: 10, right: 0, bottom: 600 };
+        assert_eq!(clip_rectangle([-810.0, 20.5, 40.1, 15.1],bounds),
+            Some(RECT {left:-800,top:20,right:-769,bottom:36}));
+        assert_eq!(clip_rectangle([1.0,20.0,10.0,10.0],bounds),None);
+        assert_eq!(clip_rectangle([f64::NAN,20.0,10.0,10.0],bounds),None);
+        assert_eq!(clip_rectangle([-100.0,20.0,0.0,10.0],bounds),None);
     }
     #[test]
     fn unique_context_and_unicode() {

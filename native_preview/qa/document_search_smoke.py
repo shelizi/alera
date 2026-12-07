@@ -2,6 +2,7 @@
 import ctypes as c
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -11,8 +12,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 target = Path(__file__).resolve().parents[1] / "target"
 root = (target / "native-preview-smoke").resolve()
 root.mkdir(parents=True, exist_ok=True)
-exe = (target / "debug" / "alera-native-preview-worker.exe").resolve()
-dll = c.CDLL(str(target / "debug" / "alera_native_preview.dll"))
+binary = Path(os.environ.get("ALERA_NATIVE_PREVIEW_BINARY_DIR", str(target / "debug"))).resolve()
+exe = (binary / "alera-native-preview-worker.exe").resolve()
+dll = c.CDLL(str(binary / "alera_native_preview.dll"))
 WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
