@@ -295,6 +295,54 @@ class _Host implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceRegularCopy => regularCopySupported;
 
+  bool folderRelocateSupported = false;
+  bool rejectFolderReview = false;
+  bool badFolderReceipt = false;
+  final folderSelections = <String>[];
+  final folderReviews = <(String, String, String, String)>[];
+  final folderRelocations = <MobileWorkspaceDirectoryRelocationReview>[];
+  String? relocatedFolderSource;
+  String? relocatedFolderDestination;
+
+  @override
+  bool get supportsWorkspaceDirectoryRelocate => folderRelocateSupported;
+
+  @override
+  Future<MobileWorkspaceDirectoryRelocationReview> selectWorkspaceDirectoryRelocation({
+    required String workspaceId,
+    required String relativePath,
+  }) async {
+    folderSelections.add(relativePath);
+    return MobileWorkspaceDirectoryRelocationReview(
+      workspaceId: workspaceId, relativePath: relativePath, destination: '',
+      entryCount: 1, token: 'e' * 64,
+    );
+  }
+
+  @override
+  Future<MobileWorkspaceDirectoryRelocationReview> reviewWorkspaceDirectoryRelocation({
+    required MobileWorkspaceDirectoryRelocationReview source,
+    required String destinationDirectory,
+    required String newName,
+  }) async {
+    folderReviews.add((source.relativePath, destinationDirectory, newName, source.token));
+    if (rejectFolderReview) throw StateError('Folder changed');
+    return MobileWorkspaceDirectoryRelocationReview(
+      workspaceId: source.workspaceId, relativePath: source.relativePath,
+      destination: destinationDirectory.isEmpty ? newName : '$destinationDirectory/$newName',
+      entryCount: source.entryCount, token: 'f' * 64,
+    );
+  }
+
+  @override
+  Future<String> relocateWorkspaceDirectory(MobileWorkspaceDirectoryRelocationReview review) async {
+    folderRelocations.add(review);
+    if (badFolderReceipt) return 'unexpected-folder';
+    relocatedFolderSource = review.relativePath;
+    relocatedFolderDestination = review.destination;
+    return review.destination;
+  }
+
   @override
   Future<MobileWorkspaceRegularMoveSource> selectWorkspaceRegularCopy({
     required String workspaceId,
@@ -529,6 +577,25 @@ class _Host implements MobileRuntimeClient {
   }) async {
     expect(workspaceId, 'workspace');
     directories.add((relativePath, showHidden));
+    if (relocatedFolderSource != null) {
+      final old = relocatedFolderSource!;
+      final target = relocatedFolderDestination!;
+      String rewrite(String path) => path == old || path.startsWith('$old/')
+          ? '$target${path.substring(old.length)}' : path;
+      final paths = ['src', 'src/nested', 'src/nested/leaf.dart'];
+      final items = <MobileWorkspaceDirectoryEntry>[];
+      for (final path in paths) {
+        final rewritten = rewrite(path);
+        final slash = rewritten.lastIndexOf('/');
+        if ((slash < 0 ? '' : rewritten.substring(0, slash)) == relativePath) {
+          items.add(MobileWorkspaceDirectoryEntry(
+            name: rewritten.split('/').last, relativePath: rewritten,
+            isDirectory: !path.endsWith('leaf.dart'), sizeBytes: 5,
+          ));
+        }
+      }
+      return MobileWorkspaceDirectoryPage(items: items, nextOffset: items.length, hasMore: false);
+    }
     final name = switch (relativePath) {
       '' => 'src',
       'src' => 'nested',
@@ -1219,6 +1286,126 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('folder rename reviews exact destination and keeps nested contents', (tester) async {
+    final host = _Host()..folderRelocateSupported = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Rename folder'));
+    final field = find.widgetWithText(TextFormField, 'New folder name');
+    final review = find.widgetWithText(FilledButton, 'Review');
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.enterText(field, '../escape');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    await tester.enterText(field, 'renamed');
+    await _tap(tester, review);
+    expect(find.text('Confirm folder rename'), findsOneWidget);
+    expect(find.text('/src/renamed'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.folderRelocations, isEmpty);
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Rename folder'));
+    await tester.enterText(field, 'renamed');
+    await _tap(tester, review);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Rename'));
+    expect(host.folderRelocations.single.destination, 'src/renamed');
+    expect(find.byKey(const ValueKey('src/nested')), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('src/renamed')));
+    expect(find.byKey(const ValueKey('src/renamed/leaf.dart')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('folder cut rejects same folder and descendant, then moves after confirmation', (tester) async {
+    final host = _Host()..folderRelocateSupported = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Cut folder'));
+    expect(host.folderSelections, ['src/nested']);
+    expect(find.text('Cut: nested'), findsOneWidget);
+    final paste = find.widgetWithText(FilledButton, 'Paste here');
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byKey(const ValueKey('src/nested')));
+    expect(tester.widget<FilledButton>(paste).onPressed, isNull);
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, paste);
+    expect(find.text('Move cut folder?'), findsOneWidget);
+    expect(find.text('/nested'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    expect(host.folderRelocations, isEmpty);
+    await _tap(tester, paste);
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(host.folderReviews, [
+      ('src/nested', '', 'nested', 'e' * 64),
+      ('src/nested', '', 'nested', 'e' * 64),
+    ]);
+    expect(host.folderRelocations.single.destination, 'nested');
+    expect(find.byKey(const ValueKey('nested')), findsOneWidget);
+    expect(paste, findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('nested')));
+    expect(find.byKey(const ValueKey('nested/leaf.dart')), findsOneWidget);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('folder operations refuse stale review and uncertain result', (tester) async {
+    final host = _Host()..folderRelocateSupported = true..rejectFolderReview = true;
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Cut folder'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    expect(find.text('Move cut folder?'), findsNothing);
+    expect(host.folderRelocations, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+    host.rejectFolderReview = false;
+    host.badFolderReceipt = true;
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Cut folder'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(host.folderRelocations, hasLength(1));
+    expect(find.text('Folder operation not confirmed. Refresh before retrying.'), findsOneWidget);
+    expect(find.text('Paste here'), findsNothing);
+    expect(host.fileReads, isEmpty);
+  });
+
+  testWidgets('folder confirmation cannot cross a replaced Host connection', (tester) async {
+    final host = _Host()..folderRelocateSupported = true;
+    final replacement = _Host()..folderRelocateSupported = true;
+    final connection = ValueNotifier(host);
+    addTearDown(connection.dispose);
+    await _mount(tester, host, _browser, connection: connection);
+    await _tap(tester, find.byKey(const ValueKey('src')));
+    await _tap(tester, find.byTooltip('Actions for nested'));
+    await _tap(tester, find.text('Cut folder'));
+    await _tap(tester, find.byTooltip('Parent folder'));
+    await _tap(tester, find.text('Paste here'));
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkspaceDirectoryBrowserScreen)),
+    );
+    connection.value = replacement;
+    container.invalidate(hostConnectionControllerProvider('host'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(FilledButton, 'Move'));
+    expect(host.folderRelocations, isEmpty);
+    expect(replacement.folderRelocations, isEmpty);
+    expect(find.text('Paste here'), findsNothing);
+  });
+
+  testWidgets('older Host hides directory mutation actions', (tester) async {
+    final host = _Host();
+    await _mount(tester, host, _browser);
+    await _tap(tester, find.byTooltip('Actions for src'));
+    expect(find.text('Cut folder'), findsNothing);
+    expect(find.text('Rename folder'), findsNothing);
+  });
 
   testWidgets('regular copy pastes binary files without downloading and keeps the source', (tester) async {
     final host = _Host()..regularCopySupported = true..binaryFile = true;

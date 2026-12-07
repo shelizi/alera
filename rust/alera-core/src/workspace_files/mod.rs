@@ -11,6 +11,7 @@ use uuid::Uuid;
 pub mod desktop_listing;
 mod mime;
 mod move_file;
+mod relocate_directory;
 mod rename_regular;
 mod prompts;
 mod quick_open;
@@ -20,6 +21,10 @@ mod worktree_boundaries;
 
 use mime::{mime_type_for_path, path_has_binary_preview_mime};
 pub use move_file::move_workspace_text_from_root;
+pub use relocate_directory::{
+    DirectoryRelocationReview, MAX_REMOTE_DIRECTORY_RELOCATE_ENTRIES,
+    review_directory_relocation_source, review_directory_relocation, relocate_directory_from_root,
+};
 pub use rename_regular::{
     MAX_REMOTE_REGULAR_RENAME_BYTES, RegularRenameReview, review_regular_file_rename,
     rename_regular_file_from_root, review_regular_file_source, review_regular_file_move,

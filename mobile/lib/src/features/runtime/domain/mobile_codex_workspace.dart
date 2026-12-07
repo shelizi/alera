@@ -283,6 +283,33 @@ class const MobileWorkspaceContentCursorPage({
 
 const int maxMobileWorkspaceRegularRenameBytes = 64 * 1024 * 1024;
 
+const int maxMobileWorkspaceDirectoryRelocateEntries = 4096;
+
+class const MobileWorkspaceDirectoryRelocationReview({
+  required final String workspaceId,
+  required final String relativePath,
+  required final String destination,
+  required final int entryCount,
+  required final String token,
+}) {
+  factory fromJson(Map<String, Object?> json) {
+    final count = json['entryCount'];
+    final token = json.requiredString('token');
+    final destination = json['destination'];
+    if (count is! int || count < 0 || count > maxMobileWorkspaceDirectoryRelocateEntries ||
+        destination is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(token)) {
+      throw const FormatException('Invalid directory relocation review.');
+    }
+    return MobileWorkspaceDirectoryRelocationReview(
+      workspaceId: json.requiredString('workspaceId'),
+      relativePath: json.requiredString('relativePath'),
+      destination: destination,
+      entryCount: count,
+      token: token,
+    );
+  }
+}
+
 class const MobileWorkspaceRegularMoveSource({
   required final String workspaceId,
   required final String relativePath,

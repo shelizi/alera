@@ -1,0 +1,131 @@
+use super::{
+    HostError, HostResult, MobileWorkspaceFileOperation, known_workspace_paths,
+    open_validated_mobile_workspace_root, require_string_key, spawn_blocking_workspace,
+    workspace_file_error, workspace_for_mobile_file_request, mobile_workspace_content_index,
+};
+use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
+use alera_core::workspace_files::{
+    DirectoryRelocationReview, WorkspaceFileRoot, review_directory_relocation_source,
+    review_directory_relocation, relocate_directory_from_root,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+fn token(root: &WorkspaceFileRoot, instance: &str, path: &str, reviewed: &DirectoryRelocationReview) -> String {
+    let snapshot = json!([root.canonical_path().to_string_lossy(), instance, path, "directory-relocation",
+        reviewed.destination, reviewed.entries, reviewed.tree_sha256, reviewed.identity_hash]);
+    hex::encode(Sha256::digest(snapshot.to_string().as_bytes()))
+}
+
+fn path_key(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    #[cfg(windows)]
+    let text = text.to_lowercase();
+    text.trim_end_matches('/').to_owned()
+}
+
+fn contains(parent: &str, child: &str) -> bool {
+    parent == child || child.strip_prefix(parent).is_some_and(|suffix| suffix.starts_with('/'))
+}
+
+fn check_registered_boundaries(root: &WorkspaceFileRoot, roots: &[String], path: &str, destination: &str) -> HostResult<()> {
+    let root_key = path_key(root.canonical_path());
+    let source = path_key(&root.canonical_path().join(path));
+    let target = path_key(&root.canonical_path().join(destination));
+    for candidate in roots {
+        let Ok(canonical) = dunce::canonicalize(candidate) else { continue };
+        let nested = path_key(&canonical);
+        if nested == root_key || !contains(&root_key, &nested) {
+            continue;
+        }
+        if contains(&nested, &source) || contains(&source, &nested) ||
+            (!destination.is_empty() && (contains(&nested, &target) || contains(&target, &nested))) {
+            return Err(HostError::state("Directory overlaps another registered workspace"));
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn handle(store: &RuntimeStore, operation: MobileWorkspaceFileOperation, payload: &Value) -> HostResult<Value> {
+    use MobileWorkspaceFileOperation::*;
+    if !cfg!(any(windows, target_os = "linux")) {
+        return Err(HostError::state("Directory relocation is not supported on this Host"));
+    }
+    let workspace = workspace_for_mobile_file_request(store, payload).await?;
+    if workspace.status != WorkspaceStatus::Active || workspace.archived_at.is_some() {
+        return Err(HostError::state("Select an active workspace"));
+    }
+    let path = require_string_key(payload, "relativePath")?;
+    let selecting = operation == WorkspaceDirectoryRelocateSelect;
+    let applying = operation == WorkspaceDirectoryRelocate;
+    let directory = if selecting { String::new() } else {
+        payload.get("destinationDirectory").and_then(Value::as_str)
+            .ok_or_else(|| HostError::format("Missing destinationDirectory"))?.to_owned()
+    };
+    let name = if selecting { String::new() } else { require_string_key(payload, "newName")? };
+    let source_token = if operation == WorkspaceDirectoryRelocateReview {
+        Some(require_string_key(payload, "sourceToken")?)
+    } else { None };
+    let expected = if applying {
+        if payload.get("confirmed") != Some(&Value::Bool(true)) {
+            return Err(HostError::format("Directory relocation requires explicit confirmation"));
+        }
+        Some(require_string_key(payload, "expectedToken")?)
+    } else { None };
+    let roots = known_workspace_paths(store).await?;
+    spawn_blocking_workspace("Reviewed directory relocation", move || {
+        let root = open_validated_mobile_workspace_root(&workspace.path, roots.clone())?;
+        // Validate the requested path first; then check registered boundaries
+        // including non-Git nested workspaces, before allowing any mutation.
+        let reviewed = if selecting {
+            review_directory_relocation_source(&root, &path)
+        } else {
+            review_directory_relocation(&root, &path, &directory, &name)
+        }.map_err(workspace_file_error)?;
+        check_registered_boundaries(&root, &roots, &path, &reviewed.destination)?;
+        if let Some(source_token) = source_token {
+            let mut source = reviewed.clone();
+            source.destination.clear();
+            if token(&root, &workspace.instance_id, &path, &source) != source_token {
+                return Err(HostError::state("Selected directory changed; select it again"));
+            }
+        }
+        let current = token(&root, &workspace.instance_id, &path, &reviewed);
+        if let Some(expected) = expected {
+            if current != expected {
+                return Err(HostError::state("Workspace or directory changed; review again"));
+            }
+            let destination = relocate_directory_from_root(&root, &path, &directory, &name, &reviewed)
+                .map_err(workspace_file_error)?;
+            mobile_workspace_content_index::note_change(root.canonical_path(), None);
+            Ok(json!({"workspaceId":workspace.id,"relativePath":path,"destination":destination,
+                "token":current,"relocated":true}))
+        } else {
+            Ok(json!({"workspaceId":workspace.id,"relativePath":path,"destination":reviewed.destination,
+                "entryCount":reviewed.entries,"token":current}))
+        }
+    }).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alera_core::workspace_files::open_workspace_file_root;
+
+    #[test]
+    fn registered_workspace_boundaries_reject_ancestor_or_nested_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src/registered")).unwrap();
+        std::fs::create_dir_all(dir.path().join("other/registered")).unwrap();
+        let root = open_workspace_file_root(&dir.path().to_string_lossy()).unwrap();
+        let roots = vec![dir.path().to_string_lossy().into_owned(),
+            dir.path().join("src/registered").to_string_lossy().into_owned(),
+            dir.path().join("other/registered").to_string_lossy().into_owned()];
+        assert!(check_registered_boundaries(&root, &roots, "src", "target").is_err());
+        assert!(check_registered_boundaries(&root, &roots, "src/registered/child", "target").is_err());
+        assert!(check_registered_boundaries(&root, &roots, "safe", "other/registered/child").is_err());
+        assert!(check_registered_boundaries(&root, &roots, "safe", "other").is_err());
+        assert!(check_registered_boundaries(&root, &roots, "safe", "other/unrelated").is_ok());
+    }
+}

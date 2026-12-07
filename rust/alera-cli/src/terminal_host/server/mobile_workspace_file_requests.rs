@@ -31,6 +31,8 @@ use super::{ServerActor, ServerCommand};
 mod mobile_workspace_git_sync;
 #[path = "mobile_workspace_regular_rename.rs"]
 mod mobile_workspace_regular_rename;
+#[path = "mobile_workspace_directory_relocate.rs"]
+mod mobile_workspace_directory_relocate;
 #[path = "mobile_workspace_git_stash.rs"]
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_branches.rs"]
@@ -276,6 +278,11 @@ async fn handle_mobile_workspace_file_request(
         MobileWorkspaceFileOperation::WorkspaceRegularCopyReview |
         MobileWorkspaceFileOperation::WorkspaceRegularCopy => {
             mobile_workspace_regular_rename::handle(&runtime_store, operation, payload).await
+        }
+        MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateSelect |
+        MobileWorkspaceFileOperation::WorkspaceDirectoryRelocateReview |
+        MobileWorkspaceFileOperation::WorkspaceDirectoryRelocate => {
+            mobile_workspace_directory_relocate::handle(&runtime_store, operation, payload).await
         }
         MobileWorkspaceFileOperation::WorkspaceFileMove => {
             move_mobile_workspace_text(&runtime_store, payload).await
