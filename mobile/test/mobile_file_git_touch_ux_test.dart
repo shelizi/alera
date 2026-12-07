@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
+import 'package:alera_mobile/src/app/horizontal_page_transition.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
@@ -300,17 +301,28 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 Future<void> _edge(WidgetTester tester, {bool right = false}) async {
   final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
   final direction = right ? -1.0 : 1.0;
+  final route = ModalRoute.of(tester.element(find.byType(Scaffold).last));
+  final previewsPage = route is PageRoute<dynamic> && route.popGestureEnabled;
   final gesture = await tester.startGesture(Offset(right ? width - 4 : 4, 240));
   await gesture.moveBy(Offset(direction * 40, 0));
   await tester.pump();
   await gesture.moveBy(Offset(direction * 110, 0));
   await tester.pump();
-  expect(
-    find.byWidgetPredicate(
-      (w) => w is Container && w.constraints?.maxWidth == 38,
-    ),
-    findsOneWidget,
-  );
+  if (route is PageRoute<dynamic>) {
+    final slide = AleraBackSlide.of(route);
+    if (previewsPage) {
+      expect(slide.value * direction, greaterThan(0.2));
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is FractionalTranslation && w.translation.dx * direction > 0.2,
+        ),
+        findsWidgets,
+      );
+    } else {
+      expect(slide.value, 0);
+    }
+  }
   await gesture.up();
   await tester.pumpAndSettle();
 }
