@@ -4,8 +4,11 @@ use crate::api_models::{
     CreateEnrollmentRequest, EnrollmentResponse, MobileEnrollmentTokenResponse,
     RedeemEnrollmentRequest,
 };
+use crate::auth::enrollment::{
+    self, invalid, EnrollmentRepository, EnrollmentService, CODE_SECONDS,
+};
+use async_trait::async_trait;
 
-const CODE_SECONDS: i64 = 300;
 const MAX_CODES: i64 = 1024;
 const MAX_CODES_PER_ACCOUNT: i64 = 64;
 const MAX_MOBILE_DEVICES: i64 = 32;
@@ -18,24 +21,6 @@ struct Enrollment {
     device_id: String,
     expires_at: i64,
     runtime_key_version: i32,
-}
-
-fn invalid() -> ApiError {
-    ApiError::bad_request(
-        "invalid_enrollment",
-        "The enrollment code is invalid, expired or unavailable.",
-    )
-}
-fn code_hash(code: &str) -> Result<Vec<u8>, ApiError> {
-    let encoded = code.strip_prefix("ame_").ok_or_else(invalid)?;
-    if encoded.len() != 43
-        || !URL_SAFE_NO_PAD
-            .decode(encoded)
-            .is_ok_and(|b| b.len() == 32 && URL_SAFE_NO_PAD.encode(b) == encoded)
-    {
-        return Err(invalid());
-    }
-    Ok(hash_secret(code))
 }
 
 // Every redemption, including the final writer transaction, requires the
@@ -54,22 +39,16 @@ async fn load(conn: &mut SqliteConnection, hash: &[u8], now: i64) -> Result<Enro
         .bind(hash).bind(now).bind(now).bind(now).fetch_optional(conn).await?.ok_or_else(invalid)
 }
 
-impl SqliteAuth {
-    pub(crate) async fn create_enrollment(
+struct SqliteEnrollment<'a>(&'a SqliteAuth);
+#[async_trait]
+impl EnrollmentRepository for SqliteEnrollment<'_> {
+    async fn create_hashed(
         &self,
         auth: &AuthContext,
-        request: CreateEnrollmentRequest,
-    ) -> Result<EnrollmentResponse, ApiError> {
-        auth.require_scope("enrollment:write")?;
-        validate_client(&request.device_id, &request.device_name)?;
-        if auth.client_kind != ClientKind::Runtime || request.runtime_id != auth.client_id {
-            return Err(ApiError::forbidden(
-                "runtime_not_owned",
-                "The runtime does not belong to this account session.",
-            ));
-        }
-        let code = random_secret("ame_");
-        let mut tx = self.store.pool().begin_with("BEGIN IMMEDIATE").await?;
+        request: &CreateEnrollmentRequest,
+        hash: &[u8],
+    ) -> Result<DateTime<Utc>, ApiError> {
+        let mut tx = self.0.store.pool().begin_with("BEGIN IMMEDIATE").await?;
         require_live(&mut tx, auth).await?;
         let version:Option<i32>=sqlx::query_scalar("SELECT key_version FROM relay_devices WHERE account_id=? AND kind='runtime' AND id=? AND relay_enabled=1 AND revoked_at IS NULL AND public_key IS NOT NULL")
             .bind(auth.account_id.to_string()).bind(&auth.client_id).fetch_optional(&mut *tx).await?;
@@ -98,47 +77,36 @@ impl SqliteAuth {
         }
         let expires = now + CODE_SECONDS;
         sqlx::query("INSERT INTO mobile_enrollments(code_hash,family_id,runtime_id,runtime_key_version,device_id,created_at,expires_at) VALUES(?,?,?,?,?,?,?)")
-            .bind(hash_secret(&code)).bind(auth.family_id.to_string()).bind(&auth.client_id).bind(version)
+            .bind(hash).bind(auth.family_id.to_string()).bind(&auth.client_id).bind(version)
             .bind(&request.device_id).bind(now).bind(expires).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(EnrollmentResponse {
-            code,
-            expires_at: timestamp(expires)?,
-            runtime_id: request.runtime_id,
-            account_id: auth.account_id,
-        })
+        timestamp(expires)
     }
-
-    pub(crate) async fn redeem_enrollment(
+    async fn redeem_hashed(
         &self,
-        request: RedeemEnrollmentRequest,
+        hash: &[u8],
+        device_id: &str,
+        device_name: &str,
     ) -> Result<MobileEnrollmentTokenResponse, ApiError> {
-        validate_client(&request.device_id, &request.device_name)?;
-        let hash = code_hash(&request.code)?;
-        let mut conn = self.store.pool().acquire().await?;
-        let initial = load(&mut conn, &hash, Utc::now().timestamp()).await?;
+        let mut conn = self.0.store.pool().acquire().await?;
+        let initial = load(&mut conn, hash, Utc::now().timestamp()).await?;
         drop(conn);
-        if initial.device_id != request.device_id {
-            return Err(ApiError::forbidden(
-                "enrollment_device_mismatch",
-                "The enrollment belongs to a different mobile installation.",
-            ));
-        }
+        enrollment::check_device(&initial.device_id, device_id)?;
         let account = uuid(&initial.account_id)?;
         let session = Session {
             account,
             family: Uuid::now_v7(),
-            client: request.device_id.clone(),
+            client: device_id.to_owned(),
             kind: ClientKind::Mobile,
             authenticated_at: Utc::now().timestamp(),
         };
         // A signer failure leaves the pairing code redeemable. No network
         // signing call holds a SQLite write transaction.
-        let access_token = session.sign(&self.tokens).await?;
-        let refresh_token = random_secret("art_");
-        let mut tx = self.store.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let access_token = session.sign(&self.0.tokens).await?;
+        let refresh_token = random_refresh_token();
+        let mut tx = self.0.store.pool().begin_with("BEGIN IMMEDIATE").await?;
         let now = Utc::now().timestamp();
-        let current = load(&mut tx, &hash, now).await?;
+        let current = load(&mut tx, hash, now).await?;
         if current != initial {
             return Err(invalid());
         }
@@ -146,7 +114,7 @@ impl SqliteAuth {
             "SELECT revoked_at FROM relay_devices WHERE account_id=? AND kind='mobile' AND id=?",
         )
         .bind(&current.account_id)
-        .bind(&request.device_id)
+        .bind(device_id)
         .fetch_optional(&mut *tx)
         .await?;
         match existing {
@@ -156,17 +124,14 @@ impl SqliteAuth {
                 let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM relay_devices WHERE account_id=? AND kind='mobile' AND revoked_at IS NULL")
                     .bind(&current.account_id).fetch_one(&mut *tx).await?;
                 if count >= MAX_MOBILE_DEVICES {
-                    return Err(ApiError::forbidden(
-                        "mobile_device_limit_reached",
-                        "This account has reached its mobile installation limit.",
-                    ));
+                    return Err(enrollment::device_limit());
                 }
                 sqlx::query("INSERT INTO relay_devices(account_id,kind,id,name,created_at,updated_at) VALUES(?,'mobile',?,?,?,?)")
-                    .bind(&current.account_id).bind(&request.device_id).bind(&request.device_name).bind(now).bind(now).execute(&mut *tx).await?;
+                    .bind(&current.account_id).bind(device_id).bind(device_name).bind(now).bind(now).execute(&mut *tx).await?;
             }
         }
         let result=sqlx::query("UPDATE mobile_enrollments SET redeemed_at=? WHERE code_hash=? AND redeemed_at IS NULL AND expires_at>?")
-            .bind(now).bind(&hash).bind(now).execute(&mut *tx).await?;
+            .bind(now).bind(hash).bind(now).execute(&mut *tx).await?;
         if result.rows_affected() != 1 {
             return Err(invalid());
         }
@@ -175,7 +140,27 @@ impl SqliteAuth {
         tx.commit().await?;
         Ok(MobileEnrollmentTokenResponse {
             runtime_id: current.runtime_id,
-            tokens: session.envelope(&self.tokens, summary, access_token, refresh_token),
+            tokens: session.envelope(&self.0.tokens, summary, access_token, refresh_token),
         })
+    }
+}
+
+impl SqliteAuth {
+    pub(crate) async fn create_enrollment(
+        &self,
+        auth: &AuthContext,
+        request: CreateEnrollmentRequest,
+    ) -> Result<EnrollmentResponse, ApiError> {
+        EnrollmentService(SqliteEnrollment(self))
+            .create(auth, request)
+            .await
+    }
+    pub(crate) async fn redeem_enrollment(
+        &self,
+        request: RedeemEnrollmentRequest,
+    ) -> Result<MobileEnrollmentTokenResponse, ApiError> {
+        EnrollmentService(SqliteEnrollment(self))
+            .redeem(request)
+            .await
     }
 }

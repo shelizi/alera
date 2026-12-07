@@ -577,3 +577,94 @@ async fn sqlite_auth_migrates_existing_relay_database_without_losing_policy_or_r
         .is_ok());
     store.close().await;
 }
+
+#[tokio::test]
+async fn local_password_login_reuses_revocable_sessions_and_requires_device_approval() {
+    let _fixture = crate::local_credentials::LOGIN_FIXTURE_LOCK.lock().await;
+    let temp = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open(&temp.path().join("private.sqlite"))
+        .await
+        .unwrap();
+    assert!(!crate::local_credentials::has_live_accounts(&store)
+        .await
+        .unwrap());
+    let password = "local fixture password 2026";
+    let account = crate::local_credentials::add(&store, "Owner@example.test", password.into())
+        .await
+        .unwrap();
+    assert!(crate::local_credentials::has_live_accounts(&store)
+        .await
+        .unwrap());
+    assert!(
+        crate::local_credentials::add(&store, "owner@example.test", password.into())
+            .await
+            .is_err()
+    );
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    let auth = SqliteAuth::new(
+        store.clone(),
+        tokens(signer()),
+        OAuthProviderRegistry::new(vec![]),
+    );
+    for (login, secret) in [
+        ("owner@example.test", "incorrect fixture password"),
+        ("missing@example.test", password),
+    ] {
+        let error = auth
+            .local_login(
+                login,
+                secret.into(),
+                "runtime-local".into(),
+                ClientKind::Runtime,
+                "Local runtime",
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(code(error), "invalid_credentials");
+    }
+    let result = auth
+        .local_login(
+            "OWNER@example.test",
+            password.into(),
+            "runtime-local".into(),
+            ClientKind::Runtime,
+            "Local runtime",
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.account.id, account);
+    let (enabled, key): (bool, Option<Vec<u8>>) = sqlx::query_as("SELECT relay_enabled,public_key FROM relay_devices WHERE account_id=? AND kind='runtime' AND id='runtime-local'")
+        .bind(account.to_string()).fetch_one(store.pool()).await.unwrap();
+    assert!(!enabled);
+    assert!(key.is_none());
+    assert!(auth
+        .authenticate(&header(&result.access_token), "account:read")
+        .await
+        .is_ok());
+    let rotated = auth.rotate(&result.refresh_token).await.unwrap();
+    assert_eq!(rotated.account.id, account);
+    store.revoke_account(account).await.unwrap();
+    assert!(auth
+        .authenticate(&header(&rotated.access_token), "account:read")
+        .await
+        .is_err());
+    assert!(!crate::local_credentials::has_live_accounts(&store)
+        .await
+        .unwrap());
+    let error = auth
+        .local_login(
+            "owner@example.test",
+            password.into(),
+            "runtime-local".into(),
+            ClientKind::Runtime,
+            "Local runtime",
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(error), "invalid_credentials");
+    store.close().await;
+}

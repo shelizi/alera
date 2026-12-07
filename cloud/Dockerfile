@@ -4,6 +4,7 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src ./src
 COPY migrations ./migrations
 COPY sqlite_migrations ./sqlite_migrations
+COPY private_postgres_migrations ./private_postgres_migrations
 RUN cargo build --release --locked
 
 FROM debian:bookworm-slim AS runtime

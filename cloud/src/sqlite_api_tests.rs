@@ -3,6 +3,7 @@ use crate::{
     api_models::ProviderKind, oauth::ProviderIdentity, signing::LocalEd25519Signer,
     test_support::FakeOAuthProvider,
 };
+use axum::http::header;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -900,4 +901,245 @@ async fn private_api_mobile_pairing_one_use_pending_approval_and_issuer_revocati
             .status(),
         400
     );
+}
+
+#[tokio::test]
+async fn private_local_login_endpoint_issues_tokens_and_has_separate_rate_budget() {
+    let _fixture = crate::local_credentials::LOGIN_FIXTURE_LOCK.lock().await;
+    let f = Fixture::start_with_limits(
+        PrivateAdmission::fixture(private_admission::Lane::LocalLogin, 1, 1, 1),
+        64,
+    )
+    .await;
+    let account = crate::local_credentials::add(
+        &f.store,
+        "local@example.test",
+        "long fixture password 2026".into(),
+    )
+    .await
+    .unwrap();
+    let body = json!({"login":"local@example.test","password":"long fixture password 2026","clientId":"local-runtime","clientKind":"runtime","deviceName":"Local runtime"});
+    let reply = f
+        .post("/v1/auth/local/login", body.clone(), None)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reply.status(), 200);
+    assert_eq!(reply.headers()["cache-control"], "no-store");
+    let tokens: Value = reply.json().await.unwrap();
+    assert_eq!(tokens["account"]["id"], account.to_string());
+    let limited = f
+        .post("/v1/auth/local/login", body, None)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(limited.status(), 429);
+    assert!(limited.headers().contains_key("retry-after"));
+    // OAuth and token refresh keep their own budgets.
+    assert_eq!(
+        f.post(
+            "/v1/auth/refresh",
+            json!({"refreshToken":tokens["refreshToken"]}),
+            None
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        200
+    );
+}
+
+#[tokio::test]
+async fn private_configuration_sync_is_account_scoped_and_compare_and_set() {
+    let f = Fixture::start_with_limits(
+        PrivateAdmission::fixture(private_admission::Lane::Configuration, 64, 600, 2),
+        64,
+    )
+    .await;
+    let first = f.login("config-runtime", "runtime").await;
+    let token = access(&first);
+    let url = format!("{}/v1/configuration", f.base);
+    assert_eq!(f.client.get(&url).send().await.unwrap().status(), 401);
+    let initial: Value = f
+        .client
+        .get(&url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(initial["head"].is_null());
+    let operation = Uuid::new_v4();
+    let body = json!({"operationId":operation,"expectedRevision":null,"document":{"schemaVersion":1,"shared":{},"desktop":{"settings":{"editor":{"themeName":"fixture"},"general":{"fixture":"a".repeat(70 * 1024)}}},"mobile":{}},"deviceName":"Fixture","summary":"First configuration"});
+    let response = f
+        .post("/v1/configuration", body.clone(), Some(token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let revision: Value = response.json().await.unwrap();
+    assert_eq!(revision["revision"], 1);
+    assert_eq!(revision["document"], body["document"]);
+    let retry: Value = f
+        .post("/v1/configuration", body.clone(), Some(token))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(retry, revision);
+    let mut conflicting = body.clone();
+    conflicting["summary"] = json!("different content");
+    assert_eq!(
+        f.post("/v1/configuration", conflicting, Some(token))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        409
+    );
+    let mut stale = body.clone();
+    stale["operationId"] = json!(Uuid::new_v4());
+    assert_eq!(
+        f.post("/v1/configuration", stale, Some(token))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        409
+    );
+    let history: Value = f
+        .client
+        .get(format!("{url}/history"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(history["revisions"].as_array().unwrap().len(), 1);
+    assert!(history["revisions"][0].get("document").is_none());
+    let old: Value = f
+        .client
+        .get(format!("{url}/revisions/1"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(old, revision);
+}
+
+#[tokio::test]
+async fn private_configuration_sync_isolates_accounts_and_revoked_sessions() {
+    let _fixture = crate::local_credentials::LOGIN_FIXTURE_LOCK.lock().await;
+    let f = Fixture::start().await;
+    let first = f.login("config-runtime", "runtime").await;
+    let token = access(&first);
+    let url = format!("{}/v1/configuration", f.base);
+    let body = json!({
+        "operationId":Uuid::new_v4(),"expectedRevision":null,
+        "document":{"schemaVersion":1,"shared":{},"desktop":{},"mobile":{}},
+        "deviceName":"Fixture","summary":"Private configuration"
+    });
+    assert_eq!(
+        f.post("/v1/configuration", body, Some(token))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let other = crate::local_credentials::add(
+        &f.store,
+        "second@example.test",
+        "second fixture password".into(),
+    )
+    .await
+    .unwrap();
+    let auth = SqliteAuth::new(
+        f.store.clone(),
+        f.tokens.clone(),
+        OAuthProviderRegistry::new(vec![]),
+    );
+    let second = auth
+        .local_login(
+            "second@example.test",
+            "second fixture password".into(),
+            "other-config-runtime".into(),
+            ClientKind::Runtime,
+            "Other",
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.account.id, other);
+    let other_head: Value = f
+        .client
+        .get(&url)
+        .bearer_auth(&second.access_token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(other_head["head"].is_null());
+    assert_eq!(
+        f.client
+            .get(format!("{url}/revisions/1"))
+            .bearer_auth(&second.access_token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    f.store.revoke_account(f.account).await.unwrap();
+    assert_eq!(
+        f.client
+            .get(&url)
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn private_router_never_exposes_hosted_only_routes() {
+    let fixture = Fixture::start().await;
+    let health = fixture
+        .client
+        .get(format!("{}/health", fixture.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(health.headers()["cache-control"], "no-store");
+    let health: Value = health.json().await.unwrap();
+    assert_eq!(health["storage"], "sqlite");
+    for path in [
+        "/v1/account/link",
+        "/v1/runtime/transfer",
+        "/v1/runtime/events",
+        "/v1/mobile/push-token",
+    ] {
+        let result = fixture.post(path, json!({}), None).send().await.unwrap();
+        assert_eq!(result.status(), 404, "{path}");
+    }
+    let delete = fixture
+        .client
+        .delete(format!("{}/v1/account", fixture.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(delete.status(), 405);
 }

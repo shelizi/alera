@@ -1,10 +1,99 @@
-# Private SQLite deployment
+# Private cloud deployment
 
-This is an **opt-in single-instance** private server. It does not require
-PostgreSQL, Cloudflare, Firebase, or an external queue. It is not the hosted
+This is an **opt-in single-instance** private server. SQLite is the default;
+PostgreSQL is optional. Neither private driver requires Cloudflare, Firebase,
+or an external queue. It is not the hosted
 cloud's Compose project. Keep the server behind a trusted VPN or narrow source
 IP allowlist until the remaining public-service admission/rate-limit work and
 physical phone acceptance are complete.
+
+## Database driver selection
+
+Both server modes use the same binary. Security policy is selected by
+`ALERA_DEPLOYMENT_MODE=private|hosted`, independently of `DATABASE_DRIVER`.
+Private mode supports SQLite and PostgreSQL; hosted mode supports PostgreSQL:
+
+- `sqlite`: private single-instance server. Set either
+  `ALERA_SQLITE_PATH=/var/lib/alera-cloud/private.sqlite` or
+  `DATABASE_URL=sqlite:///var/lib/alera-cloud/private.sqlite`, not both.
+  Initialize with `alera-cloud private init` before the first start.
+- `postgres` (alias `postgresql`): in private mode set a dedicated, initially
+  empty PostgreSQL database URL via `DATABASE_URL` or `DATABASE_URL_FILE`.
+  Unset `ALERA_SQLITE_PATH` and run `alera-cloud private init`. All private
+  operator commands are identical. Hosted mode uses its existing configuration.
+
+Without an explicit deployment mode, legacy `private` commands and the
+SQLite driver select private mode; the original no-argument entry point
+defaults to hosted PostgreSQL. Private Compose sets both options explicitly.
+An explicit unsupported mode/driver combination fails before reading
+database credentials or opening storage; it never falls back to the other
+mode. Hosted + SQLite is unsupported.
+The private HTTP router, input parsing, no-store policy, admission and
+WebSocket route declarations now depend on a typed backend interface,
+not a concrete database. Both private adapters enforce the same pre-linked
+OAuth, pending-device approval, key rotation, session revocation, and
+single-use relay policy. PostgreSQL private data resides in a dedicated
+`alera_private` schema. Initialization refuses occupied databases and the
+hosted migrator refuses a private database. All private PostgreSQL writers
+serialize on one guard row, while reads use consistent snapshots. Changing
+the driver does not move, convert, or copy existing records. Back up before
+database changes.
+
+The configuration sync API now shares validation, wire response shapes,
+revision comparison, retry fingerprints and quotas in one service. The
+PostgreSQL and SQLite adapters own their native atomic transactions and
+schema migrations. Access-token parsing, JWT claim and scope validation,
+refresh credential hashing, rotation/revocation dispatch, session expiry
+constants and token responses also share services. Each database adapter
+enforces its live session and native transaction requirements. The hosted
+adapter binds JWT client and authentication time to the persisted family.
+The account read service builds the same account and device response from
+session-checked native snapshots. Device identity registration and runtime
+discovery share key validation, monotonic key-version checks and response
+mapping. The PostgreSQL adapter serializes first registration and key
+updates through the unique identity row. Private key rotation still clears
+relay/MCP approval; private discovery still requires an approved phone and
+an online relay socket, rather than the hosted last-seen window.
+The relay grant service now shares path-safe runtime IDs, scope checks,
+signing, expiry and response construction. Both adapters reload session
+and device key versions after signing. Both private drivers retain a persisted
+single-use grant ledger and WebSocket admission checks. Hosted PostgreSQL
+retains its existing relay admission policy without the private ledger. Runtime IDs in both
+modes are restricted to the private mode's existing path-safe alphabet.
+Mobile pairing now shares canonical code generation, SHA-256 credential
+hashing, device binding, validation and the five-minute lifetime. Both
+adapters atomically consume the code, update the device and persist the
+new session. PostgreSQL signs before taking database locks and checks
+current account/runtime ownership. Hosted re-pairing policy is unchanged;
+both private drivers additionally bind redemption to the live issuing session
+and runtime key version and refuse revoked installations.
+Local password credential creation and verification now share one service
+and SQLite/PostgreSQL repositories. The new PostgreSQL migration stores
+only independently salted password hashes; local login names are not
+verified OAuth identities. The hosted router still exposes no local
+password registration or sign-in endpoint. OAuth account selection is
+also shared, with explicit private pre-linked-subject and hosted
+verified-email policies. Neither database driver changes these policies
+automatically.
+Hosted and private deployment policies remain distinct even when both use
+PostgreSQL. Private PostgreSQL does not enable hosted signup, push or
+runtime transfer. The default Compose project continues to use SQLite.
+For a dedicated PostgreSQL instance, add the optional Compose override:
+
+```sh
+docker compose --env-file .env.private -f docker-compose.private.yml \\
+  -f docker-compose.private.postgres.yml run --rm --no-deps cloud private init
+docker compose --env-file .env.private -f docker-compose.private.yml \\
+  -f docker-compose.private.postgres.yml up -d
+```
+
+Before running these commands, put the dedicated PostgreSQL connection URL
+in `private-secrets/postgres-url` with the same restrictive ownership and
+permissions as the signing seed. Configure a reachable database with TLS
+where needed; the override does not start a PostgreSQL server. Provision an
+account before serving. The existing SQLite volume is mounted read-only in
+this mode and is not migrated. Private PostgreSQL is single-instance, not
+horizontal scaling or an automatic SQLite-to-PostgreSQL conversion.
 
 ## Layout
 
@@ -34,7 +123,8 @@ base tags; pin reviewed image digests when promoting to production.
 
 Run from `cloud/`. Copy the example configuration, replace the domain
 with a DNS hostname you control (no scheme, path, or port), and configure
-at least one OAuth client ID and matching secret-file path.
+either create a local password account (below), or configure at least one
+OAuth client ID and matching secret-file path.
 
 ```sh
 cp .env.private.example .env.private
@@ -73,6 +163,30 @@ sudo chown -R 65532:65532 private-secrets
 sudo chmod 700 private-secrets
 sudo chmod 600 private-secrets/*
 ```
+
+### Local accounts (no OAuth required)
+
+Initialize the SQLite DB first, then create a local account using the
+operator-only CLI. Send a password of at least 12 characters (prefer a
+random password or long passphrase) through stdin; never place it in the
+command arguments, shell history or environment. For Bash:
+
+```sh
+read -r -s -p 'Local account password: ' password; printf '\\n'
+printf '%s\\n' "$password" | docker compose --env-file .env.private -f docker-compose.private.yml run --rm --no-deps -T cloud private local-account-add owner@example.com
+unset password
+```
+
+The email is a case-insensitive local login, not a verified OAuth identity.
+Local accounts use independent random salts and PBKDF2-HMAC-SHA256 (600,000
+iterations); only salt and hash are stored. The server may start with no
+OAuth providers once a local account exists. Local sign-in uses
+`POST /v1/auth/local/login` with `login`, `password`, `clientId`,
+`clientKind` and `deviceName`, returning the existing token envelope.
+Device approval and Relay authorization remain separate. Clients must
+explicitly support local sign-in before use; keep the VPN/source restriction.
+
+### OAuth accounts (optional)
 
 The provider must support the existing exact HTTP loopback callback/PKCE
 flow. Google desktop clients and GitHub OAuth application setup have
@@ -232,6 +346,7 @@ The fixed defaults are deliberately sized for personal/small-team use:
 | Health / JWKS | 64 | 600 | 4 |
 | OAuth transaction | 16 | 120 | 2 |
 | OAuth exchange | 8 | 60 | 2 |
+| Local password login | 6 | 12 | 2 |
 | Enrollment redemption | 16 | 120 | 2 |
 | Refresh | 64 | 240 | 4 |
 | Revoke | 32 | 120 | 2 |
@@ -262,11 +377,26 @@ The backend also limits accepted TCP connections to 128, including idle
 keepalive and upgraded connections. Admission occurs before starting the
 HTTP connection task. The operating system's listen backlog can still
 contain pending connections. The Caddy gateway caps request headers at
-32 KiB, header/body reads at 10 seconds each, and request bodies at 64 KiB.
-Rust independently buffers POST bodies up to 64 KiB with an 8-second upload
-deadline, returning 408 or 413 before invoking a state-changing handler.
+32 KiB, header/body reads at 10 seconds each, and request bodies at 64 KiB
+except POST /v1/configuration (544 KiB including request metadata).
+Rust independently buffers POST bodies to the same route-specific limit
+with an 8-second upload deadline, returning 408 or 413 before invoking a
+state-changing handler. Configuration documents are limited to 512 KiB.
 The upload deadline is not a timeout on credential consumption, SQLite
 commit, or an upgraded WebSocket.
+
+### Private configuration synchronization
+
+The SQLite API retains the latest 100 configuration revisions per account.
+It supports the existing head, history, revision and publish protocol,
+including optimistic revision checks and idempotent operation IDs within
+the retained history. Configuration reads and writes have independent
+per-account limits (120 and 20 per minute). Clients must review portable
+configuration before publishing or applying it, and exclude credentials
+and machine-local settings. Server storage is not end-to-end encrypted;
+do not include secrets in custom commands, prompts or other free text.
+The desktop client gate remains disabled until client-side sync review and
+compatibility testing are complete.
 
 Source budgets are half the burst and refill of each corresponding global
 operation. The table contains at most 1024 source keys; IPv4-mapped IPv6

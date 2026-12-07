@@ -23,6 +23,8 @@ pub(crate) enum Lane {
     Public,
     Start,
     Exchange,
+    LocalLogin,
+    Configuration,
     Redeem,
     Refresh,
     Revoke,
@@ -32,10 +34,12 @@ pub(crate) enum Lane {
 }
 
 impl Lane {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Public,
         Self::Start,
         Self::Exchange,
+        Self::LocalLogin,
+        Self::Configuration,
         Self::Redeem,
         Self::Refresh,
         Self::Revoke,
@@ -51,6 +55,8 @@ impl Lane {
             Self::Public => (64, 600, 4),
             Self::Start => (16, 120, 2),
             Self::Exchange => (8, 60, 2),
+            Self::LocalLogin => (6, 12, 2),
+            Self::Configuration => (16, 120, 2),
             Self::Redeem => (16, 120, 2),
             Self::Refresh => (64, 240, 4),
             Self::Revoke => (32, 120, 2),
@@ -65,6 +71,10 @@ impl Lane {
             "/health" | "/.well-known/jwks.json" => Self::Public,
             "/v1/auth/transactions" => Self::Start,
             "/v1/auth/exchange" => Self::Exchange,
+            "/v1/auth/local/login" => Self::LocalLogin,
+            "/v1/configuration"
+            | "/v1/configuration/history"
+            | "/v1/configuration/revisions/{revision}" => Self::Configuration,
             "/v1/mobile/enrollments/redeem" => Self::Redeem,
             "/v1/auth/refresh" => Self::Refresh,
             "/v1/auth/revoke" => Self::Revoke,
@@ -112,10 +122,12 @@ struct Budget {
 const SOURCE_CAP: usize = 1024;
 const SOURCE_IDLE: Duration = Duration::from_secs(300);
 const BODY_LIMIT: usize = 64 * 1024;
+pub(crate) const CONFIGURATION_BODY_LIMIT: usize =
+    crate::configuration::MAX_DOCUMENT_BYTES + 32 * 1024;
 const PROXY_IP: &str = "x-alera-client-ip";
 
 struct Source {
-    buckets: [Bucket; 9],
+    buckets: [Bucket; 11],
     last_seen: Instant,
 }
 
@@ -192,7 +204,7 @@ impl Sources {
 
 #[derive(Clone)]
 pub(crate) struct PrivateAdmission {
-    budgets: Arc<[Budget; 9]>,
+    budgets: Arc<[Budget; 11]>,
     sources: Arc<Mutex<Sources>>,
     trust_proxy: bool,
     body_timeout: Duration,
@@ -326,9 +338,13 @@ pub(crate) async fn admit(
     // Bound only the upload, before any state-changing handler starts.
     // Do not time out refresh/exchange after a credential is consumed.
     if request.method() == Method::POST {
+        let limit = if lane == Lane::Configuration && request.uri().path() == "/v1/configuration" {
+            CONFIGURATION_BODY_LIMIT
+        } else {
+            BODY_LIMIT
+        };
         let (parts, body) = request.into_parts();
-        let bytes = match tokio::time::timeout(state.body_timeout, to_bytes(body, BODY_LIMIT)).await
-        {
+        let bytes = match tokio::time::timeout(state.body_timeout, to_bytes(body, limit)).await {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(_)) => {
                 return ApiError::Request {

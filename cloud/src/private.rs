@@ -1,14 +1,15 @@
-//! Explicit local-only SQLite server and operator CLI. No PostgreSQL,
-//! Cloudflare, FCM or KMS configuration is needed for this mode.
+//! Private server and operator CLI, independent of the database driver.
+//! No Cloudflare, FCM or KMS configuration is needed for this mode.
 use crate::{
     api_models::ProviderKind,
     auth::TokenService,
     config::{github_config_with_credentials, google_config_with_credentials},
+    database::{DatabaseDriver, StartupSelection},
     mcp_relay::McpAccess,
     mobile_relay::Role,
     oauth::{HttpOAuthProvider, OAuthProvider, OAuthProviderRegistry},
+    private_postgres_store::PrivatePostgresStore,
     signing::LocalEd25519Signer,
-    sqlite_api,
     sqlite_store::SqliteStore,
 };
 use anyhow::{bail, ensure, Context};
@@ -26,9 +27,14 @@ use std::{
 use url::{Host, Url};
 use uuid::Uuid;
 
+#[path = "private_store.rs"]
+mod storage;
+use storage::PrivateStore;
+
 const HELP: &str = "alera-cloud private init
 alera-cloud private serve
 alera-cloud private account-add <email> <google|github> <provider-subject>
+alera-cloud private local-account-add <email> (password from stdin)
 alera-cloud private account-link <account-uuid> <google|github> <provider-subject>
 alera-cloud private accounts
 alera-cloud private devices <account-uuid>
@@ -36,10 +42,10 @@ alera-cloud private device-policy <account-uuid> <runtime|mobile> <device-id> <o
 alera-cloud private device-revoke <account-uuid> <runtime|mobile> <device-id>
 alera-cloud private account-revoke <account-uuid>
 
-All commands except help require ALERA_SQLITE_PATH.
+Select DATABASE_DRIVER=sqlite (default) or postgres in private mode.\nSQLite requires ALERA_SQLITE_PATH or a SQLite DATABASE_URL; PostgreSQL requires a dedicated PostgreSQL DATABASE_URL.
 serve also requires ALERA_PUBLIC_BASE_URL, ALERA_SIGNING_KEY_ID,
 ALERA_SIGNING_SEED_B64URL (or ALERA_SIGNING_SEED_B64URL_FILE) and
-one configured OAuth provider. OAuth secrets also accept a _FILE variable.
+at least one configured OAuth provider or an existing local account. OAuth secrets also accept a _FILE variable.
 ALERA_BIND defaults to 127.0.0.1:6769 (loopback only).";
 
 fn required(name: &str) -> anyhow::Result<String> {
@@ -48,9 +54,7 @@ fn required(name: &str) -> anyhow::Result<String> {
     Ok(value)
 }
 fn database_path() -> anyhow::Result<PathBuf> {
-    let path = env::var_os("ALERA_SQLITE_PATH").context("ALERA_SQLITE_PATH is required")?;
-    ensure!(!path.is_empty(), "ALERA_SQLITE_PATH must not be empty");
-    Ok(PathBuf::from(path))
+    crate::database::sqlite_path_from_env()
 }
 // Keep secret values out of Compose interpolation, process arguments and
 // configuration errors. A file is read only if explicitly configured.
@@ -130,12 +134,6 @@ fn policy(value: &str) -> anyhow::Result<(bool, McpAccess)> {
         _ => bail!("expected off, relay, read or full"),
     }
 }
-fn kind(role: Role) -> &'static str {
-    match role {
-        Role::Runtime => "runtime",
-        Role::Mobile => "mobile",
-    }
-}
 fn public_urls(value: &str) -> anyhow::Result<(String, Url)> {
     let url = Url::parse(value).context("invalid ALERA_PUBLIC_BASE_URL")?;
     let loopback = match url.host() {
@@ -204,7 +202,7 @@ async fn init(path: &Path) -> anyhow::Result<()> {
     println!("Private SQLite database initialized.");
     Ok(())
 }
-async fn serve(store: SqliteStore) -> anyhow::Result<()> {
+async fn serve<S: PrivateStore>(store: S) -> anyhow::Result<()> {
     let bind: SocketAddr = env::var("ALERA_BIND")
         .unwrap_or_else(|_| "127.0.0.1:6769".into())
         .parse()
@@ -260,16 +258,15 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
         }
     }
     ensure!(
-        !providers.is_empty(),
-        "configure at least one Google or GitHub OAuth provider"
+        !providers.is_empty() || crate::local_credentials::has_live_accounts(&store).await?,
+        "configure an OAuth provider or create a local account"
     );
     let trust_local_proxy = match optional_value("ALERA_PRIVATE_PROXY_SOURCE")?.as_deref() {
         None | Some("direct") => false,
         Some("local") => true,
         Some(_) => bail!("ALERA_PRIVATE_PROXY_SOURCE must be direct or local"),
     };
-    let app = sqlite_api::router(
-        store.clone(),
+    let app = store.router(
         tokens,
         OAuthProviderRegistry::new(providers),
         relay,
@@ -278,9 +275,9 @@ async fn serve(store: SqliteStore) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .with_context(|| format!("bind {bind}"))?;
-    crate::private_maintenance::run_once(&store, chrono::Utc::now().timestamp()).await?;
-    let maintenance = crate::private_maintenance::spawn(store.clone());
-    tracing::info!(address=%listener.local_addr()?, "Alera private SQLite server listening");
+    store.cleanup().await?;
+    let maintenance = store.spawn_cleanup();
+    tracing::info!(address=%listener.local_addr()?, storage=store.driver().as_str(), "Alera private server listening");
     let listener =
         crate::private_listener::BoundedListener::new(listener, crate::private_listener::TCP_LIMIT);
     let result = axum::serve(
@@ -311,8 +308,8 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-async fn add_account(
-    store: &SqliteStore,
+async fn add_account<S: PrivateStore>(
+    store: &S,
     email: &str,
     provider: &str,
     subject: &str,
@@ -325,42 +322,36 @@ async fn add_account(
         "invalid account identity"
     );
     let id = Uuid::new_v4();
-    let mut tx = store.pool().begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("INSERT INTO accounts(id,primary_email,created_at) VALUES(?,?,?)")
-        .bind(id.to_string())
-        .bind(email)
-        .bind(chrono::Utc::now().timestamp())
-        .execute(&mut *tx)
+    store
+        .add_identity_account(id, email, provider, subject)
         .await?;
-    sqlx::query(
-        "INSERT INTO account_identities(provider,provider_user_id,account_id) VALUES(?,?,?)",
-    )
-    .bind(provider)
-    .bind(subject)
-    .bind(id.to_string())
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
     Ok(id)
 }
-async fn admin(store: &SqliteStore, args: &[String]) -> anyhow::Result<serde_json::Value> {
+async fn admin<S: PrivateStore>(store: &S, args: &[String]) -> anyhow::Result<serde_json::Value> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["account-add", email, provider, subject] => {
             Ok(json!({"accountId":add_account(store,email,provider,subject).await?}))
         }
+        ["local-account-add", email] => {
+            // The password is never a command-line argument or environment variable.
+            let mut password = String::new();
+            std::io::stdin().take(1027).read_to_string(&mut password)?;
+            ensure!(password.len() < 1027, "password input exceeds the limit");
+            if password.ends_with('\n') {
+                password.pop();
+                if password.ends_with('\r') {
+                    password.pop();
+                }
+            }
+            Ok(json!({"accountId":crate::local_credentials::add(store, email, password).await?}))
+        }
         ["account-link", account, provider, subject] => {
-            store
-                .link_identity(account_id(account)?, provider, subject)
-                .await?;
+            store.link(account_id(account)?, provider, subject).await?;
             Ok(json!({"linked":true}))
         }
         ["accounts"] => {
-            let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as(
-                "SELECT id,primary_email,revoked_at FROM accounts ORDER BY created_at,id",
-            )
-            .fetch_all(store.pool())
-            .await?;
+            let rows = store.accounts().await?;
             Ok(json!(rows
                 .into_iter()
                 .map(|(id, email, revoked)| json!({"id":id,"email":email,"revokedAt":revoked}))
@@ -368,8 +359,7 @@ async fn admin(store: &SqliteStore, args: &[String]) -> anyhow::Result<serde_jso
         }
         ["devices", account] => {
             let id = account_id(account)?;
-            let rows:Vec<(String,String,String,Option<Vec<u8>>,Option<i32>,bool,String,Option<i64>)>=sqlx::query_as("SELECT kind,id,name,public_key,key_version,relay_enabled,mcp_access,revoked_at FROM relay_devices WHERE account_id=? ORDER BY kind,id")
-                .bind(id.to_string()).fetch_all(store.pool()).await?;
+            let rows = store.devices(id).await?;
             Ok(json!(rows.into_iter().map(|(kind,id,name,key,version,enabled,mcp,revoked)|json!({
                 "kind":kind,"id":id,"name":name,"keyFingerprintSha256":key.map(|key|hex::encode(Sha256::digest(key))),
                 "keyVersion":version,"relayEnabled":enabled,"mcpAccess":mcp,"revokedAt":revoked
@@ -380,34 +370,21 @@ async fn admin(store: &SqliteStore, args: &[String]) -> anyhow::Result<serde_jso
             let role = role(device_kind)?;
             ensure!(valid(id, 128), "invalid device ID");
             let (enabled, mcp) = policy(value)?;
-            store.set_policy(account, role, id, enabled, mcp).await?;
+            store
+                .set_device_policy(account, role, id, enabled, mcp)
+                .await?;
             Ok(json!({"updated":true}))
         }
         ["device-revoke", account, device_kind, id] => {
             let account = account_id(account)?;
             let role = role(device_kind)?;
             ensure!(valid(id, 128), "invalid device ID");
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM relay_devices WHERE account_id=? AND kind=? AND id=?)",
-            )
-            .bind(account.to_string())
-            .bind(kind(role))
-            .bind(id)
-            .fetch_one(store.pool())
-            .await?;
-            ensure!(exists, "device not found");
-            store.revoke_device(account, role, id).await?;
+            store.revoke_device_checked(account, role, id).await?;
             Ok(json!({"revoked":true}))
         }
         ["account-revoke", account] => {
             let account = account_id(account)?;
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=?)")
-                    .bind(account.to_string())
-                    .fetch_one(store.pool())
-                    .await?;
-            ensure!(exists, "account not found");
-            store.revoke_account(account).await?;
+            store.revoke_account_checked(account).await?;
             Ok(json!({"revoked":true}))
         }
         _ => bail!("invalid private command; use alera-cloud private help"),
@@ -421,20 +398,45 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
         println!("{HELP}");
         return Ok(());
     }
-    let path = database_path()?;
-    if matches!(args.as_slice(),[command] if command=="init") {
-        return init(&path).await;
+    let selection = StartupSelection::from_env(true)?;
+    selection.require_supported()?;
+    let initialize = matches!(args.as_slice(),[command] if command=="init");
+    match selection.driver {
+        DatabaseDriver::Sqlite => {
+            let path = database_path()?;
+            if initialize {
+                return init(&path).await;
+            }
+            run_with_store(existing_store(&path).await?, &args).await
+        }
+        DatabaseDriver::Postgres => {
+            ensure!(
+                optional_value("ALERA_SQLITE_PATH")?.is_none(),
+                "unset ALERA_SQLITE_PATH when using PostgreSQL"
+            );
+            let url = configured_secret("DATABASE_URL")?
+                .context("DATABASE_URL or DATABASE_URL_FILE is required")?;
+            if initialize {
+                let store = PrivatePostgresStore::init(&url).await?;
+                store.close().await;
+                println!("Private PostgreSQL database initialized.");
+                return Ok(());
+            }
+            run_with_store(PrivatePostgresStore::open(&url).await?, &args).await
+        }
     }
-    let store = existing_store(&path).await?;
-    let result = if matches!(args.as_slice(),[command] if command=="serve") {
+}
+
+async fn run_with_store<S: PrivateStore>(store: S, args: &[String]) -> anyhow::Result<()> {
+    let result = if matches!(args,[command] if command=="serve") {
         serve(store.clone()).await
     } else {
-        admin(&store, &args).await.and_then(|value| {
+        admin(&store, args).await.and_then(|value| {
             println!("{}", serde_json::to_string_pretty(&value)?);
             Ok(())
         })
     };
-    store.close().await;
+    store.close_store().await;
     result
 }
 

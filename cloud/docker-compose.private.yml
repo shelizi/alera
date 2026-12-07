@@ -19,6 +19,8 @@ services:
     mem_limit: 512m
     pids_limit: 128
     environment:
+      ALERA_DEPLOYMENT_MODE: private
+      DATABASE_DRIVER: sqlite
       ALERA_BIND: "127.0.0.1:6769"
       ALERA_PRIVATE_PROXY_SOURCE: local
       ALERA_SQLITE_PATH: /var/lib/alera-cloud/private.sqlite

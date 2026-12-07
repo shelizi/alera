@@ -2,6 +2,11 @@
 //! storage implementation. Reuses provider verification and the hosted JWT
 //! format without allowing automatic account creation or email linking.
 use super::{
+    access::{self, invalid_session, AccessSessionRepository},
+    refresh::{
+        self, invalid_refresh, random_refresh_token, replay, RefreshRepository, ABSOLUTE_SECONDS,
+        IDLE_SECONDS,
+    },
     validation::{
         hash_secret, pkce_challenge, random_secret, validate_code_challenge,
         validate_code_verifier, validate_identifier, validate_label, validate_loopback_redirect,
@@ -10,15 +15,16 @@ use super::{
     AuthContext, TokenService,
 };
 use crate::{
+    accounts::provisioning::{choose_account, validate_identity, IdentityPolicy},
     api_models::{
-        AccountSummary, AuthTransactionResponse, ClientKind, ClientSummary,
-        CreateAuthTransactionRequest, ExchangeAuthRequest, IdentitySummary, ProviderKind,
-        TokenEnvelope,
+        AccountSummary, AuthTransactionResponse, ClientKind, CreateAuthTransactionRequest,
+        ExchangeAuthRequest, ProviderKind, TokenEnvelope,
     },
     error::ApiError,
     oauth::{AuthorizationInput, ExchangeInput, OAuthProviderRegistry},
     sqlite_store::SqliteStore,
 };
+#[cfg(test)]
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Utc};
 use sqlx::{FromRow, SqliteConnection};
@@ -27,31 +33,11 @@ use uuid::Uuid;
 
 const TRANSACTION_SECONDS: i64 = 300;
 const MAX_TRANSACTIONS: i64 = 1024;
-const IDLE_SECONDS: i64 = 30 * 86400;
-const ABSOLUTE_SECONDS: i64 = 365 * 86400;
 const MAX_ACTIVE_FAMILIES_PER_DEVICE: i64 = 32;
 
 #[path = "sqlite_enrollment.rs"]
 mod enrollment;
 
-fn invalid_session() -> ApiError {
-    ApiError::unauthorized(
-        "invalid_session",
-        "The account session is invalid or revoked.",
-    )
-}
-fn invalid_refresh() -> ApiError {
-    ApiError::unauthorized(
-        "invalid_refresh_token",
-        "The refresh token is invalid or expired.",
-    )
-}
-fn replay() -> ApiError {
-    ApiError::unauthorized(
-        "refresh_token_reuse",
-        "Refresh token reuse revoked the entire session.",
-    )
-}
 fn invalid_transaction() -> ApiError {
     ApiError::bad_request(
         "invalid_auth_transaction",
@@ -85,22 +71,21 @@ fn validate_client(id: &str, name: &str) -> Result<(), ApiError> {
     }
     Ok(())
 }
-fn refresh_hash(value: &str) -> Result<Vec<u8>, ApiError> {
-    let encoded = value.strip_prefix("art_").ok_or_else(invalid_refresh)?;
-    if encoded.len() != 43
-        || !URL_SAFE_NO_PAD
-            .decode(encoded)
-            .is_ok_and(|v| v.len() == 32 && URL_SAFE_NO_PAD.encode(v) == encoded)
-    {
-        return Err(invalid_refresh());
-    }
-    Ok(hash_secret(value))
-}
 #[derive(Clone)]
 pub(crate) struct SqliteAuth {
     store: SqliteStore,
     tokens: TokenService,
     oauth: OAuthProviderRegistry,
+}
+
+struct SqliteAccess<'a>(&'a SqliteStore);
+
+#[async_trait::async_trait]
+impl AccessSessionRepository for SqliteAccess<'_> {
+    async fn require_live(&self, auth: &AuthContext) -> Result<(), ApiError> {
+        let mut conn = self.0.pool().acquire().await?;
+        require_live(&mut conn, auth).await
+    }
 }
 
 #[derive(FromRow)]
@@ -166,17 +151,14 @@ impl Session {
         access_token: String,
         refresh_token: String,
     ) -> TokenEnvelope {
-        TokenEnvelope {
+        refresh::envelope(
+            tokens,
+            account,
+            &self.client,
+            self.kind,
             access_token,
             refresh_token,
-            token_type: "Bearer",
-            expires_in: tokens.expires_in_seconds(),
-            account,
-            client: ClientSummary {
-                id: self.client.clone(),
-                kind: self.kind.as_str().into(),
-            },
-        }
+        )
     }
 }
 
@@ -244,6 +226,74 @@ impl SqliteAuth {
         })
     }
 
+    pub(crate) async fn local_login(
+        &self,
+        login: &str,
+        password: String,
+        client: String,
+        kind: ClientKind,
+        device_name: &str,
+    ) -> Result<TokenEnvelope, ApiError> {
+        validate_client(&client, device_name)?;
+        let verified = crate::local_credentials::authenticate(&self.store, login, password).await?;
+        let session = Session {
+            account: uuid(&verified.account)?,
+            family: Uuid::now_v7(),
+            client,
+            kind,
+            authenticated_at: Utc::now().timestamp(),
+        };
+        let access_token = session.sign(&self.tokens).await?;
+        let refresh_token = random_refresh_token();
+        let mut tx = self.store.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let now = Utc::now().timestamp();
+        // Recheck the exact credential and account under the session write lock.
+        let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_credentials c JOIN accounts a ON a.id=c.account_id WHERE c.account_id=? AND c.salt=? AND c.password_hash=? AND a.revoked_at IS NULL)")
+            .bind(&verified.account).bind(&verified.salt).bind(&verified.hash).fetch_one(&mut *tx).await?;
+        if !live {
+            return Err(crate::local_credentials::invalid_login());
+        }
+        if kind == ClientKind::Runtime {
+            let owner: Option<String> = sqlx::query_scalar(
+                "SELECT account_id FROM relay_devices WHERE kind='runtime' AND id=?",
+            )
+            .bind(&session.client)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if owner.is_some_and(|owner| owner != verified.account) {
+                return Err(denied());
+            }
+        }
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM relay_devices WHERE account_id=? AND kind=? AND id=?)",
+        )
+        .bind(&verified.account)
+        .bind(kind.as_str())
+        .bind(&session.client)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !known {
+            let count: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM relay_devices WHERE account_id=?")
+                    .bind(&verified.account)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if count >= 256 {
+                return Err(ApiError::too_many(
+                    "device_limit",
+                    "This account has too many registered devices.",
+                ));
+            }
+        }
+        // Login creates a pending client, never an approved relay identity.
+        sqlx::query("INSERT INTO relay_devices(account_id,kind,id,name,created_at,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id,kind,id) DO NOTHING")
+            .bind(&verified.account).bind(kind.as_str()).bind(&session.client).bind(device_name).bind(now).bind(now).execute(&mut *tx).await?;
+        insert_family(&mut tx, &session, &refresh_token, now).await?;
+        let summary = account_summary(&mut tx, session.account).await?;
+        tx.commit().await?;
+        Ok(session.envelope(&self.tokens, summary, access_token, refresh_token))
+    }
+
     pub(crate) async fn exchange(
         &self,
         request: ExchangeAuthRequest,
@@ -292,21 +342,19 @@ impl SqliteAuth {
             })
             .await
             .map_err(ApiError::upstream)?;
-        if identity.provider != provider
-            || !identity.email_verified
-            || identity.email.trim().is_empty()
-            || identity.email.len() > 320
-            || identity.email.chars().any(char::is_control)
-            || identity.provider_user_id.trim().is_empty()
-            || identity.provider_user_id.len() > 512
-            || identity.provider_user_id.chars().any(char::is_control)
-        {
-            return Err(denied());
-        }
+        validate_identity(IdentityPolicy::Private, provider, &identity)?;
         // Private deployments admit only pre-linked provider subjects, not
         // users with the same email and not every user of Google/GitHub.
-        let account: String=sqlx::query_scalar("SELECT a.id FROM accounts a JOIN account_identities i ON i.account_id=a.id WHERE i.provider=? AND i.provider_user_id=? AND a.revoked_at IS NULL")
-            .bind(provider.as_str()).bind(&identity.provider_user_id).fetch_optional(self.store.pool()).await?.ok_or_else(denied)?;
+        let existing:Option<String>=sqlx::query_scalar("SELECT a.id FROM accounts a JOIN account_identities i ON i.account_id=a.id WHERE i.provider=? AND i.provider_user_id=? AND a.revoked_at IS NULL")
+            .bind(provider.as_str()).bind(&identity.provider_user_id).fetch_optional(self.store.pool()).await?;
+        let account = choose_account(
+            IdentityPolicy::Private,
+            &identity,
+            existing.as_deref().map(uuid).transpose()?,
+            None,
+            None,
+        )?
+        .to_string();
         let session = Session {
             account: uuid(&account)?,
             family: Uuid::now_v7(),
@@ -315,7 +363,7 @@ impl SqliteAuth {
             authenticated_at: Utc::now().timestamp(),
         };
         let access_token = session.sign(&self.tokens).await?;
-        let refresh_token = random_secret("art_");
+        let refresh_token = random_refresh_token();
         let mut tx = self.store.pool().begin_with("BEGIN IMMEDIATE").await?;
         let now = Utc::now().timestamp();
         if row.expires_at <= now {
@@ -365,7 +413,7 @@ impl SqliteAuth {
             authenticated_at: Utc::now().timestamp(),
         };
         let access_token = session.sign(&self.tokens).await?;
-        let refresh_token = random_secret("art_");
+        let refresh_token = random_refresh_token();
         let mut tx = self.store.pool().begin_with("BEGIN IMMEDIATE").await?;
         insert_family(&mut tx, &session, &refresh_token, Utc::now().timestamp()).await?;
         let summary = account_summary(&mut tx, account).await?;
@@ -374,9 +422,16 @@ impl SqliteAuth {
     }
 
     pub(crate) async fn rotate(&self, refresh: &str) -> Result<TokenEnvelope, ApiError> {
-        let hash = refresh_hash(refresh)?;
+        refresh::rotate(self, &self.tokens, refresh).await
+    }
+
+    async fn rotate_hashed_impl(
+        &self,
+        hash: &[u8],
+        tokens: &TokenService,
+    ) -> Result<TokenEnvelope, ApiError> {
         let mut conn = self.store.pool().acquire().await?;
-        let before = load_refresh(&mut conn, &hash)
+        let before = load_refresh(&mut conn, hash)
             .await?
             .ok_or_else(invalid_refresh)?;
         drop(conn);
@@ -397,12 +452,12 @@ impl SqliteAuth {
         };
         // Signing may use remote KMS. Do it before the write transaction so
         // a signing failure cannot consume the old refresh token.
-        let access_token = session.sign(&self.tokens).await?;
-        let refresh_token = random_secret("art_");
+        let access_token = session.sign(tokens).await?;
+        let refresh_token = random_refresh_token();
         let next_id = Uuid::now_v7().to_string();
         let mut tx = self.store.pool().begin_with("BEGIN IMMEDIATE").await?;
         let now = Utc::now().timestamp();
-        let row = load_refresh(&mut tx, &hash)
+        let row = load_refresh(&mut tx, hash)
             .await?
             .ok_or_else(invalid_refresh)?;
         if row.used_at.is_some() {
@@ -439,7 +494,7 @@ impl SqliteAuth {
             .await?;
         let summary = account_summary(&mut tx, session.account).await?;
         tx.commit().await?;
-        Ok(session.envelope(&self.tokens, summary, access_token, refresh_token))
+        Ok(session.envelope(tokens, summary, access_token, refresh_token))
     }
 
     pub(crate) async fn authenticate(
@@ -447,60 +502,11 @@ impl SqliteAuth {
         headers: &axum::http::HeaderMap,
         scope: &str,
     ) -> Result<AuthContext, ApiError> {
-        if headers
-            .get_all(axum::http::header::AUTHORIZATION)
-            .iter()
-            .count()
-            != 1
-        {
-            return Err(invalid_session());
-        }
-        let token = super::bearer_token(headers)?;
-        if token.len() > 16 * 1024 {
-            return Err(invalid_session());
-        }
-        let claims = self.tokens.verify(token)?;
-        let account = uuid(&claims.sub)?;
-        let family = uuid(&claims.sid)?;
-        let client_kind: ClientKind = claims.client_kind.parse()?;
-        let now = Utc::now().timestamp();
-        if claims.exp <= claims.iat
-            || claims.exp.saturating_sub(claims.iat) > self.tokens.expires_in_seconds()
-            || claims.nbf > claims.exp
-            || claims.auth_time > claims.iat
-        {
-            return Err(invalid_session());
-        }
-        let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_token_families f JOIN accounts a ON a.id=f.account_id JOIN relay_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id JOIN refresh_tokens t ON t.family_id=f.id AND t.used_at IS NULL WHERE f.id=? AND f.account_id=? AND f.client_kind=? AND f.client_id=? AND f.authenticated_at=? AND a.revoked_at IS NULL AND d.revoked_at IS NULL AND f.revoked_at IS NULL AND f.absolute_expires_at>? AND t.inactivity_expires_at>?)")
-            .bind(family.to_string()).bind(account.to_string()).bind(client_kind.as_str()).bind(&claims.client_id)
-            .bind(claims.auth_time).bind(now).bind(now).fetch_one(self.store.pool()).await?;
-        if !live {
-            return Err(invalid_session());
-        }
-        let allowed = client_kind.scopes();
-        let context = AuthContext {
-            account_id: account,
-            client_id: claims.client_id,
-            client_kind,
-            family_id: family,
-            auth_time: timestamp(claims.auth_time)?,
-            scopes: claims
-                .scope
-                .split_whitespace()
-                .filter(|scope| allowed.iter().any(|a| a == scope))
-                .map(str::to_owned)
-                .collect(),
-        };
-        context.require_scope(scope)?;
-        Ok(context)
+        access::authenticate(&SqliteAccess(&self.store), &self.tokens, headers, scope).await
     }
 
     pub(crate) async fn revoke_refresh(&self, refresh: &str) -> Result<(), ApiError> {
-        let hash = refresh_hash(refresh)?;
-        let now = Utc::now().timestamp();
-        sqlx::query("UPDATE refresh_token_families SET revoked_at=COALESCE(revoked_at,?),revoke_reason=COALESCE(revoke_reason,'signed_out') WHERE id IN (SELECT family_id FROM refresh_tokens WHERE token_hash=?)")
-            .bind(now).bind(hash).execute(self.store.pool()).await?;
-        Ok(())
+        refresh::revoke(self, refresh, "signed_out").await
     }
 
     pub(crate) async fn revoke_family(
@@ -516,6 +522,22 @@ impl SqliteAuth {
             Utc::now().timestamp(),
         )
         .await
+    }
+}
+
+#[async_trait::async_trait]
+impl RefreshRepository for SqliteAuth {
+    async fn rotate_hashed(
+        &self,
+        tokens: &TokenService,
+        hash: &[u8],
+    ) -> Result<TokenEnvelope, ApiError> {
+        self.rotate_hashed_impl(hash, tokens).await
+    }
+    async fn revoke_hashed(&self, hash: &[u8], reason: &str) -> Result<(), ApiError> {
+        sqlx::query("UPDATE refresh_token_families SET revoked_at=COALESCE(revoked_at,?),revoke_reason=COALESCE(revoke_reason,?) WHERE id IN (SELECT family_id FROM refresh_tokens WHERE token_hash=?)")
+            .bind(Utc::now().timestamp()).bind(reason).bind(hash).execute(self.store.pool()).await?;
+        Ok(())
     }
 }
 
@@ -566,31 +588,7 @@ async fn load_refresh(
         .bind(hash).fetch_optional(conn).await?)
 }
 
-pub(crate) async fn account_summary(
-    conn: &mut SqliteConnection,
-    account: Uuid,
-) -> Result<AccountSummary, ApiError> {
-    let email: String =
-        sqlx::query_scalar("SELECT primary_email FROM accounts WHERE id=? AND revoked_at IS NULL")
-            .bind(account.to_string())
-            .fetch_optional(&mut *conn)
-            .await?
-            .ok_or_else(denied)?;
-    let identities:Vec<(String,String,bool)>=sqlx::query_as("SELECT provider,COALESCE(email,''),email_verified FROM account_identities WHERE account_id=? ORDER BY provider,provider_user_id")
-        .bind(account.to_string()).fetch_all(conn).await?;
-    Ok(AccountSummary {
-        id: account,
-        email,
-        identities: identities
-            .into_iter()
-            .map(|(provider, email, email_verified)| IdentitySummary {
-                provider,
-                email,
-                email_verified,
-            })
-            .collect(),
-    })
-}
+use crate::accounts::sqlite::account_summary;
 
 pub(crate) async fn require_live(
     conn: &mut SqliteConnection,
@@ -601,10 +599,7 @@ pub(crate) async fn require_live(
         .bind(auth.family_id.to_string()).bind(auth.account_id.to_string()).bind(auth.client_kind.as_str()).bind(&auth.client_id)
         .bind(auth.auth_time.timestamp()).bind(now).bind(now).fetch_one(conn).await?;
     if !live {
-        return Err(ApiError::unauthorized(
-            "invalid_session",
-            "The account session is invalid or revoked.",
-        ));
+        return Err(invalid_session());
     }
     Ok(())
 }
