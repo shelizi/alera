@@ -18989,7 +18989,10 @@ fn main() {
                 ..Default::default()
             };
             if graph_smoke {
-                options.show = false;
+                // UI Automation requires a visible ancestor hierarchy. Only
+                // the explicit navigation smoke shows its isolated fixture.
+                options.show = native_preview_smoke
+                    && std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() == Ok("1");
                 options.focus = false;
             }
             let (_handle, _view) = gpui_kit::open_window(

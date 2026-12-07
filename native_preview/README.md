@@ -131,7 +131,8 @@ matches (no silent truncation of the total). Closing or changing the document
 cancels its job. Classic uses optional ABI v1 search start/poll/cancel exports;
 no changes to the original preview ABI are required by older runners.
 
-The search does not automate Office or reposition its HWND. It reads Word
+The parser itself does not automate Office or reposition its HWND; optional
+Word-only UI Automation navigation is described below. It reads Word
 paragraphs, tables, headers/footers and notes, or Excel stored cell values,
 including rich shared strings, without evaluating formulas or formatted numeric
 values. Legacy .doc/.xls and PDF/PPTX are not enabled in this search panel.
@@ -145,3 +146,42 @@ Run `python native_preview/qa/document_search_smoke.py` after building the
 native worker and DLL; it exercises both real entry points, hashes of source
 files, Unicode, multiple sheets and security/lease behavior. The opt-in GPUI
 Workbench smoke now also exercises search while a native preview is visible.
+
+### Experimental Word preview navigation (UI Automation)
+
+Word's native preview on the tested Windows/Office installation exposes a
+TextPattern. Its FindText method fails with E_UNEXPECTED; do not call it.
+The optional Word-only navigation worker instead matches an exact unique
+source snippet in the rendered DocumentRange, reconstructs the character
+endpoints, verifies the full prefix and matched range, and checks a visible
+bounding rectangle after ScrollIntoView. Ambiguous matches, header/footer
+hits, unavailable or oversized rendered text, and provider failures leave
+the original search result panel usable. Native highlight/selection is not
+advertised: the tested provider did not confirm the selection. Excel's
+preview explicitly denies programmatic cell access, so XLSX is unchanged.
+
+Both frontends request a location on first/previous/next result; Locate
+allows an explicit retry. The worker is scoped to the active preview child
+HWND and validated process IDs, has a single eight-second request deadline
+including layout settling and previous-job cancellation. It waits for a
+stable visible anchor and rechecks the exact rendered match after scrolling.
+It does not send
+global keys/mouse events, and does not invoke Office automation. Closing or
+switching the preview/search cancels its job. This remains experimental and
+provider-dependent, not an Office-wide compatibility guarantee.
+
+QA: run `python native_preview/qa/uia_navigation_probe.py` for UIA capability
+inspection, or append `--native` after building the DLL and worker to exercise
+the real Classic ABI. If Cargo uses an external target directory, set
+`ALERA_NATIVE_PREVIEW_BINARY_DIR` to the freshly built binary directory.
+Debug builds optionally emit provider failure stages (no document text)
+when `ALERA_NATIVE_PREVIEW_NAV_DIAGNOSTICS=1`.
+The synthetic document has two identical keywords in
+paragraphs 110 and 160. The native smoke checks forward/backward navigation,
+latest-request-wins replacement, cancellation, hide/resume,
+ambiguous/unavailable fallback and unchanged source SHA-256. Set
+`ALERA_GPUI_NATIVE_NAVIGATION_SMOKE=1` together with the existing Workbench
+native preview smoke environment to exercise GPUI first/next/previous.
+The navigation smoke shows only its isolated test window without requesting
+focus: UI Automation requires a visible ancestor hierarchy. Ordinary preview
+and graph smoke tests remain hidden.

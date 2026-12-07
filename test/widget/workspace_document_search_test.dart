@@ -15,6 +15,7 @@ void main() {
   late String? reply;
   late Completer<String?>? pendingPoll;
   late Completer<int>? pendingStart;
+  late int navigationStatus;
 
   String results({int total = 2}) => jsonEncode({
     'error': null,
@@ -42,6 +43,7 @@ void main() {
     reply = results();
     pendingPoll = null;
     pendingStart = null;
+    navigationStatus = 2;
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       switch (call.method) {
@@ -56,7 +58,12 @@ void main() {
         case 'searchPoll':
           return pendingPoll == null ? reply : await pendingPoll!.future;
         case 'searchCancel':
+        case 'navigationCancel':
           return null;
+        case 'navigate':
+          return 1;
+        case 'navigationStatus':
+          return navigationStatus;
         default:
           throw StateError(call.method);
       }
@@ -156,9 +163,51 @@ void main() {
         )['case_sensitive'],
         true,
       );
+      expect(calls.where((call) => call.method == 'navigate'), isEmpty);
       await finish(tester);
     },
   );
+
+  testWidgets('Word first, next, previous, retry and close use preview token', (tester) async {
+    reply = jsonEncode({
+      'error': null,
+      'result': {
+        'total': 2,
+        'hits': [
+          {'location': 'Document · Paragraph 110', 'before': 'First ', 'matched': '搜尋測試', 'after': ''},
+          {'location': 'Document · Paragraph 160', 'before': 'Second ', 'matched': '搜尋測試', 'after': ''},
+        ],
+      },
+    });
+    await tester.pumpWidget(surface('report.docx'));
+    await tick(tester);
+    await begin(tester);
+    await tick(tester);
+    expect(find.text('Located in Word preview.'), findsOneWidget);
+    Map request() {
+      final call = calls.lastWhere((call) => call.method == 'navigate');
+      expect(call.arguments['id'], 41);
+      return jsonDecode(call.arguments['request']) as Map;
+    }
+    expect(request()['location'], 'Document · Paragraph 110');
+    navigationStatus = 4;
+    await tester.tap(find.byTooltip('Next match'));
+    await tick(tester);
+    expect(request()['location'], 'Document · Paragraph 160');
+    expect(find.text('Could not uniquely verify the rendered match.'), findsOneWidget);
+    navigationStatus = 2;
+    await tester.tap(find.text('Locate'));
+    await tick(tester);
+    expect(find.text('Located in Word preview.'), findsOneWidget);
+    await tester.tap(find.byTooltip('Previous match'));
+    await tick(tester);
+    expect(request()['location'], 'Document · Paragraph 110');
+    await tester.tap(find.byTooltip('Close search'));
+    await tick(tester);
+    expect(calls.where((call) => call.method == 'navigationCancel'), isNotEmpty);
+    expect(find.text('Find in document (Ctrl+F)'), findsOneWidget);
+    await finish(tester);
+  });
 
   testWidgets('cancel search and reject late reply without closing preview', (
     tester,

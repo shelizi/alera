@@ -376,7 +376,18 @@ fn monitor(surface: SharedSurface, owner: gpui::WeakEntity<Workbench>, window: &
                         && matches!(status, Some(WorkerStatus::Closed | WorkerStatus::Unavailable(_))) {
                         s.live = None;
                     }
-                    let search_changed = s.find.as_mut().is_some_and(DocumentFind::poll);
+                    let anchor = s.live.as_ref().filter(|live|
+                        desired.as_ref() == Some(&live.target)
+                        && live.anchor.is_visible() && live.worker.status() == WorkerStatus::Ready
+                    ).map(|live| live.anchor.handle());
+                    let search_changed = s.find.as_mut().is_some_and(|find| {
+                        let changed = find.poll();
+                        if blocked { find.navigation.cancel(); return changed; }
+                        if let Ok(exe) = std::env::current_exe() {
+                            return find.navigation.tick(&exe, anchor) || changed;
+                        }
+                        changed
+                    });
                     (desired, changed, status, applied, failed, s.desired.is_some() || s.live.is_some(), search_changed)
                 };
                 if !blocked {
@@ -423,7 +434,7 @@ impl PreviewSmoke {
         cx: &mut App,
     ) -> Result<bool, String> {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindow, GetWindowLongW, GetWindowThreadProcessId, GetWindowRect, IsWindow,
+            GetWindow, GetWindowLongW, GetWindowThreadProcessId, GetWindowRect, IsWindow, IsWindowVisible,
             GWL_STYLE, GW_CHILD, WS_VISIBLE,
         };
         let fail = |msg: &str| -> Result<bool, String> { Err(msg.into()) };
@@ -667,6 +678,60 @@ impl PreviewSmoke {
                 let centered = self.centered_rect.unwrap();
                 if rect.left != centered.left || rect.right != centered.right { return Ok(false); }
                 println!("CENTER_PASS restored centered layout without reopening");
+                if std::env::var("ALERA_GPUI_NATIVE_NAVIGATION_SMOKE").as_deref() != Ok("1") {
+                    return Ok(true);
+                }
+                let fixtures = PathBuf::from(std::env::var_os("ALERA_GPUI_NATIVE_PREVIEW_FIXTURES")
+                    .ok_or("missing navigation fixtures")?);
+                std::fs::copy(fixtures.join("uia-navigation.docx"), root.join("uia-navigation.docx"))
+                    .map_err(|e| e.to_string())?;
+                entity.update(cx, |view,cx| view.click_explorer_file(&root.join("uia-navigation.docx"),true,window,cx));
+            }
+            20 => {
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready ||
+                    s.0.file_name().and_then(|name|name.to_str()) != Some("uia-navigation.docx")) { return Ok(false); }
+                let anchor = HWND(live.as_ref().unwrap().2 as *mut _);
+                // WS_VISIBLE on a child alone is not sufficient for UIA.
+                if !unsafe { IsWindowVisible(anchor).as_bool() } {
+                    return fail("navigation smoke requires a visible parent window");
+                }
+                println!("UIA_NAVIGATION_PASS actual window hierarchy visible");
+                entity.update(cx, |view,cx| {
+                    view.open_document_find(window,cx);
+                    let input = view.native_document_preview.borrow().find.as_ref().unwrap().input.clone();
+                    input.update(cx, |input,cx| input.set_value("AleraNavigationTarget03",window,cx));
+                });
+            }
+            21 => {
+                entity.update(cx, |view,cx| view.run_document_find(window,cx));
+            }
+            22 | 23 | 24 => {
+                let next = {
+                    let view = entity.read(cx);
+                    let surface = view.native_document_preview.borrow();
+                    let Some(find) = surface.find.as_ref() else { return fail("missing navigation find session"); };
+                    if let Some(error) = find.error { return Err(format!("navigation search: {error:?}")); }
+                    let Some(result) = &find.result else { return Ok(false); };
+                    if result.total != 2 { return fail("navigation fixture expected two matches"); }
+                    let status = find.navigation.status();
+                    if matches!(status, NavigationStatus::Pending | NavigationStatus::Idle) { return Ok(false); }
+                    if status != NavigationStatus::Located { return Err(format!("Word navigation failed: {status:?}")); }
+                    let expected = if self.step == 23 { "Document · Paragraph 160" } else { "Document · Paragraph 110" };
+                    if result.hits[find.index].location != expected { return fail("navigation result index mismatch"); }
+                    println!("UIA_NAVIGATION_PASS {expected} verified visible");
+                    if self.step == 22 { 1 } else if self.step == 23 { -1 } else { 0 }
+                };
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                if next == 0 {
+                    entity.update(cx, |view,cx| view.close_document_find(window,cx));
+                } else {
+                    entity.update(cx, |view,cx| view.step_document_find(next,cx));
+                }
+            }
+            25 => {
+                if entity.read(cx).native_document_preview.borrow().find.is_some() { return fail("navigation find session not closed"); }
+                if live.as_ref().is_none_or(|s| !s.5 || s.1 != WorkerStatus::Ready) { return Ok(false); }
+                println!("UIA_NAVIGATION_PASS close preserves original preview");
                 return Ok(true);
             }
             _ => return fail("unknown smoke step"),
@@ -679,6 +744,7 @@ impl PreviewSmoke {
 
 use alera_native_preview::document_search::{supports_search, SearchError, SearchQuery, SearchResult};
 use alera_native_preview::SearchJob;
+use alera_native_preview::document_navigation::{supports_navigation, NavigationController, NavigationHit, NavigationStatus};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 actions!(alera_gpui_native_document_find, [ShowDocumentFind, CloseDocumentFind, NextDocumentMatch, PreviousDocumentMatch]);
@@ -706,11 +772,13 @@ struct DocumentFind {
     result: Option<SearchResult>,
     error: Option<SearchError>,
     index: usize,
+    navigation: NavigationController,
 }
 
 impl DocumentFind {
     fn clear(&mut self) {
         // Dropping the job cancels its supervisor, not the Office preview.
+        self.navigation.cancel();
         self.job = None;
         self.result = None;
         self.error = None;
@@ -722,12 +790,21 @@ impl DocumentFind {
         self.result = reply.result;
         self.error = reply.error;
         self.index = 0;
+        self.locate();
         true
+    }
+    fn locate(&mut self) {
+        if supports_navigation(&self.target.path) {
+            if let Some(hit) = self.result.as_ref().and_then(|r| r.hits.get(self.index)) {
+                self.navigation.request(NavigationHit::from(hit));
+            }
+        }
     }
     fn step(&mut self, delta: i32) {
         let count = self.result.as_ref().map_or(0, |result| result.hits.len());
         if count != 0 {
             self.index = (self.index as i32 + delta).rem_euclid(count as i32) as usize;
+            self.locate();
         }
     }
 }
@@ -763,7 +840,7 @@ impl Workbench {
             });
             self.native_document_preview.borrow_mut().find = Some(DocumentFind {
                 target, input: input.clone(), _subscription: subscription, case_sensitive: false,
-                job: None, result: None, error: None, index: 0,
+                job: None, result: None, error: None, index: 0, navigation: NavigationController::default(),
             });
             input
         };
@@ -816,9 +893,9 @@ impl Workbench {
                 let total = find.result.as_ref().map(|result| result.total);
                 let count = find.result.as_ref().map_or(0, |result| result.hits.len());
                 let hit = find.result.as_ref().and_then(|result| result.hits.get(find.index)).cloned();
-                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit)
+                (find.input.clone(), find.case_sensitive, find.job.is_some(), find.error, find.index, total, count, hit, find.navigation.status())
             });
-        let Some((input, case_sensitive, busy, error, index, total, count, hit)) = snapshot else {
+        let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation)) = snapshot else {
             return div().flex().justify_end().px_3().py_1().child(
                 native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
                     .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
@@ -894,8 +971,18 @@ impl Workbench {
                 .child(div().max_h(px(72.0)).overflow_hidden().text_sm().child(styled))
                 .when(total.is_some_and(|total| total > count), |panel| panel.child(
                     div().text_xs().text_color(rgb(MUTED)).child("Showing the first 300 matches.")))
-                .child(div().text_xs().text_color(rgb(MUTED))
-                    .child("Match locations are shown here; the Office preview itself is not repositioned."));
+                .child(div().flex().items_center().gap_2()
+                    .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED))
+                        .child(if supports_navigation(&target.path) {
+                            if navigation == NavigationStatus::Idle { "Word navigation is available for uniquely verified body text." } else { navigation.message() }
+                        } else { "Match locations are shown here; the Office preview itself is not repositioned." }))
+                    .when(supports_navigation(&target.path), |row| row.child(
+                        native_components::compact_action("native-document-find-locate", "Locate", true)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() { find.locate(); }
+                                cx.notify();
+                            }))
+                    )));
         }
         panel.into_any_element()
     }
